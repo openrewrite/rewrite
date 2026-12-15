@@ -2210,4 +2210,87 @@ class Pnpm11Test {
     void theDepPathOfACyclicPeerNamesWhatItsCycleIsBoundToFrom112812(String recording, String version) {
         PnpmRecording.assertRecorded("pnpm11/" + recording, version);
     }
+
+    /**
+     * A selector with a range matches a {@code catalog:} dependency by its catalog's entry from 11.28.12, before only
+     * one without a range does (pnpm/pnpm#17924).
+     */
+    @ParameterizedTest
+    @CsvSource({"override-by-catalog-entry, 11.28.11", "override-by-catalog-entry, 11.28.12",
+      "override-by-named-catalog-entry, 11.28.11", "override-by-named-catalog-entry, 11.28.12",
+      "override-of-a-catalog-peer, 11.28.11", "override-of-a-catalog-peer, 11.28.12",
+      "override-of-a-catalog-child, 11.28.11", "override-of-a-catalog-child, 11.28.12",
+      "override-of-an-injected-catalog-child, 11.28.11", "override-of-an-injected-catalog-child, 11.28.12"})
+    void anOverrideMatchesACatalogDependencyByItsEntryFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A path an override gives a package without a directory starts at the workspace root; a {@code workspace:} one
+     * does from 11.28.12, before which pnpm looks for it from the project (pnpm/pnpm#17947).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-path-override-of-a-dependency, 11.28.12",
+      "workspace-path-override-of-a-directory-child, 11.28.12", "file-override-of-a-dependency, 11.28.8",
+      "file-override-of-a-dependency, 11.28.12", "file-override-of-a-dependency-injected, 11.28.8",
+      "file-override-of-a-dependency-injected, 11.28.12"})
+    void anOverridePathOfADependencyStartsAtTheWorkspaceRoot(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Of several override selectors that match, the narrowest is taken from 11.28.13, whatever the order they are
+     * declared in (pnpm/pnpm#18071).
+     */
+    @ParameterizedTest
+    @CsvSource({"override-selectors-nested, 11.28.12", "override-selectors-nested, 11.28.13",
+      "override-selectors-star, 11.28.12", "override-selectors-star, 11.28.13",
+      "override-selectors-overlapping, 11.28.12", "override-selectors-overlapping, 11.28.13",
+      "override-selectors-chained, 11.28.12", "override-selectors-chained, 11.28.13",
+      "override-selectors-parents, 11.28.12", "override-selectors-parents, 11.28.13"})
+    void theNarrowestOverrideSelectorIsTakenFrom112813(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A path a directory package declares starts at that directory from 11.28.13, and is compared with the one the
+     * lock records (pnpm/pnpm#18052).
+     */
+    @ParameterizedTest
+    @CsvSource({"local-child-bare-path, 11.28.12", "local-child-bare-path, 11.28.13", "local-child-link, 11.28.12",
+      "local-child-link, 11.28.13", "local-child-link-with-dependencies, 11.28.12",
+      "local-child-link-with-dependencies, 11.28.13", "local-child-link-beside-a-peer, 11.28.13",
+      "local-child-of-an-injected-project, 11.28.13",
+      "local-child-bare-path-injected, 11.28.13", "local-child-of-a-nested-directory, 11.28.13",
+      "local-child-bare-path-locked, 11.28.12", "local-child-bare-path-locked, 11.28.13"})
+    void aPathADirectoryPackageDeclaresStartsAtItFrom112813(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A {@code catalog:} peer of a directory package is installed again where its catalog's entry no longer admits
+     * the locked package from 11.28.13, unless a dependency in scope provides it (pnpm/pnpm#18129).
+     */
+    @ParameterizedTest
+    @CsvSource({"catalog-peer-out-of-range, 11.28.12", "catalog-peer-out-of-range, 11.28.13",
+      "catalog-peer-of-another-package, 11.28.12", "catalog-peer-of-another-package, 11.28.13",
+      "catalog-peer-shadowing-a-dependency, 11.28.12", "catalog-peer-shadowing-a-dependency, 11.28.13",
+      "catalog-peer-of-a-nested-directory, 11.28.12", "catalog-peer-of-a-nested-directory, 11.28.13",
+      "catalog-peer-provided, 11.28.12", "catalog-peer-provided, 11.28.13"})
+    void aCatalogPeerTheEntryNoLongerAdmitsIsResolvedAgainFrom112813(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A changed dependency whose locked packages have peers is resolved from 11.28.12, where before its locked key
+     * was reused as it stands (pnpm/pnpm#17982).
+     */
+    @ParameterizedTest
+    @CsvSource({"fast-update-adds-a-peer-dependent, 11.28.11", "fast-update-adds-a-peer-dependent, 11.28.12",
+      "fast-update-retargets-a-peer-dependent, 11.28.11", "fast-update-retargets-a-peer-dependent, 11.28.12",
+      "fast-update-of-a-new-project-with-peers, 11.28.11", "fast-update-of-a-new-project-with-peers, 11.28.12",
+      "fast-update-removes-a-provider, 11.28.11", "fast-update-removes-a-provider, 11.28.12"})
+    void aChangedDependencyWithPeersIsResolvedFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
 }

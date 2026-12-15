@@ -1338,6 +1338,33 @@ public final class PnpmRelease {
     }
 
     /**
+     * An override value {@code workspace:./x} is anchored at the workspace root for a package without a directory too,
+     * a registry one, and an absolute {@code workspace:} path is a directory (pnpm/pnpm#17947), from 11.28.12; before,
+     * the value is passed on as written, and an absolute path is read as a version range.
+     */
+    boolean anchorsAWorkspacePathOverrideOfADependency() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * An override selector with a range matches a {@code catalog:} dependency by the range of its catalog entry
+     * (pnpm/pnpm#17924), from 11.28.12; before, {@code catalog:} is no range, which only a selector without one
+     * matches.
+     */
+    boolean matchesAnOverrideByTheCatalogEntry() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * Of several matching override selectors, the first that no other one strictly narrows is taken, by the parent
+     * and target ranges ({@code pickMostSpecificVersionOverride}, pnpm/pnpm#18071), from 11.28.13; before, the first
+     * after a sort that calls any two intersecting target ranges the narrower of each other.
+     */
+    boolean takesTheNarrowestOverrideSelector() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
      * A removal override ({@code "-"}) of a name {@code peerDependenciesMeta} holds but {@code peerDependencies} does
      * not, which the resolver reads as an optional {@code *} peer, removes its meta too (pnpm/pnpm#16682), from
      * 11.28.6; before, the meta stays.
@@ -2583,6 +2610,16 @@ public final class PnpmRelease {
     }
 
     /**
+     * The importer fast path leaves to the resolver a dependency whose locked subtree declares peers, and a removed
+     * one whose subtree provides a surviving package's peer or whose own peers another importer's copy shares
+     * ({@code droppedEdges.ts}, pnpm/pnpm#17982), from 11.28.12; before, it reuses any locked key without a peer
+     * suffix, and only a removed dependency that a suffix names goes to the resolver.
+     */
+    boolean resolvesThePeerContextsAFastUpdateChanges() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
      * A registry or git package reused from a lock written under the current settings and hooks keeps the
      * {@code peerDependencies} and {@code peerDependenciesMeta} its entry records (pnpm/pnpm#16622), from 11.28.5;
      * before, those of the registry's manifest.
@@ -2884,6 +2921,24 @@ public final class PnpmRelease {
     }
 
     /**
+     * A lock is resolved again where a package that a path declares has a {@code catalog:} peer no dependency in
+     * scope provides, and the catalog's entry no longer admits the package locked for it ({@code recordedPeersMatch},
+     * pnpm/pnpm#18129), from 11.28.13; before, the peer's {@code catalog:} text alone is compared.
+     */
+    boolean checksTheCatalogPeersOfAPathDependency() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * A path without a protocol that a local directory dependency declares is compared with the path the lock records
+     * ({@code localSpecIsUpToDate}, pnpm/pnpm#18052), from 11.28.13; before, it is read as a range, which no local
+     * reference satisfies.
+     */
+    boolean comparesTheBarePathOfALocalChild() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
      * With {@code excludeLinksFromLockfile}, a {@code catalog:} dependency that links a workspace package is recorded
      * where its catalog's entry is a {@code workspace:} specifier, and a link that is left out no longer keeps the
      * lock's former entry (pnpm/pnpm#17850), from 11.28.12; before, the {@code catalog:} specifier itself decides, and
@@ -3135,6 +3190,15 @@ public final class PnpmRelease {
      * inside its range (pnpm/pnpm#18163), from 11.28.13; before, whatever its version.
      */
     boolean bindsAnOptionalPeerToAHoistedProviderInItsRange() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * A {@code link:} or path dependency of a directory package is resolved from that package's directory
+     * ({@code isRelativeToDeclaringManifest}, pnpm/pnpm#18052), from 11.28.13; before, from the lock's, as that of a
+     * package of any other kind still is.
+     */
+    boolean resolvesTheLocalChildrenOfADirectoryPackageFromIt() {
         return atLeast(11, 28, 13);
     }
 

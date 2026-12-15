@@ -17,6 +17,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.V8Sort;
@@ -95,21 +96,21 @@ final class ReadPackageHook {
                                                            @Nullable Object ignoredOptionalDependencies,
                                                            @Nullable Object packageExtensions,
                                                            PnpmRelease release) {
-        return createReadPackageHook(ignoreCompatibilityDb, lockfileDir, lockfileDir, overrides,
+        return createReadPackageHook(ignoreCompatibilityDb, lockfileDir, lockfileDir, overrides, null,
                 ignoredOptionalDependencies, packageExtensions, release);
     }
 
     /**
      * {@link #createReadPackageHook(boolean, String, List, Object, Object, PnpmRelease)} whose relative override
      * targets start at {@code overridesRootDir} from 11.28.11
-     * ({@link PnpmRelease#startsOverridePathsAtTheWorkspaceRoot}).
+     * ({@link PnpmRelease#startsOverridePathsAtTheWorkspaceRoot}), and whose selectors match a {@code catalog:}
+     * dependency by {@code catalogs} from 11.28.12 ({@link PnpmRelease#matchesAnOverrideByTheCatalogEntry}).
      */
-    static @Nullable ReadPackageHook createReadPackageHook(boolean ignoreCompatibilityDb, String lockfileDir,
-                                                           String overridesRootDir,
-                                                           List<ParseOverrides.VersionOverride> overrides,
-                                                           @Nullable Object ignoredOptionalDependencies,
-                                                           @Nullable Object packageExtensions,
-                                                           PnpmRelease release) {
+    static @Nullable ReadPackageHook createReadPackageHook(
+            boolean ignoreCompatibilityDb, String lockfileDir, String overridesRootDir,
+            List<ParseOverrides.VersionOverride> overrides,
+            @Nullable Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+            @Nullable Object ignoredOptionalDependencies, @Nullable Object packageExtensions, PnpmRelease release) {
         List<Hook> hooks = new ArrayList<>();
         @SuppressWarnings("unchecked")
         Map<String, @Nullable Object> userExtensions = packageExtensions instanceof Map &&
@@ -135,7 +136,7 @@ final class ReadPackageHook {
         }
         List<Hook> rest = new ArrayList<>();
         if (!overrides.isEmpty()) {
-            rest.add(createVersionsOverrider(overrides, lockfileDir, overridesRootDir, release));
+            rest.add(createVersionsOverrider(overrides, catalogs, lockfileDir, overridesRootDir, release));
         }
         if (ignoredOptionalDependencies instanceof List && !((List<?>) ignoredOptionalDependencies).isEmpty()) {
             List<String> toBeRemoved = new ArrayList<>();
@@ -347,8 +348,15 @@ final class ReadPackageHook {
     }
 
     static ReadPackageHook versionsOverrider(List<ParseOverrides.VersionOverride> overrides, String rootDir) {
-        return new ReadPackageHook(Collections.singletonList(createVersionsOverrider(overrides, rootDir, rootDir,
-                PnpmRelease.PORTED)));
+        return versionsOverrider(overrides, null, rootDir, PnpmRelease.PORTED);
+    }
+
+    static ReadPackageHook versionsOverrider(
+            List<ParseOverrides.VersionOverride> overrides,
+            @Nullable Map<String, @Nullable Map<String, @Nullable Object>> catalogs, String rootDir,
+            PnpmRelease release) {
+        return new ReadPackageHook(Collections.singletonList(createVersionsOverrider(overrides, catalogs, rootDir,
+                rootDir, release)));
     }
 
     static ReadPackageHook optionalDependenciesRemover(List<String> toBeRemoved) {
@@ -652,19 +660,28 @@ final class ReadPackageHook {
             // and opens with . so the resolver reads it as a path (PnpmRelease#anchorsAWorkspacePathOverrideAtTheRoot)
             if ("workspace:".equals(protocol)) {
                 if (pkgDir == null) {
-                    return spec;
+                    return release.anchorsAWorkspacePathOverrideOfADependency() ?
+                            protocol + anchored(rootDir, pkgPath) : spec;
                 }
                 String resolved = resolveLocalOverride(rootDir, pkgPath, !pkgPath.startsWith("/") &&
                                                                          !HOME_RELATIVE.matcher(pkgPath).find(),
                         true, pkgDir);
                 return protocol + (resolved.startsWith(".") ? resolved : "./" + resolved);
             }
+            boolean specifiedViaRelativePath = !pkgPath.startsWith("/") && !HOME_RELATIVE.matcher(pkgPath).find();
+            if (pkgDir == null && specifiedViaRelativePath) {
+                return protocol + anchored(rootDir, pkgPath);
+            }
             String before = protocol.isEmpty() ? spec : protocol + resolveLocalOverride(rootDir, pkgPath,
                     !pkgPath.startsWith("/"), false, pkgDir);
-            boolean specifiedViaRelativePath = !pkgPath.startsWith("/") && !HOME_RELATIVE.matcher(pkgPath).find();
             String resolved = resolveLocalOverride(rootDir, pkgPath, specifiedViaRelativePath, true, pkgDir);
             String after = protocol + (protocol.isEmpty() ? renderBarePath(resolved) : resolved);
             return before.equals(after) || !release.measuresABarePathOverrideFromTheWorkspace() ? before : after;
+        }
+
+        // the absolute path pnpm gives a package without a directory, which names the same place from every one
+        private static String anchored(String rootDir, String pkgPath) {
+            return PackageRequester.WORKSPACE_ANCHOR + RootRelativePath.join(rootDir, pkgPath);
         }
 
         private static String resolveLocalOverride(String rootDir, String pkgPath, boolean specifiedViaRelativePath,
@@ -685,8 +702,10 @@ final class ReadPackageHook {
     }
 
     @SuppressWarnings("unchecked")
-    private static Hook createVersionsOverrider(List<ParseOverrides.VersionOverride> overrides, String lockfileDir,
-                                                String overridesRootDir, PnpmRelease release) {
+    private static Hook createVersionsOverrider(
+            List<ParseOverrides.VersionOverride> overrides,
+            @Nullable Map<String, @Nullable Map<String, @Nullable Object>> catalogs, String lockfileDir,
+            String overridesRootDir, PnpmRelease release) {
         List<VersionOverride> versionOverrides = new ArrayList<>();
         List<VersionOverride> genericVersionOverrides = new ArrayList<>();
         // 11.13.0's convergence overrides, by package name; only a release from 11.13.0 marks any
@@ -723,7 +742,7 @@ final class ReadPackageHook {
             for (Object deps : peersApart ? new Object[]{dependencies, optionalDependencies, devDependencies} :
                     new Object[]{dependencies, optionalDependencies, devDependencies, peerDependencies}) {
                 if (Js.truthy(deps)) {
-                    overrideDeps(versionOverridesWithParent, genericVersionOverrides, convergeVersions, dir,
+                    overrideDeps(versionOverridesWithParent, genericVersionOverrides, catalogs, convergeVersions, dir,
                             (Map<String, @Nullable Object>) deps, null, null, release);
                 }
             }
@@ -732,7 +751,7 @@ final class ReadPackageHook {
                     manifest.put("dependencies", new LinkedHashMap<>());
                 }
                 Object peerDependenciesMeta = manifest.get("peerDependenciesMeta");
-                overrideDeps(versionOverridesWithParent, genericVersionOverrides, convergeVersions, dir,
+                overrideDeps(versionOverridesWithParent, genericVersionOverrides, catalogs, convergeVersions, dir,
                         (Map<String, @Nullable Object>) manifest.get("dependencies"),
                         (Map<String, @Nullable Object>) peerDependencies,
                         peerDependenciesMeta instanceof Map ? (Map<String, @Nullable Object>) peerDependenciesMeta :
@@ -758,12 +777,8 @@ final class ReadPackageHook {
             if (declared != null && declared != Js.UNDEFINED) {
                 continue;
             }
-            VersionOverride versionOverride = pickMostSpecificVersionOverride(
-                    matching(versionOverrides, peerName, "*", release), release);
-            if (versionOverride == null) {
-                versionOverride = pickMostSpecificVersionOverride(
-                        matching(genericVersionOverrides, peerName, "*", release), release);
-            }
+            VersionOverride versionOverride = pickVersionOverride(versionOverrides, genericVersionOverrides, null,
+                    peerName, "*", release);
             if (versionOverride != null && "-".equals(versionOverride.override.getNewBareSpecifier())) {
                 peerDependenciesMeta.remove(peerName);
             }
@@ -783,9 +798,10 @@ final class ReadPackageHook {
      * createVersionsOverrider.ts' {@code createDependencyOverrider} (11.18.0): null where no override could claim an
      * undeclared dependency, the parent-scoped ones never doing.
      */
-    static @Nullable DependencyOverrider createDependencyOverrider(List<ParseOverrides.VersionOverride> overrides,
-                                                                   String lockfileDir, String overridesRootDir,
-                                                                   PnpmRelease release) {
+    static @Nullable DependencyOverrider createDependencyOverrider(
+            List<ParseOverrides.VersionOverride> overrides,
+            @Nullable Map<String, @Nullable Map<String, @Nullable Object>> catalogs, String lockfileDir,
+            String overridesRootDir, PnpmRelease release) {
         List<VersionOverride> genericVersionOverrides = new ArrayList<>();
         Map<String, String> convergeVersions = new LinkedHashMap<>();
         for (ParseOverrides.VersionOverride override : overrides) {
@@ -799,8 +815,8 @@ final class ReadPackageHook {
             return null;
         }
         return (name, bareSpecifier, dir) -> {
-            VersionOverride versionOverride = pickMostSpecificVersionOverride(
-                    matching(genericVersionOverrides, name, bareSpecifier, release), release);
+            VersionOverride versionOverride = pickVersionOverride(Collections.emptyList(), genericVersionOverrides,
+                    catalogs, name, bareSpecifier, release);
             if (versionOverride != null) {
                 return "-".equals(versionOverride.override.getNewBareSpecifier()) ? "-" :
                         versionOverride.resolve(dir);
@@ -817,6 +833,7 @@ final class ReadPackageHook {
 
     private static void overrideDeps(List<VersionOverride> versionOverrides,
                                      List<VersionOverride> genericVersionOverrides,
+                                     @Nullable Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
                                      Map<String, String> convergeVersions,
                                      @Nullable String dir, Map<String, @Nullable Object> deps,
                                      @Nullable Map<String, @Nullable Object> peerDeps,
@@ -825,12 +842,8 @@ final class ReadPackageHook {
         Map<String, @Nullable Object> source = peerDeps != null ? peerDeps : deps;
         for (String name : new ArrayList<>(Js.keys(source))) {
             String bareSpecifier = Js.string(source.get(name));
-            VersionOverride versionOverride = pickMostSpecificVersionOverride(
-                    matching(versionOverrides, name, bareSpecifier, release), release);
-            if (versionOverride == null) {
-                versionOverride = pickMostSpecificVersionOverride(
-                        matching(genericVersionOverrides, name, bareSpecifier, release), release);
-            }
+            VersionOverride versionOverride = pickVersionOverride(versionOverrides, genericVersionOverrides, catalogs,
+                    name, bareSpecifier, release);
             if (versionOverride == null) {
                 convergeDep(convergeVersions, deps, peerDeps, name, source.get(name), release);
                 continue;
@@ -853,6 +866,9 @@ final class ReadPackageHook {
             String newBareSpecifier = versionOverride.resolve(dir);
             if (peerDeps == null || !isValidPeerRange(newBareSpecifier, release)) {
                 deps.put(targetName, newBareSpecifier);
+            } else if (newBareSpecifier.startsWith("workspace:" + PackageRequester.WORKSPACE_ANCHOR)) {
+                throw new CannotKnow("the absolute path pnpm records for the peer " + targetName +
+                                     ", overridden with " + versionOverride.override.getNewBareSpecifier());
             } else {
                 peerDeps.put(targetName, newBareSpecifier);
             }
@@ -877,6 +893,36 @@ final class ReadPackageHook {
         (peerDeps == null ? deps : peerDeps).put(name, convergeVersion);
     }
 
+    // from 11.28.12 a catalog: specifier is matched by its catalog's entry
+    // (PnpmRelease#matchesAnOverrideByTheCatalogEntry), asked where that picks another override
+    private static @Nullable VersionOverride pickVersionOverride(
+            List<VersionOverride> versionOverrides, List<VersionOverride> genericVersionOverrides,
+            @Nullable Map<String, @Nullable Map<String, @Nullable Object>> catalogs, String name, String bareSpecifier,
+            PnpmRelease release) {
+        VersionOverride asWritten = pickVersionOverride(versionOverrides, genericVersionOverrides, name, bareSpecifier,
+                release);
+        if (catalogs == null || !bareSpecifier.startsWith("catalog:")) {
+            return asWritten;
+        }
+        Catalogs.Resolution catalogResult = Catalogs.resolveFromCatalog(catalogs, name, bareSpecifier, release);
+        if (!"found".equals(catalogResult.getType())) {
+            return asWritten;
+        }
+        VersionOverride byTheEntry = pickVersionOverride(versionOverrides, genericVersionOverrides, name,
+                catalogResult.getSpecifier(), release);
+        return asWritten == byTheEntry || !release.matchesAnOverrideByTheCatalogEntry() ? asWritten : byTheEntry;
+    }
+
+    private static @Nullable VersionOverride pickVersionOverride(List<VersionOverride> versionOverrides,
+                                                                List<VersionOverride> genericVersionOverrides,
+                                                                String name, String bareSpecifier,
+                                                                PnpmRelease release) {
+        VersionOverride versionOverride = pickMostSpecificVersionOverride(
+                matching(versionOverrides, name, bareSpecifier, release), release);
+        return versionOverride != null ? versionOverride : pickMostSpecificVersionOverride(
+                matching(genericVersionOverrides, name, bareSpecifier, release), release);
+    }
+
     private static List<VersionOverride> matching(List<VersionOverride> overrides, String name, String bareSpecifier,
                                                   PnpmRelease release) {
         List<VersionOverride> out = new ArrayList<>();
@@ -892,10 +938,38 @@ final class ReadPackageHook {
 
     private static @Nullable VersionOverride pickMostSpecificVersionOverride(List<VersionOverride> versionOverrides,
                                                                             PnpmRelease release) {
-        V8Sort.sort(versionOverrides, (a, b) -> isIntersectingRange(
+        if (versionOverrides.size() <= 1) {
+            return versionOverrides.isEmpty() ? null : versionOverrides.get(0);
+        }
+        List<VersionOverride> sorted = new ArrayList<>(versionOverrides);
+        V8Sort.sort(sorted, (a, b) -> isIntersectingRange(
                 orEmpty(b.override.getTargetPkg().getBareSpecifier()),
                 orEmpty(a.override.getTargetPkg().getBareSpecifier()), release) ? -1 : 1);
-        return versionOverrides.isEmpty() ? null : versionOverrides.get(0);
+        VersionOverride narrowest = narrowest(versionOverrides, release);
+        return sorted.get(0) == narrowest || !release.takesTheNarrowestOverrideSelector() ? sorted.get(0) : narrowest;
+    }
+
+    private static @Nullable VersionOverride narrowest(List<VersionOverride> versionOverrides, PnpmRelease release) {
+        for (VersionOverride candidate : versionOverrides) {
+            boolean dominated = false;
+            for (VersionOverride other : versionOverrides) {
+                dominated |= other != candidate && selectorCovers(candidate, other, release) &&
+                             !selectorCovers(other, candidate, release);
+            }
+            if (!dominated) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static boolean selectorCovers(VersionOverride broad, VersionOverride narrow, PnpmRelease release) {
+        ParseOverrides.PackageSelector broadParent = broad.override.getParentPkg();
+        ParseOverrides.PackageSelector narrowParent = narrow.override.getParentPkg();
+        return IsSubRange.isSubRange(broadParent == null ? null : broadParent.getBareSpecifier(),
+                       narrowParent == null ? null : narrowParent.getBareSpecifier(), release) &&
+               IsSubRange.isSubRange(broad.override.getTargetPkg().getBareSpecifier(),
+                       narrow.override.getTargetPkg().getBareSpecifier(), release);
     }
 
     private static String orEmpty(@Nullable String s) {

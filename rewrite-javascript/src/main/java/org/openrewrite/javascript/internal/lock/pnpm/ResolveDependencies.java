@@ -234,7 +234,7 @@ final class ResolveDependencies {
     @Setter
     static final class PkgAddress {
         private final String alias;
-        private final String pkgId;
+        private String pkgId;
         private boolean optional;
         private Map<String, @Nullable Object> pkg = new LinkedHashMap<>();
         private @Nullable String normalizedBareSpecifier;
@@ -2130,7 +2130,11 @@ final class ResolveDependencies {
                 DependenciesTreeNode node = new DependenciesTreeNode(linked, -1);
                 node.setChildren(new LinkedHashMap<>());
                 node.setInstallable(true);
-                ctx.getDependenciesTree().put(createNodeIdForLinkedLocalPkg(ctx.getLockfileDir(), directory), node);
+                NodeId linkedNodeId = createNodeIdForLinkedLocalPkg(ctx.getLockfileDir(), directory);
+                ctx.getDependenciesTree().put(linkedNodeId, node);
+                if (options.getCurrentDepth() > 0) {
+                    resolveDependencyResult.setPkgId(linkedNodeId.toString());
+                }
                 return Promise.resolved(ctx.getLoop(), new DependencyResolution(resolveDependencyResult, null, null));
             }
             // 11.5.2: what the lock records of a package the install does not update
@@ -3246,9 +3250,17 @@ final class ResolveDependencies {
         if (bareSpecifier.startsWith("file:")) {
             return true;
         }
+        if (ctx.getLockfileDir().equals(parentPkg.getRootDir())) {
+            return false;
+        }
+        // from 11.28.13 (PnpmRelease#resolvesTheLocalChildrenOfADirectoryPackageFromIt)
+        if (bareSpecifier.startsWith("link:") || PackageRequester.barePathIsUnambiguous(bareSpecifier)) {
+            ResolvedPackage parent = ctx.getResolvedPkgsById().get(parentPkg.getPkgId());
+            return parent != null && "directory".equals(parent.getResolution().get("type")) &&
+                   ctx.getRelease().resolvesTheLocalChildrenOfADirectoryPackageFromIt();
+        }
         return bareSpecifier.startsWith("workspace:.") &&
                (Boolean.TRUE.equals(wantedDependency.getInjected()) || ctx.isInjectWorkspacePackages()) &&
-               !ctx.getLockfileDir().equals(parentPkg.getRootDir()) &&
                ctx.getRelease().resolvesAWorkspacePathFromTheInjectedPackage();
     }
 
