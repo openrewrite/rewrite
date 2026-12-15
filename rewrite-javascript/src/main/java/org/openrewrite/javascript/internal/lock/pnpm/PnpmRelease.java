@@ -3361,6 +3361,15 @@ public final class PnpmRelease {
     }
 
     /**
+     * A package of a registry, a repository or a tarball URL may not depend on a place of the file system, nor have one
+     * hoisted as its peer, unless the project's own configuration makes it
+     * ({@code ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED}, pnpm/pnpm#18272), from 11.29.0; before, it resolves.
+     */
+    boolean rejectsALocalDependencyOfANonLocalPackage() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
      * picomatch is patched to not repeat a wildcard in an extglob, {@code +(*)} (pnpm/pnpm#18195), from 11.29.0.
      */
     boolean patchesTheRepeatedWildcardsOfAnExtglob() {

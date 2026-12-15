@@ -18,6 +18,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.pnpm.NonLocalSubdeps.ParentIdentity;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.ChildId;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.MissingPeerInfo;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.PkgAddress;
@@ -37,10 +38,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
-import java.util.function.Function;
 
 /**
- * Port of @pnpm/installing.deps-resolver src/optionalPeerCandidates.ts (pnpm 11.28.12): which version known to the
+ * Port of @pnpm/installing.deps-resolver src/optionalPeerCandidates.ts (pnpm 11.29.0): which version known to the
  * install an importer may take a missing optional peer at.
  */
 final class OptionalPeerCandidates {
@@ -93,12 +93,22 @@ final class OptionalPeerCandidates {
     }
 
     /**
+     * The version a required peer is hoisted at for the packages that declare it.
+     */
+    @FunctionalInterface
+    interface RequiredPeerVersionPicker {
+        HoistedVersion pick(String name, String range, List<ParentIdentity> declaringParents);
+    }
+
+    /**
      * {@code pickMergedPeerVersions}: the version of each required peer of the wave's merge, null where one would
-     * stay unmet.
+     * stay unmet; {@code declaringWave} is the packages of the wave, as {@code missingPeersOfWave} lists their
+     * missing peers.
      */
     static @Nullable Map<String, String> pickMergedPeerVersions(Map<String, MissingPeerInfo> merged,
                                                                 List<Map<String, MissingPeerInfo>> missingPeersOfWave,
-                                                                BiFunction<String, String, HoistedVersion> pickVersion) {
+                                                                List<ParentIdentity> declaringWave,
+                                                                RequiredPeerVersionPicker pickVersion) {
         for (Map<String, MissingPeerInfo> missingPeers : missingPeersOfWave) {
             for (Map.Entry<String, MissingPeerInfo> peer : missingPeers.entrySet()) {
                 if (!peer.getValue().isOptional() && !merged.containsKey(peer.getKey())) {
@@ -111,7 +121,14 @@ final class OptionalPeerCandidates {
             if (peer.getValue().isOptional()) {
                 continue;
             }
-            HoistedVersion picked = pickVersion.apply(peer.getKey(), peer.getValue().getRange());
+            List<ParentIdentity> declaringParents = new ArrayList<>();
+            for (int i = 0; i < missingPeersOfWave.size(); i++) {
+                MissingPeerInfo declared = missingPeersOfWave.get(i).get(peer.getKey());
+                if (declared != null && !declared.isOptional()) {
+                    declaringParents.add(declaringWave.get(i));
+                }
+            }
+            HoistedVersion picked = pickVersion.pick(peer.getKey(), peer.getValue().getRange(), declaringParents);
             if (picked.isUnresolved()) {
                 return null;
             }
@@ -129,8 +146,8 @@ final class OptionalPeerCandidates {
     @RequiredArgsConstructor
     static final class Acceptance implements BiPredicate<String, String> {
         private final BiFunction<String, String, @Nullable Map<String, MissingPeerInfo>> getCandidatePeers;
-        private final Function<List<Map<String, MissingPeerInfo>>, @Nullable Map<String, String>>
-                pickRequiredPeerVersions;
+        private final BiFunction<List<Map<String, MissingPeerInfo>>, List<ParentIdentity>,
+                @Nullable Map<String, String>> pickRequiredPeerVersions;
         private final Map<String, String> providedVersions;
         private final PnpmRelease release;
 
@@ -142,6 +159,7 @@ final class OptionalPeerCandidates {
             Map<String, String> wave = Collections.singletonMap(name, version);
             while (!wave.isEmpty()) {
                 List<Map<String, MissingPeerInfo>> missingPeersOfWave = new ArrayList<>();
+                List<ParentIdentity> knownWave = new ArrayList<>();
                 for (Map.Entry<String, String> hoisted : wave.entrySet()) {
                     Map<String, MissingPeerInfo> peers = getCandidatePeers.apply(hoisted.getKey(), hoisted.getValue());
                     if (peers == null) {
@@ -154,8 +172,9 @@ final class OptionalPeerCandidates {
                     Map<String, MissingPeerInfo> missing = new LinkedHashMap<>(peers);
                     missing.keySet().removeAll(versions.keySet());
                     missingPeersOfWave.add(missing);
+                    knownWave.add(new ParentIdentity(hoisted.getKey(), hoisted.getValue()));
                 }
-                Map<String, String> picked = pickRequiredPeerVersions.apply(missingPeersOfWave);
+                Map<String, String> picked = pickRequiredPeerVersions.apply(missingPeersOfWave, knownWave);
                 if (picked == null) {
                     return false;
                 }

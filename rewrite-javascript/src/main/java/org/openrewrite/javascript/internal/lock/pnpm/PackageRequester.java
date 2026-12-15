@@ -164,6 +164,12 @@ final class PackageRequester {
         private @Nullable CannotKnow unknownManifest;
 
         /**
+         * Whether the manifest is what the lock records of a package whose tarball or repository pnpm reads, its peers
+         * as the hooks left them.
+         */
+        boolean manifestOfTheLock;
+
+        /**
          * pnpm 8's read of the fetched tarball for install scripts, which the lock records as requiresBuild
          * ({@link PnpmRelease#writesRequiresBuild}): the registry's manifest of the version stands in for it.
          */
@@ -275,6 +281,8 @@ final class PackageRequester {
                 options.nodeVersion != null ? options.nodeVersion : nodeVersion);
         PackageResponse response = new PackageResponse(resolveResult, false, isInstallable, manifest, updated);
         response.unknownManifest = unknown;
+        response.manifestOfTheLock = resolveResult.manifest == null &&
+                                     !"directory".equals(resolveResult.resolution.get("type"));
         if (npmResolver.getRelease().writesRequiresBuild()) {
             response.hasInstallScripts = hasInstallScripts(wantedDependency, resolveResult);
         }
@@ -649,7 +657,14 @@ final class PackageRequester {
      * local-resolver's {@code barePathIsUnambiguous}: whether a specifier without a protocol can only be a path.
      */
     static boolean barePathIsUnambiguous(String bareSpecifier) {
-        return !DRIVE_LETTER_PREFIX.matcher(bareSpecifier).find() && isFilespec(bareSpecifier);
+        return !isDriveLetterPrefix(bareSpecifier) && isFilespec(bareSpecifier);
+    }
+
+    /**
+     * local-resolver's {@code isDriveLetterPrefix}: a drive's letter, or a named registry's of one letter.
+     */
+    static boolean isDriveLetterPrefix(String bareSpecifier) {
+        return DRIVE_LETTER_PREFIX.matcher(bareSpecifier).find();
     }
 
     // local-resolver fromLocal and resolveSpec, the project's directories relative to the lock's
@@ -773,13 +788,8 @@ final class PackageRequester {
         if (".".equals(normalized) || "..".equals(normalized) || normalized.startsWith("../")) {
             return null;
         }
-        for (String segment : normalized.split("/", -1)) {
-            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment) || segment.contains("\\") ||
-                segment.contains(":")) {
-                return null;
-            }
-        }
-        return "link:<root>/" + normalized;
+        String link = "link:<root>/" + normalized;
+        return DepPath.packageRootLinkTarget(link) == null ? null : link;
     }
 
     // manifestForEngineCheck (11.28.1): under engineStrict, a manifest without engines where the check is deferred
