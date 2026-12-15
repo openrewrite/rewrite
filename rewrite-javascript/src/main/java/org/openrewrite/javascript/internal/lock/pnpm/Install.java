@@ -760,7 +760,7 @@ final class Install {
         request.lockfileDir = lockDir;
         request.preferredVersions = PreferredVersions.ByName.of(new LinkedHashMap<>());
         request.projectDir = lockDir;
-        Double minimumReleaseAge = options.getNumber("minimumReleaseAge");
+        Double minimumReleaseAge = options.getMinimumReleaseAge();
         if (minimumReleaseAge != null && minimumReleaseAge != 0) {
             request.publishedBy = now.minusMillis((long) (minimumReleaseAge * 60 * 1000));
         }
@@ -886,7 +886,7 @@ final class Install {
         ctx.setBlockExoticSubdeps(options.isTrue("blockExoticSubdeps"));
         ctx.setPatchedDependencies(PatchingConfig.groupPatchedDependencies(install.getPatchedDependencies(),
                 options.getRelease()));
-        Double minimumReleaseAge = options.getNumber("minimumReleaseAge");
+        Double minimumReleaseAge = options.getMinimumReleaseAge();
         List<String> minimumReleaseAgeExclude = options.getVersionPolicyPatterns("minimumReleaseAgeExclude");
         // from 10.16.0 (PnpmRelease#readsMinimumReleaseAge)
         if (minimumReleaseAge != null && minimumReleaseAge != 0 && options.getRelease().readsMinimumReleaseAge()) {

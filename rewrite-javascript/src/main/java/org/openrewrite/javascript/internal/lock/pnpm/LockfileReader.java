@@ -87,8 +87,8 @@ public final class LockfileReader {
         boolean hadConflicts;
         try {
             try {
-                lockfile = LockfileFormatConverters.convertToLockfileObject(JsYaml.load(lockfileRawContent),
-                        release);
+                lockfile = LockfileFormatConverters.convertToLockfileObject(
+                        loadLockfileYaml(lockfileRawContent, release), release);
                 hadConflicts = false;
             } catch (JsYaml.YamlException | LockfileFormatConverters.TypeError e) {
                 if (!isDiff(lockfileRawContent)) {
@@ -240,9 +240,19 @@ public final class LockfileReader {
             }
         }
         return LockfileMerger.mergeLockfileChanges(
-                LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", ours)), release),
-                LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", theirs)), release),
+                LockfileFormatConverters.convertToLockfileObject(
+                        loadLockfileYaml(String.join("\n", ours), release), release),
+                LockfileFormatConverters.convertToLockfileObject(
+                        loadLockfileYaml(String.join("\n", theirs), release), release),
                 release);
+    }
+
+    /**
+     * {@code loadLockfileYaml} of 11.29.0, before it the fork's {@code load}
+     * ({@link PnpmRelease#readsYamlWithTheUpstreamLibrary}), asked where they read the text otherwise.
+     */
+    static @Nullable Object loadLockfileYaml(String content, PnpmRelease release) {
+        return JsYaml.load(content, JsYaml.Release.V5_5_0, release::readsYamlWithTheUpstreamLibrary);
     }
 
     // fileContent.split(/[\n\r]+/)

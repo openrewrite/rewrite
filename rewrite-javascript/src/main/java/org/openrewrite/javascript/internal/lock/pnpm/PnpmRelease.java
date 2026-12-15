@@ -3203,6 +3203,113 @@ public final class PnpmRelease {
     }
 
     /**
+     * YAML files are read by js-yaml, the lock by 5.5.0 and every other file by 4.3.2, and the lock is written by a
+     * serializer of pnpm's own (pnpm/pnpm#18247, pnpm/pnpm#18279), from 11.29.0; before, by the fork
+     * {@code @zkochan/js-yaml}, which takes {@code 1_000} for a number.
+     */
+    boolean readsYamlWithTheUpstreamLibrary() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * {@code remoteSideEffectsCache} and {@code sideEffectsCache} are validated ({@code ERR_PNPM_INVALID_SETTING}),
+     * the former and the latter's {@code remote} holding nothing but {@code org}, {@code organization} and
+     * {@code packages} ({@code ERR_PNPM_WORKSPACE_REMOTE_SIDE_EFFECTS_TRUST}), from 11.25.0; before, they are read as
+     * they are.
+     */
+    boolean validatesTheSideEffectsCacheSettings() {
+        return atLeast(11, 25, 0);
+    }
+
+    /**
+     * {@code nodeDownloadMirrors} must be an object of strings where set ({@code ERR_PNPM_INVALID_SETTING}), from
+     * 11.27.0; before, it is read as it is.
+     */
+    boolean validatesTheNodeDownloadMirrorsSetting() {
+        return atLeast(11, 27, 0);
+    }
+
+    /**
+     * A {@code pnpm_config_} variable of a URL that is none is ignored (pnpm/pnpm#16850), from 11.28.7; before, pnpm
+     * fails with {@code Invalid URL}.
+     */
+    boolean ignoresAConfigVariableThatIsNoUrl() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * A variable pnpm-workspace.yaml names that is not set fails as {@code ERR_PNPM_CONFIG_UNRESOLVED_ENV_VAR}
+     * (pnpm/pnpm#10963), from 11.29.0; before, as an error without a code.
+     */
+    boolean namesAnUnresolvedVariableOfASetting() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * pnpm-workspace.yaml's {@code otp} is left out before the environment is read into it (pnpm/pnpm#13626), from
+     * 11.29.0; before, a variable it names must be set.
+     */
+    boolean ignoresAnOtpSetting() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * An unscoped {@code tokenHelper} in an .npmrc is read and pinned to the registry like any other credential
+     * (pnpm/pnpm#18319), from 11.29.0; before, it is ignored.
+     */
+    boolean readsAnUnscopedTokenHelper() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A {@code cafile}, or a registry's {@code cafile}, {@code certfile} or {@code keyfile}, of the project's .npmrc
+     * takes nothing from the environment and is left out where it names a variable (pnpm/pnpm#18319), from 11.29.0.
+     */
+    boolean takesATlsFileKeyForACredential() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * {@code strictSsl} must be a boolean, {@code localAddress} a string (pnpm/pnpm#18083) and {@code noProxy} a
+     * boolean or a string (pnpm/pnpm#16535) where set, else {@code ERR_PNPM_INVALID_SETTING}, from 11.29.0; before,
+     * they reach the fetcher as they are.
+     */
+    boolean validatesTheNetworkSettings() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * {@code sideEffectsCache.exclude} is read, and must be an array of strings (pnpm/pnpm#18081), from 11.29.0.
+     */
+    boolean readsTheSideEffectsCacheExclude() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A {@code tasks} entry without a value fails as having none (pnpm/pnpm#16765), from 11.29.0; before, from
+     * 11.25.0, as one that is no object.
+     */
+    boolean namesATaskWithoutAValue() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A blank {@code pnpm_config_} variable of a number is ignored (pnpm/pnpm#18245), from 11.29.0; before, it is 0.
+     */
+    boolean ignoresABlankNumericConfigVariable() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * {@code minimumReleaseAge} is converted from a string and must be a finite, non-negative number
+     * ({@code ERR_PNPM_INVALID_MINIMUM_RELEASE_AGE}, pnpm/pnpm#11232), from 11.29.0; before, it is computed with as it
+     * is.
+     */
+    boolean validatesMinimumReleaseAge() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
      * The version of a registry-qualified importer dependency is checked against a plain range
      * ({@code satisfiesPackageManifest}, pnpm/pnpm#17259), from 11.28.9; before, {@code prefix:version} is no version
      * and is not checked.

@@ -2293,4 +2293,89 @@ class Pnpm11Test {
     void aChangedDependencyWithPeersIsResolvedFrom112812(String recording, String version) {
         PnpmRecording.assertRecorded("pnpm11/" + recording, version);
     }
+
+    /**
+     * A setting pnpm-workspace.yaml gives a type it does not take: from 11.25.0 the side-effects cache, which it may
+     * not give a token either, and from 11.27.0 {@code nodeDownloadMirrors} fail the install.
+     */
+    @ParameterizedTest
+    @CsvSource({"side-effects-cache-token-of-a-workspace, 11.24.0",
+      "side-effects-cache-token-of-a-workspace, 11.25.0", "node-download-mirror-of-a-number, 11.26.0",
+      "node-download-mirror-of-a-number, 11.27.0"})
+    void theCacheAndMirrorSettingsAreValidated(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code strictSsl}, {@code localAddress}, {@code noProxy} and {@code sideEffectsCache.exclude} of a wrong type and
+     * a task without a value fail from 11.29.0 (pnpm/pnpm#18083, #16535, #18081, #16765).
+     */
+    @ParameterizedTest
+    @CsvSource({"strict-ssl-of-a-string, 11.28.13", "strict-ssl-of-a-string, 11.29.0",
+      "local-address-of-a-number, 11.28.13", "local-address-of-a-number, 11.29.0", "no-proxy-of-a-list, 11.28.13",
+      "no-proxy-of-a-list, 11.29.0", "side-effects-cache-exclude-of-a-string, 11.28.13",
+      "side-effects-cache-exclude-of-a-string, 11.29.0", "task-without-a-value, 11.28.13",
+      "task-without-a-value, 11.29.0"})
+    void theNetworkSettingsAreValidatedFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A setting that names an unset environment variable fails, but an {@code otp} from 11.29.0 on, which is left out
+     * (pnpm/pnpm#13626).
+     */
+    @ParameterizedTest
+    @CsvSource({"setting-of-an-unset-variable, 11.28.13", "setting-of-an-unset-variable, 11.29.0",
+      "otp-of-an-unset-variable, 11.28.13", "otp-of-an-unset-variable, 11.29.0"})
+    void anOtpOfAnUnsetVariableIsLeftOutFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A {@code pnpm_config_registry} that is no URL is ignored from 11.28.7 (pnpm/pnpm#16850), a blank number from
+     * 11.29.0, where before it is 0: no release age, no peer suffix (pnpm/pnpm#18245).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-variable-that-is-no-url, 11.28.6", "registry-variable-that-is-no-url, 11.28.7",
+      "blank-release-age-variable, 11.28.13", "blank-release-age-variable, 11.29.0",
+      "blank-peers-suffix-variable, 11.28.13", "blank-peers-suffix-variable, 11.29.0"})
+    void anEnvironmentSettingThatDoesNotParseIsIgnored(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * The project's .npmrc from 11.29.0 (pnpm/pnpm#18319): an unscoped {@code tokenHelper} fails the install, and a
+     * certificate file that names an environment variable is left out.
+     */
+    @ParameterizedTest
+    @CsvSource({"unscoped-token-helper, 11.28.13", "unscoped-token-helper, 11.29.0",
+      "tls-file-of-a-variable, 11.29.0"})
+    void theProjectNpmrcGivesNoTokenHelperFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A {@code minimumReleaseAge} that is no finite, non-negative number fails from 11.29.0, before the workspace is
+     * checked for cycles (pnpm/pnpm#11232); {@code 1_440} is a string from there on (pnpm/pnpm#18247).
+     */
+    @ParameterizedTest
+    @CsvSource({"negative-release-age-in-a-cyclic-workspace, 11.28.13",
+      "negative-release-age-in-a-cyclic-workspace, 11.29.0", "minimum-release-age-with-an-underscore, 11.28.13",
+      "minimum-release-age-with-an-underscore, 11.29.0"})
+    void theReleaseAgeIsValidatedFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * What reads as a number, and so is quoted in the lock: before 11.29.0 {@code 2024_01}, from there on {@code +.5}
+     * (pnpm/pnpm#18247, #18279).
+     */
+    @ParameterizedTest
+    @CsvSource({"project-directory-of-digits-and-an-underscore, 11.28.13",
+      "project-directory-of-digits-and-an-underscore, 11.29.0", "project-directory-of-a-signed-fraction, 11.28.13",
+      "project-directory-of-a-signed-fraction, 11.29.0", "override-of-digits-and-an-underscore, 11.28.13",
+      "override-of-digits-and-an-underscore, 11.29.0"})
+    void digitsAndAnUnderscoreAreNoNumberFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
 }
