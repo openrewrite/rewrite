@@ -3352,6 +3352,15 @@ public final class PnpmRelease {
     }
 
     /**
+     * {@code blockExoticSubdeps} is enforced on the lock an install reads, on the one it updates without resolving and
+     * on the one it resolves (verifyLockfileExoticSubdeps, pnpm/pnpm#18271), from 11.29.0; before, only on a package
+     * as it is resolved.
+     */
+    boolean blocksTheExoticSubdepsOfTheLock() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
      * picomatch is patched to not repeat a wildcard in an extglob, {@code +(*)} (pnpm/pnpm#18195), from 11.29.0.
      */
     boolean patchesTheRepeatedWildcardsOfAnExtglob() {

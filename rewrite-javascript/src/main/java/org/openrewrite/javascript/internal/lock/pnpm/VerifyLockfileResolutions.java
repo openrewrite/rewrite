@@ -79,6 +79,16 @@ final class VerifyLockfileResolutions {
      */
     static void verifyLockfileResolutions(LockfileObject lockfile, List<? extends ResolutionVerifier> verifiers,
                                           PnpmRelease release) {
+        verifyLockfileResolutions(lockfile, verifiers, release, null);
+    }
+
+    /**
+     * The verification under {@code blockExoticSubdeps}, where {@code exoticSubdepsScope} is set
+     * ({@link PnpmRelease#blocksTheExoticSubdepsOfTheLock}).
+     */
+    static void verifyLockfileResolutions(LockfileObject lockfile, List<? extends ResolutionVerifier> verifiers,
+                                          PnpmRelease release,
+                                          @Nullable VerifyLockfileExoticSubdepsScope exoticSubdepsScope) {
         if (lockfile.getPackages() == null) {
             return;
         }
@@ -91,6 +101,13 @@ final class VerifyLockfileResolutions {
         List<ResolutionPolicyViolation> shapeViolations = collectShapeViolations(lockfile, release);
         if (!shapeViolations.isEmpty() && release.rejectsARegistryDepPathWithANonRegistryResolution()) {
             throw buildVerificationError(shapeViolations, release);
+        }
+        if (exoticSubdepsScope != null) {
+            List<ResolutionPolicyViolation> exoticViolations =
+                    VerifyLockfileExoticSubdeps.collectExoticSubdepViolations(lockfile, exoticSubdepsScope, release);
+            if (!exoticViolations.isEmpty()) {
+                throw buildVerificationError(exoticViolations, release);
+            }
         }
         if (verifiers.isEmpty()) {
             return;
@@ -107,7 +124,8 @@ final class VerifyLockfileResolutions {
 
     private static final Set<String> POLICY_VIOLATION_CODES = new HashSet<>(Arrays.asList(
             NpmResolutionVerifier.MINIMUM_RELEASE_AGE_VIOLATION_CODE,
-            NpmResolutionVerifier.TRUST_DOWNGRADE_VIOLATION_CODE));
+            NpmResolutionVerifier.TRUST_DOWNGRADE_VIOLATION_CODE,
+            VerifyLockfileExoticSubdeps.EXOTIC_SUBDEP_VIOLATION_CODE));
 
     static PnpmError buildVerificationError(List<ResolutionPolicyViolation> violations, PnpmRelease release) {
         List<ResolutionPolicyViolation> sorted = new ArrayList<>(violations);

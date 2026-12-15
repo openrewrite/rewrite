@@ -557,7 +557,7 @@ final class PackageRequester {
             ResolveDependencies.WantedDependency wd, RequestPackageOptions options,
             ResolveDependencies.@Nullable InfoFromLockfile currentPkg) {
         String bareSpecifier = wd.getBareSpecifier();
-        boolean pathShaped = bareSpecifier.contains("/") || IS_FILESPEC.matcher(bareSpecifier).find();
+        boolean pathShaped = bareSpecifier.contains("/") || isFilespec(bareSpecifier);
         boolean admitted = pathShaped || bareSpecifier.endsWith(".tgz") || bareSpecifier.endsWith(".tar.gz") ||
                            bareSpecifier.endsWith(".tar");
         boolean admittedAsTarball = pathShaped || isTarballFilename(bareSpecifier, true,
@@ -617,6 +617,13 @@ final class PackageRequester {
     }
 
     /**
+     * local-resolver's {@code isFilespec}.
+     */
+    static boolean isFilespec(String bareSpecifier) {
+        return IS_FILESPEC.matcher(bareSpecifier).find();
+    }
+
+    /**
      * local-resolver's {@code normalizeBareSpec}: the path of a local specifier, without its protocol.
      */
     static String normalizeBareSpec(String bareSpecifier) {
@@ -631,7 +638,7 @@ final class PackageRequester {
      */
     static boolean isLocalFilesystemSpecifier(String bareSpecifier, PnpmRelease release) {
         if (bareSpecifier.startsWith("link:") || bareSpecifier.startsWith("file:") ||
-            IS_FILESPEC.matcher(bareSpecifier).find()) {
+            isFilespec(bareSpecifier)) {
             return true;
         }
         return !bareSpecifier.contains(":") && !bareSpecifier.contains("#") &&
@@ -642,7 +649,7 @@ final class PackageRequester {
      * local-resolver's {@code barePathIsUnambiguous}: whether a specifier without a protocol can only be a path.
      */
     static boolean barePathIsUnambiguous(String bareSpecifier) {
-        return !DRIVE_LETTER_PREFIX.matcher(bareSpecifier).find() && IS_FILESPEC.matcher(bareSpecifier).find();
+        return !DRIVE_LETTER_PREFIX.matcher(bareSpecifier).find() && isFilespec(bareSpecifier);
     }
 
     // local-resolver fromLocal and resolveSpec, the project's directories relative to the lock's

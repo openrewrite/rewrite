@@ -295,7 +295,8 @@ final class Install {
             !(options.isTrue("trustLockfile") && release.readsTrustLockfile())) {
             try {
                 VerifyLockfileResolutions.verifyLockfileResolutions(wantedLockfile,
-                        stores.resolutionVerifiers(options), release);
+                        stores.resolutionVerifiers(options), release,
+                        exoticSubdepsScope(options, projects, workspacePackages(workspaceProjects)));
             } catch (RuntimeException e) {
                 verification = e;
             }
@@ -570,7 +571,7 @@ final class Install {
         return TryFastUpdateLockfile.tryFastUpdateLockfile(target,
                 candidate -> TryComposeFastUpdates.tryComposeFastUpdates(candidate, composeOptions),
                 isLockfileUpToDate, verified -> VerifyLockfileResolutions.verifyLockfileResolutions(verified,
-                        Collections.emptyList(), release));
+                        Collections.emptyList(), release, exoticSubdepsScope(options, projects, workspacePackages)));
     }
 
     // COMPOSABLE_CHANGED_FIELDS (11.22.0)
@@ -665,7 +666,7 @@ final class Install {
         };
         Predicate<LockfileObject> fastUpdate = lockfile -> TryFastUpdateLockfile.tryFastUpdateLockfile(lockfile,
                 update, isLockfileUpToDate, verified -> VerifyLockfileResolutions.verifyLockfileResolutions(verified,
-                        Collections.emptyList(), release));
+                        Collections.emptyList(), release, exoticSubdepsScope(options, projects, workspacePackages)));
         boolean updates;
         try {
             updates = release.updatesTheLockWithoutResolvingWhereItCan();
@@ -779,6 +780,16 @@ final class Install {
         request.trustPolicyIgnoreAfter = options.getNumber("trustPolicyIgnoreAfter");
         return (alias, bareSpecifier) -> requester.requestPackage(
                 new ResolveDependencies.WantedDependency(alias, bareSpecifier, false, false), request);
+    }
+
+    // what blockExoticSubdeps leaves alone in a lock, null where it is off or trustLockfile trusts the lock
+    private @Nullable VerifyLockfileExoticSubdepsScope exoticSubdepsScope(
+            PnpmOptions options, List<Verification.Project> projects,
+            @Nullable Map<String, Map<String, Verification.Project>> workspacePackages) {
+        return !options.isTrue("blockExoticSubdeps") || options.isTrue("trustLockfile") ? null :
+                VerifyLockfileExoticSubdepsScope.of(lockDir, projects,
+                        workspacePackages == null ? Collections.emptyMap() : workspacePackages, filesWithManifests(),
+                        options.getNodeDownloadMirrors());
     }
 
     private Map<String, String> filesWithManifests() {
@@ -938,6 +949,18 @@ final class Install {
 
         LockfileObject newLockfile = result.getNewLockfile();
         newLockfile.set("lockfileVersion", LockfileObject.lockfileVersion(options.getRelease()));
+        VerifyLockfileExoticSubdepsScope exoticSubdepsScope = exoticSubdepsScope(options, projects,
+                workspacePackages(install.getAllProjects()));
+        if (exoticSubdepsScope != null) {
+            try {
+                VerifyLockfileResolutions.verifyLockfileResolutions(newLockfile, Collections.emptyList(),
+                        options.getRelease(), exoticSubdepsScope);
+            } catch (PnpmError e) {
+                if (options.getRelease().blocksTheExoticSubdepsOfTheLock()) {
+                    throw e;
+                }
+            }
+        }
         String written;
         if (dryRun(options)) {
             // a dry run writes no lock: the file is as the run found it, its env document as main.ts wrote it

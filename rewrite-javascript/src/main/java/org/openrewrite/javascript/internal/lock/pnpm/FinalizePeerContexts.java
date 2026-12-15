@@ -17,7 +17,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.javascript.internal.lock.pnpm.CyclicPeerContexts.CyclicPeerPredicate;
+import org.openrewrite.javascript.internal.lock.pnpm.CyclicPeerContexts.CyclicPredicate;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.DependenciesTreeNode;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.NodeId;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolvePeers.DependenciesGraphNode;
@@ -79,12 +79,12 @@ final class FinalizePeerContexts {
     }
 
     private final PeerContextGraph graph;
-    private final CyclicPeerPredicate isCyclic;
+    private final CyclicPredicate<NodeId> isCyclic;
     private final boolean dedupePeers;
     private final int peersSuffixMaxLength;
     private final PnpmRelease release;
 
-    private FinalizePeerContexts(PeerContextGraph graph, CyclicPeerPredicate isCyclic, ResolvePeers.Ctx ctx) {
+    private FinalizePeerContexts(PeerContextGraph graph, CyclicPredicate<NodeId> isCyclic, ResolvePeers.Ctx ctx) {
         this.graph = graph;
         this.isCyclic = isCyclic;
         this.dedupePeers = ctx.dedupePeers;
@@ -102,7 +102,7 @@ final class FinalizePeerContexts {
         }
         PeerContextGraph graph = new PeerContextGraph(ctx.peerNodes, ctx.peersCacheOwnerByNodeId, ctx.dependenciesTree,
                 new LinkedHashMap<>(ctx.pathsByNodeId));
-        CyclicPeerPredicate isCyclic = CyclicPeerContexts.getCyclicPeerPredicate(graph);
+        CyclicPredicate<NodeId> isCyclic = CyclicPeerContexts.getCyclicPeerPredicate(graph);
         if (isCyclic == null) {
             return;
         }
