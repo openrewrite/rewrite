@@ -35,6 +35,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.newSetFromMap;
 import static java.util.Objects.requireNonNull;
 
 @Value
@@ -251,7 +252,8 @@ public class ChangeType extends Recipe implements RenamingRecipe {
          */
         private boolean keepsDefinition;
 
-        private final TypeReplacer types = new TypeReplacer(this::replacement);
+        private TypeReplacer types = new TypeReplacer(this::replacement, this::isTargetOrItsSupertype);
+        private @Nullable Set<String> targetAndItsSupertypes;
         private final Set<String> declaredClassNames = new HashSet<>();
         private @Nullable Set<String> otherTypeNames;
         private @Nullable UUID otherTypeNamesOf;
@@ -277,9 +279,12 @@ public class ChangeType extends Recipe implements RenamingRecipe {
         public J visit(@Nullable Tree tree, ExecutionContext ctx) {
             if (tree instanceof JavaSourceFile) {
                 JavaSourceFile cu = (JavaSourceFile) tree;
-                // what the last file declared and imported says nothing about this one, as the visitor may be reused
+                // what the last file declared, imported and knew of the target's supertypes says nothing about this
+                // one, as the visitor may be reused
                 importAlias = null;
                 declaredClassNames.clear();
+                targetAndItsSupertypes = null;
+                types = new TypeReplacer(this::replacement, this::isTargetOrItsSupertype);
                 if (targetFromName && !(cu instanceof J.CompilationUnit) && targetType instanceof JavaType.FullyQualified) {
                     targetType = targetType(cu);
                 }
@@ -728,6 +733,77 @@ public class ChangeType extends Recipe implements RenamingRecipe {
 
         private boolean isTargetFullyQualifiedType(JavaType.@Nullable FullyQualified fq) {
             return fq != null && TypeUtils.isOfClassType(fq, originalType.getFullyQualifiedName()) && targetType instanceof JavaType.FullyQualified;
+        }
+
+        /**
+         * Where the target is a subtype of the original type, giving the target, or a class between the two, the target
+         * as its supertype would make it a supertype of itself.
+         */
+        private boolean isTargetOrItsSupertype(JavaType.Class type) {
+            if (targetAndItsSupertypes == null) {
+                targetAndItsSupertypes = new HashSet<>();
+                targetAndItsSupertypes.add(newFullyQualifiedTypeName.replace('$', '.'));
+                Set<JavaType> visited = newSetFromMap(new IdentityHashMap<>());
+                findTarget(targetType, visited);
+                // the target is often built from its name alone, so its supertypes are those the file knows it by
+                JavaSourceFile cu = getCursor().firstEnclosing(JavaSourceFile.class);
+                if (cu != null) {
+                    // not its types in use, which leave out the classes it declares
+                    new JavaIsoVisitor<Set<JavaType>>() {
+                        @Override
+                        public @Nullable JavaType visitType(@Nullable JavaType type, Set<JavaType> visited) {
+                            findTarget(type, visited);
+                            return type;
+                        }
+                    }.visit(cu, visited);
+                }
+            }
+            return targetAndItsSupertypes.contains(type.getFullyQualifiedName().replace('$', '.'));
+        }
+
+        private void findTarget(@Nullable JavaType type, Set<JavaType> visited) {
+            if (type == null || !visited.add(type)) {
+                return;
+            }
+            if (type instanceof JavaType.Array) {
+                findTarget(((JavaType.Array) type).getElemType(), visited);
+            } else if (type instanceof JavaType.Variable) {
+                findTarget(((JavaType.Variable) type).getOwner(), visited);
+                findTarget(((JavaType.Variable) type).getType(), visited);
+            } else if (type instanceof JavaType.Method) {
+                JavaType.Method method = (JavaType.Method) type;
+                findTarget(method.getDeclaringType(), visited);
+                findTarget(method.getReturnType(), visited);
+                for (JavaType parameterType : method.getParameterTypes()) {
+                    findTarget(parameterType, visited);
+                }
+            } else if (type instanceof JavaType.GenericTypeVariable) {
+                for (JavaType bound : ((JavaType.GenericTypeVariable) type).getBounds()) {
+                    findTarget(bound, visited);
+                }
+            } else if (type instanceof JavaType.FullyQualified) {
+                JavaType.FullyQualified fq = (JavaType.FullyQualified) type;
+                if (TypeUtils.isOfClassType(fq, newFullyQualifiedTypeName)) {
+                    addSupertypes(fq, newSetFromMap(new IdentityHashMap<>()));
+                }
+                for (JavaType typeParameter : fq.getTypeParameters()) {
+                    findTarget(typeParameter, visited);
+                }
+                findTarget(fq.getSupertype(), visited);
+                for (JavaType.FullyQualified anInterface : fq.getInterfaces()) {
+                    findTarget(anInterface, visited);
+                }
+            }
+        }
+
+        private void addSupertypes(JavaType.@Nullable FullyQualified type, Set<JavaType> visited) {
+            if (type != null && visited.add(type)) {
+                requireNonNull(targetAndItsSupertypes).add(type.getFullyQualifiedName().replace('$', '.'));
+                addSupertypes(type.getSupertype(), visited);
+                for (JavaType.FullyQualified anInterface : type.getInterfaces()) {
+                    addSupertypes(anInterface, visited);
+                }
+            }
         }
 
         private boolean isNestedTypeOfOriginal(JavaType.@Nullable FullyQualified fq) {
