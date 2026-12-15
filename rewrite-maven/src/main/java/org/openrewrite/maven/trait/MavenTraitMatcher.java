@@ -17,26 +17,24 @@ package org.openrewrite.maven.trait;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
-import org.openrewrite.SourceFile;
-import org.openrewrite.maven.MavenVisitor;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.trait.SimpleTraitMatcher;
 import org.openrewrite.trait.Trait;
 import org.openrewrite.xml.tree.Xml;
 
-import java.util.concurrent.atomic.AtomicReference;
-
 public abstract class MavenTraitMatcher<U extends Trait<?>> extends SimpleTraitMatcher<U> {
 
     protected @Nullable MavenResolutionResult getResolutionResult(Cursor cursor) {
-        AtomicReference<MavenResolutionResult> mrr = new AtomicReference<>();
-        new MavenVisitor<Integer>() {
-            @Override
-            public Xml visitDocument(Xml.Document document, Integer integer) {
-                mrr.set(getResolutionResult());
-                return document;
-            }
-        }.visit(cursor.firstEnclosing(SourceFile.class), 0);
-        return mrr.get();
+        Xml.Document document = cursor.firstEnclosing(Xml.Document.class);
+        return document == null ? null : document.getMarkers().findFirst(MavenResolutionResult.class).orElse(null);
+    }
+
+    /**
+     * The model of the pom a trait's tag is in. A trait is only made for a tag in a pom that has one.
+     */
+    static MavenResolutionResult resolutionResult(Cursor cursor) {
+        Xml.Document document = cursor.firstEnclosingOrThrow(Xml.Document.class);
+        return document.getMarkers().findFirst(MavenResolutionResult.class)
+                .orElseThrow(() -> new IllegalStateException("A Maven trait's pom has no MavenResolutionResult"));
     }
 }
