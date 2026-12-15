@@ -97,6 +97,9 @@ public class RemoveExclusion extends Recipe {
                                         return child2;
                                     }));
 
+                                    if (e == child) {
+                                        return child;
+                                    }
                                     if (e.getContent() == null || e.getContent().isEmpty()) {
                                         return null;
                                     } else if (e.getContent().stream().noneMatch(Xml.Tag.class::isInstance)) {
@@ -135,12 +138,14 @@ public class RemoveExclusion extends Recipe {
                     return false;
                 }
                 final ResolvedManagedDependency managedDependency = findManagedDependency(tag);
-                // With current code, if a dependency is only in dependencyManagement (and not an active dependency in some scope),
+                // With current code, if a dependency is only in dependencyManagement or an inactive profile (and not an active dependency in some scope),
                 // then we never resolve its transitive dependencies and therefore cannot check if exclusions are effective.
                 // So, default to assuming those exclusions are effective, to avoid incorrect removals.
                 // Meanwhile, exclusions on bom imports aren't actually implemented in Maven (src https://issues.apache.org/jira/browse/MNG-5600),
                 // so those are always ineffective
-                return managedDependency != null && managedDependency.getRequested() != null;
+                return managedDependency != null ?
+                        managedDependency.getRequested() != null :
+                        !isManagedDependencyImportTag(groupId, artifactId);
             }
         };
     }
