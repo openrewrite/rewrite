@@ -39,6 +39,7 @@ import java.util.regex.Pattern;
  */
 final class DepPath {
 
+    private static final String PACKAGE_ROOT_LINK_PREFIX = "link:<root>/";
     private static final Pattern RUNTIME_DEP_PATH_RE = Pattern.compile("^(?:node|bun|deno)@runtime:");
     private static final Pattern FILENAME_UNSAFE = Pattern.compile("[\\\\/:*?\"<>|#]");
 
@@ -300,6 +301,24 @@ final class DepPath {
             }
         }
         return true;
+    }
+
+    /**
+     * {@code packageRootLinkTarget} (11.28.1): the path a {@code link:<root>/} reference names inside the package that
+     * declares it, null for any other reference.
+     */
+    static @Nullable String packageRootLinkTarget(String reference) {
+        if (!reference.startsWith(PACKAGE_ROOT_LINK_PREFIX)) {
+            return null;
+        }
+        String target = reference.substring(PACKAGE_ROOT_LINK_PREFIX.length());
+        for (String segment : target.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment) || segment.contains("\\") ||
+                segment.contains(":")) {
+                return null;
+            }
+        }
+        return target;
     }
 
     static String removeSuffix(String relDepPath) {

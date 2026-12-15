@@ -2448,6 +2448,62 @@ class Pnpm11Test {
     }
 
     /**
+     * A package of a registry may not depend on a place of the file system from 11.29.0 (pnpm/pnpm#18272), nor have one
+     * hoisted as its peer, but for those the project's configuration or a local package makes.
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-package-with-a-link-dependency, 11.28.13", "registry-package-with-a-link-dependency, 11.29.0",
+      "registry-package-with-a-workspace-path-dependency, 11.28.13",
+      "registry-package-with-a-workspace-path-dependency, 11.29.0",
+      "registry-package-with-an-optional-file-dependency, 11.29.0",
+      "optional-registry-package-with-a-link-dependency, 11.28.13",
+      "optional-registry-package-with-a-link-dependency, 11.29.0",
+      "deep-registry-package-with-a-link-dependency, 11.29.0", "link-dependency-an-override-makes, 11.29.0",
+      "file-dependency-an-override-replaces, 11.28.13", "file-dependency-an-override-replaces, 11.29.0",
+      "file-dependency-an-override-of-another-parent-leaves, 11.29.0",
+      "link-dependency-a-package-extension-adds, 11.29.0", "link-dependency-a-package-extension-repeats, 11.29.0",
+      "deep-workspace-link-of-a-registry-package, 11.29.0", "file-dependency-of-a-local-package, 11.29.0",
+      "registry-package-with-a-link-peer, 11.28.13", "registry-package-with-a-link-peer, 11.29.0",
+      "link-peer-that-is-not-installed, 11.29.0", "link-peer-an-override-repeats, 11.29.0",
+      "link-peer-an-override-of-another-parent-repeats, 11.29.0", "link-peer-a-package-extension-adds, 11.29.0",
+      "optional-link-peer, 11.29.0", "link-peer-a-local-package-shares, 11.28.13",
+      "link-peer-a-local-package-shares, 11.29.0", "link-peer-a-linked-package-shares, 11.28.13",
+      "link-peer-a-linked-package-shares, 11.29.0", "link-peer-a-local-package-of-another-project-shares, 11.28.13",
+      "link-peer-a-local-package-of-another-project-shares, 11.29.0",
+      "link-peer-a-local-package-of-the-project-shares, 11.29.0",
+      "link-peer-a-local-package-of-the-lock-shared, 11.28.13", "link-peer-a-local-package-of-the-lock-shared, 11.29.0",
+      "optional-peer-candidate-with-a-link-peer, 11.28.13", "optional-peer-candidate-with-a-link-peer, 11.29.0",
+      "optional-peer-candidate-with-a-link-peer-of-a-later-project, 11.28.13",
+      "optional-peer-candidate-with-a-link-peer-of-a-later-project, 11.29.0",
+      "optional-peer-candidate-with-an-overridden-link-peer, 11.29.0",
+      "optional-peer-candidate-whose-parent-is-overridden, 11.29.0",
+      "optional-peer-candidate-with-a-shared-link-peer, 11.29.0",
+      "optional-peer-candidate-with-one-allowed-link-peer, 11.29.0",
+      "optional-peer-candidate-whose-peer-has-a-link-dependency, 11.28.13",
+      "optional-peer-candidate-whose-peer-has-a-link-dependency, 11.29.0"})
+    void aLocalDependencyOfANonLocalPackageIsRejectedFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A peer the lock records of a package whose tarball the project does not hold may be the package's own, which is
+     * rejected from 11.29.0, or an extension's, which pnpm was recorded keeping.
+     */
+    @Test
+    void whoseALocalPeerOfALockedTarballIsCannotBeKnownFrom11290() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/link-peer-a-package-extension-adds-to-a-tarball");
+
+        // when
+        Result result = recording.regenerate("11.29.0");
+
+        // then
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("declares the peer b@link:./b");
+        PnpmRecording.assertRecorded("pnpm11/link-peer-a-package-extension-adds-to-a-tarball", "11.28.13");
+    }
+
+    /**
      * A version no registry has fails by the override that asks for it from 11.29.0 (pnpm/pnpm#13493).
      */
     @ParameterizedTest

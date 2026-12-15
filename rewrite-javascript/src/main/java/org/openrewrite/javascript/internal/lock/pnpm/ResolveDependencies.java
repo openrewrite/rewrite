@@ -814,6 +814,18 @@ final class ResolveDependencies {
         private final List<PolicyViolation> resolutionPolicyViolations = new ArrayList<>();
         private boolean blockExoticSubdeps;
         private final Set<String> allPeerDepNames = new LinkedHashSet<>();
+
+        /**
+         * From 11.29.0, what {@link NonLocalSubdeps} and {@link NonLocalPeerTracking} record of each resolved package:
+         * its name and version, the dependencies the project's configuration gives one that is not local, and the peers
+         * that name a place of the file system, those of a local package, those the configuration gives any other, and
+         * those such a package declares itself, with how the package is named.
+         */
+        private final Map<String, NonLocalSubdeps.ParentIdentity> pkgNameVerByPkgId = new LinkedHashMap<>();
+        private final Map<String, Set<String>> hookAuthorizedLocalChildrenByPkgId = new HashMap<>();
+        private final Map<String, Set<String>> localPkgPeerSpecsByPkgId = new HashMap<>();
+        private final Map<String, Set<String>> authorizedNonLocalPeerSpecsByPkgId = new HashMap<>();
+        private final Map<String, Map<String, String>> untrustedLocalPeerParentsByPkgId = new HashMap<>();
         private @Nullable Map<String, PatchingConfig.PatchGroup> patchedDependencies;
         private final Set<String> appliedPatches = new LinkedHashSet<>();
 
@@ -1119,8 +1131,9 @@ final class ResolveDependencies {
                     new OptionalPeerCandidates.DetachedPeerResolutions();
             Supplier<Map<String, String>> pick = () -> getHoistableOptionalPeers(allMissingOptionalPeers, candidates,
                     ctx.getPnpmVersion(), workspaceRootDeps, ctx.getRelease(),
-                    OptionalPeerCandidates.recordingRejections(acceptsCandidate(ctx, importer, workspaceRootDeps,
-                            candidatePeers, providedPeerVersions, detachedPeers), result.getRejectedOptionalPeers()),
+                    OptionalPeerCandidates.recordingRejections(acceptsCandidate(ctx, importer,
+                            result.getPkgAddresses(), workspaceRootDeps, candidatePeers, providedPeerVersions,
+                            detachedPeers), result.getRejectedOptionalPeers()),
                     lockedVersions);
             Function<Map<String, String>, Promise<Boolean>> hoist = optionalDependencies -> {
                 result.getRejectedOptionalPeers().removeAll(optionalDependencies.keySet());
@@ -1136,7 +1149,8 @@ final class ResolveDependencies {
     // whether the candidate's peers accept the versions the importer provides and, from 11.28.12, those of the
     // required peers it brings in too (PnpmRelease#checksTheRequiredPeersOfAnOptionalPeerCandidate)
     private static BiPredicate<String, String> acceptsCandidate(
-            ResolutionContext ctx, ImporterToResolve importer, WorkspaceRootDeps workspaceRootDeps,
+            ResolutionContext ctx, ImporterToResolve importer, List<PkgAddress> pkgAddresses,
+            WorkspaceRootDeps workspaceRootDeps,
             BiFunction<String, String, @Nullable Map<String, MissingPeerInfo>> candidatePeers,
             Map<String, String> providedPeerVersions, OptionalPeerCandidates.DetachedPeerResolutions detachedPeers) {
         PnpmRelease release = ctx.getRelease();
@@ -1145,8 +1159,10 @@ final class ResolveDependencies {
             return peers != null ? peers : candidatePeers.apply(name, version);
         };
         Map<String, OptionalPeerCandidates.HoistedVersion> picked = new HashMap<>();
-        BiFunction<String, String, OptionalPeerCandidates.HoistedVersion> pickVersion = (name, range) -> {
-            String key = name + "@" + range;
+        NonLocalPeerTracking nonLocalPeers = new NonLocalPeerTracking(ctx, importer, pkgAddresses,
+                workspaceRootDeps.getCopy());
+        OptionalPeerCandidates.RequiredPeerVersionPicker pickVersion = (name, range, declaringParents) -> {
+            String key = name + "@" + range + "@" + declaringParents;
             OptionalPeerCandidates.HoistedVersion version = picked.get(key);
             if (version == null) {
                 String spec = workspaceRootDeps.hoistPeers(ctx.isAutoInstallPeers(), ctx.getAllPreferredVersions(),
@@ -1154,15 +1170,19 @@ final class ResolveDependencies {
                                 new MissingPeerInfo(range, false))), overrider(ctx, importer),
                         importer.getOptions().getParentIds().get(0), release).get(name);
                 version = spec == null ? OptionalPeerCandidates.HoistedVersion.UNKNOWN :
-                        OptionalPeerCandidates.pickHoistedVersion(detachedPeers,
-                                (n, v) -> getPeersOfCandidate.apply(n, v) != null, name, spec);
+                        !nonLocalPeers.isDetachedPeerSpecAllowed(range, name, spec, declaringParents) &&
+                        release.rejectsALocalDependencyOfANonLocalPackage() ?
+                                OptionalPeerCandidates.HoistedVersion.UNRESOLVED :
+                                OptionalPeerCandidates.pickHoistedVersion(detachedPeers,
+                                        (n, v) -> getPeersOfCandidate.apply(n, v) != null, name, spec);
                 picked.put(key, version);
             }
             return version;
         };
         BiPredicate<String, String> accepts = new OptionalPeerCandidates.Acceptance(getPeersOfCandidate,
-                missingPeersOfWave -> OptionalPeerCandidates.pickMergedPeerVersions(mergePkgsDeps(missingPeersOfWave,
-                        ctx.isAutoInstallPeersFromHighestMatch(), null, release), missingPeersOfWave, pickVersion),
+                (missingPeersOfWave, declaringWave) -> OptionalPeerCandidates.pickMergedPeerVersions(
+                        mergePkgsDeps(missingPeersOfWave, ctx.isAutoInstallPeersFromHighestMatch(), null, release),
+                        missingPeersOfWave, declaringWave, pickVersion),
                 providedPeerVersions, release);
         return (name, version) -> {
             if (!OptionalPeerCandidates.peersAcceptVersions(getPeersOfCandidate.apply(name, version),
@@ -1382,6 +1402,8 @@ final class ResolveDependencies {
             if (dependencies.isEmpty()) {
                 return Promise.resolved(ctx.getLoop(), allMissingOptionalPeers);
             }
+            new NonLocalPeerTracking(ctx, importer, result.getPkgAddresses(), workspaceRootDeps.getCopy())
+                    .assertHoistedPeersAllowed(missingRequiredPeers, dependencies);
             List<WantedDependency> wantedDependencies = getNonDevWantedDependencies(
                     Collections.<String, @Nullable Object>singletonMap("dependencies", dependencies),
                     ctx.getRelease());
@@ -1702,6 +1724,7 @@ final class ResolveDependencies {
                 }
                 Map<String, @Nullable Object> hooked = ctx.getReadPackageHook() == null ? manifest :
                         ctx.getReadPackageHook().apply(manifest, null);
+                NonLocalSubdeps.validateAndRecordNonLocalManifest(ctx, pkgResponse, manifest, hooked);
                 return Promise.resolved(ctx.getLoop(), prepareDependencyManifest(stampingAVersion(
                         keepLockedPeerDependencies(ctx, resolveDependencyOpts, currentPkg, pkgResponse, hooked), ctx),
                         ctx.isAutoInstallPeers(), options.getParentPkgAliases(), ctx.getRelease()));
@@ -3311,6 +3334,7 @@ final class ResolveDependencies {
         if (policyViolation != null) {
             ctx.getResolutionPolicyViolations().add(policyViolation);
         }
+        NonLocalSubdeps.assertLocalSubdepAllowed(ctx, options, wantedDependency, pkgResponse);
         // from 11.23.0 a workspace package's own exotic dependencies are allowed
         // (PnpmRelease#allowsExoticDependenciesOfAWorkspacePackage)
         if (ctx.isBlockExoticSubdeps() && options.currentDepth > 0 && pkgResponse.getResolvedVia() != null &&
@@ -3359,18 +3383,19 @@ final class ResolveDependencies {
         if (manifest.get("dependencies") == null) {
             manifest.put("dependencies", new LinkedHashMap<String, @Nullable Object>());
         }
+        Function<Map<String, @Nullable Object>, @Nullable PkgAddress> toPkgAddress = hooked ->
+                finishing(finishPackageResolution, () -> {
+                    NonLocalSubdeps.validateAndRecordNonLocalManifest(ctx, pkgResponse, manifest, hooked);
+                    return pkgAddress(wantedDependency, ctx, options, currentPkg, pkgResponse,
+                            stampingAVersion(keepLockedPeerDependencies(ctx, options, currentPkg, pkgResponse,
+                                    hooked), ctx));
+                });
         ReadPackageHook readPackageHook = ctx.getReadPackageHook();
         if (readPackageHook == null) {
-            return Promise.resolved(ctx.getLoop(), finishing(finishPackageResolution, () ->
-                    pkgAddress(wantedDependency, ctx, options, currentPkg, pkgResponse,
-                            stampingAVersion(keepLockedPeerDependencies(ctx, options, currentPkg, pkgResponse,
-                                    manifest), ctx))));
+            return Promise.resolved(ctx.getLoop(), toPkgAddress.apply(manifest));
         }
         return Promise.resolved(ctx.getLoop(), readPackageHook.apply(manifest, null)).then(hooked ->
-                Promise.resolved(ctx.getLoop(), finishing(finishPackageResolution, () ->
-                        pkgAddress(wantedDependency, ctx, options, currentPkg, pkgResponse,
-                                stampingAVersion(keepLockedPeerDependencies(ctx, options, currentPkg, pkgResponse,
-                                        hooked), ctx)))));
+                Promise.resolved(ctx.getLoop(), toPkgAddress.apply(hooked)));
     }
 
     private static final Set<String> IMMUTABLE_CONTENT_RESOLVERS = new HashSet<>(Arrays.asList("git-repository",
