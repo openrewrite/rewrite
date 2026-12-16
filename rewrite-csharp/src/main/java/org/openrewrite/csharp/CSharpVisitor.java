@@ -1094,7 +1094,39 @@ public class CSharpVisitor<P> extends JavaVisitor<P>
         aliasQualifiedName = (Cs.AliasQualifiedName) tempExpression;
         aliasQualifiedName = aliasQualifiedName.withMarkers(visitMarkers(aliasQualifiedName.getMarkers(), p));
         aliasQualifiedName = aliasQualifiedName.getPadding().withAlias(visitRightPadded(aliasQualifiedName.getPadding().getAlias(), CsRightPadded.Location.ALIAS_QUALIFIED_NAME_ALIAS, p));
-        return aliasQualifiedName.withName(visitAndCast(aliasQualifiedName.getName(), p));
+        Expression name = visitAndCast(aliasQualifiedName.getName(), p);
+        return isSimpleName(aliasQualifiedName.getName()) && name != null && !isSimpleName(name) ?
+                aliasFirstName(aliasQualifiedName, name) :
+                aliasQualifiedName.withName(name);
+    }
+
+    private static boolean isSimpleName(Expression name) {
+        return name instanceof J.Identifier ||
+               name instanceof J.ParameterizedType && ((J.ParameterizedType) name).getClazz() instanceof J.Identifier;
+    }
+
+    /**
+     * Qualifies {@code name} the way the parser does, with the alias on its first name, as in {@code (global::A).B}.
+     */
+    private static Expression aliasFirstName(Cs.AliasQualifiedName alias, Expression name) {
+        if (name instanceof J.ParameterizedType && ((J.ParameterizedType) name).getClazz() instanceof J.FieldAccess) {
+            J.ParameterizedType type = (J.ParameterizedType) name;
+            return type.withClazz((NameTree) aliasFirstName(alias, (Expression) type.getClazz()));
+        }
+        if (!(name instanceof J.FieldAccess)) {
+            return alias.withName(name);
+        }
+        Space beforeAlias = alias.getPrefix().isEmpty() ? alias.getAlias().getPrefix() : alias.getPrefix();
+        Space beforeName = name.getPrefix();
+        Cs.AliasQualifiedName unprefixed = alias.withPrefix(Space.EMPTY).withAlias(alias.getAlias().withPrefix(Space.EMPTY));
+        return qualifyFirstName(unprefixed, beforeName, (J.FieldAccess) name).withPrefix(beforeAlias);
+    }
+
+    private static J.FieldAccess qualifyFirstName(Cs.AliasQualifiedName alias, Space beforeName, J.FieldAccess name) {
+        Expression target = name.getTarget();
+        return name.withTarget(target instanceof J.FieldAccess ?
+                qualifyFirstName(alias, beforeName, (J.FieldAccess) target) :
+                alias.withName(target.withPrefix(beforeName)));
     }
 
     public J visitAccessorDeclaration(Cs.AccessorDeclaration accessorDeclaration, P p) {

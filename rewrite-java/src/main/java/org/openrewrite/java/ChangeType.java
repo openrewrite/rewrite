@@ -589,6 +589,10 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                             ident = ident.withSimpleName(((JavaType.Primitive) targetType).getKeyword());
                         }
                     } else if (targetType instanceof JavaType.FullyQualified) {
+                        if (sf != null && originalType.getPackageName().isEmpty() &&
+                                service(ImportService.class).ignoresImports(getCursor())) {
+                            return qualifiedName((JavaType.FullyQualified) targetType, ident.getPrefix());
+                        }
                         if (((JavaType.FullyQualified) targetType).getOwningClass() != null) {
                             JavaType.FullyQualified target = (JavaType.FullyQualified) targetType;
                             return hasNoConflictingName(sf) || annotated ?
