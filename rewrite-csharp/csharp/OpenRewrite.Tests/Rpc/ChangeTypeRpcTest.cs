@@ -90,6 +90,56 @@ public class ChangeTypeRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture)
             Assert.IsAssignableFrom<JavaType.Class>(constructor.ConstructorType!.DeclaringType).FullyQualifiedName);
     }
 
+    [Theory]
+    [InlineData("Plain", "New.Crate", "class C { global::Plain a; }", "class C { global::New.Crate a; }")]
+    [InlineData("Plain", "Crate", "class C { global::Plain a; }", "class C { global::Crate a; }")]
+    [InlineData("Plain", "New.Outer$Crate", "class C { global::Plain a; }", "class C { global::New.Outer.Crate a; }")]
+    [InlineData("Plain", "New.Crate", "class C { global :: /*x*/ Plain a; }", "class C { global :: /*x*/ New.Crate a; }")]
+    [InlineData("Plain", "New.Crate", "class C { global::Plain.Inner a; }", "class C { global::New.Crate.Inner a; }")]
+    [InlineData("Plain", "New.Crate", "class C { global :: Plain . Inner a; }", "class C { global :: New.Crate . Inner a; }")]
+    [InlineData("Plain", "New.Crate", "class C { object a = new global::Plain(); }", "class C { object a = new global::New.Crate(); }")]
+    [InlineData("Plain", "New.Crate", "class C { int a = global::Plain.Make(); }", "class C { int a = global::New.Crate.Make(); }")]
+    [InlineData("Plain", "New.Crate", "class C { int a = global::Plain.Count; }", "class C { int a = global::New.Crate.Count; }")]
+    [InlineData("Plain", "New.Crate", "class C { global::Top<global::Plain> a; }", "class C { global::Top<global::New.Crate> a; }")]
+    [InlineData("Plain", "New.Crate", "using static global::Plain; class C { int a = Make(); }", "using static global::New.Crate; class C { int a = Make(); }")]
+    [InlineData("Top`1", "New.Crate`1", "class C { global::Top<int> a; }", "class C { global::New.Crate<int> a; }")]
+    [InlineData("Top`1", "New.Crate`1", "class C { global::Top<int>.Inner a; }", "class C { global::New.Crate<int>.Inner a; }")]
+    [InlineData("Old.Item", "New.Crate", "class C { global::Old.Item a; }", "class C { New.Crate a; }")]
+    [InlineData("Old.Item", "Old.Crate", "using X = Old; class C { X::Item a; }", "using X = Old; class C { X::Crate a; }")]
+    public async Task RenamesAliasQualifiedNames(string oldName, string newName, string source, string expected)
+    {
+        // given
+        var declarations = CSharpSyntaxTree.ParseText("""
+            public class Plain { public class Inner { } public static int Count; public static int Make() => 1; }
+            public class Top<T> { public class Inner { } }
+            namespace Old { public class Item { } }
+            """);
+        var refs = await Assemblies.Net90.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
+        var syntax = CSharpSyntaxTree.ParseText(source);
+        var compilation = CSharpCompilation.Create("Before", [syntax, declarations], refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.DoesNotContain(compilation.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        var cu = new CSharpParser().Parse(source, semanticModel: compilation.GetSemanticModel(syntax));
+        Assert.Equal(source, new CSharpPrinter<object>().Print(cu));
+        var server = RewriteRpcServer.Current!;
+        var ctxId = Guid.NewGuid().ToString();
+        server.StoreLocalObject(ctxId, new ExecutionContext());
+
+        // when
+        var recipe = server.PrepareRecipeOnRemote("org.openrewrite.java.ChangeType", new Dictionary<string, object?>
+        {
+            ["oldFullyQualifiedTypeName"] = oldName,
+            ["newFullyQualifiedTypeName"] = newName,
+            ["ignoreDefinition"] = true
+        });
+        server.StoreLocalObject(cu.Id.ToString(), cu);
+        cu = (CompilationUnit)server.VisitOnRemote(recipe.EditVisitor, cu.Id.ToString(),
+            "org.openrewrite.csharp.tree.Cs$CompilationUnit", ctxId, new Dictionary<string, object?>());
+
+        // then
+        Assert.Equal(expected, new CSharpPrinter<object>().Print(cu));
+    }
+
     private sealed class ConstructorFinder(Action<NewClass> callback) : CSharpVisitor<int>
     {
         public override J VisitNewClass(NewClass nc, int p)

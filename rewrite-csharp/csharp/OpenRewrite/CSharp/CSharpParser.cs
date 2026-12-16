@@ -8913,7 +8913,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         {
             left = (Expression)VisitQualifiedName(leftQualified, Space.Empty);
         }
-        else if (qualified.Left is GenericNameSyntax)
+        else if (qualified.Left is GenericNameSyntax or AliasQualifiedNameSyntax)
         {
             left = (Expression)VisitType(qualified.Left)!;
         }
