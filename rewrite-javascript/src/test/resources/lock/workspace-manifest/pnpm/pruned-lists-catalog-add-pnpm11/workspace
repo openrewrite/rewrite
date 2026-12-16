@@ -1,0 +1,14 @@
+packages:
+  - packages/*
+catalogMode: prefer
+minimumReleaseAgeExcludePrune: true
+minimumReleaseAgeExclude:
+  - ms@2.1.3
+  - wrappy
+trustPolicyExcludePrune: true
+trustPolicyExclude:
+  - wrappy@1.0.2
+allowBuilds:
+  wrappy: set this to true or false
+catalog:
+  is-number: 7.0.0

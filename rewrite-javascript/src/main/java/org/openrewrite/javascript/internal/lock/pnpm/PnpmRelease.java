@@ -2576,6 +2576,50 @@ public final class PnpmRelease {
         return atLeast(11, 8, 0);
     }
 
+    // @pnpm/installing.commands src/resolvedPackageVersionsForPrune.ts, @pnpm/workspace.workspace-manifest-writer
+    // src/pruneResolvedLists.ts
+
+    /**
+     * Under {@code minimumReleaseAgeExcludePrune} an install that resolves drops from pnpm-workspace.yaml's
+     * {@code minimumReleaseAgeExclude} what its lock no longer holds (pnpm/pnpm#13653), from 11.22.0; before, the
+     * setting is not read.
+     */
+    boolean prunesTheMinimumReleaseAgeExcludes() {
+        return atLeast(11, 22, 0);
+    }
+
+    /**
+     * An install that resolves drops the {@code allowBuilds} entries left undecided of packages its lock no longer
+     * holds (pnpm/pnpm#13917), from 11.23.0; before, they stay.
+     */
+    boolean prunesTheUndecidedBuilds() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * Under {@code trustPolicyExcludePrune} an install that resolves drops from {@code trustPolicyExclude} what its
+     * lock no longer holds (pnpm/pnpm#14068), from 11.27.0; before, the setting is not read.
+     */
+    boolean prunesTheTrustPolicyExcludes() {
+        return atLeast(11, 27, 0);
+    }
+
+    /**
+     * Those lists are pruned in a workspace whose projects install into their own locks too, by all of the locks
+     * together, resolved or not (pnpm/pnpm#15557), from 11.28.0; before, only by a lock the projects share.
+     */
+    boolean prunesTheListsByEveryProjectsLock() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * The packages of the env document's declared config dependencies and package manager count as resolved where the
+     * exclude lists are pruned (pnpm/pnpm#17144), from 11.28.7; before, those of the lock alone.
+     */
+    boolean countsTheEnvDocumentsPackagesAsResolved() {
+        return atLeast(11, 28, 7);
+    }
+
     // @pnpm/installing.env-installer src/resolveOptionalSubdeps.ts, resolveAndInstallConfigDeps.ts,
     // installConfigDeps.ts
 
