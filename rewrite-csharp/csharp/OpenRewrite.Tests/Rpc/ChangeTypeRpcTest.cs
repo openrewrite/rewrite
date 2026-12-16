@@ -90,6 +90,53 @@ public class ChangeTypeRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture)
             Assert.IsAssignableFrom<JavaType.Class>(constructor.ConstructorType!.DeclaringType).FullyQualifiedName);
     }
 
+    [Theory]
+    [InlineData("Old.Box<int> f;", "New.Crate<int> f;")]
+    [InlineData("global::Old.Box<int> f;", "New.Crate<int> f;")]
+    [InlineData("Old.Box<Old.Box<int>> f;", "New.Crate<New.Crate<int>> f;")]
+    [InlineData("Old.Box<int>.Lid f;", "New.Crate<int>.Lid f;")]
+    [InlineData("Old.Box<int>.Cap<string> f;", "New.Crate<int>.Cap<string> f;")]
+    [InlineData("object f = new Old.Box<int>();", "object f = new New.Crate<int>();")]
+    [InlineData("int f = Old.Box<int>.Count;", "int f = New.Crate<int>.Count;")]
+    [InlineData("int f = Old.Box<int>.Make();", "int f = New.Crate<int>.Make();")]
+    [InlineData("int f = Old.Box<int>.Cap<string>.Size;", "int f = New.Crate<int>.Cap<string>.Size;")]
+    [InlineData("string f = nameof(Old.Box<int>);", "string f = nameof(New.Crate<int>);")]
+    public async Task KeepsTypeArgumentsOfQualifiedGenericNames(string before, string after)
+    {
+        var source = $"class C {{ {before} }}";
+        const string members = """
+            <T> {
+                public static int Count;
+                public static int Make() => 1;
+                public class Lid { }
+                public class Cap<U> { public static int Size; }
+            }
+            """;
+        var declarations = CSharpSyntaxTree.ParseText(
+            $"namespace Old {{ public class Box{members} }} namespace New {{ public class Crate{members} }}");
+        var refs = await Assemblies.Net90.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
+        var syntax = CSharpSyntaxTree.ParseText(source);
+        var compilation = CSharpCompilation.Create("Before", [syntax, declarations], refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.DoesNotContain(compilation.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        var cu = new CSharpParser().Parse(source, semanticModel: compilation.GetSemanticModel(syntax));
+        var server = RewriteRpcServer.Current!;
+        var ctxId = Guid.NewGuid().ToString();
+        server.StoreLocalObject(ctxId, new ExecutionContext());
+        var recipe = server.PrepareRecipeOnRemote("org.openrewrite.java.ChangeType", new Dictionary<string, object?>
+        {
+            ["oldFullyQualifiedTypeName"] = "Old.Box`1",
+            ["newFullyQualifiedTypeName"] = "New.Crate`1",
+            ["ignoreDefinition"] = true
+        });
+
+        server.StoreLocalObject(cu.Id.ToString(), cu);
+        cu = (CompilationUnit)server.VisitOnRemote(recipe.EditVisitor, cu.Id.ToString(),
+            "org.openrewrite.csharp.tree.Cs$CompilationUnit", ctxId, new Dictionary<string, object?>());
+
+        Assert.Equal($"class C {{ {after} }}", new CSharpPrinter<object>().Print(cu));
+    }
+
     private sealed class ConstructorFinder(Action<NewClass> callback) : CSharpVisitor<int>
     {
         public override J VisitNewClass(NewClass nc, int p)

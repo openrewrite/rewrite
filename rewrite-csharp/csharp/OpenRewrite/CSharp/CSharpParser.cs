@@ -5716,6 +5716,26 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             );
         }
 
+        if (typeArguments != null && memberType is not (null or JavaType.Unknown))
+        {
+            var rawType = _typeMapping?.RawType(node);
+            return new ParameterizedType(
+                Tree.RandomId(),
+                Space.Empty,
+                Markers.Empty,
+                new FieldAccess(
+                    Tree.RandomId(),
+                    prefix,
+                    Markers.Empty,
+                    targetExpr,
+                    new JLeftPadded<Identifier>(dotPrefix, name.WithType(rawType)),
+                    rawType
+                ),
+                typeArguments,
+                memberType
+            );
+        }
+
         // Generic member access (e.g., obj.Method<T>) — use MemberReference
         if (typeArguments != null)
         {
@@ -8913,7 +8933,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         {
             left = (Expression)VisitQualifiedName(leftQualified, Space.Empty);
         }
-        else if (qualified.Left is GenericNameSyntax)
+        else if (qualified.Left is GenericNameSyntax or AliasQualifiedNameSyntax { Name: GenericNameSyntax })
         {
             left = (Expression)VisitType(qualified.Left)!;
         }
