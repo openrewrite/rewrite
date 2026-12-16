@@ -434,7 +434,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 String configName = gradleDependency.getConfigurationName();
 
                 if (gradleProject != null) {
-                    acc.getConfigurationPerGAPerModule()
+                    acc.configurationPerGAPerModule
                             .computeIfAbsent(getGradleProjectKey(gradleProject), k -> new HashMap<>())
                             .computeIfAbsent(ga, k -> new HashSet<>())
                             .add(configName);
@@ -596,7 +596,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     if (tree != t && projectMarker.isPresent()) {
                         try {
                             GradleProject gradleProject = projectMarker.get();
-                            Map<GroupArtifact, Set<String>> configurationsPerGa = acc.getConfigurationPerGAPerModule().getOrDefault(getGradleProjectKey(gradleProject), emptyMap());
+                            Map<GroupArtifact, Set<String>> configurationsPerGa = acc.configurationPerGAPerModule.getOrDefault(getGradleProjectKey(gradleProject), emptyMap());
                             List<GroupArtifactVersion> upgrades = new ArrayList<>();
                             if (acc.gaToNewVersion.isEmpty()) {
                                 DependencyMatcher matcher = new DependencyMatcher(groupId, artifactId, null);
