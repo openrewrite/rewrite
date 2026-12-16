@@ -29,6 +29,18 @@ import static org.openrewrite.kotlin.Assertions.kotlinScript;
 class KTSTest implements RewriteTest {
 
     @Test
+    void nameBasedDestructuring() {
+        rewriteRun(
+          kotlinScript(
+            """
+              data class Point(val x: Int, val y: Int)
+              (val x, val y) = Point(1, 2)
+              """
+          )
+        );
+    }
+
+    @Test
     void topLevelAssignmentExpression() {
         rewriteRun(
           kotlinScript(

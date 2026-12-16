@@ -15,6 +15,7 @@
  */
 package org.openrewrite.kotlin;
 
+import kotlin.Metadata;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.InMemoryExecutionContext;
@@ -43,6 +44,11 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 @SuppressWarnings("LombokKotlinCompilerPlugin")
 class KotlinParserTest implements RewriteTest {
+
+    @Test
+    void kotlinMetadataTargetsKotlin22() {
+        assertThat(KotlinTypeMapping.class.getAnnotation(Metadata.class).mv()).startsWith(2, 2);
+    }
 
     @Test
     void classDefinitionFromDependsOn() {
