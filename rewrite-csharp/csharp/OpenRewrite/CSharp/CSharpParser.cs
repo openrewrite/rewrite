@@ -5716,7 +5716,6 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             );
         }
 
-        // A generic type qualifying a member, as N.Box<int> in N.Box<int>.Count, is modeled as in a type position
         if (typeArguments != null && memberType is not (null or JavaType.Unknown))
         {
             var rawType = _typeMapping?.RawType(node);

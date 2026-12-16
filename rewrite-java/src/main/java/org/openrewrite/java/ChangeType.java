@@ -486,6 +486,9 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                 // a field can share the name of its type, so the text of a read can look like a type reference
                 return super.visitFieldAccess(fieldAccess, ctx);
             }
+            if (differsOnlyInArity(fieldAccess.getName().getType())) {
+                return super.visitFieldAccess(fieldAccess, ctx);
+            }
             if (fieldAccess.isFullyQualifiedClassReference(originalType.getFullyQualifiedName())) {
                 if (targetType instanceof JavaType.FullyQualified) {
                     JavaType.FullyQualified fqTarget = (JavaType.FullyQualified) targetType;
@@ -544,6 +547,17 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                 }
             }
             return super.visitFieldAccess(fieldAccess, ctx);
+        }
+
+        private boolean differsOnlyInArity(@Nullable JavaType type) {
+            JavaType.FullyQualified fq = TypeUtils.asFullyQualified(type);
+            if (fq == null) {
+                return false;
+            }
+            String name = fq.getFullyQualifiedName();
+            String originalName = originalType.getFullyQualifiedName();
+            return !TypeUtils.fullyQualifiedNamesAreEqual(name, originalName) &&
+                   TypeUtils.fullyQualifiedNamesAreEqual(TypeUtils.withoutArity(name), TypeUtils.withoutArity(originalName));
         }
 
         @Override
