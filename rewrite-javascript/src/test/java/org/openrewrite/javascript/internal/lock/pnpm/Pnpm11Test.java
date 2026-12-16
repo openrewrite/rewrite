@@ -2504,6 +2504,83 @@ class Pnpm11Test {
     }
 
     /**
+     * The local dependencies and packages a lock records are rejected from 11.29.0 (pnpm/pnpm#18272), also under
+     * {@code trustLockfile}, but for those the projects, their overrides and package extensions still make; before,
+     * they were resolved again or kept.
+     */
+    @ParameterizedTest
+    @CsvSource({"lock-with-a-link-of-a-removed-override, 11.28.13", "lock-with-a-link-of-a-removed-override, 11.29.0",
+      "lock-with-a-link-of-a-moved-override, 11.29.0", "lock-with-a-directory-of-a-removed-override, 11.28.13",
+      "lock-with-a-directory-of-a-removed-override, 11.29.0", "lock-with-a-link-an-override-makes, 11.29.0",
+      "lock-with-a-link-of-a-removed-package-extension, 11.28.13",
+      "lock-with-a-link-of-a-removed-package-extension, 11.29.0", "lock-with-a-link-a-package-extension-makes, 11.29.0",
+      "lock-with-a-link-of-a-package-extension-of-another-version, 11.29.0",
+      "lock-with-a-link-an-override-of-a-range-makes, 11.29.0",
+      "lock-with-a-link-of-an-override-of-another-range, 11.28.13",
+      "lock-with-a-link-of-an-override-of-another-range, 11.29.0",
+      "lock-with-a-project-link-an-override-of-a-range-makes, 11.29.0",
+      "lock-with-a-peer-link-an-override-of-a-range-makes, 11.29.0",
+      "lock-with-a-deep-link-to-a-removed-project, 11.28.13", "lock-with-a-deep-link-to-a-removed-project, 11.29.0",
+      "lock-with-a-deep-link-to-a-project, 11.29.0", "lock-with-a-link-to-a-removed-project, 11.29.0",
+      "trusted-lock-with-a-local-subdependency, 11.28.13", "trusted-lock-with-a-local-subdependency, 11.29.0",
+      "lock-with-a-local-subdependency-where-exotic-ones-are-allowed, 11.29.0",
+      "lock-with-a-directory-subdependency, 11.28.13", "lock-with-a-directory-subdependency, 11.29.0",
+      "project-link-for-a-registry-range, 11.28.13", "project-link-for-a-registry-range, 11.29.0",
+      "project-directory-for-a-registry-range, 11.28.13", "project-directory-for-a-registry-range, 11.29.0",
+      "project-link-for-a-registry-range-to-a-project, 11.29.0",
+      "lock-with-a-directory-of-another-dependency-path, 11.28.13",
+      "lock-with-a-directory-of-another-dependency-path, 11.29.0",
+      "lock-with-a-local-repository-of-a-remote-dependency-path, 11.28.13",
+      "lock-with-a-local-repository-of-a-remote-dependency-path, 11.29.0",
+      "trusted-lock-with-a-local-tarball-of-a-registry-package, 11.29.0",
+      "lock-with-a-local-link-of-a-removed-project, 11.29.0", "lock-with-a-local-link-of-a-project-beside, 11.28.13",
+      "lock-with-a-local-link-of-a-project-beside, 11.29.0",
+      "lock-with-a-local-subdependency-of-a-removed-project, 11.29.0",
+      "trusted-lock-with-a-deep-link-to-a-removed-project, 11.28.13",
+      "trusted-lock-with-a-deep-link-to-a-removed-project, 11.29.0",
+      "lock-with-a-deep-link-to-a-publish-directory, 11.29.0",
+      "lock-with-a-link-dependency-of-a-registry-package, 11.28.13",
+      "lock-with-a-link-dependency-of-a-registry-package, 11.29.0",
+      "lock-with-a-link-peer-of-a-registry-package, 11.28.13", "lock-with-a-link-peer-of-a-registry-package, 11.29.0",
+      "link-peer-the-project-provides, 11.28.13", "link-peer-the-project-provides, 11.29.0",
+      "optional-peer-candidate-with-an-extended-link-peer, 11.28.13",
+      "optional-peer-candidate-with-an-extended-link-peer, 11.29.0",
+      "optional-peer-candidate-with-a-link-peer-an-override-repeats, 11.28.13",
+      "optional-peer-candidate-with-a-link-peer-an-override-repeats, 11.29.0"})
+    void theLocalDependenciesOfALockAreCheckedFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * The lock an install resolves is checked before it is written, not only by the install after it.
+     */
+    @Test
+    void theLocalDependenciesOfAResolvedLockAreRejectedBeforeItIsWrittenFrom11290() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/link-peer-the-project-provides");
+
+        // when
+        Result result = recording.regenerate("11.29.0");
+
+        // then
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
+        assertThat(result.getFailure().getDetail()).contains("ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED");
+    }
+
+    /**
+     * The names of the lock's packages are checked beside its aliases from 11.29.0, both also under
+     * {@code trustLockfile} (pnpm/pnpm#18256).
+     */
+    @ParameterizedTest
+    @CsvSource({"trusted-lock-with-an-invalid-package-name, 11.28.13",
+      "trusted-lock-with-an-invalid-package-name, 11.29.0", "trusted-lock-with-an-invalid-alias, 11.28.13",
+      "trusted-lock-with-an-invalid-alias, 11.29.0", "lock-with-an-invalid-package-name, 11.28.13",
+      "lock-with-an-invalid-package-name, 11.29.0"})
+    void theNamesOfALockAreCheckedFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
      * A version no registry has fails by the override that asks for it from 11.29.0 (pnpm/pnpm#13493).
      */
     @ParameterizedTest
