@@ -54,6 +54,8 @@ import static java.util.Objects.requireNonNull;
  */
 @UtilityClass
 public class DependencyWorkspace {
+    private static final int MAX_UV_ERROR_LENGTH = 1000;
+
     /**
      * Installed venvs are expensive to rebuild and are meant to outlive a single run, so they live
      * beside the other {@code ~/.rewrite} caches. A {@code $TMPDIR} reaper evicts by access time,
@@ -317,7 +319,7 @@ public class DependencyWorkspace {
                     args.toArray(new String[0]));
         }
         if (!result.isSuccess()) {
-            return result.getExitCode() < 0 ? result.getStderr().trim() : "uv exited with code " + result.getExitCode();
+            return failure(result);
         }
         Files.write(workspace.resolve(INSTALLED), Arrays.asList(hash, String.valueOf(installedPackages(venv))),
                 StandardCharsets.UTF_8);
@@ -375,9 +377,7 @@ public class DependencyWorkspace {
             args.add(projectDir.resolve("setup.py").toString());
             RunResult result = run(workspace, options, environment, args.toArray(new String[0]));
             if (!result.isSuccess()) {
-                throw new IllegalStateException("Reading " + projectDir.resolve("setup.py") + " failed: " +
-                                                (result.getExitCode() < 0 ? result.getStderr().trim() :
-                                                        "uv exited with code " + result.getExitCode()));
+                throw new IllegalStateException("Reading " + projectDir.resolve("setup.py") + " failed: " + failure(result));
             }
             List<String> roots = new ArrayList<>();
             for (String line : result.getStdout().split("\\r?\\n")) {
@@ -389,6 +389,35 @@ public class DependencyWorkspace {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static String failure(RunResult result) {
+        if (result.getExitCode() < 0) {
+            return result.getStderr().trim();
+        }
+        String error = uvError(result.getStderr());
+        return "uv exited with code " + result.getExitCode() + (error.isEmpty() ? "" : ": " + error);
+    }
+
+    /**
+     * What uv says went wrong: its {@code error:} line and the causes under it, on one line. Its hints, its
+     * progress and a failed build's own output, which follow a blank line, are left to the log.
+     */
+    static String uvError(String stderr) {
+        StringBuilder error = new StringBuilder();
+        for (String line : stderr.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (error.length() == 0) {
+                if (trimmed.startsWith("error:") || trimmed.startsWith("\u00d7")) {
+                    error.append(trimmed);
+                }
+            } else if (trimmed.isEmpty() || error.length() > MAX_UV_ERROR_LENGTH) {
+                break;
+            } else {
+                error.append(' ').append(trimmed);
+            }
+        }
+        return error.length() > MAX_UV_ERROR_LENGTH ? error.substring(0, MAX_UV_ERROR_LENGTH) + "..." : error.toString();
     }
 
     private static RunResult run(Path workspace, Options options, Map<String, String> environment, String... args)
