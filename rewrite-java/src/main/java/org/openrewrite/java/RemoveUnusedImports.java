@@ -272,7 +272,12 @@ public class RemoveUnusedImports extends Recipe {
                             changed = true;
                         }
                     } else {
-                        if (usedWildcardImports.size() == 1 && usedWildcardImports.contains(elem.getPackageName()) && !elem.getTypeName().contains("$") && !conflictsWithJavaLang(elem)) {
+                        // An explicit type import outranks a type in the source package; a wildcard does not.
+                        // Keep it when an unqualified type reference relies on that priority, including when a
+                        // same-package namesake lives in another source file and is absent from this unit's types.
+                        if (usedWildcardImports.size() == 1 && usedWildcardImports.contains(elem.getPackageName()) &&
+                            !elem.getTypeName().contains("$") && !conflictsWithJavaLang(elem) &&
+                            !unqualifiedTypeNames.contains(elem.getTypeName())) {
                             anImport.used = false;
                             changed = true;
                         }

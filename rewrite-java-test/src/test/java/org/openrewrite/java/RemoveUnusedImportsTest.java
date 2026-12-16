@@ -37,6 +37,86 @@ class RemoveUnusedImportsTest implements RewriteTest {
     }
 
     @Test
+    void retainExplicitImportBesideWildcardWhenOwnPackageHasNamesake() {
+        rewriteRun(
+          java(
+            """
+              package p;
+              public class A {
+                  public static final int VALUE = 1;
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package p;
+              public class B {}
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package p;
+              public class C {}
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package p;
+              public class D {}
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package p;
+              public class E {}
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package p;
+              public class F {}
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+              public class A {
+                  public static final int VALUE = 2;
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+
+              import p.A;
+              import p.*;
+
+              class Test {
+                  A a;
+                  B b;
+                  C c;
+                  D d;
+                  E e;
+                  F f;
+
+                  int value() {
+                      return A.VALUE;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void duplicateOrdinaryImportWithInternalComment() {
         rewriteRun(
           java(
