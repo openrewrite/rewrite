@@ -624,7 +624,13 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
 
         if (ref.memberName != null || anchor >= 0) {
             // JavadocJavaPrinter emits the first '#'. Keep the second with the URI fragment.
-            String referenceName = anchor >= 0 ? ref.signature.substring(anchor + 1) : ref.memberName.toString();
+            String referenceName;
+            if (anchor >= 0) {
+                referenceName = uriFragment(ref, anchor);
+            } else {
+                referenceName = ref.memberName.toString();
+                cursor += referenceName.length();
+            }
             J.Identifier name = new J.Identifier(
                     randomId(),
                     Space.EMPTY,
@@ -634,8 +640,6 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
                     null,
                     null
             );
-
-            cursor += referenceName.length();
 
             JavaType.Method methodRefType;
             JavaType.Variable fieldRefType;
@@ -722,6 +726,23 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
 
         assert qualifier != null;
         return qualifier;
+    }
+
+    private String uriFragment(DCTree.DCReference ref, int anchor) {
+        int end = ref.paramTypes == null ?
+                cursor + ref.signature.length() - anchor - 1 :
+                source.indexOf(')', cursor) + 1;
+        // A fragment like `##a(int,\n * int)` can span lines. Only whitespace replays margins on print, so inline them here.
+        StringBuilder fragment = new StringBuilder(end - cursor);
+        for (; cursor < end; cursor++) {
+            Javadoc.LineBreak lineBreak = source.charAt(cursor) == '\n' ? lineBreaks.remove(cursor + 1) : null;
+            if (lineBreak == null) {
+                fragment.append(source.charAt(cursor));
+            } else {
+                fragment.append(lineBreak.getMargin());
+            }
+        }
+        return fragment.toString();
     }
 
     private JavaType.@Nullable Method methodReferenceType(DCTree.DCReference ref, @Nullable JavaType type) {

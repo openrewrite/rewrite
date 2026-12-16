@@ -3795,7 +3795,8 @@ class JavadocTest implements RewriteTest {
       "See {@link ##x(y) label} and more.",
       "@see String##anchor",
       "@see ##local",
-      "{@link String##my-anchor\n *   a multiline label} and {@link String}"
+      "{@link String##my-anchor\n *   a multiline label} and {@link String}",
+      "{@link String##a(int,\n *     int) label}"
     })
     void anchorReferences(String reference) {
         rewriteRun(java(String.format("/**\n * %s\n */\nclass Test {}", reference)));
