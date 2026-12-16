@@ -40,8 +40,8 @@ export interface PackageJsonContent {
     readonly devDependencies?: Record<string, string>;
     readonly peerDependencies?: Record<string, string>;
     readonly optionalDependencies?: Record<string, string>;
-    readonly bundledDependencies?: string[];
-    readonly bundleDependencies?: string[];  // Legacy alias
+    readonly bundledDependencies?: string[] | boolean;
+    readonly bundleDependencies?: string[] | boolean;  // Legacy alias
     readonly engines?: Record<string, string>;
     readonly overrides?: unknown;
     readonly resolutions?: unknown;
@@ -581,14 +581,16 @@ export function createNodeResolutionResultMarker(
     }
 
     /**
-     * Parses bundled dependencies (array of names with no version constraint).
+     * Parses bundled dependencies: an array of names with no version constraint, or `true` for every
+     * runtime dependency, which npm accepts too. `false` bundles none.
      */
     function parseBundledDependencies(
-        deps: string[] | undefined,
+        deps: string[] | boolean | undefined,
+        runtimeDependencies: Record<string, string> | undefined,
         contextPath: string
     ): Dependency[] {
-        if (!deps) return [];
-        return deps.map(name => getOrCreateDependency(name, '*', contextPath));
+        const names = deps === true ? Object.keys(runtimeDependencies ?? {}) : Array.isArray(deps) ? deps : [];
+        return names.map(name => getOrCreateDependency(name, '*', contextPath));
     }
 
     /**
@@ -691,6 +693,7 @@ export function createNodeResolutionResultMarker(
     const optionalDependencies = parseDependencies(packageJsonContent.optionalDependencies, packagePath);
     const bundledDependencies = parseBundledDependencies(
         packageJsonContent.bundledDependencies || packageJsonContent.bundleDependencies,
+        packageJsonContent.dependencies,
         packagePath
     );
 

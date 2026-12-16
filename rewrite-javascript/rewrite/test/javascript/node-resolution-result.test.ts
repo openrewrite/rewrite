@@ -678,6 +678,30 @@ describe("NodeResolutionResult marker", () => {
         });
     });
 
+    test("bundledDependencies: true bundles every runtime dependency", () => {
+        const marker = createNodeResolutionResultMarker("package.json", {
+            name: "app",
+            dependencies: {chance: "^1.1.11"},
+            devDependencies: {vite: "^7.1.5"},
+            bundledDependencies: true
+        });
+
+        expect(marker.bundledDependencies.map(d => d.name)).toEqual(["chance"]);
+        expect(marker.dependencies.map(d => d.name)).toEqual(["chance"]);
+        expect(marker.devDependencies.map(d => d.name)).toEqual(["vite"]);
+    });
+
+    test("bundleDependencies: false bundles none", () => {
+        const marker = createNodeResolutionResultMarker("package.json", {
+            name: "app",
+            dependencies: {chance: "^1.1.11"},
+            bundleDependencies: false
+        });
+
+        expect(marker.bundledDependencies).toEqual([]);
+        expect(marker.dependencies.map(d => d.name)).toEqual(["chance"]);
+    });
+
     test("records no overrides for a package.json declaring none", () => {
         const marker = createNodeResolutionResultMarker("package.json", {
             name: "app",
