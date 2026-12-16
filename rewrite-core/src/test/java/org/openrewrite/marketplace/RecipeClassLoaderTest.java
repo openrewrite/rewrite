@@ -386,6 +386,39 @@ class RecipeClassLoaderTest {
     }
 
     @Test
+    void anImplementationPackageNamedLikeAnLstPackageComesFromTheRecipe(@TempDir Path tempDir) throws Exception {
+        String[] uvLockEngineAndTheMarkerAlgebraItCalls = {
+          "org/openrewrite/python/internal/uvlock/marker/Ranges",
+          "org/openrewrite/python/internal/uvlock/UvLockEngine",
+          "org/openrewrite/python/internal/pep440/PythonVersion"
+        };
+        String[] lst = {
+          "org/openrewrite/python/marker/PythonResolutionResult",
+          "org/openrewrite/python/tree/Py",
+          "org/openrewrite/python/style/IntelliJ"
+        };
+
+        Path parentLib = stubLib(tempDir.resolve("parent"), uvLockEngineAndTheMarkerAlgebraItCalls);
+        stubLib(parentLib, lst);
+        Path childLib = stubLib(tempDir.resolve("child"), uvLockEngineAndTheMarkerAlgebraItCalls);
+        stubLib(childLib, lst);
+
+        try (URLClassLoader parent = new URLClassLoader(new URL[]{parentLib.toUri().toURL()}, null);
+             RecipeClassLoader classLoader = new RecipeClassLoader(new URL[]{childLib.toUri().toURL()}, parent)) {
+            for (String type : uvLockEngineAndTheMarkerAlgebraItCalls) {
+                assertThat(classLoader.loadClass(type.replace('/', '.')).getClassLoader())
+                  .as(type)
+                  .isSameAs(classLoader);
+            }
+            for (String type : lst) {
+                assertThat(classLoader.loadClass(type.replace('/', '.')).getClassLoader())
+                  .as(type)
+                  .isSameAs(parent);
+            }
+        }
+    }
+
+    @Test
     void groovyParserComesFromTheLoaderGradleParserComesFrom(@TempDir Path tempDir) throws Exception {
         String gradleParser = "org/openrewrite/gradle/GradleParser";
         String groovyParser = "org/openrewrite/groovy/GroovyParser";
