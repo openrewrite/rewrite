@@ -17,16 +17,21 @@ package org.openrewrite.java.isolated.lombok;
 
 import org.jspecify.annotations.Nullable;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.FileTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
  * The {@code lombok.config} settings that apply to one source file. Like Lombok, it reads the {@code lombok.config} of
@@ -36,7 +41,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class LombokConfig {
     private static final LombokConfig EMPTY = new LombokConfig(Collections.emptyList());
-    private static final Map<Path, ConfigFile> FILES = new ConcurrentHashMap<>();
+    private static final Map<Location, ConfigFile> FILES = new ConcurrentHashMap<>();
+    private static final Pattern VARIABLE = Pattern.compile("<(.+?)>");
 
     /**
      * Nearest first.
@@ -68,17 +74,17 @@ final class LombokConfig {
             return EMPTY;
         }
         List<ConfigFile> files = new ArrayList<>();
-        Set<Path> visited = new HashSet<>();
-        Deque<Path> pending = new ArrayDeque<>();
+        Set<Location> visited = new HashSet<>();
+        Deque<Location> pending = new ArrayDeque<>();
         for (; dir != null; dir = dir.getParent()) {
-            pending.push(dir.resolve("lombok.config"));
+            pending.push(new Location(dir.resolve("lombok.config"), null));
             boolean stopBubbling = false;
             while (!pending.isEmpty()) {
-                Path path = pending.pop();
-                if (!visited.add(path)) {
+                Location location = pending.pop();
+                if (!visited.add(location)) {
                     continue;
                 }
-                ConfigFile file = read(path);
+                ConfigFile file = read(location);
                 if (file == null) {
                     continue;
                 }
@@ -86,10 +92,9 @@ final class LombokConfig {
                 stopBubbling |= file.stopBubbling;
                 // Local settings win, then later imports take precedence over earlier ones.
                 for (String imported : file.imports) {
-                    try {
-                        pending.push(path.resolveSibling(imported).normalize());
-                    } catch (InvalidPathException ignored) {
-                        // An invalid import leaves the rest of the file in effect.
+                    Location resolved = location.resolve(imported);
+                    if (resolved != null) {
+                        pending.push(resolved);
                     }
                 }
             }
@@ -148,6 +153,8 @@ final class LombokConfig {
                         values.add(e.value);
                         break;
                     case ADD:
+                        // as Lombok's resolver, which moves a value added again to the end rather than repeating it
+                        values.remove(e.value);
                         values.add(e.value);
                         break;
                     case REMOVE:
@@ -159,26 +166,31 @@ final class LombokConfig {
         return values;
     }
 
-    private static @Nullable ConfigFile read(Path path) {
+    private static @Nullable ConfigFile read(Location location) {
         FileTime modified;
         try {
-            if (!Files.isRegularFile(path)) {
-                FILES.remove(path);
+            if (!Files.isRegularFile(location.file)) {
+                FILES.remove(location);
                 return null;
             }
-            modified = Files.getLastModifiedTime(path);
-        } catch (IOException e) {
+            modified = Files.getLastModifiedTime(location.file);
+        } catch (IOException | SecurityException e) {
             return null;
         }
-        ConfigFile cached = FILES.get(path);
+        ConfigFile cached = FILES.get(location);
         if (cached != null && modified.equals(cached.modified)) {
             return cached;
         }
         try {
-            ConfigFile file = parse(new String(Files.readAllBytes(path), StandardCharsets.UTF_8), modified);
-            FILES.put(path, file);
+            String text = location.read();
+            if (text == null) {
+                FILES.remove(location);
+                return null;
+            }
+            ConfigFile file = parse(text, modified);
+            FILES.put(location, file);
             return file;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             return null;
         }
     }
@@ -224,13 +236,138 @@ final class LombokConfig {
             if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
                 value = value.substring(1, value.length() - 1);
             }
-            Entry entry = new Entry(op, key, value);
-            if ("config.stopbubbling".equals(entry.key) && op == Op.SET && Boolean.parseBoolean(value)) {
-                stopBubbling = true;
+            entries.add(new Entry(op, key, value));
+        }
+        // the file's last word on it, as Lombok resolves config.stopBubbling as any other key
+        for (Entry e : entries) {
+            if ("config.stopbubbling".equals(e.key) && (e.op == Op.SET || e.op == Op.CLEAR)) {
+                stopBubbling = e.op == Op.SET && Boolean.parseBoolean(e.value);
             }
-            entries.add(entry);
         }
         return new ConfigFile(entries, imports, stopBubbling, modified);
+    }
+
+    /**
+     * A {@code lombok.config} on disk, or one in a zip or jar archive that a {@code lombok.config} imports.
+     */
+    private static final class Location {
+        private static final URI ROOT1 = URI.create("http://x.y/a/");
+        private static final URI ROOT2 = URI.create("ftp://y.x/b/");
+
+        final Path file;
+        /**
+         * The path in the archive {@link #file}, or {@code null} for a file on disk.
+         */
+        final @Nullable String entry;
+
+        Location(Path file, @Nullable String entry) {
+            this.file = file;
+            this.entry = entry;
+        }
+
+        /**
+         * Lombok's {@code ConfigurationFile.resolve}: an import is relative to the file that imports it, may start
+         * with {@code ~} or name environment variables as {@code <NAME>}, and may name a {@code lombok.config} in a
+         * zip or jar, as {@code archive.zip} or {@code archive.zip!path/lombok.config}. In an archive, it is relative
+         * to the importing file's path there.
+         *
+         * @return {@code null} for an import Lombok ignores
+         */
+        @Nullable
+        Location resolve(String path) {
+            try {
+                if (entry != null) {
+                    URI resolved = URI.create(entry).resolve(path);
+                    return isRelative(resolved) ? new Location(file, resolved.getPath()) : null;
+                }
+                if (path.endsWith("!")) {
+                    return null;
+                }
+                String[] parts = path.split("!");
+                if (parts.length > 2) {
+                    return null;
+                }
+                Path resolved = resolveFile(replaceEnvironmentVariables(parts[0]));
+                if (parts[0].endsWith(".zip") || parts[0].endsWith(".jar")) {
+                    URI inArchive = URI.create(parts.length == 1 ? "lombok.config" : parts[1]);
+                    return resolved != null && isRelative(inArchive) ? new Location(resolved, inArchive.getPath()) : null;
+                }
+                return parts.length > 1 || resolved == null ? null : new Location(resolved, null);
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+
+        private @Nullable Path resolveFile(String path) {
+            boolean absolute = false;
+            int colon = path.indexOf(':');
+            if (colon != -1) {
+                if (colon != 1 || path.indexOf(':', colon + 1) != -1) {
+                    return null;
+                }
+                char drive = Character.toLowerCase(path.charAt(0));
+                if (drive < 'a' || drive > 'z') {
+                    return null;
+                }
+                absolute = true;
+            }
+            if (path.startsWith("/")) {
+                absolute = true;
+            }
+            return absolute ? Paths.get(path) : Paths.get(file.toUri().resolve(path));
+        }
+
+        private static String replaceEnvironmentVariables(String path) {
+            StringBuffer result = new StringBuffer();
+            int start = 0;
+            if (path.startsWith("~")) {
+                start = 1;
+                result.append(System.getProperty("user.home", "~"));
+            }
+            Matcher matcher = VARIABLE.matcher(path.substring(start));
+            while (matcher.find()) {
+                String value = System.getenv(matcher.group(1));
+                matcher.appendReplacement(result, Matcher.quoteReplacement(value == null ? "<" + matcher.group(1) + ">" : value));
+            }
+            matcher.appendTail(result);
+            return result.toString();
+        }
+
+        private static boolean isRelative(URI path) {
+            return ROOT1.resolve(path).toString().startsWith(ROOT1.toString()) &&
+                   ROOT2.resolve(path).toString().startsWith(ROOT2.toString());
+        }
+
+        @Nullable
+        String read() throws IOException {
+            if (entry == null) {
+                return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+            }
+            try (ZipFile zip = new ZipFile(file.toFile())) {
+                ZipEntry found = zip.getEntry(entry);
+                if (found == null) {
+                    return null;
+                }
+                try (InputStream in = zip.getInputStream(found)) {
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[4096];
+                    for (int n; (n = in.read(buffer)) != -1; ) {
+                        bytes.write(buffer, 0, n);
+                    }
+                    return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Location && file.equals(((Location) o).file) && Objects.equals(entry, ((Location) o).entry);
+        }
+
+        @Override
+        public int hashCode() {
+            return file.hashCode() * 31 + Objects.hashCode(entry);
+        }
     }
 
     private enum Op {SET, ADD, REMOVE, CLEAR}

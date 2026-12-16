@@ -46,6 +46,20 @@ class LombokEmulationDelegateTest {
     }
 
     @Test
+    void delegateCopiedToAGetterByOnMethod() {
+        assertEmulationMatchesLombok(
+          """
+            class Task {
+                @lombok.Getter(onMethod_ = @lombok.experimental.Delegate)
+                private Runnable task;
+
+                void go() { run(); }
+            }
+            """
+        );
+    }
+
+    @Test
     void interfaceField() {
         assertEmulationMatchesLombok(
           """

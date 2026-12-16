@@ -63,6 +63,57 @@ class LombokEmulationAccessorsTest {
     }
 
     @Test
+    void configImportedFromAnArchive() {
+        Map<String, String> configs = new HashMap<>();
+        configs.put("zip:shared", "lombok.accessors.fluent = true\n");
+        configs.put("model", "import ../shared.zip\n");
+        assertEmulationMatchesLombok(configs, Collections.emptyList(),
+          """
+            package model;
+            @lombok.Getter
+            class Person {
+                String name;
+                String read() { return name(); }
+            }
+            """
+        );
+    }
+
+    @Test
+    void listValueAddedAgainIsRemovedByOneRemoval() {
+        Map<String, String> configs = new HashMap<>();
+        configs.put("model", "lombok.accessors.prefix += m\n");
+        configs.put("model.sub", "lombok.accessors.prefix += m\nlombok.accessors.prefix -= m\n");
+        assertEmulationMatchesLombok(configs, Collections.emptyList(),
+          """
+            package model.sub;
+            @lombok.Getter
+            class Person {
+                String mName;
+                String read() { return getMName(); }
+            }
+            """
+        );
+    }
+
+    @Test
+    void stopBubblingSetBackToFalse() {
+        Map<String, String> configs = new HashMap<>();
+        configs.put("model", "lombok.accessors.fluent = true\n");
+        configs.put("model.sub", "config.stopBubbling = true\nconfig.stopBubbling = false\n");
+        assertEmulationMatchesLombok(configs, Collections.emptyList(),
+          """
+            package model.sub;
+            @lombok.Getter
+            class Person {
+                String name;
+                String read() { return name(); }
+            }
+            """
+        );
+    }
+
+    @Test
     void withRequiresMatchingConstructor() {
         assertEmulationMatchesLombok("@lombok.With class Point { int x; }");
     }

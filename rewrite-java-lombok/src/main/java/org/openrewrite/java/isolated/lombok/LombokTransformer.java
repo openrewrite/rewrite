@@ -86,101 +86,154 @@ final class LombokTransformer {
 
     private void transform(JCCompilationUnit cu, LombokContext ctx) {
         List<Work> work = new ArrayList<>();
-        new TreeScanner() {
-            final Deque<JCTree> ancestors = new ArrayDeque<>(Collections.singleton(cu));
-            int order;
-
-            @Override
-            public void visitClassDef(JCClassDecl tree) {
-                List<JCTree> path = new ArrayList<>(ancestors);
-                // Lombok's HandleFieldDefaults visits every type, since lombok.config can ask for field defaults of
-                // types without @FieldDefaults
-                work.add(new Work("HandleFieldDefaults", HandleFieldDefaults.PRIORITY, order++, tree, path,
-                        () -> HandleFieldDefaults.handle(tree, path, ctx)));
-                annotations(tree.mods, tree, path);
-                descend(tree, () -> super.visitClassDef(tree));
+        Discovery discovery = new Discovery(ctx, work);
+        discovery.scan(Collections.singletonList(cu), cu);
+        ctx.takeInjected();
+        work.sort(ORDER);
+        // As Lombok traverses the file again for each priority, the annotations of what one priority's handlers
+        // generate, such as an onMethod annotation copied to a getter, go to the handlers of a later priority.
+        for (int i = 0; i < work.size(); ) {
+            int priority = work.get(i).priority;
+            for (; i < work.size() && work.get(i).priority == priority; i++) {
+                run(cu, ctx, work.get(i));
             }
-
-            @Override
-            public void visitMethodDef(JCMethodDecl tree) {
-                annotations(tree.mods, tree, new ArrayList<>(ancestors));
-                descend(tree, () -> super.visitMethodDef(tree));
-            }
-
-            @Override
-            public void visitVarDef(JCVariableDecl tree) {
-                annotations(tree.mods, tree, new ArrayList<>(ancestors));
-                descend(tree, () -> super.visitVarDef(tree));
-            }
-
-            @Override
-            public void visitBlock(JCBlock tree) {
-                if (ancestors.peekLast() instanceof JCClassDecl) {
-                    // an initializer, which encloses what it declares as a method does
-                    descend(tree, () -> super.visitBlock(tree));
-                } else {
-                    super.visitBlock(tree);
+            List<JCTree[]> injected = ctx.takeInjected();
+            if (!injected.isEmpty()) {
+                int found = work.size();
+                discovery.after = priority;
+                for (JCTree[] typeAndMember : injected) {
+                    List<JCTree> path = new ArrayList<>(ctx.ancestorsOf(typeAndMember[0]));
+                    path.add(typeAndMember[0]);
+                    discovery.scan(path, typeAndMember[1]);
                 }
-            }
-
-            @Override
-            public void visitModifiers(JCModifiers tree) {
-                // the annotations were looked at with what they annotate
-            }
-
-            private void descend(JCTree tree, Runnable visit) {
-                ancestors.addLast(tree);
-                try {
-                    visit.run();
-                } finally {
-                    ancestors.removeLast();
+                if (work.size() > found) {
+                    work.subList(i, work.size()).sort(ORDER);
                 }
-            }
-
-            private void annotations(@Nullable JCModifiers mods, JCTree target, List<JCTree> path) {
-                if (mods == null) {
-                    return;
-                }
-                List<JCTree> scope = new ArrayList<>(path);
-                scope.add(target);
-                ctx.setScope(scope);
-                for (JCAnnotation annotation : mods.annotations) {
-                    String typeName = annotation.annotationType.toString();
-                    List<Map.Entry<String, LombokHandler>> candidates =
-                            handlersBySimpleName.get(typeName.substring(typeName.lastIndexOf('.') + 1));
-                    if (candidates == null) {
-                        continue;
-                    }
-                    for (Map.Entry<String, LombokHandler> candidate : candidates) {
-                        if (ctx.typeMatches(candidate.getKey(), annotation.annotationType)) {
-                            LombokHandler handler = candidate.getValue();
-                            AnnotationNode node = new AnnotationNode(annotation, candidate.getKey(), target, path);
-                            work.add(new Work(handler.getClass().getSimpleName(), handler.priority(), order++, target,
-                                    path, () -> handler.handle(node, ctx)));
-                            break;
-                        }
-                    }
-                }
-            }
-        }.scan(cu);
-
-        work.sort(Comparator.comparingInt((Work w) -> w.priority).thenComparingInt(w -> w.order));
-        for (Work w : work) {
-            List<JCTree> scope = new ArrayList<>(w.ancestors);
-            scope.add(w.target);
-            ctx.setScope(scope);
-            try {
-                w.action.run();
-            } catch (Throwable t) {
-                // What one handler can't do leaves the rest of the file to the others, as a Lombok handler's error
-                // does, and javac reports what is then missing where the source uses it.
-                LombokEmulation.reportFailure(cu, w.handler, t);
             }
         }
         try {
             HandleVal.handle(cu, ctx);
         } catch (Throwable t) {
             LombokEmulation.reportFailure(cu, "HandleVal", t);
+        }
+    }
+
+    private static final Comparator<Work> ORDER = Comparator.comparingInt((Work w) -> w.priority).thenComparingInt(w -> w.order);
+
+    private static void run(JCCompilationUnit cu, LombokContext ctx, Work w) {
+        List<JCTree> scope = new ArrayList<>(w.ancestors);
+        scope.add(w.target);
+        ctx.setScope(scope);
+        try {
+            w.action.run();
+        } catch (Throwable t) {
+            // What one handler can't do leaves the rest of the file to the others, as a Lombok handler's error
+            // does, and javac reports what is then missing where the source uses it.
+            LombokEmulation.reportFailure(cu, w.handler, t);
+        }
+    }
+
+    /**
+     * Finds the Lombok annotations of a tree and what it declares, and adds the work of their handlers.
+     */
+    private final class Discovery extends TreeScanner {
+        private final LombokContext ctx;
+        private final List<Work> work;
+        private final Deque<JCTree> ancestors = new ArrayDeque<>();
+        private int order;
+        /**
+         * The priority whose handlers have run, so that only those of later priorities are added.
+         */
+        int after = Integer.MIN_VALUE;
+
+        Discovery(LombokContext ctx, List<Work> work) {
+            this.ctx = ctx;
+            this.work = work;
+        }
+
+        void scan(List<JCTree> path, JCTree tree) {
+            ancestors.clear();
+            ancestors.addAll(path);
+            scan(tree);
+        }
+
+        @Override
+        public void visitClassDef(JCClassDecl tree) {
+            List<JCTree> path = new ArrayList<>(ancestors);
+            // Lombok's HandleFieldDefaults visits every type, since lombok.config can ask for field defaults of
+            // types without @FieldDefaults
+            add("HandleFieldDefaults", HandleFieldDefaults.PRIORITY, tree, path,
+                    () -> HandleFieldDefaults.handle(tree, path, ctx));
+            annotations(tree.mods, tree, path);
+            descend(tree, () -> super.visitClassDef(tree));
+        }
+
+        @Override
+        public void visitMethodDef(JCMethodDecl tree) {
+            annotations(tree.mods, tree, new ArrayList<>(ancestors));
+            descend(tree, () -> super.visitMethodDef(tree));
+        }
+
+        @Override
+        public void visitVarDef(JCVariableDecl tree) {
+            annotations(tree.mods, tree, new ArrayList<>(ancestors));
+            descend(tree, () -> super.visitVarDef(tree));
+        }
+
+        @Override
+        public void visitBlock(JCBlock tree) {
+            if (ancestors.peekLast() instanceof JCClassDecl) {
+                // an initializer, which encloses what it declares as a method does
+                descend(tree, () -> super.visitBlock(tree));
+            } else {
+                super.visitBlock(tree);
+            }
+        }
+
+        @Override
+        public void visitModifiers(JCModifiers tree) {
+            // the annotations were looked at with what they annotate
+        }
+
+        private void descend(JCTree tree, Runnable visit) {
+            ancestors.addLast(tree);
+            try {
+                visit.run();
+            } finally {
+                ancestors.removeLast();
+            }
+        }
+
+        private void annotations(@Nullable JCModifiers mods, JCTree target, List<JCTree> path) {
+            if (mods == null) {
+                return;
+            }
+            List<JCTree> scope = new ArrayList<>(path);
+            scope.add(target);
+            ctx.setScope(scope);
+            for (JCAnnotation annotation : mods.annotations) {
+                String typeName = annotation.annotationType.toString();
+                List<Map.Entry<String, LombokHandler>> candidates =
+                        handlersBySimpleName.get(typeName.substring(typeName.lastIndexOf('.') + 1));
+                if (candidates == null) {
+                    continue;
+                }
+                for (Map.Entry<String, LombokHandler> candidate : candidates) {
+                    if (ctx.typeMatches(candidate.getKey(), annotation.annotationType)) {
+                        LombokHandler handler = candidate.getValue();
+                        AnnotationNode node = new AnnotationNode(annotation, candidate.getKey(), target, path);
+                        add(handler.getClass().getSimpleName(), handler.priority(), target, path,
+                                () -> handler.handle(node, ctx));
+                        break;
+                    }
+                }
+            }
+        }
+
+        private void add(String handler, int priority, JCTree target, List<JCTree> path, Runnable action) {
+            if (priority > after) {
+                work.add(new Work(handler, priority, order++, target, path, action));
+            }
         }
     }
 

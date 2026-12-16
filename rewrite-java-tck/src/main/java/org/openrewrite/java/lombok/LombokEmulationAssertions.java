@@ -156,7 +156,8 @@ public final class LombokEmulationAssertions {
 
     /**
      * Writes the sources by their packages to a new directory, with a {@code lombok.config} in each package directory
-     * {@code configs} names, so that Lombok, the emulation and rewrite's parser all read the configuration from disk.
+     * {@code configs} names, so that Lombok, the emulation and rewrite's parser all read the configuration from disk. A
+     * key {@code zip:name} writes {@code name.zip}, holding the {@code lombok.config}, beside the package directories.
      */
     private static <T> T withSources(Map<String, String> configs, String[] sources, SourceAction<T> action) {
         Path dir = null;
@@ -164,6 +165,17 @@ public final class LombokEmulationAssertions {
             dir = Files.createTempDirectory("lombok-emulation");
             Path src = dir.resolve("src");
             for (Map.Entry<String, String> config : configs.entrySet()) {
+                if (config.getKey().startsWith("zip:")) {
+                    // an archive with a lombok.config, which a lombok.config can import
+                    Path zip = src.resolve(config.getKey().substring("zip:".length()).concat(".zip"));
+                    Files.createDirectories(zip.getParent());
+                    try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(zip))) {
+                        out.putNextEntry(new java.util.zip.ZipEntry("lombok.config"));
+                        out.write(config.getValue().getBytes(StandardCharsets.UTF_8));
+                        out.closeEntry();
+                    }
+                    continue;
+                }
                 Path pkg = src.resolve(config.getKey().replace('.', '/'));
                 Files.createDirectories(pkg);
                 Files.write(pkg.resolve("lombok.config"), config.getValue().getBytes(StandardCharsets.UTF_8));

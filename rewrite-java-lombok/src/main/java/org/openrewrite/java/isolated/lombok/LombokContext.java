@@ -62,6 +62,10 @@ final class LombokContext {
      * types shadow a type that a star import brings in.
      */
     private java.util.List<JCTree> scope = Collections.emptyList();
+    /**
+     * Each member injected since {@link #takeInjected()} last ran, with the type it went into.
+     */
+    private java.util.List<JCTree[]> injected = new ArrayList<>();
     private final Map<JCTree, JCTree> generatedBy = new IdentityHashMap<>();
 
     LombokContext(Context context, JCCompilationUnit cu) {
@@ -764,6 +768,7 @@ final class LombokContext {
         addGenerated(method.mods, source);
         type.defs = type.defs.append(method);
         markGenerated(method, source);
+        injected.add(new JCTree[]{type, method});
     }
 
     /**
@@ -805,6 +810,7 @@ final class LombokContext {
             defs.append(field);
         }
         type.defs = defs.toList();
+        injected.add(new JCTree[]{type, field});
     }
 
     /**
@@ -816,6 +822,16 @@ final class LombokContext {
         addGenerated(nested.mods, source);
         type.defs = type.defs.append(nested);
         markGenerated(nested, source);
+        injected.add(new JCTree[]{type, nested});
+    }
+
+    /**
+     * @return each member injected since the last call, with the type it went into, in the order they were injected
+     */
+    java.util.List<JCTree[]> takeInjected() {
+        java.util.List<JCTree[]> taken = injected;
+        injected = new ArrayList<>();
+        return taken;
     }
 
     private void markGenerated(JCTree tree, JCTree source) {
