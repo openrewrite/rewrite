@@ -15,7 +15,6 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
-import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -77,7 +76,8 @@ public class DependencyGraphCollector implements Closeable {
 
     // Scoped by reactor state (epoch + projectPoms) so sibling modules in the same reactor reuse DataPool
     // descriptors and declaredDependencies, while any reactor edit or different project gets a fresh cache.
-    private final Cache<ReactorCacheKey, ReactorState> reactorStates = Caffeine.newBuilder().maximumSize(16).build();
+    private final EpochCache<ReactorCacheKey, ReactorState> reactorStates =
+            new EpochCache<>(Caffeine.newBuilder().maximumSize(16).build());
 
     @Value
     private static class ReactorCacheKey {
@@ -114,12 +114,13 @@ public class DependencyGraphCollector implements Closeable {
         Path materializeDir = scratch.resolve("materialize");
 
         Collection<ResolvedGroupArtifactVersion> pinnedSnapshots = mctx.getPinnedSnapshotVersions();
+        int epoch = reactor.getEpoch();
         ReactorCacheKey cacheKey = new ReactorCacheKey(
-                reactor.getEpoch(),
+                epoch,
                 new HashMap<>(reactor.getProjectPoms()),
                 settings.cacheKey(mctx.getActivationSystemProperties()),
                 pinnedSnapshots.isEmpty() ? Collections.emptySet() : new HashSet<>(pinnedSnapshots));
-        ReactorState state = reactorStates.get(cacheKey, k -> new ReactorState());
+        ReactorState state = reactorStates.at(epoch).get(cacheKey, k -> new ReactorState());
 
         CollectContext cc = new CollectContext(system, materializeDir, pomCache, reactor, settings, ctx,
                 requestRepositories, pinnedSnapshots, state.servedBy, state.declaredDependencies,

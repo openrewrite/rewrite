@@ -130,6 +130,20 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     }
 
     /**
+     * Frees the cached models and deletes the files they were read from. Call it only once no build uses this
+     * workspace. {@link #servedSamePoms} does not need them.
+     */
+    public synchronized void releaseModels() {
+        for (Model model : modelCache.values()) {
+            if (model.getPomFile() != null) {
+                //noinspection ResultOfMethodCallIgnored
+                model.getPomFile().delete();
+            }
+        }
+        modelCache.clear();
+    }
+
+    /**
      * Whether {@code otherProjectPoms} would answer every reactor lookup this workspace performed identically —
      * matching the same pom at every served path, and still missing every coordinate that missed here.
      */
@@ -345,7 +359,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
                 source.setModelId(EffectivePomMapper.rawId(model));
                 source.setLocation(path.toString());
                 // The model builder reads a workspace parent from model.getPomFile(), so the XML needs a real file.
-                // The model cache writes it once per epoch.
+                // The model cache writes it once per workspace and epoch.
                 model.setPomFile(materialize(bytes));
             } else {
                 // A Pom.builder() pom has no XML. Convert it, then print it to a file for the same reason.

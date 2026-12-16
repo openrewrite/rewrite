@@ -49,6 +49,12 @@ final class PackageRequester {
      */
     static final String RESOLVED_VIA_WORKSPACE_PATH = "workspace-path";
 
+    /**
+     * The workspace root, opening a path that an override anchors there: the absolute path pnpm writes is one the
+     * engine, whose directories are relative to that root, does not have.
+     */
+    static final String WORKSPACE_ANCHOR = "/\0/";
+
     private static final Set<String> GIT_PROTOCOLS = new LinkedHashSet<>(Arrays.asList("git", "git+http",
             "git+https", "git+rsync", "git+ftp", "git+file", "git+ssh", "ssh"));
     private static final Pattern HTTP_URL = Pattern.compile("^https?://", Pattern.CASE_INSENSITIVE);
@@ -60,6 +66,7 @@ final class PackageRequester {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern BZIP2_TARBALL_FILENAME = Pattern.compile("\\.(?:tar\\.bz2|tbz2|tbz)$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern DRIVE_LETTER_PREFIX = Pattern.compile("^[a-z]:", Pattern.CASE_INSENSITIVE);
     private static final Pattern IS_FILESPEC = Pattern.compile("^(?:[./]|~/|[a-z]:)", Pattern.CASE_INSENSITIVE);
 
     private final NpmResolver npmResolver;
@@ -155,6 +162,12 @@ final class PackageRequester {
          * given.
          */
         private @Nullable CannotKnow unknownManifest;
+
+        /**
+         * Whether the manifest is what the lock records of a package whose tarball or repository pnpm reads, its peers
+         * as the hooks left them.
+         */
+        boolean manifestOfTheLock;
 
         /**
          * pnpm 8's read of the fetched tarball for install scripts, which the lock records as requiresBuild
@@ -268,6 +281,8 @@ final class PackageRequester {
                 options.nodeVersion != null ? options.nodeVersion : nodeVersion);
         PackageResponse response = new PackageResponse(resolveResult, false, isInstallable, manifest, updated);
         response.unknownManifest = unknown;
+        response.manifestOfTheLock = resolveResult.manifest == null &&
+                                     !"directory".equals(resolveResult.resolution.get("type"));
         if (npmResolver.getRelease().writesRequiresBuild()) {
             response.hasInstallScripts = hasInstallScripts(wantedDependency, resolveResult);
         }
@@ -550,7 +565,7 @@ final class PackageRequester {
             ResolveDependencies.WantedDependency wd, RequestPackageOptions options,
             ResolveDependencies.@Nullable InfoFromLockfile currentPkg) {
         String bareSpecifier = wd.getBareSpecifier();
-        boolean pathShaped = bareSpecifier.contains("/") || IS_FILESPEC.matcher(bareSpecifier).find();
+        boolean pathShaped = bareSpecifier.contains("/") || isFilespec(bareSpecifier);
         boolean admitted = pathShaped || bareSpecifier.endsWith(".tgz") || bareSpecifier.endsWith(".tar.gz") ||
                            bareSpecifier.endsWith(".tar");
         boolean admittedAsTarball = pathShaped || isTarballFilename(bareSpecifier, true,
@@ -610,6 +625,13 @@ final class PackageRequester {
     }
 
     /**
+     * local-resolver's {@code isFilespec}.
+     */
+    static boolean isFilespec(String bareSpecifier) {
+        return IS_FILESPEC.matcher(bareSpecifier).find();
+    }
+
+    /**
      * local-resolver's {@code normalizeBareSpec}: the path of a local specifier, without its protocol.
      */
     static String normalizeBareSpec(String bareSpecifier) {
@@ -624,11 +646,25 @@ final class PackageRequester {
      */
     static boolean isLocalFilesystemSpecifier(String bareSpecifier, PnpmRelease release) {
         if (bareSpecifier.startsWith("link:") || bareSpecifier.startsWith("file:") ||
-            IS_FILESPEC.matcher(bareSpecifier).find()) {
+            isFilespec(bareSpecifier)) {
             return true;
         }
         return !bareSpecifier.contains(":") && !bareSpecifier.contains("#") &&
                isTarballFilename(bareSpecifier, true, release);
+    }
+
+    /**
+     * local-resolver's {@code barePathIsUnambiguous}: whether a specifier without a protocol can only be a path.
+     */
+    static boolean barePathIsUnambiguous(String bareSpecifier) {
+        return !isDriveLetterPrefix(bareSpecifier) && isFilespec(bareSpecifier);
+    }
+
+    /**
+     * local-resolver's {@code isDriveLetterPrefix}: a drive's letter, or a named registry's of one letter.
+     */
+    static boolean isDriveLetterPrefix(String bareSpecifier) {
+        return DRIVE_LETTER_PREFIX.matcher(bareSpecifier).find();
     }
 
     // local-resolver fromLocal and resolveSpec, the project's directories relative to the lock's
@@ -651,12 +687,14 @@ final class PackageRequester {
                                  npmResolver.getRelease().injectsAWorkspacePathUnderInjectWorkspacePackages();
             protocol = "directory".equals(type) && !isInjected ? "link:" : "file:";
         }
-        if (spec.startsWith("~/") || spec.startsWith("/") || spec.matches("^[A-Za-z]:.*")) {
+        boolean anchored = spec.startsWith(WORKSPACE_ANCHOR);
+        if (!anchored && (spec.startsWith("~/") || spec.startsWith("/") || spec.matches("^[A-Za-z]:.*"))) {
             throw new CannotKnow("the directory " + bareSpecifier + " names (a path outside the project)");
         }
         String projectDir = options.projectDir == null ? "" : options.projectDir;
         String lockfileDir = options.lockfileDir == null ? "" : options.lockfileDir;
-        String fetchSpec = RootRelativePath.join(projectDir, spec);
+        String fetchSpec = anchored ? RootRelativePath.normalize(spec.substring(WORKSPACE_ANCHOR.length())) :
+                RootRelativePath.join(projectDir, spec);
         String normalizedBareSpecifier = protocol + RootRelativePath.relative(projectDir, fetchSpec);
         boolean injected = "file:".equals(protocol);
         String dependencyPath = injected ? RootRelativePath.relative(lockfileDir, fetchSpec) : fetchSpec;
@@ -686,7 +724,7 @@ final class PackageRequester {
                 throwIfUnsupportedProtocol(bareSpecifier);
             }
             throw new CannotKnow("the package.json of " + (fetchSpec.isEmpty() ? "." : fetchSpec) + " (" +
-                                 bareSpecifier + ")");
+                                 bareSpecifier.replace(WORKSPACE_ANCHOR, "") + ")");
         }
         result.id = id;
         result.manifest = manifest;
@@ -750,13 +788,8 @@ final class PackageRequester {
         if (".".equals(normalized) || "..".equals(normalized) || normalized.startsWith("../")) {
             return null;
         }
-        for (String segment : normalized.split("/", -1)) {
-            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment) || segment.contains("\\") ||
-                segment.contains(":")) {
-                return null;
-            }
-        }
-        return "link:<root>/" + normalized;
+        String link = "link:<root>/" + normalized;
+        return DepPath.packageRootLinkTarget(link) == null ? null : link;
     }
 
     // manifestForEngineCheck (11.28.1): under engineStrict, a manifest without engines where the check is deferred

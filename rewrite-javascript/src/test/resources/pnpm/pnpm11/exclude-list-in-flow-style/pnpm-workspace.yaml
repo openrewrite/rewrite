@@ -1,0 +1,4 @@
+packages:
+  - 'packages/*'
+minimumReleaseAgeExcludePrune: 'false'
+minimumReleaseAgeExclude: ['gone', 'ms@2.1.2||2.1.1', ms] # c

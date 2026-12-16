@@ -1,0 +1,4 @@
+packages:
+  - foo
+linkWorkspacePackages: deep
+injectWorkspacePackages: true

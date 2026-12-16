@@ -1,0 +1,29 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  b:
+    publishDirectory: dist
+
+  x:
+    dependencies:
+      a:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  a@1.0.0:
+    resolution: {integrity: sha512-y8U7i6/ZvItUXPCOB1w7DNtPjnCj6XGib1ZC5fpaMQ5jVqOFh8O8rXlqeArf45brLNpHlwAdvW3dy7Y7qbRhoQ==}
+
+snapshots:
+
+  a@1.0.0:
+    dependencies:
+      b: link:b/dist

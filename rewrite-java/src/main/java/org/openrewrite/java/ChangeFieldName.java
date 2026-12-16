@@ -61,8 +61,7 @@ public class ChangeFieldName<P> extends JavaIsoVisitor<P> {
     @Override
     public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, P p) {
         J.FieldAccess f = super.visitFieldAccess(fieldAccess, p);
-        if (matchesClass(fieldAccess.getTarget().getType()) &&
-                fieldAccess.getSimpleName().equals(hasName)) {
+        if (fieldAccess.getSimpleName().equals(hasName) && hasField(fieldAccess.getTarget().getType())) {
             f = f.getPadding().withName(f.getPadding().getName().withElement(f.getPadding().getName().getElement().withSimpleName(toName)));
         }
         return f;
@@ -74,10 +73,7 @@ public class ChangeFieldName<P> extends JavaIsoVisitor<P> {
 
         if (i.getFieldType() != null) {
             JavaType.Variable varType = i.getFieldType();
-            if (varType.getName().equals(hasName) && TypeUtils.isOfClassType(varType.getOwner(), classType)) {
-                if (varType.getOwner() instanceof JavaType.Method) {
-                    return i;
-                }
+            if (TypeUtils.isFieldDeclaredBy(varType, classType, hasName)) {
                 J.Identifier renamed = i.withSimpleName(toName).withFieldType(varType.withName(toName));
                 Expression qualifier = qualifierWhereShadowed(varType);
                 if (qualifier != null) {
@@ -200,6 +196,17 @@ public class ChangeFieldName<P> extends JavaIsoVisitor<P> {
             return new J.FieldAccess(randomId(), identifier.getPrefix(), Markers.EMPTY, qualifier,
                     JLeftPadded.build(identifier.withPrefix(Space.EMPTY)), identifier.getType());
         }
+    }
+
+    /**
+     * Whether the field, as reached through the type, is declared by the class. The type is the class, or a subtype
+     * inheriting the field from it, as the subtype named by a static import is.
+     */
+    private boolean hasField(@Nullable JavaType test) {
+        JavaType.FullyQualified type = TypeUtils.asFullyQualified(test);
+        return TypeUtils.findDeclaredField(type, hasName)
+                .map(field -> matchesClass(field.getOwner()))
+                .orElse(matchesClass(type));
     }
 
     private boolean matchesClass(@Nullable JavaType test) {

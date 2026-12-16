@@ -65,6 +65,7 @@ class PnpmReleaseTest {
     void reproducesTheProvenReleases() {
         assertThat(PnpmReleases.all()).startsWith("8.0.0").contains("11.2.2", "12.12.1");
         assertThat(PnpmReleases.runs(null)).isNull();
+        assertThat(PnpmReleases.runs("11.0.0")).hasToString("11.0.0");
         assertThat(PnpmReleases.runs("11.0.6")).hasToString("11.0.6");
         assertThat(PnpmReleases.runs("11.5.1")).hasToString("11.5.1");
         assertThat(PnpmReleases.runs("8.0.0")).hasToString("8.0.0");
@@ -77,7 +78,7 @@ class PnpmReleaseTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"11.0.2", "10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0", "7.33.0"})
+    @ValueSource(strings = {"10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0", "7.33.0"})
     void aReleaseOutsideTheProvenOnesIsCannotKnow(String version) {
         assertThatThrownBy(() -> PnpmReleases.runs(version))
           .isInstanceOf(CannotKnow.class)
@@ -239,6 +240,48 @@ class PnpmReleaseTest {
         List<String> unsorted = Arrays.asList("packages", "zeta", "alpha");
         assertThat(new WorkspaceManifestWriter(11).insertionIndex(unsorted, "beta")).isEqualTo(3);
         assertThat(new WorkspaceManifestWriter(10).insertionIndex(unsorted, "beta")).isEqualTo(2);
+    }
+
+    /**
+     * lockfile/utils toLockfileResolution.ts (11.0.3, pnpm/pnpm#11410): under lockfileIncludeTarballUrl false, a
+     * {@code file:} or git-hosted tarball URL is kept; in 11.0.0 to 11.0.2, the integrity alone. pnpm 10 keeps it.
+     */
+    @Test
+    void keepsALocalOrGitHostedTarballUrlFrom1103() {
+        for (String tarball : new String[]{"file:ms-2.1.3.tgz",
+          "https://codeload.github.com/vercel/ms/tar.gz/1c6264b795492e8fdecbc82cb8802fcfbfc08d26"}) {
+            String kept = "{'integrity':'sha512-x','tarball':'" + tarball + "'}";
+            Map<String, @Nullable Object> resolution = obj(kept);
+            for (String version : new String[]{"10.32.0", "11.0.3"}) {
+                assertThat(json(LockfileUtils.toLockfileResolution("ms", "2.1.3", resolution, REGISTRY, false,
+                  release(version)))).isEqualTo(kept);
+            }
+            assertThat(json(LockfileUtils.toLockfileResolution("ms", "2.1.3", resolution, REGISTRY, false,
+              release("11.0.2")))).isEqualTo("{'integrity':'sha512-x'}");
+            assertThat(json(LockfileUtils.toLockfileResolution("ms", "2.1.3", resolution, REGISTRY, true,
+              release("11.0.2")))).isEqualTo(kept);
+            assertThat(json(LockfileUtils.toLockfileResolution("ms", "2.1.3", resolution, REGISTRY, null,
+              release("11.0.2")))).isEqualTo(kept);
+        }
+    }
+
+    /**
+     * lockfile/utils pkgSnapshotToResolution.ts (11.0.3, pnpm/pnpm#11410): a {@code file:} tarball locked without its
+     * URL takes it from its dep path; before, it resolves to the registry's of its name and version.
+     */
+    @Test
+    void recoversALocalTarballFromItsDepPathFrom1103() {
+        PackageSnapshot snapshot = new PackageSnapshot();
+        snapshot.setResolution(obj("{'integrity':'sha512-x'}"));
+        snapshot.setVersion("2.1.3");
+        Map<String, String> registries = Collections.singletonMap("default", REGISTRY);
+        assertThat(json(LockfileUtils.pkgSnapshotToResolution("ms@file:ms-2.1.3.tgz", snapshot, registries,
+          release("11.0.3")))).isEqualTo("{'integrity':'sha512-x','tarball':'file:ms-2.1.3.tgz'}");
+        for (String version : new String[]{"9.15.9", "10.34.9", "11.0.2"}) {
+            assertThat(json(LockfileUtils.pkgSnapshotToResolution("ms@file:ms-2.1.3.tgz", snapshot, registries,
+              release(version)))).isEqualTo("{'integrity':'sha512-x'," +
+                                            "'tarball':'https://registry.npmjs.org/ms/-/ms-2.1.3.tgz'}");
+        }
     }
 
     /**
@@ -1541,7 +1584,7 @@ class PnpmReleaseTest {
           release("11.5.2"));
         ResolvePeers.Result result = !secondPass ? first : ResolvePeers.resolvePeers(
           new LinkedHashSet<>(Collections.singletonList("peer")), projects, tree, false, false, false, false, 1000,
-          "", new LinkedHashMap<>(), new LinkedHashSet<>(), release("11.5.2"), first.getPathsByNodeId());
+          "", new LinkedHashMap<>(), new LinkedHashSet<>(), release("11.5.2"), first);
         return new ArrayList<>(result.getDependenciesGraph().keySet());
     }
 
@@ -3909,5 +3952,206 @@ class PnpmReleaseTest {
           .isInstanceOf(CannotKnow.class)
           .hasMessageContaining("lockfileVersion 13.0");
         assertThat(new EnvLockfile.OnDisk(lock, release("11.28.11")).readEnvLockfile()).isNull();
+    }
+
+    private static PnpmOptions settings(String workspace, String release) {
+        return options(workspace, null, null, Collections.emptyMap(), release);
+    }
+
+    private static void assertFails(String workspace, String release, String code, String message) {
+        assertThatThrownBy(() -> settings(workspace, release)).as(release)
+          .isInstanceOfSatisfying(PnpmError.class, e -> {
+              assertThat(e.getCode()).isEqualTo("ERR_PNPM_" + code);
+              assertThat(e.getMessage()).isEqualTo(message);
+          });
+    }
+
+    /**
+     * config/reader getOptionsFromRootManifest.ts assertValidSideEffectsCacheSettings (11.25.0): checked as written,
+     * before the environment is read, remoteSideEffectsCache before sideEffectsCache.
+     */
+    @Test
+    void validatesTheSideEffectsCacheFrom11250() {
+        String unset = "storeDir: ${UNSET}/s\n";
+        assertFails(unset + "sideEffectsCache: x\nremoteSideEffectsCache: 1\n", "11.25.0", "INVALID_SETTING",
+          "The \"remoteSideEffectsCache\" setting should be an object, but got number");
+        assertFails("sideEffectsCache: x\n", "11.25.0", "INVALID_SETTING",
+          "The \"sideEffectsCache\" setting should be an object, but got string");
+        assertFails("sideEffectsCache: {write: y, read: x}\n", "11.25.0", "INVALID_SETTING",
+          "The \"sideEffectsCache.read\" setting should be a boolean, but got string");
+        assertFails("sideEffectsCache:\n  remote: {org: 1, token: x}\n", "11.25.0",
+          "WORKSPACE_REMOTE_SIDE_EFFECTS_TRUST", "sideEffectsCache.remote.token cannot be set by a workspace");
+        assertFails("sideEffectsCache:\n  remote: {org: 1}\n", "11.25.0", "INVALID_SETTING",
+          "The \"sideEffectsCache.remote.org\" setting should be a string, but got number");
+        assertFails("remoteSideEffectsCache: {packages: x}\n", "11.25.0", "INVALID_SETTING",
+          "The \"remoteSideEffectsCache.packages\" setting should be an array of strings, but got string");
+        settings("remoteSideEffectsCache: null\nsideEffectsCache: true\n", "11.25.0");
+        settings("remoteSideEffectsCache: {org: x, packages: [a]}\nsideEffectsCache: null\n", "11.25.0");
+        settings("sideEffectsCache: x\n", "11.24.0");
+        // read from 11.29.0
+        String exclude = "sideEffectsCache: {exclude: [1], remote: x}\n";
+        assertFails(exclude, "11.29.0", "INVALID_SETTING",
+          "The \"sideEffectsCache.exclude\" setting should be an array of strings, but got array");
+        assertFails(exclude, "11.28.13", "INVALID_SETTING",
+          "The \"sideEffectsCache.remote\" setting should be an object, but got string");
+    }
+
+    /**
+     * config/reader getOptionsFromRootManifest.ts (11.27.0): nodeDownloadMirrors is checked before allowBuilds.
+     */
+    @Test
+    void validatesTheNodeDownloadMirrorsFrom11270() {
+        assertFails("allowBuilds: 1\nnodeDownloadMirrors: [a]\n", "11.27.0", "INVALID_SETTING",
+          "The \"nodeDownloadMirrors\" setting should be an object, but got array");
+        settings("nodeDownloadMirrors: null\n", "11.27.0");
+        settings("nodeDownloadMirrors: x\n", "11.26.0");
+    }
+
+    /**
+     * config/reader getOptionsFromRootManifest.ts (11.29.0): strictSsl and localAddress are checked after
+     * autoInstallPeersFromHighestMatch and before externalDependencies, noProxy after the two proxies.
+     */
+    @Test
+    void validatesTheNetworkSettingsFrom11290() {
+        String settings = "externalDependencies: 1\nlocalAddress: 1\nstrictSsl: 1\n";
+        assertFails(settings, "11.29.0", "INVALID_SETTING",
+          "The \"strictSsl\" setting should be a boolean, but got number");
+        assertFails(settings, "11.28.13", "INVALID_SETTING",
+          "The \"externalDependencies\" setting should be an array of strings, but got number");
+        assertFails("strictSsl: 1\nautoInstallPeersFromHighestMatch: 1\n", "11.29.0", "INVALID_SETTING",
+          "The \"autoInstallPeersFromHighestMatch\" setting should be a boolean, but got number");
+        assertFails("noProxy: 1\nhttpsProxy: 1\n", "11.29.0", "INVALID_SETTING",
+          "The \"httpsProxy\" setting should be a string, but got number");
+        assertFails("update: 1\nnoProxy: 1\n", "11.29.0", "INVALID_SETTING",
+          "The \"noProxy\" setting should be a boolean or string, but got number");
+        assertFails("update: 1\nnoProxy: 1\n", "11.28.13", "INVALID_SETTING",
+          "The \"update\" setting should be an object, but got number");
+        settings("noProxy: true\nstrictSsl: null\nlocalAddress: null\n", "11.29.0");
+        assertThat(options("noProxy: null\n", "no-proxy=a.test\n", null, Collections.emptyMap(), "11.29.0")
+          .get("noProxy")).isEqualTo("a.test");
+        assertThat(options("noProxy: null\n", "no-proxy=a.test\n", null, Collections.emptyMap(), "11.28.13")
+          .get("noProxy")).isNull();
+    }
+
+    /**
+     * config/reader replaceEnvInSettings.ts (11.29.0, pnpm/pnpm#10963): an unset variable has an error code, and from
+     * the same release (pnpm/pnpm#13626) an otp, however it is spelled, reads none.
+     */
+    @Test
+    void namesAnUnsetVariableOfASettingFrom11290() {
+        for (String workspace : new String[]{"overrides: 1\nstoreDir: ${UNSET}/s\n", "\"${UNSET}\": 1\n"}) {
+            assertFails(workspace, "11.29.0", "CONFIG_UNRESOLVED_ENV_VAR",
+              "Failed to replace env in config: ${UNSET}");
+            assertThatThrownBy(() -> settings(workspace, "11.28.13")).isInstanceOf(JsError.class)
+              .hasMessage("Failed to replace env in config: ${UNSET}");
+        }
+        settings("OTP: ${UNSET}\n", "11.29.0");
+        assertThatThrownBy(() -> settings("OTP: ${UNSET}\n", "11.28.13")).isInstanceOf(JsError.class);
+    }
+
+    /**
+     * config/reader loadNpmrcFiles.ts (11.29.0, pnpm/pnpm#18319): the user's unscoped tokenHelper is pinned to the
+     * registry, and the project's fails, unless it names a variable, which leaves it out.
+     */
+    @Test
+    void readsAnUnscopedTokenHelperFrom11290() {
+        String helper = "registry=https://r.test/\ntokenHelper=/bin/echo\n";
+        assertThatThrownBy(() -> options("", helper, null, Collections.emptyMap(), "11.29.0"))
+          .isInstanceOf(PnpmError.class)
+          .hasMessage("tokenHelper must not be configured in project-level .npmrc");
+        options("", helper, null, Collections.emptyMap(), "11.28.13");
+        options("", "tokenHelper=${HOME}/echo\n", null, Collections.singletonMap("HOME", "/h"), "11.29.0");
+        PnpmOptions.load("", null, helper, null, Collections.emptyMap(), release("11.29.0"));
+    }
+
+    /**
+     * config/version-policy validateMinimumReleaseAge (11.29.0, pnpm/pnpm#11232): the setting as a number, whatever
+     * string it is written as.
+     */
+    @Test
+    void validatesTheMinimumReleaseAgeFrom11290() {
+        String[][] invalid = {{"-5", "-5"}, {".inf", "Infinity"}, {".nan", "NaN"}, {"abc", "NaN"}, {"1_440", "NaN"},
+          {"1e999", "Infinity"}, {"true", "true"}, {"false", "false"}, {"[1]", "1"}, {"[]", ""}};
+        for (String[] row : invalid) {
+            PnpmOptions options = settings("minimumReleaseAge: " + row[0] + "\n", "11.29.0");
+            assertThatThrownBy(options::getMinimumReleaseAge).as(row[0])
+              .isInstanceOfSatisfying(PnpmError.class,
+                e -> assertThat(e.getCode()).isEqualTo("ERR_PNPM_INVALID_MINIMUM_RELEASE_AGE"))
+              .hasMessage("minimumReleaseAge must be a finite, non-negative number of minutes, got " + row[1]);
+        }
+        for (String release : new String[]{"11.28.13", "11.29.0"}) {
+            assertThat(settings("minimumReleaseAge: \"1440\"\n", release).getMinimumReleaseAge()).isEqualTo(1440);
+            assertThat(settings("minimumReleaseAge: \"0x5a0\"\n", release).getMinimumReleaseAge()).isEqualTo(1440);
+            assertThat(settings("minimumReleaseAge: \"\"\n", release).getMinimumReleaseAge()).isZero();
+            assertThat(settings("minimumReleaseAge: null\n", release).getMinimumReleaseAge()).isNull();
+        }
+        assertThat(settings("minimumReleaseAge: \"0\"\n", "11.29.0").getMinimumReleaseAge()).isZero();
+        assertThat(settings("minimumReleaseAge: -5\n", "11.28.13").getMinimumReleaseAge()).isEqualTo(-5);
+        assertThat(settings("minimumReleaseAge: 1_440\n", "11.28.13").getMinimumReleaseAge()).isEqualTo(1440);
+        for (String unfollowed : new String[]{"abc", ".inf", "true", "\"0\""}) {
+            assertThatThrownBy(settings("minimumReleaseAge: " + unfollowed + "\n", "11.28.13")::getMinimumReleaseAge)
+              .as(unfollowed).isInstanceOf(CannotKnow.class);
+        }
+    }
+
+    /**
+     * lockfile/fs (11.29.0, pnpm/pnpm#18279): js-yaml 5.5.0 does not read a flow mapping closed at the column of the
+     * key it belongs to, and the lock is ignored. pnpm 11.28.13 kept such a lock, and 11.29.0 resolved from scratch.
+     */
+    @Test
+    void readsNoFlowMappingClosedAtTheColumnOfItsKeyFrom11290() {
+        String lock = "lockfileVersion: '9.0'\n\npackages:\n\n  foo@1.0.0:\n    resolution: {\n" +
+                      "      integrity: sha512-a\n    }\n";
+        assertThat(LockfileReader.read(lock, release("11.28.13")).getLockfile()).isNotNull();
+        assertThatThrownBy(() -> LockfileReader.read(lock, release("11.29.0")))
+          .isInstanceOf(LockfileReader.IgnoredLockfile.class)
+          .hasMessageContaining("deficient indentation");
+        assertThat(LockfileReader.read(lock.replace("\n    }", "\n      }"), release("11.29.0")).getLockfile())
+          .isNotNull();
+    }
+
+    /**
+     * deps-installer tryFastUpdateCatalogs.ts and tryFastUpdateCatalogVersions.ts (11.29.0, pnpm/pnpm#18324): no fast
+     * update moves a catalog entry that a directory package's peer references.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void fastUpdatesNoCatalogEntryOfADirectoryPeerFrom11290() {
+        Map<String, @Nullable Map<String, @Nullable Object>> catalogs =
+          (Map<String, @Nullable Map<String, @Nullable Object>>) (Map<?, ?>) obj("{'default':{'p':'>=1.0.0'}}");
+        for (String type : new String[]{"directory", "tarball"}) {
+            String lock = "{'lockfileVersion':'9.0','catalogs':{'default':{'p':{'specifier':'^1.0.0'," +
+                          "'version':'1.1.0'}}},'importers':{},'packages':{'lib@file:lib':{'resolution':{'type':'" +
+                          type + "','directory':'lib'},'peerDependencies':{'p':'catalog:'}}}}";
+            for (String version : new String[]{"11.28.13", "11.29.0"}) {
+                boolean moves = !"directory".equals(type) || "11.28.13".equals(version);
+                TryFastUpdateOverrides.Options options = new TryFastUpdateOverrides.Options(false,
+                  Collections.emptyMap(), Collections.emptyList(), lockfile -> true, null, Collections.emptyMap(),
+                  (alias, bareSpecifier) -> fail("requests nothing"), release(version), true);
+                assertThat(TryFastUpdateCatalogs.tryFastUpdateCatalogs(PnpmTestSupport.lockfile(lock), catalogs,
+                  Collections.emptyMap(), release(version))).as(type + " " + version).isEqualTo(moves);
+                assertThat(TryFastUpdateCatalogVersions.tryFastUpdateCatalogVersions(PnpmTestSupport.lockfile(lock),
+                  catalogs, options)).as(type + " " + version)
+                  .isEqualTo(moves ? TryFastUpdateCatalogVersions.CatalogVersionRewrite.NOTHING_TO_MOVE :
+                    TryFastUpdateCatalogVersions.CatalogVersionRewrite.UNSUPPORTED);
+            }
+        }
+    }
+
+    /**
+     * workspace/projects-graph (11.29.0, pnpm/pnpm#14673): a release that may or may not follow the overrides is asked
+     * only where they make another graph.
+     */
+    @Test
+    void asksWhetherTheProjectsGraphFollowsTheOverridesWhereTheyChangeIt() {
+        PnpmRelease either = PnpmRelease.oneOf(">=11.28.13 <=11.29.0", Arrays.asList("11.28.13", "11.29.0"));
+        List<Verification.Project> projects = Arrays.asList(
+          new Verification.Project("a", "a", obj("{'name':'a','version':'1.0.0','dependencies':{'b':'workspace:*'}}")),
+          new Verification.Project("b", "b", obj("{'name':'b','version':'1.0.0'}")));
+        assertThat(ProjectsGraph.createProjectsGraph(projects, false, false, Collections.emptyMap(),
+          Collections.singletonMap("b", "workspace:^1.0.0"), either).getGraph())
+          .containsEntry("a", Collections.singletonList("b"));
+        assertThatThrownBy(() -> ProjectsGraph.createProjectsGraph(projects, false, false, Collections.emptyMap(),
+          Collections.singletonMap("b", "1.0.0"), either)).isInstanceOf(CannotKnow.class);
     }
 }

@@ -1,0 +1,89 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  p1:
+    dependencies:
+      hasx:
+        specifier: 1.0.0
+        version: 1.0.0(wx@1.0.0(wb@1.0.0)(wd@1.0.0))
+
+  p2:
+    dependencies:
+      wb:
+        specifier: 1.0.0
+        version: 1.0.0(y@2.0.0)
+      wd:
+        specifier: 1.0.0
+        version: 1.0.0(y@2.0.0)
+      wx:
+        specifier: 1.0.0
+        version: 1.0.0(wb@1.0.0)(wd@1.0.0)
+      y:
+        specifier: 2.0.0
+        version: 2.0.0
+
+packages:
+
+  hasx@1.0.0:
+    resolution: {integrity: sha512-uzeIIy+yI1BXSAsFKTgRHwZtJ9uCGqL7RLPy9OMVYNo0VpWjtCXz1+1M2SIt0GCdosXqksIseOZjIUQf2oSl5A==}
+    peerDependencies:
+      wx: ^1.0.0
+    peerDependenciesMeta:
+      wx:
+        optional: true
+
+  wb@1.0.0:
+    resolution: {integrity: sha512-oToq3d2Lz905uyCfAC2TdcHwh1H6TE8hwVDmKwe7HXhGZdVFyLePU2nQe8f5BJ5Cm6Jt8ZWPnQWw1gS8dyLD1w==}
+    peerDependencies:
+      y: ^1.0.0
+
+  wd@1.0.0:
+    resolution: {integrity: sha512-1pLdFt/jk3BvQKeG5TLtvYzjb5MDMt6HiTh/CZ803KYjmQa77t/AkQ3YoQN7xaoWkibzvSbEtEKlBi8Eh0SwYA==}
+    peerDependencies:
+      y: ^2.0.0
+
+  wx@1.0.0:
+    resolution: {integrity: sha512-jLojqno2MeD0mU3Fiyx6Nmq2U17mI1iy/UW4BhmUGeXbEzvQytNTCxb+8/p9wxaiG1tDQt5uAXVYAW6E/x2HZg==}
+    peerDependencies:
+      wb: ^1.0.0
+      wd: ^1.0.0
+
+  y@2.0.0:
+    resolution: {integrity: sha512-3BhagpFQ5tR+yI5otXtif3S1p5NlD9U4pyBJb7HUZ/MpHjmYOKmP9REfGw1IEp2InDwvNdQLAgrusS1jIFvfeg==}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  hasx@1.0.0(wx@1.0.0(wb@1.0.0)(wd@1.0.0)):
+    optionalDependencies:
+      wx: 1.0.0(wb@1.0.0)(wd@1.0.0)
+
+  wb@1.0.0(y@2.0.0):
+    dependencies:
+      y: 2.0.0
+
+  wd@1.0.0(y@2.0.0):
+    dependencies:
+      y: 2.0.0
+
+  wx@1.0.0(wb@1.0.0)(wd@1.0.0):
+    dependencies:
+      wb: 1.0.0(y@2.0.0)
+      wd: 1.0.0(y@2.0.0)
+
+  y@2.0.0: {}
+
+  z@1.0.0: {}
