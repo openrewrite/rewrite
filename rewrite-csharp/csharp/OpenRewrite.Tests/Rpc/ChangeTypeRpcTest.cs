@@ -112,15 +112,21 @@ public class ChangeTypeRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture)
         var declarations = CSharpSyntaxTree.ParseText("""
             public class Plain { public class Inner { } public static int Count; public static int Make() => 1; }
             public class Top<T> { public class Inner { } }
-            namespace Old { public class Item { } }
+            public class Crate { }
+            namespace Old { public class Item { } public class Crate { } }
+            namespace New
+            {
+                public class Crate { public class Inner { } public static int Count; public static int Make() => 1; }
+                public class Crate<T> { public class Inner { } }
+                public class Outer { public class Crate { } }
+            }
             """);
         var refs = await Assemblies.Net90.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
         var syntax = CSharpSyntaxTree.ParseText(source);
         var compilation = CSharpCompilation.Create("Before", [syntax, declarations], refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.DoesNotContain(compilation.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-        var cu = new CSharpParser().Parse(source, semanticModel: compilation.GetSemanticModel(syntax));
-        Assert.Equal(source, new CSharpPrinter<object>().Print(cu));
+        var before = new CSharpParser().Parse(source, semanticModel: compilation.GetSemanticModel(syntax));
         var server = RewriteRpcServer.Current!;
         var ctxId = Guid.NewGuid().ToString();
         server.StoreLocalObject(ctxId, new ExecutionContext());
@@ -132,12 +138,26 @@ public class ChangeTypeRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture)
             ["newFullyQualifiedTypeName"] = newName,
             ["ignoreDefinition"] = true
         });
-        server.StoreLocalObject(cu.Id.ToString(), cu);
-        cu = (CompilationUnit)server.VisitOnRemote(recipe.EditVisitor, cu.Id.ToString(),
+        server.StoreLocalObject(before.Id.ToString(), before);
+        var after = (CompilationUnit)server.VisitOnRemote(recipe.EditVisitor, before.Id.ToString(),
             "org.openrewrite.csharp.tree.Cs$CompilationUnit", ctxId, new Dictionary<string, object?>());
 
         // then
-        Assert.Equal(expected, new CSharpPrinter<object>().Print(cu));
+        Assert.Equal(expected, new CSharpPrinter<object>().Print(after));
+        var expectedSyntax = CSharpSyntaxTree.ParseText(expected);
+        compilation = CSharpCompilation.Create("After", [expectedSyntax, declarations], refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.DoesNotContain(compilation.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        var parsed = new CSharpParser().Parse(expected, semanticModel: compilation.GetSemanticModel(expectedSyntax));
+        var fresh = new Dictionary<SourceFile, RewriteTest.FreshParse> { [after] = new(expectedSyntax, parsed) };
+        TreeShapes.AssertParserShaped(new ChangeType(), [new Result(before, after)], fresh);
+        TreeShapes.AssertTyped(new ChangeType(), [new Result(before, after)], fresh);
+    }
+
+    private sealed class ChangeType : OpenRewrite.Core.Recipe
+    {
+        public override string DisplayName => "Change type";
+        public override string Description => "Names the Java recipe in failures.";
     }
 
     private sealed class ConstructorFinder(Action<NewClass> callback) : CSharpVisitor<int>
