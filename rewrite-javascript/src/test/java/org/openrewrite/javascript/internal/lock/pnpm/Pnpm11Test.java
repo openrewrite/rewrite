@@ -32,6 +32,73 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 class Pnpm11Test {
 
     /**
+     * A named catalog that is null is ERR_PNPM_INVALID_WORKSPACE_CONFIGURATION from 11.0.1 (pnpm/pnpm#11231); before,
+     * pnpm fails reading its entries.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.0.0", "11.0.1"})
+    void aNamedCatalogThatIsNull(String version) {
+        PnpmRecording.assertRecorded("pnpm11/null-named-catalog", version);
+    }
+
+    /**
+     * An env document whose pnpm the wanted range does not satisfy, as pnpm wrote it: from 11.0.1 (pnpm/pnpm#11392) it
+     * records the release that runs; before, it is left as it is.
+     */
+    @ParameterizedTest
+    @CsvSource({"env-document-with-a-stale-pnpm, 11.0.0", "env-document-with-a-stale-pnpm, 11.0.1",
+      "env-document-with-a-stale-pnpm-under-error, 11.0.0", "env-document-with-a-stale-pnpm-under-error, 11.0.1",
+      "env-document-with-a-satisfying-pnpm, 11.0.0", "env-document-with-a-satisfying-pnpm, 11.0.1"})
+    void aStaleEnvDocumentIsRecordedAgainFrom1101(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * The package manager a project asks for where corepack runs pnpm, checked and recorded in the env document from
+     * 11.0.2 (pnpm/pnpm#11406); before, neither.
+     */
+    @ParameterizedTest
+    @CsvSource({"env-document-with-a-stale-pnpm-under-corepack, 11.0.1",
+      "env-document-with-a-stale-pnpm-under-corepack, 11.0.2",
+      "env-document-with-a-stale-pnpm-to-download-under-corepack, 11.0.1",
+      "env-document-with-a-stale-pnpm-to-download-under-corepack, 11.0.2", "other-pnpm-under-corepack, 11.0.1",
+      "other-pnpm-under-corepack, 11.0.2", "other-pnpm-to-download-under-corepack, 11.0.1",
+      "other-pnpm-to-download-under-corepack, 11.0.2", "other-pnpm-warned-about-under-corepack, 11.0.1",
+      "other-pnpm-warned-about-under-corepack, 11.0.2", "other-package-manager-under-corepack, 11.0.1",
+      "other-package-manager-under-corepack, 11.0.2"})
+    void thePackageManagerIsCheckedUnderCorepackFrom1102(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An os or cpu list of negations under supportedArchitectures of several values and engineStrict: from 11.0.2
+     * (pnpm/pnpm#11375) it is accepted where it negates none of them; before, always refused.
+     */
+    @ParameterizedTest
+    @CsvSource({"negated-os-of-several-architectures, 11.0.1", "negated-os-of-several-architectures, 11.0.2",
+      "negated-os-and-cpu-of-several-architectures, 11.0.1", "negated-os-and-cpu-of-several-architectures, 11.0.2",
+      "locked-negated-os-of-several-architectures, 11.0.1", "locked-negated-os-of-several-architectures, 11.0.2",
+      "negated-and-named-os-of-several-architectures, 11.0.1", "negated-and-named-os-of-several-architectures, 11.0.2",
+      "negated-os-among-several-architectures, 11.0.1", "negated-os-among-several-architectures, 11.0.2"})
+    void aNegatedPlatformOfSeveralArchitectures(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A git-hosted tarball, whose URL stays in the lock: from 11.0.3 (pnpm/pnpm#11410) also that of a package locked
+     * with an integrity; before, the integrity alone.
+     */
+    @ParameterizedTest
+    @CsvSource({"git-hosted-tarball, 11.0.2", "git-hosted-tarball, 11.0.3", "git-hosted-repository, 11.0.2",
+      "git-hosted-repository, 11.0.3", "git-hosted-repository-with-an-integrity, 11.0.2",
+      "git-hosted-repository-with-an-integrity, 11.0.3",
+      "git-hosted-repository-under-lockfile-include-tarball-url, 11.0.2",
+      "git-hosted-repository-under-lockfile-include-tarball-url, 11.0.3"})
+    void aGitHostedTarballsUrlIsKeptFrom1103(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
      * pnpm-workspace.yaml's update.githubActionsServer that is no string, which pnpm reads from 11.17.0
      * (pnpm/pnpm#13230): ERR_PNPM_INVALID_SETTING; before, ignored.
      */

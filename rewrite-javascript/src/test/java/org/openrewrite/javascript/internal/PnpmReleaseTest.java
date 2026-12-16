@@ -59,6 +59,7 @@ class PnpmReleaseTest {
       11.0.6               | 11 | true  | true
       11.2.2               | 11 | true  | true
       11.3.0               | 11 | true  | true
+      11.0.0               | 11 | true  | true
       11.0.5               | 11 | true  | true
       11.16.0              | 11 | true  | true
       11.17.0              | 11 | true  | true
@@ -90,7 +91,6 @@ class PnpmReleaseTest {
       9.4.0                | 9  | false | false
       10.5.0               | 10 | false | false
       10.31.0              | 10 | false | false
-      11.0.2               | 11 | false | false
       11.29.2              | 11 | false | false
       12.0.0               | 12 | false | false
       """)

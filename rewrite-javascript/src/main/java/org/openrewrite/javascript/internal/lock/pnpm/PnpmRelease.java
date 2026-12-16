@@ -267,6 +267,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * A named catalog that is null is {@code ERR_PNPM_INVALID_WORKSPACE_CONFIGURATION} from 11.0.1 (pnpm/pnpm#11231);
+     * before, reading its entries throws a TypeError.
+     */
+    boolean rejectsANullNamedCatalog() {
+        return atLeast(11, 0, 1);
+    }
+
+    /**
      * getContext takes the project installed outside a workspace as a workspace package from 9.5.0 (pnpm/pnpm#8248),
      * which its own {@code workspace:} specs and its linked dependencies resolve to; before, there are none.
      */
@@ -307,6 +315,15 @@ public final class PnpmRelease {
      */
     boolean installsThePeersOfHoistedOptionalPeers() {
         return atLeast(9, 7, 0);
+    }
+
+    /**
+     * checkPlatform's checkList accepts an os, cpu or libc list of negations alone that names none of the
+     * supportedArchitectures, from 11.0.2 (pnpm/pnpm#11375); before, it counts the negations once for every one of
+     * them and accepts the list where they are as many as its entries, so that two of them refuse {@code [!win32]}.
+     */
+    boolean acceptsNegationsForAnyNumberOfValues() {
+        return atLeast(11, 0, 2);
     }
 
     /**
@@ -737,6 +754,24 @@ public final class PnpmRelease {
      */
     boolean marksGitHostedTarballs() {
         return !atLeast(11, 0, 0) ? atLeast(10, 33, 4) : atLeast(11, 0, 7);
+    }
+
+    /**
+     * Under {@code lockfileIncludeTarballUrl: false}, the default, a {@code file:} or git-hosted tarball URL is kept in
+     * the lock, from 11.0.3 (pnpm/pnpm#11410); in 11.0.0 to 11.0.2 the resolution is the integrity alone. pnpm 10
+     * keeps them.
+     */
+    boolean keepsALocalOrGitHostedTarballUrl() {
+        return !atLeast(11, 0, 0) || atLeast(11, 0, 3);
+    }
+
+    /**
+     * A snapshot whose dep path is a {@code file:} tarball and whose resolution names no tarball resolves to the dep
+     * path's, from 11.0.3 (pkgSnapshotToResolution, pnpm/pnpm#11410); before, to the registry's tarball of its name
+     * and version.
+     */
+    boolean recoversALocalTarballFromItsDepPath() {
+        return atLeast(11, 0, 3);
     }
 
     /**
@@ -1441,6 +1476,22 @@ public final class PnpmRelease {
      */
     boolean checksTheRuntimeVersion() {
         return atLeast(11, 4, 0);
+    }
+
+    /**
+     * The package manager check is followed by syncEnvLockfile, which refreshes an env document's pnpm entry the
+     * wanted range does not satisfy, from 11.0.1 (pnpm/pnpm#11392); before, the entry is left as it is.
+     */
+    boolean syncsTheEnvDocument() {
+        return atLeast(11, 0, 1);
+    }
+
+    /**
+     * main checks the package manager, and syncs the env document, under corepack too, from 11.0.2
+     * (pnpm/pnpm#11406); before, pnpm run by corepack leaves both out.
+     */
+    boolean checksThePackageManagerUnderCorepack() {
+        return atLeast(11, 0, 2);
     }
 
     /**

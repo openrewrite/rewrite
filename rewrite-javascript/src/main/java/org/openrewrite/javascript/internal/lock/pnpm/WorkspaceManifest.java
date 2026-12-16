@@ -17,6 +17,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
+import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.JsYaml;
 
 import java.util.Arrays;
@@ -89,8 +90,15 @@ final class WorkspaceManifest {
             throw invalid("packages field missing or empty");
         }
         assertValidWorkspaceManifestPackages(map, release);
-        assertValidWorkspaceManifestCatalog(map);
-        assertValidWorkspaceManifestCatalogs(map);
+        try {
+            assertValidWorkspaceManifestCatalog(map);
+            assertValidWorkspaceManifestCatalogs(map, release);
+        } catch (PnpmError | JsError e) {
+            // before 9.5.0 the catalogs are no settings of pnpm's (PnpmRelease#readsCatalogs)
+            if (release.readsCatalogs()) {
+                throw e;
+            }
+        }
         PnpmError invalidVersioning = versioningError(map);
         if (invalidVersioning != null && release.validatesTheVersioningSettings()) {
             throw invalidVersioning;
@@ -285,7 +293,8 @@ final class WorkspaceManifest {
     }
 
     @SuppressWarnings("unchecked")
-    private static void assertValidWorkspaceManifestCatalogs(Map<String, @Nullable Object> manifest) {
+    private static void assertValidWorkspaceManifestCatalogs(Map<String, @Nullable Object> manifest,
+                                                             PnpmRelease release) {
         Object catalogs = manifest.get("catalogs");
         if (catalogs == null) {
             return;
@@ -302,6 +311,9 @@ final class WorkspaceManifest {
                 throw invalid("Expected named catalog " + catalogName + " to be an object, but found - array");
             }
             if (catalog == null) {
+                if (!release.rejectsANullNamedCatalog()) {
+                    throw new JsError(JsError.TYPE_ERROR, "Cannot convert undefined or null to object");
+                }
                 throw invalid("Expected named catalog " + catalogName + " to be an object, but found - null");
             }
             if (!(catalog instanceof Map)) {

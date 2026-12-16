@@ -367,9 +367,9 @@ final class PackageIsInstallable {
         return null;
     }
 
-    // checkList over the host's values, null where the host does not report them: what does not depend on them is
-    // answered all the same, and the rest as a match
-    private static boolean checkList(@Nullable List<@Nullable Object> values, @Nullable Object wanted,
+    // checkList over the host's values: what does not depend on an UNREPORTED one is answered all the same, and the
+    // rest as a match
+    private static boolean checkList(List<@Nullable Object> values, @Nullable Object wanted,
                                      PnpmRelease release) {
         List<@Nullable Object> list;
         if (wanted instanceof String) {
@@ -397,7 +397,7 @@ final class PackageIsInstallable {
         if (list.size() == 1 && "any".equals(list.get(0))) {
             return true;
         }
-        if (values == null) {
+        if (values.contains(UNREPORTED)) {
             for (Object entry : list) {
                 if (entry == null || entry == Js.UNDEFINED) {
                     throw new JsError(JsError.ERROR, "Cannot read properties of " + Js.string(entry) +
@@ -413,7 +413,7 @@ final class PackageIsInstallable {
                                          Js.string(entry) + " after a negation the host may match");
                 }
             }
-            return true;
+            return negations(list) < list.size() || acceptsNegations(values, list, release);
         }
         boolean match = false;
         for (Object value : values) {
@@ -431,24 +431,38 @@ final class PackageIsInstallable {
                 }
             }
         }
-        if (match) {
-            return true;
-        }
+        return match || acceptsNegations(values, list, release);
+    }
+
+    // whether a list none of whose entries decided is accepted, before 11.0.2 by the negations counted for every value
+    // (PnpmRelease#acceptsNegationsForAnyNumberOfValues)
+    private static boolean acceptsNegations(List<@Nullable Object> values, List<@Nullable Object> list,
+                                            PnpmRelease release) {
+        int negations = negations(list);
+        boolean onlyNegations = negations == list.size();
+        boolean asManyAsEntries = negations * values.size() == list.size();
+        return onlyNegations == asManyAsEntries || release.acceptsNegationsForAnyNumberOfValues() ? onlyNegations :
+                asManyAsEntries;
+    }
+
+    private static int negations(List<@Nullable Object> list) {
+        int negations = 0;
         for (Object entry : list) {
-            if (!negation(entry)) {
-                return false;
+            if (negation(entry)) {
+                negations++;
             }
         }
-        return true;
+        return negations;
     }
 
     private static boolean negation(@Nullable Object entry) {
         return entry instanceof String && ((String) entry).startsWith("!");
     }
 
-    // null when a `current` names what the host does not report
-    private static @Nullable List<@Nullable Object> dedupeCurrent(@Nullable String current,
-                                                                  @Nullable Object supported) {
+    // what a `current` names that the host does not report
+    private static final Object UNREPORTED = new Object();
+
+    private static List<@Nullable Object> dedupeCurrent(@Nullable String current, @Nullable Object supported) {
         List<?> list = supported == null ? Collections.singletonList("current") : null;
         if (supported instanceof List) {
             list = (List<?>) supported;
@@ -458,10 +472,7 @@ final class PackageIsInstallable {
         List<@Nullable Object> values = new ArrayList<>();
         for (Object value : list) {
             if ("current".equals(value)) {
-                if (current == null) {
-                    return null;
-                }
-                values.add(current);
+                values.add(current == null ? UNREPORTED : current);
             } else {
                 values.add(value);
             }
