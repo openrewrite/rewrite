@@ -557,6 +557,9 @@ public final class Main {
             }
             return current;
         }
+        if (underCorepack && !running().checksThePackageManagerUnderCorepack()) {
+            return current;
+        }
         EnvLockfile.OnDisk rootLockFile = lockFileOf(WORKSPACE_DIR);
         if ("pnpm".equals(pm.getName()) && "download".equals(pm.getOnFail()) && !underCorepack) {
             SwitchCliVersion.Switched switched = new SwitchCliVersion(envInstaller, stores, runs)

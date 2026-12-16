@@ -65,6 +65,7 @@ class PnpmReleaseTest {
     void reproducesTheProvenReleases() {
         assertThat(PnpmReleases.all()).startsWith("8.0.0").contains("11.2.2", "12.12.1");
         assertThat(PnpmReleases.runs(null)).isNull();
+        assertThat(PnpmReleases.runs("11.0.0")).hasToString("11.0.0");
         assertThat(PnpmReleases.runs("11.0.6")).hasToString("11.0.6");
         assertThat(PnpmReleases.runs("11.5.1")).hasToString("11.5.1");
         assertThat(PnpmReleases.runs("8.0.0")).hasToString("8.0.0");
@@ -77,7 +78,7 @@ class PnpmReleaseTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"11.0.2", "10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0", "7.33.0"})
+    @ValueSource(strings = {"10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0", "7.33.0"})
     void aReleaseOutsideTheProvenOnesIsCannotKnow(String version) {
         assertThatThrownBy(() -> PnpmReleases.runs(version))
           .isInstanceOf(CannotKnow.class)
@@ -239,6 +240,48 @@ class PnpmReleaseTest {
         List<String> unsorted = Arrays.asList("packages", "zeta", "alpha");
         assertThat(new WorkspaceManifestWriter(11).insertionIndex(unsorted, "beta")).isEqualTo(3);
         assertThat(new WorkspaceManifestWriter(10).insertionIndex(unsorted, "beta")).isEqualTo(2);
+    }
+
+    /**
+     * lockfile/utils toLockfileResolution.ts (11.0.3, pnpm/pnpm#11410): under lockfileIncludeTarballUrl false, a
+     * {@code file:} or git-hosted tarball URL is kept; in 11.0.0 to 11.0.2, the integrity alone. pnpm 10 keeps it.
+     */
+    @Test
+    void keepsALocalOrGitHostedTarballUrlFrom1103() {
+        for (String tarball : new String[]{"file:ms-2.1.3.tgz",
+          "https://codeload.github.com/vercel/ms/tar.gz/1c6264b795492e8fdecbc82cb8802fcfbfc08d26"}) {
+            String kept = "{'integrity':'sha512-x','tarball':'" + tarball + "'}";
+            Map<String, @Nullable Object> resolution = obj(kept);
+            for (String version : new String[]{"10.32.0", "11.0.3"}) {
+                assertThat(json(LockfileUtils.toLockfileResolution("ms", "2.1.3", resolution, REGISTRY, false,
+                  release(version)))).isEqualTo(kept);
+            }
+            assertThat(json(LockfileUtils.toLockfileResolution("ms", "2.1.3", resolution, REGISTRY, false,
+              release("11.0.2")))).isEqualTo("{'integrity':'sha512-x'}");
+            assertThat(json(LockfileUtils.toLockfileResolution("ms", "2.1.3", resolution, REGISTRY, true,
+              release("11.0.2")))).isEqualTo(kept);
+            assertThat(json(LockfileUtils.toLockfileResolution("ms", "2.1.3", resolution, REGISTRY, null,
+              release("11.0.2")))).isEqualTo(kept);
+        }
+    }
+
+    /**
+     * lockfile/utils pkgSnapshotToResolution.ts (11.0.3, pnpm/pnpm#11410): a {@code file:} tarball locked without its
+     * URL takes it from its dep path; before, it resolves to the registry's of its name and version.
+     */
+    @Test
+    void recoversALocalTarballFromItsDepPathFrom1103() {
+        PackageSnapshot snapshot = new PackageSnapshot();
+        snapshot.setResolution(obj("{'integrity':'sha512-x'}"));
+        snapshot.setVersion("2.1.3");
+        Map<String, String> registries = Collections.singletonMap("default", REGISTRY);
+        assertThat(json(LockfileUtils.pkgSnapshotToResolution("ms@file:ms-2.1.3.tgz", snapshot, registries,
+          release("11.0.3")))).isEqualTo("{'integrity':'sha512-x','tarball':'file:ms-2.1.3.tgz'}");
+        for (String version : new String[]{"9.15.9", "10.34.9", "11.0.2"}) {
+            assertThat(json(LockfileUtils.pkgSnapshotToResolution("ms@file:ms-2.1.3.tgz", snapshot, registries,
+              release(version)))).isEqualTo("{'integrity':'sha512-x'," +
+                                            "'tarball':'https://registry.npmjs.org/ms/-/ms-2.1.3.tgz'}");
+        }
     }
 
     /**
