@@ -491,8 +491,8 @@ public class SolutionParser
                 path, ex.GetType().Name, ex.Message, declaredProjects.Count);
             foreach (var declared in declaredProjects)
                 _unevaluatedProjects[declared] = ex.Message;
-            return WithClassicProjects(workspace.CurrentSolution, path, declaredProjects, referenceAssemblyRoots,
-                msbuildProperties);
+            return RemoveMissingFiles(WithClassicProjects(workspace.CurrentSolution, path, declaredProjects,
+                referenceAssemblyRoots, msbuildProperties));
         }
         Log.Debug("<< MSBuildWorkspace.Open ({FileName}) ({Elapsed})", Path.GetFileName(path), sw.Elapsed);
 
@@ -520,6 +520,7 @@ public class SolutionParser
         solution = RemoveOuterBuilds(solution);
         RecordUnevaluatedProjects(declaredProjects, solution, diags);
         solution = WithClassicProjects(solution, path, declaredProjects, referenceAssemblyRoots, msbuildProperties);
+        solution = RemoveMissingFiles(solution);
 
         var projects = solution.Projects.ToList();
         var docCount = projects.Sum(p => p.Documents.Count());
@@ -661,6 +662,40 @@ public class SolutionParser
         foreach (var outerBuild in outerBuilds)
             solution = solution.RemoveProject(outerBuild);
         return solution;
+    }
+
+    /// <summary>
+    /// Removes the files that projects list but that are not on disk, such as generated ones. Roslyn retries each for a
+    /// second before it takes it as empty, so a solution that lists many would spend minutes waiting for them.
+    /// </summary>
+    private static Solution RemoveMissingFiles(Solution solution)
+    {
+        var exists = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool IsMissing(TextDocument document)
+        {
+            if (document.FilePath == null)
+                return false;
+            if (!exists.TryGetValue(document.FilePath, out var found))
+                exists[document.FilePath] = found = File.Exists(document.FilePath);
+            return !found;
+        }
+
+        var projects = solution.Projects.ToList();
+        var documents = projects.SelectMany(p => p.Documents).Where(IsMissing).ToList();
+        var additional = projects.SelectMany(p => p.AdditionalDocuments).Where(IsMissing).ToList();
+        var analyzerConfigs = projects.SelectMany(p => p.AnalyzerConfigDocuments).Where(IsMissing).ToList();
+
+        var missing = documents.Concat(additional).Concat(analyzerConfigs)
+            .Select(d => d.FilePath!).Distinct(StringComparer.Ordinal).ToList();
+        if (missing.Count == 0)
+            return solution;
+
+        Log.Warning("{MissingCount} files that projects list are not on disk, so they are left out: {Files}",
+            missing.Count, Summarize(missing));
+        return solution
+            .RemoveDocuments([..documents.Select(d => d.Id)])
+            .RemoveAdditionalDocuments([..additional.Select(d => d.Id)])
+            .RemoveAnalyzerConfigDocuments([..analyzerConfigs.Select(d => d.Id)]);
     }
 
     /// <summary>
@@ -888,8 +923,8 @@ public class SolutionParser
 
     /// <summary>
     /// Parses one planned project a file at a time, as they are asked for, adding the paths of the files too large
-    /// to parse to <paramref name="oversizePaths"/>. It is compiled in a copy of <paramref name="solution"/>, so its
-    /// compilation goes with the copy rather than staying with <paramref name="solution"/> until it is let go.
+    /// to parse to <paramref name="oversizePaths"/>. It is compiled in <paramref name="solution"/> itself, so the
+    /// compilations of the projects it references are reused by every other project that references them.
     /// </summary>
     public IEnumerable<SourceFile> Parse(Solution solution, PlannedProject planned, string rootDir,
         bool requirePrintEqualsInput, List<string> oversizePaths)
@@ -904,11 +939,7 @@ public class SolutionParser
                 oversizePaths);
         }
 
-        var copyId = ProjectId.CreateNewId();
-        var copy = solution
-            .AddProject(ProjectInfo.Create(copyId, VersionStamp.Create(), "copy", "copy", LanguageNames.CSharp))
-            .RemoveProject(copyId);
-        var project = copy.GetProject(planned.Variant)!;
+        var project = solution.GetProject(planned.Variant)!;
         return ParseDocuments(project, planned.Documents.Select(id => project.GetDocument(id)!).ToList(),
             planned.ProjectPath, rootDir, requirePrintEqualsInput, oversizePaths);
     }
