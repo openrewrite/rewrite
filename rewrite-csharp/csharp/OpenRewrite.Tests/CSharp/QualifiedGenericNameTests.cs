@@ -117,6 +117,82 @@ public class QualifiedGenericNameTests : RewriteTest
         Assert.Equal("Person", Assert.IsType<JavaType.Class>(person.Type).FullyQualifiedName);
     }
 
+    [Theory]
+    [InlineData("int f = N.Box<Person>.Count;")]
+    [InlineData("int f = N.Box<Person>.Make();")]
+    [InlineData("int f = N . /* spaced */ Box < Person > . Count;")]
+    [InlineData("string f = nameof(N.Box<Person>);")]
+    public async Task AQualifiedGenericNameInAnExpressionIsParameterized(string field)
+    {
+        var cu = await ParseAsync($$"""
+            class Person { }
+
+            class Use
+            {
+                {{field}}
+            }
+
+            namespace N
+            {
+                class Box<T>
+                {
+                    public static int Count;
+                    public static int Make() => 1;
+                }
+            }
+            """);
+
+        Assert.Empty(Collect<MemberReference>(cu));
+        var type = Assert.Single(Collect<ParameterizedType>(cu));
+        var name = Assert.IsType<FieldAccess>(type.Clazz);
+        Assert.Equal("Box", name.Name.Element.SimpleName);
+        Assert.Equal("N.Box`1", Assert.IsType<JavaType.Class>(name.Type).FullyQualifiedName);
+        Assert.IsType<JavaType.Parameterized>(type.Type);
+        var person = Assert.IsType<Identifier>(type.TypeParameters!.Elements.Single().Element);
+        Assert.Equal("Person", Assert.IsType<JavaType.Class>(person.Type).FullyQualifiedName);
+    }
+
+    [Fact]
+    public async Task AQualifiedGenericMethodGroupStaysAMemberReference()
+    {
+        var cu = await ParseAsync("""
+            class Use
+            {
+                System.Func<int, int> f = N.Methods.Same<int>;
+            }
+
+            namespace N
+            {
+                static class Methods { public static T Same<T>(T t) => t; }
+            }
+            """);
+
+        Assert.Equal("Same", Assert.Single(Collect<MemberReference>(cu)).Reference.Element.SimpleName);
+    }
+
+    [Fact]
+    public async Task AnAliasQualifiedGenericNameQualifyingAnotherIsParameterized()
+    {
+        var cu = await ParseAsync("""
+            class Person { }
+
+            class Outer<T>
+            {
+                public class Inner { }
+            }
+
+            class Use
+            {
+                global::Outer<Person>.Inner inner;
+            }
+            """);
+
+        var access = Assert.IsType<FieldAccess>(Collect<VariableDeclarations>(cu).Single().TypeExpression);
+        var outer = Assert.IsType<ParameterizedType>(Assert.IsType<AliasQualifiedName>(access.Target).Name);
+        var person = Assert.IsType<Identifier>(outer.TypeParameters!.Elements.Single().Element);
+        Assert.Equal("Person", Assert.IsType<JavaType.Class>(person.Type).FullyQualifiedName);
+    }
+
     private static List<T> Collect<T>(J tree) where T : J
     {
         var found = new List<T>();
