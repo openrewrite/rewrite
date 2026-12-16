@@ -2679,4 +2679,44 @@ class Pnpm11Test {
     void theProjectsGraphFollowsTheOverridesFrom11290(String recording, String version) {
         PnpmRecording.assertRecorded("pnpm11/" + recording, version);
     }
+
+    /**
+     * An install that resolves drops from pnpm-workspace.yaml what its lock no longer holds: under
+     * {@code minimumReleaseAgeExcludePrune} from 11.22.0 (pnpm/pnpm#13653), an undecided {@code allowBuilds} entry from
+     * 11.23.0 (pnpm/pnpm#13917), under {@code trustPolicyExcludePrune} from 11.27.0 (pnpm/pnpm#14068).
+     */
+    @ParameterizedTest
+    @CsvSource({"pruned-exclude-lists, 11.21.0", "pruned-exclude-lists, 11.22.0", "pruned-exclude-lists, 11.23.0",
+      "pruned-exclude-lists, 11.26.0", "pruned-exclude-lists, 11.27.0", "pruned-exclude-lists, 11.29.1",
+      "pruned-exclude-lists-without-packages, 11.22.0", "pruned-exclude-lists-without-packages, 11.29.1",
+      "undecided-builds-without-the-prune-settings, 11.22.0", "undecided-builds-without-the-prune-settings, 11.23.0",
+      "undecided-builds-without-the-prune-settings, 11.29.1", "pruned-exclude-lists-by-a-fast-update, 11.29.1",
+      "pruned-exclude-lists-without-save, 11.29.1", "exclude-list-in-flow-style, 11.29.1",
+      "exclude-list-of-one-string, 11.29.1", "prune-settings-from-the-environment, 11.29.1"})
+    void theListsOfTheWorkspaceManifestArePrunedFrom11220(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * The projects' own locks prune them together, resolved or not, from 11.28.0 (pnpm/pnpm#15557).
+     */
+    @ParameterizedTest
+    @CsvSource({"pruned-exclude-lists-by-every-projects-lock, 11.27.1",
+      "pruned-exclude-lists-by-every-projects-lock, 11.28.0", "pruned-exclude-lists-by-every-projects-lock, 11.29.1"})
+    void unsharedLocksPruneTheListsOfTheWorkspaceManifestFrom11280(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * The config dependencies of the env document count as resolved there from 11.28.7 (pnpm/pnpm#17144).
+     */
+    @ParameterizedTest
+    @CsvSource({"exclude-lists-naming-a-config-dependency, 11.28.6",
+      "exclude-lists-naming-a-config-dependency, 11.28.7",
+      "exclude-lists-naming-a-config-dependency, 11.29.1",
+      "exclude-lists-naming-a-config-dependency-of-unshared-locks, 11.28.6",
+      "exclude-lists-naming-a-config-dependency-of-unshared-locks, 11.28.7"})
+    void theConfigDependenciesCountWhereTheListsArePrunedFrom11287(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
 }

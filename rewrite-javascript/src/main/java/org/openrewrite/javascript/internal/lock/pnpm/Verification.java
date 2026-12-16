@@ -1145,6 +1145,7 @@ final class Verification {
                 PackageSnapshot pkgSnapshot = depPath == null || lockfilePackages == null ? null :
                         lockfilePackages.get(depPath);
                 if (pkgSnapshot == null || !(release.judgesALocalDirectoryByTheResolversRules() ?
+                        isDeployDirectoryRef(lockfileRef, pkgSnapshot) ||
                         localDirectoryDepIsUpToDate(pkgSnapshot, dependencyAliases(project.getManifest()),
                                 PackageRequester.isLocalFilesystemSpecifier(currentSpec, release)) :
                         isLocalFileDepUpdated(pkgSnapshot))) {

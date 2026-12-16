@@ -471,7 +471,7 @@ public abstract class NodeCatalogs {
          * updateWorkspaceManifest: the manifest pnpm's yaml reads from the file, as {@code edit} leaves it, patched
          * into the document and printed; this file when the edit changes nothing.
          */
-        private NodeCatalogs written(Edit edit) {
+        private NodeCatalogs written(WorkspaceManifestWriter.Edit edit) {
             String declined = declined();
             if (declined != null) {
                 throw new IllegalArgumentException(declined);
@@ -484,61 +484,14 @@ public abstract class NodeCatalogs {
             if (writer == null) {
                 throw new IllegalArgumentException(getRelease() + " never writes pnpm-workspace.yaml");
             }
-            if (writer.rewritesTheFile()) {
-                return rewritten(writer, edit);
-            }
-            YamlDocument document = YamlDocument.parse((Yaml.Documents) getDocument());
-            Object read = document.toJs();
-            if (read != null && !(read instanceof Map)) {
-                throw new IllegalArgumentException("pnpm-workspace.yaml is not a mapping");
-            }
-            Map<String, @Nullable Object> manifest = read == null ? new LinkedHashMap<>() : asMap(read);
-            Object original = keyOrder(manifest);
-            if (!edit.apply(manifest)) {
-                return this;
-            }
-            if (manifest.isEmpty()) {
-                throw new IllegalArgumentException("pnpm would delete pnpm-workspace.yaml, which it leaves empty");
-            }
-            writer.write(document, original, manifest);
-            return reread(PackageJsonHelper.reparseYaml((Yaml.Documents) getDocument(), document.toString()));
-        }
-
-        // updateWorkspaceManifest before 10.31.0: the manifest as the release reads the file, as the edit leaves it,
-        // written anew
-        private NodeCatalogs rewritten(WorkspaceManifestWriter writer, Edit edit) {
-            Map<String, @Nullable Object> manifest = writer.read(print());
-            if (!edit.apply(manifest)) {
-                return this;
-            }
-            if (manifest.isEmpty()) {
-                throw new IllegalArgumentException("pnpm would delete pnpm-workspace.yaml, which it leaves empty");
-            }
-            return reread(PackageJsonHelper.reparseYaml((Yaml.Documents) getDocument(), writer.dump(manifest)));
-        }
-
-        // captureKeyOrder
-        private static @Nullable Object keyOrder(@Nullable Object value) {
-            if (!(value instanceof Map)) {
-                return null;
-            }
-            Map<String, @Nullable Object> order = new LinkedHashMap<>();
-            for (Map.Entry<String, @Nullable Object> entry : asMap(value).entrySet()) {
-                order.put(entry.getKey(), keyOrder(entry.getValue()));
-            }
-            return order;
+            String updated = writer.update((Yaml.Documents) getDocument(), edit);
+            return updated == null ? this :
+                    reread(PackageJsonHelper.reparseYaml((Yaml.Documents) getDocument(), updated));
         }
 
         @SuppressWarnings("unchecked")
         private static Map<String, @Nullable Object> asMap(Object value) {
             return (Map<String, @Nullable Object>) value;
-        }
-
-        private interface Edit {
-            /**
-             * Whether it changed the manifest pnpm read.
-             */
-            boolean apply(Map<String, @Nullable Object> manifest);
         }
     }
 

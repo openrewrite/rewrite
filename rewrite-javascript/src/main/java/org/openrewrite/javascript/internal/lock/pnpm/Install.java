@@ -205,6 +205,32 @@ final class Install {
         }
     }
 
+    /**
+     * What the run writes pnpm-workspace.yaml as once the lock is written, given that lock.
+     */
+    private @Nullable Function<String, @Nullable String> workspaceManifestAfterWrite;
+
+    void updateWorkspaceManifestAfterWrite(Function<String, @Nullable String> update) {
+        workspaceManifestAfterWrite = update;
+    }
+
+    /**
+     * The pnpm-workspace.yaml the run leaves beside {@code written}, the lock it wrote; null where it leaves the file
+     * as it was.
+     */
+    @Nullable
+    String updatedWorkspaceManifest(String written) {
+        return workspaceManifestAfterWrite == null ? null : workspaceManifestAfterWrite.apply(written);
+    }
+
+    /**
+     * The env document of the lock file in the lock's directory as it is once the run wrote it; null without one.
+     */
+    @Nullable
+    EnvLockfile rereadEnvLockfile(PnpmRelease release) {
+        return new EnvLockfile.OnDisk(lockFile.text(), release).readEnvLockfile();
+    }
+
     // from 11.28.7 a project of a workspace whose projects install into their own locks leaves its unused patches to
     // the check over every project's lock (PnpmRelease#verifiesThePatchesOfUnsharedProjectsTogether)
     static boolean leavesUnusedPatchesToEveryProject(PnpmOptions options, @Nullable List<?> allProjects) {

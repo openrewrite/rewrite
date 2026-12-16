@@ -357,6 +357,25 @@ class VerificationTest {
         assertThat(localDirUpToDate("11.28.6", fields, aliased)).isFalse();
     }
 
+    @Test
+    void theDirectoryThatPnpmDeployWroteIsNotCheckedFrom11287() {
+        Map<String, String> files = Collections.singletonMap("local-dir/package.json",
+          "{\"name\":\"local\",\"version\":\"1.0.0\",\"dependencies\":{\"is-positive\":\"catalog:\"}}");
+        for (String ref : new String[]{"local@file:///deploy/local-dir", "local@file:local-dir"}) {
+            for (String release : new String[]{"11.28.6", "11.28.7"}) {
+                assertThat(Verification.allProjectsAreUpToDate(barAndFoo("{'dependencies':{'local':'" + ref + "'}}"),
+                  Collections.emptyMap(), false, false, true,
+                  lockfile("{'importers':{'bar':{'dependencies':{'local':'" + ref + "'},'specifiers':{'local':'" + ref +
+                           "'}},'foo':{'specifiers':{}}},'packages':{'" + ref + "':{'resolution':{'directory':" +
+                           "'local-dir','type':'directory'},'dependencies':{'is-positive':'2.0.0'}}," +
+                           "'is-positive@2.0.0':{'resolution':{'integrity':'sha512-AAAA'}}},'lockfileVersion':'9.0'}"),
+                  WORKSPACE_PACKAGES, files, "", null, null, RegistryKeys.defaults(PnpmRelease.of(release))))
+                  .as(ref + " " + release)
+                  .isEqualTo("11.28.7".equals(release) && ref.contains("///"));
+            }
+        }
+    }
+
     private static final String CATALOG_PEER = "'peerDependencies':{'is-positive':'catalog:'}";
 
     private static boolean catalogPeerUpToDate(String release, String localDirFields, String catalogEntry,
