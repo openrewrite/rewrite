@@ -293,6 +293,11 @@ public final class SetuptoolsRequirements {
 
         private boolean learned;
 
+        /**
+         * Whether the file imports {@code setup} from setuptools or distutils, in any branch.
+         */
+        private boolean importsSetup;
+
         SetupPyEditor(@Nullable String scope, @Nullable String groupName, Function<String, String> rewrite) {
             this.scope = scope;
             this.groupName = groupName;
@@ -328,6 +333,22 @@ public final class SetuptoolsRequirements {
                 public J.AssignmentOperation visitAssignmentOperation(J.AssignmentOperation assignment, Integer p) {
                     bind(assignment.getVariable());
                     return super.visitAssignmentOperation(assignment, p);
+                }
+
+                @Override
+                public Py.MultiImport visitMultiImport(Py.MultiImport multiImport, Integer p) {
+                    // from setuptools import setup, even when another branch imports setup from elsewhere
+                    if (multiImport.getFrom() instanceof Expression &&
+                            isSetupModule(dottedName((Expression) multiImport.getFrom()))) {
+                        for (J.Import name : multiImport.getNames()) {
+                            J.Identifier alias = name.getAlias();
+                            if ("setup".equals(name.getQualid().getSimpleName()) &&
+                                    (alias == null || "setup".equals(alias.getSimpleName()))) {
+                                importsSetup = true;
+                            }
+                        }
+                    }
+                    return super.visitMultiImport(multiImport, p);
                 }
 
                 @Override
@@ -641,24 +662,29 @@ public final class SetuptoolsRequirements {
         }
 
         /**
-         * Whether {@code call} is setuptools' or distutils' {@code setup()}: by the module its type is
-         * declared in when it is attributed, or else by being called bare or on one of those modules.
+         * Whether {@code call} is setuptools' or distutils' {@code setup()}, or cx_Freeze's, which hands its
+         * arguments on to setuptools: by the module its type is declared in when it is attributed, or by
+         * being called bare where the file imports {@code setup} from setuptools or distutils, as a file
+         * that picks its {@code setup} by platform does in one branch, or else by being called bare or on
+         * one of those modules.
          */
-        private static boolean isSetup(J.MethodInvocation call) {
+        private boolean isSetup(J.MethodInvocation call) {
             if (!"setup".equals(call.getSimpleName())) {
                 return false;
             }
             JavaType.Method type = call.getMethodType();
             if (type != null && type.getDeclaringType() != null &&
                     !(type.getDeclaringType() instanceof JavaType.Unknown)) {
-                return isSetupModule(type.getDeclaringType().getFullyQualifiedName());
+                return isSetupModule(type.getDeclaringType().getFullyQualifiedName()) ||
+                        call.getSelect() == null && importsSetup;
             }
             return call.getSelect() == null || isSetupModule(dottedName(call.getSelect()));
         }
 
         private static boolean isSetupModule(@Nullable String module) {
             return module != null && (module.equals("setuptools") || module.startsWith("setuptools.") ||
-                    module.equals("distutils.core") || module.equals("distutils"));
+                    module.equals("distutils.core") || module.equals("distutils") ||
+                    module.equals("cx_Freeze") || module.startsWith("cx_Freeze."));
         }
 
         private static @Nullable String dottedName(Expression e) {

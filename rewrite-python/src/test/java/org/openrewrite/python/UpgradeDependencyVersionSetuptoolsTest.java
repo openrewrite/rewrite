@@ -17,14 +17,21 @@ package org.openrewrite.python;
 
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.Recipe;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.test.RewriteTest;
+
+import java.util.List;
 
 import static java.util.Collections.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.python.Assertions.python;
 import static org.openrewrite.python.Assertions.setupCfg;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 
 /**
  * {@link UpgradeDependencyVersion} on the requirement lists of setuptools metadata:
@@ -1021,6 +1028,98 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
                     .getResolvedDependency("pyyaml").getVersion()).isNotEqualTo("5.4"))
               )
             );
+        }
+        @Test
+        void raisesSetupOfCxFreeze() {
+            rewriteRun(
+              spec -> spec.recipes(attributeSetupTo("cx_Freeze"),
+                new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from cx_Freeze import setup
+
+                  setup(install_requires=["requests==2.25.1"])
+                  """,
+                """
+                  from cx_Freeze import setup
+
+                  setup(install_requires=["requests>=2.32.0"])
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void raisesSetupBoundElsewhereWhenABranchImportsItFromSetuptools() {
+            // spaam/svtplay-dl: the call is attributed to the branch the type checker picked
+            rewriteRun(
+              spec -> spec.recipes(attributeSetupTo("winbuild"),
+                new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  import sys
+
+                  if sys.platform == "win32":
+                      from winbuild import setup
+                  else:
+                      from setuptools import setup
+
+                  deps = []
+                  deps.append("requests==2.25.1")
+                  setup(install_requires=deps)
+                  """,
+                """
+                  import sys
+
+                  if sys.platform == "win32":
+                      from winbuild import setup
+                  else:
+                      from setuptools import setup
+
+                  deps = []
+                  deps.append("requests>=2.32.0")
+                  setup(install_requires=deps)
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void leavesSetupOfOtherModulesAlone() {
+            rewriteRun(
+              spec -> spec.recipes(attributeSetupTo("winbuild"),
+                new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from winbuild import setup
+
+                  setup(install_requires=["requests==2.25.1"])
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        /**
+         * Attributes every call of {@code setup} to {@code module}, as the type checker does where that
+         * module is installed.
+         */
+        private Recipe attributeSetupTo(String module) {
+            return toRecipe(() -> new PythonIsoVisitor<>() {
+                @Override
+                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                    J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+                    JavaType.Method type = m.getMethodType();
+                    if (!"setup".equals(m.getSimpleName()) || type != null && type.getDeclaringType() != null &&
+                        module.equals(type.getDeclaringType().getFullyQualifiedName())) {
+                        return m;
+                    }
+                    return m.withMethodType(new JavaType.Method(null, 0, JavaType.ShallowClass.build(module), "setup",
+                      JavaType.Primitive.None, (List<String>) null, null, null, null, null, null));
+                }
+            });
         }
     }
 }
