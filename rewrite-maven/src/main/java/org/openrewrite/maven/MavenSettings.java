@@ -460,6 +460,8 @@ public class MavenSettings {
         String id;
 
         String username;
+
+        @ToString.Exclude
         String password;
 
         @Nullable
@@ -517,6 +519,7 @@ public class MavenSettings {
         @Nullable
         String username;
 
+        @ToString.Exclude
         @Nullable
         String password;
 
@@ -565,6 +568,8 @@ public class MavenSettings {
     @With
     public static class HttpHeader {
         String name;
+
+        @ToString.Exclude
         String value;
     }
 }

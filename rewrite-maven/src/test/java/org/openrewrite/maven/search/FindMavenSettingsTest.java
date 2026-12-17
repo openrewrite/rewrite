@@ -133,4 +133,66 @@ class FindMavenSettingsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void omitsSecrets() {
+        MavenSettings settings = MavenSettings.parse(Parser.Input.fromString(
+          //language=xml
+          """
+            <settings>
+                <mirrors>
+                    <mirror>
+                        <id>mirror</id>
+                        <url>https://mirror-user:mirror@secret@mirror.example.org:8443/maven</url>
+                        <mirrorOf>central</mirrorOf>
+                    </mirror>
+                </mirrors>
+                <servers>
+                    <server>
+                        <id>private</id>
+                        <username>server-user</username>
+                        <password>server-secret</password>
+                        <configuration>
+                            <httpHeaders>
+                                <property>
+                                    <name>X-Api-Key</name>
+                                    <value>header-secret</value>
+                                </property>
+                            </httpHeaders>
+                        </configuration>
+                    </server>
+                </servers>
+                <proxies>
+                    <proxy>
+                        <id>corporate</id>
+                        <active>false</active>
+                        <host>proxy.example.org</host>
+                        <username>proxy-user</username>
+                        <password>proxy-secret</password>
+                    </proxy>
+                </proxies>
+            </settings>
+            """), new InMemoryExecutionContext());
+
+        rewriteRun(
+          spec -> spec
+            .executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
+              .setMavenSettings(settings))
+            .dataTable(EffectiveMavenSettings.Row.class, rows -> assertThat(rows)
+              .singleElement()
+              .satisfies(row -> assertThat(row.getMavenSettings())
+                .contains("<id>private</id>", "server-user", "X-Api-Key", "<id>corporate</id>", "proxy-user",
+                  "<url>https://mirror-user@mirror.example.org:8443/maven</url>")
+                .doesNotContain("server-secret", "header-secret", "proxy-secret"))),
+          pomXml(
+            """
+              <project>
+                  <groupId>org.openrewrite.example</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+              </project>
+              """
+          )
+        );
+    }
 }
