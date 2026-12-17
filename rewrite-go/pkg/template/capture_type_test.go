@@ -254,3 +254,33 @@ func TestCaptureTypeMatchesAMethodPromotedFromAnEmbeddedField(t *testing.T) {
 func TestCaptureTypeReadsAPointerAsItsPointee(t *testing.T) {
 	require.True(t, takePattern("error").Matches(takeArg(t, "MyErrValue"), nil), "Error() is on *MyErr")
 }
+
+func TestCaptureTypeDistinguishesVariadicAndSliceMethods(t *testing.T) {
+	calls := allCalls(t, `package a
+
+type Variadic struct{}
+func (Variadic) Take(values ...int) {}
+
+type Slice struct{}
+func (Slice) Take(values []int) {}
+
+func f(variadic interface { Take(...int) }, slice interface { Take([]int) }) {
+	take(Variadic{})
+	take(Slice{})
+	take(variadic)
+	take(slice)
+}
+
+func take(v any) {}
+`)
+	require.Len(t, calls, 4)
+	for declared, want := range map[string][]bool{
+		"interface { Take(...int) }": {true, false, true, false},
+		"interface { Take([]int) }":  {false, true, false, true},
+	} {
+		pat := takePattern(declared)
+		for i, call := range calls {
+			require.Equal(t, want[i], pat.Matches(call, nil), "%s against call %d", declared, i)
+		}
+	}
+}
