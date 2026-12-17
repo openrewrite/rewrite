@@ -394,4 +394,103 @@ class RemoveImportTest implements RewriteTest {
           )
         );
     }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10198")
+    @Test
+    void keepNestedClassImportWhenRemovingOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(removeTypeImportRecipe("java.util.AbstractMap")),
+          kotlin(
+            """
+              import java.util.AbstractMap
+              import java.util.AbstractMap.SimpleEntry
+
+              class A {
+                  val m: AbstractMap<String, String>? = null
+                  val e = SimpleEntry("a", "b")
+              }
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10198")
+    @Test
+    void keepNestedAnnotationImportWhenRemovingUnusedOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(removeTypeImportRecipe("a.Outer")),
+          kotlin(
+            """
+              package a
+
+              class Outer {
+                  annotation class Param
+              }
+              """
+          ),
+          kotlin(
+            """
+              import a.Outer
+              import a.Outer.Param
+
+              class B {
+                  @Param
+                  var type: String = ""
+              }
+              """,
+            """
+              import a.Outer.Param
+
+              class B {
+                  @Param
+                  var type: String = ""
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeUnusedNestedClassImportWithOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(removeTypeImportRecipe("java.util.AbstractMap")),
+          kotlin(
+            """
+              import java.util.AbstractMap
+              import java.util.AbstractMap.SimpleEntry
+
+              class A
+              """,
+            """
+              class A
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepAliasedNestedClassImportWhenRemovingOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(removeTypeImportRecipe("a.Outer")),
+          kotlin(
+            """
+              package a
+
+              class Outer {
+                  annotation class Param
+              }
+              """
+          ),
+          kotlin(
+            """
+              import a.Outer.Param as P
+
+              class B {
+                  @P
+                  var type: String = ""
+              }
+              """
+          )
+        );
+    }
 }
