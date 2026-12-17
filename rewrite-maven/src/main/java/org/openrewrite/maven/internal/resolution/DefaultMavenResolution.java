@@ -51,7 +51,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
@@ -570,23 +569,23 @@ public final class DefaultMavenResolution implements MavenResolution {
     }
 
     private static CollectorHandle collectorHandle(ExecutionContext ctx) {
-        return ctx.computeMessageIfAbsent(COLLECTOR_HANDLE_KEY, k -> {
-            try {
-                Path scratch = Files.createTempDirectory("rewrite-maven-collect-");
-                scratch.toFile().deleteOnExit();
-                return new CollectorHandle(new DependencyGraphCollector(), scratch);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
+        return ctx.computeMessageIfAbsent(COLLECTOR_HANDLE_KEY, k -> new CollectorHandle());
     }
 
     // Created once per ExecutionContext, so its caches stay warm across a project's modules. The collector is never
-    // closed. It lives as long as the context.
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    // closed. It lives as long as the context, and so does its scratch directory, which is deleted once the handle is
+    // garbage collected.
     private static final class CollectorHandle {
-        final DependencyGraphCollector collector;
+        final DependencyGraphCollector collector = new DependencyGraphCollector();
         final Path scratch;
+
+        CollectorHandle() {
+            try {
+                scratch = ScratchDirectories.create(this, "rewrite-maven-collect-");
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
     }
 
     // Rewrite's parser accepts a pom with no <modelVersion>, but Maven's model builder rejects it. Add 4.0.0 so both
@@ -620,25 +619,26 @@ public final class DefaultMavenResolution implements MavenResolution {
 
     // --- repository system session -------------------------------------------------------------------------------
 
-    /** The repository system and the local repository its sessions use, created once per {@link ExecutionContext}. */
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    /**
+     * The repository system and the local repository its sessions use, created once per {@link ExecutionContext}. The
+     * local repository keeps the parent and BOM poms Maven Resolver downloads for the context's later sessions, and is
+     * deleted once the handle is garbage collected.
+     */
     private static final class SessionHandle {
-        final RepositorySystemSessionFactory sessionFactory;
+        final RepositorySystemSessionFactory sessionFactory = new RepositorySystemSessionFactory();
         final Path localRepository;
+
+        SessionHandle() {
+            try {
+                localRepository = ScratchDirectories.create(this, "rewrite-maven-session-").resolve("lrm");
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
     }
 
     private static SessionHandle sessionHandle(ExecutionContext ctx) {
-        return ctx.computeMessageIfAbsent(SESSION_HANDLE_KEY, k -> newSessionHandle());
-    }
-
-    private static SessionHandle newSessionHandle() {
-        try {
-            Path scratch = Files.createTempDirectory("rewrite-maven-session-");
-            scratch.toFile().deleteOnExit();
-            return new SessionHandle(new RepositorySystemSessionFactory(), scratch.resolve("lrm"));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return ctx.computeMessageIfAbsent(SESSION_HANDLE_KEY, k -> new SessionHandle());
     }
 
     private static List<String> toList(Iterable<String> iterable) {
