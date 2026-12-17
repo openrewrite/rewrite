@@ -29,12 +29,12 @@ import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenIsoVisitor;
 import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.internal.MavenXmlMapper;
+import org.openrewrite.maven.internal.UriPasswords;
 import org.openrewrite.maven.table.EffectiveMavenSettings;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.xml.tree.Xml;
 
 import java.io.UncheckedIOException;
-import java.util.regex.Pattern;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -43,8 +43,6 @@ public class FindMavenSettings extends Recipe {
             .addMixIn(MavenSettings.Server.class, OmitSecrets.class)
             .addMixIn(MavenSettings.Proxy.class, OmitSecrets.class)
             .addMixIn(MavenSettings.HttpHeader.class, OmitSecrets.class);
-
-    private static final Pattern URL_PASSWORD = Pattern.compile("(://[^/?#@:\\s<]*):[^/?#\\s<]*@");
 
     @Option(displayName = "Existence check only",
             description = "Only record that a maven settings file exists; do not include its contents.",
@@ -85,7 +83,7 @@ public class FindMavenSettings extends Recipe {
 
     private static String withoutSecrets(MavenSettings settings) throws JsonProcessingException {
         String xml = SECRET_FREE_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(settings);
-        return URL_PASSWORD.matcher(xml).replaceAll("$1@");
+        return UriPasswords.redactAll(xml);
     }
 
     @JsonIgnoreProperties({"password", "value"})

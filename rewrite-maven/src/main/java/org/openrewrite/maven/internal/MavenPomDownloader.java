@@ -938,7 +938,7 @@ public class MavenPomDownloader {
             // and therefore, we do not want to cache a null normalization result.
             if (repository.getUri().contains("${")) {
                 ctx.getResolutionListener().repositoryAccessFailed(repository.getUri(),
-                        new IllegalArgumentException("Repository " + repository.getUri() + " contains an unresolved property placeholder."));
+                        new IllegalArgumentException("Repository " + UriPasswords.redact(repository.getUri()) + " contains an unresolved property placeholder."));
                 return null;
             }
 
@@ -946,7 +946,7 @@ public class MavenPomDownloader {
             // https://github.com/openrewrite/rewrite/issues/3141
             if (repository.getUri().contains("0.0.0.0")) {
                 ctx.getResolutionListener().repositoryAccessFailed(repository.getUri(),
-                        new IllegalArgumentException("Repository " + repository.getUri() + " has invalid IP address."));
+                        new IllegalArgumentException("Repository " + UriPasswords.redact(repository.getUri()) + " has invalid IP address."));
                 return null;
             }
 
@@ -958,7 +958,7 @@ public class MavenPomDownloader {
             if (result == null) {
                 if (!repository.getUri().toLowerCase().startsWith("http")) {
                     // can be s3 among potentially other types for which there is a maven wagon implementation
-                    ctx.getResolutionListener().repositoryAccessFailed(repository.getUri(), new IllegalArgumentException("Repository " + repository.getUri() + " is not HTTP(S)."));
+                    ctx.getResolutionListener().repositoryAccessFailed(repository.getUri(), new IllegalArgumentException("Repository " + UriPasswords.redact(repository.getUri()) + " is not HTTP(S)."));
                     mavenCache.putNormalizedRepository(repository, null);
                     return null;
                 }

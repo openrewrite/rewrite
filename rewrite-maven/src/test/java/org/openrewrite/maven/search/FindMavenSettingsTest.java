@@ -146,6 +146,11 @@ class FindMavenSettingsTest implements RewriteTest {
                         <url>https://mirror-user:mirror@secret@mirror.example.org:8443/maven</url>
                         <mirrorOf>central</mirrorOf>
                     </mirror>
+                    <mirror>
+                        <id>unencoded</id>
+                        <url>https://other-user:pass/wo?rd#secret@other.example.org/maven</url>
+                        <mirrorOf>central</mirrorOf>
+                    </mirror>
                 </mirrors>
                 <servers>
                     <server>
@@ -182,8 +187,9 @@ class FindMavenSettingsTest implements RewriteTest {
               .singleElement()
               .satisfies(row -> assertThat(row.getMavenSettings())
                 .contains("<id>private</id>", "server-user", "X-Api-Key", "<id>corporate</id>", "proxy-user",
-                  "<url>https://mirror-user@mirror.example.org:8443/maven</url>")
-                .doesNotContain("server-secret", "header-secret", "proxy-secret"))),
+                  "<url>https://mirror-user@mirror.example.org:8443/maven</url>",
+                  "<url>https://other-user@other.example.org/maven</url>")
+                .doesNotContain("server-secret", "header-secret", "proxy-secret", "mirror@secret", "pass/wo"))),
           pomXml(
             """
               <project>
