@@ -58,6 +58,22 @@ public class UnwrapParentheses<P> extends JavaVisitor<P> {
             return !(parensScope.getValue() == ((J.DoWhileLoop) parent).getWhileCondition());
         } else if (parent instanceof J.Unary) {
             J innerJ = ((J.Parentheses<?>) parensScope.getValue()).getTree();
+            J.Unary.Type operator = ((J.Unary) parent).getOperator();
+            if (innerJ instanceof J.Unary) {
+                J.Unary.Type innerOperator = ((J.Unary) innerJ).getOperator();
+                // Joining these tokens would produce ++ or -- instead of two unary operations.
+                if (operator == J.Unary.Type.Positive &&
+                        (innerOperator == J.Unary.Type.Positive || innerOperator == J.Unary.Type.PreIncrement) ||
+                    operator == J.Unary.Type.Negative &&
+                        (innerOperator == J.Unary.Type.Negative || innerOperator == J.Unary.Type.PreDecrement)) {
+                    return false;
+                }
+            } else if (operator == J.Unary.Type.Negative && innerJ instanceof J.Literal) {
+                String source = ((J.Literal) innerJ).getValueSource();
+                if (source != null && source.startsWith("-")) {
+                    return false;
+                }
+            }
             return !(innerJ instanceof J.Assignment) &&
                    !(innerJ instanceof J.Binary) &&
                    !(innerJ instanceof J.Ternary) &&
