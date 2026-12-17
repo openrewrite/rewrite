@@ -16,10 +16,15 @@
 package org.openrewrite.gradle.marker;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
-import lombok.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Value;
+import lombok.With;
 import lombok.experimental.NonFinal;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.Heavyweight;
+import org.openrewrite.Validated;
 import org.openrewrite.gradle.attributes.Category;
 import org.openrewrite.gradle.attributes.ProjectAttribute;
 import org.openrewrite.internal.ListUtils;
@@ -31,9 +36,12 @@ import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.Version;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
+import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
+import org.openrewrite.semver.VersionComparator;
+import org.openrewrite.semver.XRange;
 
 import java.io.Serializable;
 import java.nio.file.Paths;
@@ -41,6 +49,7 @@ import java.util.*;
 import java.util.function.Function;
 
 import static java.util.Collections.*;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toMap;
 
@@ -49,7 +58,9 @@ import static java.util.stream.Collectors.toMap;
 @With
 @AllArgsConstructor(onConstructor_ = {@JsonCreator})
 @Builder
-public class GradleDependencyConfiguration implements Serializable, Attributed {
+public class GradleDependencyConfiguration implements Heavyweight, Serializable, Attributed {
+    private static final String LATEST_STATUS_PREFIX = "latest.";
+
     /**
      * The name of the dependency configuration. Unique within a given project.
      */
@@ -252,11 +263,23 @@ public class GradleDependencyConfiguration implements Serializable, Attributed {
         }
 
         private void doResolve(boolean resolveTransitives) {
+            List<MavenRepository> repositories = this.repositories;
             if (repositories == null || ctx == null) {
                 return;
             }
             if (isCanBeResolved) {
                 MavenPomDownloader mpd = new MavenPomDownloader(ctx);
+                // A platform/BOM dependency manages the versions of every other dependency here, so
+                // selectors are resolved for the whole list rather than only for the dependency being
+                // resolved. One that resolves to nothing is dropped; the failure is recorded when that
+                // dependency's own turn in the loop below throws again.
+                List<Dependency> requestedConcrete = ListUtils.map(requested, dep -> {
+                    try {
+                        return withConcreteVersion(dep, mpd, repositories);
+                    } catch (MavenDownloadingException ignored) {
+                        return null;
+                    }
+                });
                 List<ResolvedDependency> newResolved = new ArrayList<>(requested.size());
                 Map<GroupArtifact, ResolvedDependency> gaToOriginalDirectResolved = null;
                 for (Dependency dep : requested) {
@@ -270,20 +293,18 @@ public class GradleDependencyConfiguration implements Serializable, Attributed {
                                     .build();
                             newResolved.add(resolved);
                         } else {
-                            Pom singlePom = singleDependencyPom(dep, requested, repositories, ctx);
+                            Pom singlePom = singleDependencyPom(withConcreteVersion(dep, mpd, repositories), requestedConcrete, repositories, ctx);
                             ResolvedPom singleDependencyResolved = singlePom.resolve(emptyList(), mpd, ctx);
                             List<ResolvedDependency> resolvedList = resolveTransitives
                                     ? singleDependencyResolved.resolveDependencies(Scope.Compile, mpd, ctx)
                                     : singleDependencyResolved.resolveDirectDependencies(Scope.Compile, mpd, ctx);
                             newResolved.add(resolvedList.get(0));
                         }
-                    } catch (MavenDownloadingException | MavenDownloadingExceptions e) {
-                        MavenDownloadingException m;
-                        if (e instanceof MavenDownloadingException) {
-                            m = (MavenDownloadingException) e;
-                        } else {
-                            m = ((MavenDownloadingExceptions) e).getExceptions().get(0);
-                        }
+                    } catch (MavenDownloadingException | MavenDownloadingExceptions | MavenParsingException e) {
+                        // An edit can remove the constraint or BOM that gave a dependency its version, which makes the
+                        // model invalid. Handle that like a download failure instead of failing the recipe run.
+                        Throwable m = e instanceof MavenDownloadingExceptions ?
+                                ((MavenDownloadingExceptions) e).getExceptions().get(0) : e;
                         exceptionType = m.getClass().getName();
                         message = m.getMessage();
                         // There are some dependencies that we cannot resolve with a maven resolver
@@ -291,7 +312,7 @@ public class GradleDependencyConfiguration implements Serializable, Attributed {
                         // Since we do not support all possible repositories, fall back on leaving the original resolved dependency in place
                         if (gaToOriginalDirectResolved == null) {
                             gaToOriginalDirectResolved = directResolved.stream()
-                                    .collect(toMap(it -> it.getGav().asGroupArtifact(), it -> it, GradleDependencyConfiguration::newer));
+                                    .collect(toMap(it -> it.getGav().asGroupArtifact(), it -> it, GradleDependencyConfiguration::newer, LinkedHashMap::new));
                         }
                         // If a new dependency was added but could not be resolved there may be no pre-existing resolved dependency available
                         // Add a synthetic resolved dependency so that if a
@@ -444,6 +465,44 @@ public class GradleDependencyConfiguration implements Serializable, Attributed {
             ResolvedDependency dependency = d.findDependency(groupId == null ? "" : groupId, artifactId);
             if (dependency != null) {
                 return dependency;
+            }
+        }
+        return null;
+    }
+
+    public @Nullable String getPlatformManagedVersion(GroupArtifact ga, List<MavenRepository> repositories, ExecutionContext ctx) {
+        return getPlatformManagedVersion(ga, repositories, ctx, bomGa -> null);
+    }
+
+    /**
+     * The version a platform imported by this configuration supplies for a coordinate, or null when no such
+     * platform governs it. A version supplied by a constraint rather than a platform is not reported here.
+     * <p>
+     * {@code bomVersionOverride} answers, for a platform's own coordinate, the version it is being upgraded to
+     * in the same run so the answer reflects the state the build is moving toward; it returns null when a
+     * platform's version is unchanged.
+     */
+    public @Nullable String getPlatformManagedVersion(GroupArtifact ga, List<MavenRepository> repositories, ExecutionContext ctx,
+                                                      Function<GroupArtifact, @Nullable String> bomVersionOverride) {
+        MavenPomDownloader downloader = new MavenPomDownloader(ctx);
+        for (Dependency dependency : requested) {
+            if (!dependency.findAttribute(Category.class).filter(Category::isBom).isPresent()) {
+                continue;
+            }
+            GroupArtifactVersion bomGav = dependency.getGav();
+            String override = bomVersionOverride.apply(bomGav.asGroupArtifact());
+            if (override != null) {
+                bomGav = bomGav.withVersion(override);
+            }
+            try {
+                String managedVersion = downloader.download(bomGav, null, null, repositories)
+                        .resolve(emptyList(), downloader, ctx)
+                        .getManagedVersion(ga.getGroupId(), ga.getArtifactId(), null, null);
+                if (managedVersion != null) {
+                    return managedVersion;
+                }
+            } catch (MavenDownloadingException ignored) {
+                // A platform that cannot be downloaded cannot be shown to govern this coordinate
             }
         }
         return null;
@@ -653,7 +712,9 @@ public class GradleDependencyConfiguration implements Serializable, Attributed {
             }
             return it;
         }, repositories, ctx);
-        if (maybeUpdated == this) {
+        if (maybeUpdated == this && (constraints == null || constraints.stream().noneMatch(it ->
+                Objects.equals(it.getArtifactId(), constraint.getArtifactId()) &&
+                Objects.equals(it.getGroupId(), constraint.getGroupId())))) {
             maybeUpdated = addConstraint(constraint, repositories, ctx);
         }
         return maybeUpdated;
@@ -723,6 +784,45 @@ public class GradleDependencyConfiguration implements Serializable, Attributed {
         }
 
         return managed;
+    }
+
+    /**
+     * Whether a declared version is one of Gradle's dynamic version notations. Maven does not know these, so
+     * {@link #withConcreteVersion} picks a version for them first. Maven resolves its own version ranges and
+     * {@code LATEST}/{@code RELEASE} from metadata, so those are left to it.
+     */
+    private static boolean isGradleDynamicVersion(String version) {
+        return version.regionMatches(true, 0, LATEST_STATUS_PREFIX, 0, LATEST_STATUS_PREFIX.length()) ||
+               XRange.build(version, null).isValid();
+    }
+
+    /**
+     * Resolve a Gradle dynamic version to a concrete version published in the module's
+     * {@code maven-metadata.xml}. The selector names a set of candidate versions rather than an artifact,
+     * so a POM requested at its literal path asks for a file that cannot exist.
+     *
+     * @throws MavenDownloadingException if the selector cannot be resolved, so that no POM is requested for
+     *                                   it and the caller treats it as any other resolution failure.
+     */
+    private static Dependency withConcreteVersion(Dependency dep, MavenPomDownloader mpd, List<MavenRepository> repositories) throws MavenDownloadingException {
+        String declaredVersion = dep.getVersion();
+        if (declaredVersion == null || dep.getGroupId() == null || !isGradleDynamicVersion(declaredVersion)) {
+            return dep;
+        }
+        GroupArtifact ga = dep.getGav().asGroupArtifact();
+        String version = null;
+        // Gradle accepts any status after "latest.", including statuses no comparator models. Such a
+        // selector is unresolvable, so not even metadata is requested for it.
+        Validated<VersionComparator> selector = Semver.validate(declaredVersion, null);
+        if (selector.isValid()) {
+            MavenMetadata metadata = mpd.downloadMetadata(ga, null, repositories);
+            version = requireNonNull(selector.getValue()).maxSatisfying(metadata.getVersioning().getVersions()).orElse(null);
+        }
+        if (version == null) {
+            throw new MavenDownloadingException("Unable to resolve the dynamic version \"" + declaredVersion +
+                                                "\" of " + ga + " to a published version.", null, dep.getGav());
+        }
+        return dep.withGav(dep.getGav().withVersion(version));
     }
 
     /**

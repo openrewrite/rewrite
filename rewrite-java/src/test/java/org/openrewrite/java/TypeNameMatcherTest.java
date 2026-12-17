@@ -64,4 +64,43 @@ class TypeNameMatcherTest {
         assertThat(matcher.matches("java.util.List.remove")).isTrue();
         assertThat(matcher.matches("java.util.List.add")).isFalse();
     }
+
+    @Test
+    void doubleDotSpansWholeSegments() {
+        TypeNameMatcher matcher = TypeNameMatcher.fromPattern("com..Serializable");
+        assertThat(matcher.matches("com.foo.Serializable")).isTrue();
+        assertThat(matcher.matches("com.Serializable")).isTrue();
+        assertThat(matcher.matches("com.foo.MySerializable")).isFalse();
+        assertThat(matcher.matches("comX.Serializable")).isFalse();
+        assertThat(TypeNameMatcher.fromPattern("*..List").matches("java.util.ArrayList")).isFalse();
+        assertThat(TypeNameMatcher.fromPattern("java.util..*").matches("java.utilities.Foo")).isFalse();
+
+        assertThat(TypeNameMatcher.fromPattern("com..*Serializable").matches("com.foo.MySerializable")).isTrue();
+        assertThat(TypeNameMatcher.fromPattern("*..*List").matches("java.util.ArrayList")).isTrue();
+    }
+
+    @Test
+    void doubleDotTreatsDollarAsSegmentBoundary() {
+        assertThat(TypeNameMatcher.fromPattern("java..Map.Entry").matches("java.util.Map$Entry")).isTrue();
+        assertThat(TypeNameMatcher.fromPattern("java..Entry").matches("java.util.Map$Entry")).isTrue();
+    }
+
+    @Test
+    void dotNetGenericTypeIsNamedWithItsArity() {
+        assertThat(TypeNameMatcher.fromPattern("System.Threading.Tasks.Task`1").matches("System.Threading.Tasks.Task`1")).isTrue();
+        assertThat(TypeNameMatcher.fromPattern("System.Threading.Tasks.Task`1").matches("System.Threading.Tasks.Task")).isFalse();
+        assertThat(TypeNameMatcher.fromPattern("OneOf.OneOf`2").matches("OneOf.OneOf`3")).isFalse();
+        assertThat(TypeNameMatcher.fromPattern("N.Outer`1.Inner").matches("N.Outer`1$Inner")).isTrue();
+        assertThat(TypeNameMatcher.fromPattern("*..Task`1").matches("System.Threading.Tasks.Task`1")).isTrue();
+        // `*` covers a segment, arity and all
+        assertThat(TypeNameMatcher.fromPattern("System.Threading.Tasks.*").matches("System.Threading.Tasks.Task`1")).isTrue();
+    }
+
+    @Test
+    void nameWithoutArityNamesOnlyTheNonGenericType() {
+        assertThat(TypeNameMatcher.fromPattern("System.Threading.Tasks.Task").matches("System.Threading.Tasks.Task")).isTrue();
+        assertThat(TypeNameMatcher.fromPattern("System.Threading.Tasks.Task").matches("System.Threading.Tasks.Task`1")).isFalse();
+        assertThat(TypeNameMatcher.fromPattern("*..Task").matches("System.Threading.Tasks.Task`1")).isFalse();
+        assertThat(TypeNameMatcher.fromPattern("N.Outer.Inner").matches("N.Outer`1$Inner")).isFalse();
+    }
 }

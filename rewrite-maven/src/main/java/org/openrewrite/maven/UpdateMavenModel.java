@@ -15,22 +15,29 @@
  */
 package org.openrewrite.maven;
 
-import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.JavaSourceSet;
+import org.openrewrite.marker.BuildTool;
+import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.MissingDependencyPoms;
+import org.openrewrite.maven.internal.PomXmlRegistry;
+import org.openrewrite.maven.internal.RawPom;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.xml.tree.Xml;
 
+import java.io.ByteArrayInputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
-
-import static java.util.Collections.emptyList;
-import static java.util.stream.Collectors.toList;
+import java.util.Set;
+import java.util.UUID;
 
 public class UpdateMavenModel<P> extends MavenVisitor<P> {
 
@@ -41,116 +48,112 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         }
         ExecutionContext ctx = (ExecutionContext) p;
 
-        MavenResolutionResult resolutionResult = getResolutionResult();
-        Pom requested = resolutionResult.getPom().getRequested();
-        requested.getProperties().clear();
+        MavenResolutionResult originalResolutionResult = getResolutionResult();
+        MavenResolutionResult resolutionResult = refreshParentChain(ctx, originalResolutionResult, new HashSet<>());
+        Pom beforeEdit = resolutionResult.getPom().getRequested();
+        byte[] xmlBytes = document.printAll().getBytes(StandardCharsets.UTF_8);
 
-        Optional<Xml.Tag> properties = document.getRoot().getChild("properties");
-        if (properties.isPresent()) {
-            for (final Xml.Tag propertyTag : properties.get().getChildren()) {
-                requested.getProperties().put(propertyTag.getName(),
-                        propertyTag.getValue().orElse(""));
-            }
+        // Re-parse the edited document so every Pom field (dependencies, dependencyManagement, profiles,
+        // GAV, packaging, modules, properties, etc.) stays in lockstep with the XML that Maven's model builder reads.
+        Pom requested;
+        try {
+            requested = RawPom.parse(new ByteArrayInputStream(xmlBytes), null)
+                    .toPom(beforeEdit.getSourcePath(), beforeEdit.getRepository());
+        } catch (MavenParsingException | UncheckedIOException e) {
+            // A recipe can leave the pom invalid between two edits. Keep the old model until valid again.
+            return document;
         }
         // for backwards compatibility with ASTs that were serialized before userProperties was added
         //noinspection ConstantValue
-        if (resolutionResult.getUserProperties() != null) {
-            requested.getProperties().putAll(resolutionResult.getUserProperties());
+        if (resolutionResult.getUserProperties() != null && !resolutionResult.getUserProperties().isEmpty()) {
+            Map<String, String> mergedProperties = new LinkedHashMap<>(requested.getProperties());
+            mergedProperties.putAll(resolutionResult.getUserProperties());
+            requested = requested.withProperties(mergedProperties);
+        }
+        if (requested.equals(beforeEdit)) {
+            requested = beforeEdit;
         }
 
-        Optional<Xml.Tag> parent = document.getRoot().getChild("parent");
-        if (parent.isPresent()) {
-            Parent updatedParent = new Parent(new GroupArtifactVersion(
-                    parent.get().getChildValue("groupId").orElse(null),
-                    parent.get().getChildValue("artifactId").orElseThrow(() -> new IllegalStateException("GAV must have artifactId")),
-                    parent.get().getChildValue("version").orElse(null)
-            ), parent.get().getChildValue("relativePath").orElse(null));
-            requested = requested.withParent(updatedParent);
-        } else if (requested.getParent() != null) {
-            requested = requested.withParent(null);
+        Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
+        Path sourcePath = requested.getSourcePath();
+        if (sourcePath != null) {
+            projectPoms.put(sourcePath, requested);
         }
-
-        Optional<Xml.Tag> dependencies = document.getRoot().getChild("dependencies");
-        if (dependencies.isPresent()) {
-            List<Xml.Tag> eachDependency = dependencies.get().getChildren("dependency");
-            List<Dependency> requestedDependencies = new ArrayList<>(eachDependency.size());
-            for (Xml.Tag dependency : eachDependency) {
-                requestedDependencies.add(Dependency.builder()
-                        .gav(new GroupArtifactVersion(
-                                dependency.getChildValue("groupId").orElse(null),
-                                dependency.getChildValue("artifactId").orElseThrow(() -> new IllegalStateException("Dependency must have artifactId")),
-                                dependency.getChildValue("version").orElse(null)
-                        ))
-                        .classifier(dependency.getChildValue("classifier").orElse(null))
-                        .type(dependency.getChildValue("type").orElse(null))
-                        .scope(dependency.getChildValue("scope").orElse("compile"))
-                        .exclusions(mapExclusions(dependency))
-                        .optional(dependency.getChildValue("optional").orElse(null))
-                        .build()
-                );
-            }
-            requested = requested.withDependencies(requestedDependencies);
-        } else if (!requested.getDependencies().isEmpty()) {
-            requested = requested.withDependencies(emptyList());
-        }
-
-        Optional<Xml.Tag> dependencyManagement = document.getRoot().getChild("dependencyManagement");
-        if (dependencyManagement.isPresent()) {
-            dependencies = dependencyManagement.get().getChild("dependencies");
-            if (dependencies.isPresent()) {
-                List<Xml.Tag> eachDependency = dependencies.get().getChildren("dependency");
-                List<ManagedDependency> requestedManagedDependencies = new ArrayList<>(eachDependency.size());
-                for (Xml.Tag dependency : eachDependency) {
-                    String scope = dependency.getChildValue("scope").orElse(null);
-                    GroupArtifactVersion gav = new GroupArtifactVersion(
-                            dependency.getChildValue("groupId").orElse(null),
-                            dependency.getChildValue("artifactId").orElseThrow(() -> new IllegalStateException("Dependency must have artifactId")),
-                            dependency.getChildValue("version").orElse(null)
-                    );
-
-                    if ("import".equals(scope)) {
-                        requestedManagedDependencies.add(new ManagedDependency.Imported(gav));
-                    } else {
-                        requestedManagedDependencies.add(new ManagedDependency.Defined(gav, scope,
-                                dependency.getChildValue("type").orElse(null),
-                                dependency.getChildValue("classifier").orElse(null),
-                                mapExclusions(dependency)));
-                    }
-                }
-                requested = requested.withDependencyManagement(requestedManagedDependencies);
-            }
-        } else if (!requested.getDependencyManagement().isEmpty()) {
-            requested = requested.withDependencyManagement(emptyList());
-        }
-
-        Optional<Xml.Tag> repos = document.getRoot().getChild("repositories");
-        if (repos.isPresent()) {
-            requested = requested.withRepositories(repos.get().getChildren("repository").stream().map(t -> new MavenRepository(
-                    t.getChildValue("id").orElse(null),
-                    t.getChildValue("url").get(),
-                    t.getChild("releases").flatMap(s -> s.getChildValue("enabled")).orElse(null),
-                    t.getChild("snapshots").flatMap(s -> s.getChildValue("enabled")).orElse(null),
-                    null,
-                    null,
-                    null
-            )).collect(toList()));
-        } else {
-            requested = requested.withRepositories(emptyList());
-        }
-
+        // Resolution reads the edited document's bytes. Bumping the epoch clears the cached models, so they are
+        // built again from the new bytes.
+        Runnable rollbackEdit = PomXmlRegistry.replace(ctx, beforeEdit, requested, xmlBytes);
+        Runnable rollbackResolved = null;
+        PomXmlRegistry.setInjectedProperties(ctx, resolutionResult.getUserProperties());
+        PomXmlRegistry.bumpEpoch(ctx);
+        MavenPomDownloader downloader = downloader(ctx, projectPoms);
+        Set<MavenResolutionResult> fresh = Collections.newSetFromMap(new IdentityHashMap<>());
+        MavenResolutionResult withPom;
         try {
-            Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
-            Path sourcePath = requested.getSourcePath();
-            if (sourcePath != null) {
-                projectPoms.put(sourcePath, requested);
+            ResolvedPom pom = withMavenVersion(resolutionResult.getPom().withRequested(requested), document);
+            withPom = resolvePom(ctx, resolutionResult.withPom(pom), projectPoms, downloader, fresh);
+            Pom resolvedRequested = withPom.getPom().getRequested();
+            if (!resolvedRequested.equals(requested)) {
+                rollbackResolved = PomXmlRegistry.replace(ctx, requested, resolvedRequested, xmlBytes);
             }
-            MavenResolutionResult updated = updateResult(ctx, resolutionResult.withPom(resolutionResult.getPom().withRequested(requested)),
-                    projectPoms);
-            markDirtyForAmbiguityRecipes(ctx, document, updated);
-            return document.withMarkers(document.getMarkers().computeByType(getResolutionResult(),
-                    (original, ignored) -> updated));
         } catch (MavenDownloadingExceptions e) {
+            rollbackEdit.run();
+            PomXmlRegistry.bumpEpoch(ctx);
             return e.warn(document);
+        } catch (MavenParsingException e) {
+            // A recipe can leave the pom invalid between two edits, such as renaming a managed version before its
+            // dependency. Keep the old model until a later edit makes the pom valid again.
+            rollbackEdit.run();
+            PomXmlRegistry.bumpEpoch(ctx);
+            return document;
+        }
+        MavenResolutionResult updated;
+        try {
+            updated = withPom.resolveDependencies(downloader, ctx);
+        } catch (MavenDownloadingExceptions e) {
+            // The pom itself resolved, so the recipes that run next see its new properties and managed versions,
+            // with the dependencies as they were last resolved, rather than a model of the pom before this change.
+            // A direct dependency without a version is often a step between edits, such as before a later edit adds
+            // the managed version to a parent. It gets no warning.
+            relinkModules(withPom, fresh);
+            MavenExecutionContextView.view(ctx).updateResolutionResult(originalResolutionResult, withPom);
+            Xml.Document warned = onlyMissingVersions(e) ? document : e.warn(document);
+            return warned.withMarkers(warned.getMarkers().computeByType(resolutionResult,
+                    (original, ignored) -> withPom));
+        } catch (MavenParsingException e) {
+            if (rollbackResolved != null) {
+                rollbackResolved.run();
+            }
+            rollbackEdit.run();
+            PomXmlRegistry.bumpEpoch(ctx);
+            return document;
+        }
+        relinkModules(updated, fresh);
+        MavenExecutionContextView.view(ctx).updateResolutionResult(originalResolutionResult, updated);
+        markDirtyForAmbiguityRecipes(ctx, document, updated);
+        Xml.Document warned = MissingDependencyPoms.warn(ctx, document);
+        return warned.withMarkers(warned.getMarkers().computeByType(resolutionResult,
+                (original, ignored) -> updated));
+    }
+
+    private static MavenResolutionResult refreshParentChain(ExecutionContext ctx, MavenResolutionResult current, Set<UUID> visited) {
+        if (!visited.add(current.getId())) {
+            return current;
+        }
+        MavenResolutionResult parent = current.getParent();
+        if (parent == null) {
+            return current;
+        }
+        MavenResolutionResult latestParent = MavenExecutionContextView.view(ctx).getResolutionResult(parent);
+        MavenResolutionResult refreshedParent = refreshParentChain(ctx, latestParent, visited);
+        return refreshedParent == parent ? current : current.withParent(refreshedParent);
+    }
+
+    private static void relinkModules(MavenResolutionResult parent, Set<MavenResolutionResult> fresh) {
+        for (MavenResolutionResult module : parent.getModules()) {
+            if (fresh.contains(module)) {
+                module.unsafeSetParent(parent);
+                relinkModules(module, fresh);
+            }
         }
     }
 
@@ -178,26 +181,44 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         }
     }
 
-    private @Nullable List<GroupArtifact> mapExclusions(Xml.Tag tag) {
-        return tag.getChild("exclusions")
-                .map(exclusions -> {
-                    List<Xml.Tag> eachExclusion = exclusions.getChildren("exclusion");
-                    List<GroupArtifact> requestedExclusions = new ArrayList<>(eachExclusion.size());
-                    for (Xml.Tag exclusion : eachExclusion) {
-                        requestedExclusions.add(new GroupArtifact(
-                                exclusion.getChildValue("groupId").orElse(null),
-                                exclusion.getChildValue("artifactId").orElse(null)
-                        ));
-                    }
-                    return requestedExclusions;
-                })
-                .orElse(null);
+    // True when every failure is for a direct dependency that has no version
+    private static boolean onlyMissingVersions(MavenDownloadingExceptions e) {
+        for (MavenDownloadingException exception : e.getExceptions()) {
+            if (exception.getFailedOn().getVersion() != null) {
+                return false;
+            }
+        }
+        return !e.getExceptions().isEmpty();
     }
 
-    private MavenResolutionResult updateResult(ExecutionContext ctx, MavenResolutionResult resolutionResult, Map<Path, Pom> projectPoms) throws MavenDownloadingExceptions {
-        MavenPomDownloader downloader = new MavenPomDownloader(projectPoms, ctx, getResolutionResult().getMavenSettings(),
-                getResolutionResult().getActiveProfiles());
+    // A Maven BuildTool marker names the Maven version that builds the project. UpdateMavenWrapper keeps it current.
+    private static ResolvedPom withMavenVersion(ResolvedPom pom, Xml.Document document) {
+        return document.getMarkers().findFirst(BuildTool.class)
+                .filter(buildTool -> buildTool.getType() == BuildTool.Type.Maven)
+                .map(buildTool -> pom.withMavenVersion(buildTool.getVersion()))
+                .orElse(pom);
+    }
 
+    private MavenPomDownloader downloader(ExecutionContext ctx, Map<Path, Pom> projectPoms) {
+        return new MavenPomDownloader(projectPoms, ctx,
+                MavenExecutionContextView.view(ctx).effectiveSettings(getResolutionResult()),
+                getResolutionResult().getActiveProfiles());
+    }
+
+    private MavenResolutionResult updateResult(ExecutionContext ctx, MavenResolutionResult resolutionResult,
+                                               Map<Path, Pom> projectPoms, Set<MavenResolutionResult> fresh) throws MavenDownloadingExceptions {
+        MavenPomDownloader downloader = downloader(ctx, projectPoms);
+        MavenResolutionResult resolved = resolvePom(ctx, resolutionResult, projectPoms, downloader, fresh)
+                .resolveDependencies(downloader, ctx);
+        fresh.add(resolved);
+        return resolved;
+    }
+
+    /**
+     * Resolves the pom and re-resolves its modules, but not its own dependencies.
+     */
+    private MavenResolutionResult resolvePom(ExecutionContext ctx, MavenResolutionResult resolutionResult, Map<Path, Pom> projectPoms,
+                                             MavenPomDownloader downloader, Set<MavenResolutionResult> fresh) throws MavenDownloadingExceptions {
         try {
             ResolvedPom resolved = resolutionResult.getPom().resolve(ctx, downloader);
             return resolutionResult
@@ -205,13 +226,14 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
                     // Re-resolve modules best-effort: a module that is transiently unresolvable mid-recipe keeps
                     // its previous resolution rather than discarding this pom's own valid update.
                     .withModules(ListUtils.map(resolutionResult.getModules(), module -> {
+                        MavenResolutionResult currentModule = MavenExecutionContextView.view(ctx).getResolutionResult(module);
                         try {
-                            return updateResult(ctx, module, projectPoms);
-                        } catch (MavenDownloadingExceptions e) {
-                            return module;
+                            return updateResult(ctx, currentModule.withPom(
+                                    currentModule.getPom().withMavenVersion(resolved.getMavenVersion())), projectPoms, fresh);
+                        } catch (MavenDownloadingExceptions | MavenParsingException e) {
+                            return currentModule;
                         }
-                    }))
-                    .resolveDependencies(downloader, ctx);
+                    }));
         } catch (MavenDownloadingException e) {
             throw MavenDownloadingExceptions.append(null, e);
         }

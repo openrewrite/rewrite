@@ -28,6 +28,8 @@ import java.nio.file.Paths;
 import java.util.List;
 import java.util.UUID;
 
+import static java.util.Collections.emptyList;
+
 public class XmlReceiver extends XmlVisitor<RpcReceiveQueue> {
 
     @Override
@@ -64,10 +66,12 @@ public class XmlReceiver extends XmlVisitor<RpcReceiveQueue> {
 
     @Override
     public Xml visitProlog(Xml.Prolog prolog, RpcReceiveQueue q) {
-        return prolog
+        Xml.Prolog p = prolog
                 .withXmlDecl(q.receive(prolog.getXmlDecl(), d -> (Xml.XmlDecl) visitNonNull(d, q)))
-                .withMisc(q.receiveList(prolog.getMisc(), m -> (Misc) visitNonNull(m, q)))
-                .withJspDirectives(q.receiveList(prolog.getJspDirectives(), j -> (Xml.JspDirective) visitNonNull(j, q)));
+                .withMisc(q.receiveList(prolog.getMisc(), m -> (Misc) visitNonNull(m, q)));
+        List<Xml.JspDirective> legacy = q.receiveList(emptyList(), j -> (Xml.JspDirective) visitNonNull(j, q));
+        return legacy == null || legacy.isEmpty() ? p :
+                new Xml.Prolog(p.getId(), p.getPrefix(), p.getMarkers(), p.getXmlDecl(), p.getMisc(), legacy);
     }
 
     @Override
@@ -95,7 +99,7 @@ public class XmlReceiver extends XmlVisitor<RpcReceiveQueue> {
         if (name == null) name = tag.getName() != null ? tag.getName() : "";
         Xml.Tag t = tag.getName() == null ?
                 new Xml.Tag(tag.getId(), tag.getPrefix(), tag.getMarkers(), name,
-                        tag.getAttributes() != null ? tag.getAttributes() : java.util.Collections.emptyList(),
+                        tag.getAttributes() != null ? tag.getAttributes() : emptyList(),
                         tag.getContent(), tag.getClosing(), tag.getBeforeTagDelimiterPrefix() != null ? tag.getBeforeTagDelimiterPrefix() : "") :
                 tag.withName(name);
         return t

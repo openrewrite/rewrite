@@ -17,7 +17,7 @@ import {emptyMarkers, markers, MarkersKind, ParseExceptionResult} from "../marke
 import {Parser, ParserInput, parserInputRead, Parsers} from "../parser";
 import {randomId} from "../uuid";
 import {SourceFile} from "../tree";
-import {emptySpace, Json, space} from "./tree";
+import {emptySpace, Json, rightPadded, space} from "./tree";
 import {ParseError, ParseErrorKind} from "../parse-error";
 import {createScanner} from "jsonc-parser";
 
@@ -64,14 +64,23 @@ const TokenNames: Record<number, string> = {
     [Token.EOF]: 'EOF'
 };
 
+/**
+ * A surrogate with no partner stays a lower-case `\uXXXX` escape, because the LST writer can't encode it.
+ * The Java parser's `JsonString.decode` does the same. The `u` flag reads a pair as one code point, outside this range.
+ */
+function escapeUnpairedSurrogates(value: string): string {
+    return value.replace(/[\ud800-\udfff]/gu, surrogate => `\\u${surrogate.charCodeAt(0).toString(16)}`);
+}
+
 export class JsonParser extends Parser {
 
     async *parse(...sourcePaths: ParserInput[]): AsyncGenerator<SourceFile> {
         for (const sourcePath of sourcePaths) {
             try {
+                const path = this.relativePath(sourcePath);
                 yield {
-                    ...new JsoncParserReader(parserInputRead(sourcePath)).parse(),
-                    sourcePath: this.relativePath(sourcePath)
+                    ...new JsoncParserReader(parserInputRead(sourcePath)).parse(isJsonLines(path)),
+                    sourcePath: path
                 };
             } catch (e: any) {
                 // Return a ParseError for files that can't be parsed
@@ -93,6 +102,10 @@ export class JsonParser extends Parser {
             }
         }
     }
+}
+
+function isJsonLines(sourcePath: string): boolean {
+    return /\.(jsonl|ndjson|jsonlines|ldjson)$/.test(sourcePath);
 }
 
 /**
@@ -137,12 +150,7 @@ class JsoncParserReader {
      */
     private consumeTrivia(): string {
         let trivia = '';
-        while (
-            this.token === Token.Trivia ||
-            this.token === Token.LineBreakTrivia ||
-            this.token === Token.LineCommentTrivia ||
-            this.token === Token.BlockCommentTrivia
-        ) {
+        while (this.isTrivia()) {
             trivia += this.source.slice(this.tokenOffset, this.tokenOffset + this.tokenLength);
             this.advance();
         }
@@ -153,11 +161,14 @@ class JsoncParserReader {
         return space(this.consumeTrivia());
     }
 
-    parse(): Omit<Json.Document, "sourcePath"> {
+    /**
+     * Several values, or any number of them in a file named as JSON Lines, are the records of a {@link Json.Lines}.
+     */
+    parse(jsonLines: boolean): Omit<Json.Document, "sourcePath"> {
         const prefix = this.prefix();
 
         // Handle empty document
-        if (this.token === Token.EOF) {
+        if (this.token === Token.EOF && !jsonLines) {
             return {
                 kind: Json.Kind.Document,
                 id: randomId(),
@@ -175,17 +186,62 @@ class JsoncParserReader {
             };
         }
 
-        const value = this.parseValue() as Json.Value;
-        const eof = this.prefix();
+        const records: { value: Json.Value, after: string }[] = [];
+        let between = '';
+        while (this.token !== Token.EOF) {
+            const value = this.parseValue() as Json.Value;
+            const start = this.tokenOffset;
+            let lineBreakEnd = -1;
+            while (this.isTrivia()) {
+                if (this.token === Token.LineBreakTrivia && lineBreakEnd < 0) {
+                    lineBreakEnd = this.tokenOffset + this.tokenLength;
+                }
+                this.advance();
+            }
+            const trivia = this.source.slice(start, this.tokenOffset);
+            if (this.token !== Token.EOF && !/[\r\n]/.test(trivia)) {
+                throw new Error(`A JSON Lines record has to start on a new line, at offset ${this.tokenOffset}`);
+            }
+            const afterLength = lineBreakEnd < 0 ? 0 : lineBreakEnd - start;
+            records.push({
+                value: records.length === 0 ? value : {...value, prefix: space(between)},
+                after: trivia.slice(0, afterLength)
+            });
+            between = trivia.slice(afterLength);
+        }
+
+        if (!jsonLines && records.length === 1) {
+            return {
+                kind: Json.Kind.Document,
+                id: randomId(),
+                prefix,
+                markers: emptyMarkers,
+                value: records[0].value,
+                eof: space(records[0].after + between)
+            };
+        }
 
         return {
             kind: Json.Kind.Document,
             id: randomId(),
             prefix,
             markers: emptyMarkers,
-            value,
-            eof
+            value: {
+                kind: Json.Kind.Lines,
+                id: randomId(),
+                prefix: emptySpace,
+                markers: emptyMarkers,
+                records: records.map(r => rightPadded(r.value, space(r.after)))
+            } satisfies Json.Lines as Json.Lines,
+            eof: space(between)
         };
+    }
+
+    private isTrivia(): boolean {
+        return this.token === Token.Trivia ||
+            this.token === Token.LineBreakTrivia ||
+            this.token === Token.LineCommentTrivia ||
+            this.token === Token.BlockCommentTrivia;
     }
 
     private parseValue(): Json {
@@ -255,8 +311,7 @@ class JsoncParserReader {
                 markers: emptyMarkers
             } satisfies Json.RightPadded<Json.Member> as Json.RightPadded<Json.Member>);
         } else {
-            // Parse members
-            // Put back the trivia by prepending it to the key's prefix
+            // Trivia consumed while probing for '}' belongs to the first member's prefix
             let pendingTrivia = afterOpen;
 
             while (true) {
@@ -467,10 +522,10 @@ class JsoncParserReader {
     }
 
     private parseMember(pendingTrivia: string): Json.Member {
-        const keyPrefix = pendingTrivia + this.consumeTrivia();
+        const memberPrefix = pendingTrivia + this.consumeTrivia();
         const key = this.parseKey({
             id: randomId(),
-            prefix: space(keyPrefix),
+            prefix: emptySpace,
             markers: emptyMarkers
         });
 
@@ -485,7 +540,7 @@ class JsoncParserReader {
         return {
             kind: Json.Kind.Member,
             id: randomId(),
-            prefix: emptySpace,
+            prefix: space(memberPrefix),
             markers: emptyMarkers,
             key: {
                 kind: Json.Kind.RightPadded,
@@ -510,7 +565,7 @@ class JsoncParserReader {
 
     private parseStringLiteral(base: { id: string; prefix: Json.Space; markers: typeof emptyMarkers }): Json.Literal {
         const source = this.source.slice(this.tokenOffset, this.tokenOffset + this.tokenLength);
-        const value = this.tokenValue;
+        const value = escapeUnpairedSurrogates(this.tokenValue);
         this.advance();
 
         return {

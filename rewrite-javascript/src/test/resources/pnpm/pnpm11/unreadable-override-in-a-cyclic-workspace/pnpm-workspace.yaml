@@ -1,0 +1,6 @@
+packages:
+  - a
+  - b
+disallowWorkspaceCycles: true
+overrides:
+  "b": "catalog:"

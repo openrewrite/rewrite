@@ -1,0 +1,4 @@
+packages:
+  - a
+catalog:
+  peer: "npm:alt@^2.0.0"

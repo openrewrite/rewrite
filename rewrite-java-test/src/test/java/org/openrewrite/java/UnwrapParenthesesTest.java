@@ -88,12 +88,76 @@ class UnwrapParenthesesTest implements RewriteTest {
     }
 
     @Test
+    void keepParenthesesBetweenMatchingUnarySigns() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  int positive(int n) {
+                      return +(+n);
+                  }
+
+                  int negative(int n) {
+                      return -(-n);
+                  }
+
+                  int increment(int n) {
+                      return +(++n);
+                  }
+
+                  int decrement(int n) {
+                      return -(--n);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepParenthesesAroundNegativeLiteral() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  int negate() {
+                      return -(-1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unwrapDifferentUnarySigns() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  int negate(int n) {
+                      return -(+n);
+                  }
+              }
+              """,
+            """
+              class Test {
+                  int negate(int n) {
+                      return -+n;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void unwrapOnUnaryWithWrappedPreIncrement() {
         rewriteRun(
           java(
             """
               public class A {
-                  static boolean count = 0;
+                  static int count = 0;
                   static {
                     ++(count);
                   }
@@ -101,7 +165,7 @@ class UnwrapParenthesesTest implements RewriteTest {
               """,
             """
               public class A {
-                  static boolean count = 0;
+                  static int count = 0;
                   static {
                     ++count;
                   }
@@ -117,7 +181,7 @@ class UnwrapParenthesesTest implements RewriteTest {
           java(
             """
               public class A {
-                  static boolean count = 0;
+                  static int count = 0;
                   static {
                     (count)++;
                   }
@@ -125,7 +189,7 @@ class UnwrapParenthesesTest implements RewriteTest {
               """,
             """
               public class A {
-                  static boolean count = 0;
+                  static int count = 0;
                   static {
                     count++;
                   }
@@ -141,7 +205,7 @@ class UnwrapParenthesesTest implements RewriteTest {
           java(
             """
               public class A {
-                  static boolean count = 0;
+                  static int count = 0;
                   static {
                     --(count);
                   }
@@ -149,7 +213,7 @@ class UnwrapParenthesesTest implements RewriteTest {
               """,
             """
               public class A {
-                  static boolean count = 0;
+                  static int count = 0;
                   static {
                     --count;
                   }
@@ -165,7 +229,7 @@ class UnwrapParenthesesTest implements RewriteTest {
           java(
             """
               public class A {
-                  static boolean count = 0;
+                  static int count = 0;
                   static {
                     (count)--;
                   }
@@ -173,7 +237,7 @@ class UnwrapParenthesesTest implements RewriteTest {
               """,
             """
               public class A {
-                  static boolean count = 0;
+                  static int count = 0;
                   static {
                     count--;
                   }

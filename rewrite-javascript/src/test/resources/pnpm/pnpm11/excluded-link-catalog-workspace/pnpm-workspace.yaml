@@ -1,0 +1,4 @@
+packages: [packages/*]
+excludeLinksFromLockfile: true
+catalog:
+  b: workspace:*

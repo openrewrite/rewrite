@@ -63,6 +63,11 @@ public class TabsAndIndentsVisitor<P> extends JsonIsoVisitor<P> {
     }
 
     @Override
+    public Json.Lines visitLines(Json.Lines lines, P p) {
+        return lines;
+    }
+
+    @Override
     public @Nullable Json postVisit(Json tree, P p) {
         if (stopAfter != null && stopAfter.isScope(tree)) {
             getCursor().putMessageOnFirstEnclosing(Json.Document.class, "stop", true);
@@ -137,7 +142,7 @@ public class TabsAndIndentsVisitor<P> extends JsonIsoVisitor<P> {
             // visiting only partial tree.
             Optional<Json> containingNode = getCursor().getPathAsStream().filter(obj ->
                     (obj instanceof Json) && ((Json) obj).getPrefix().getWhitespace().contains("\n")
-            ).findFirst().map(obj -> (Json) obj);
+            ).findFirst().map(Json.class::cast);
             return containingNode.map(node -> node.getPrefix().getWhitespaceIndent()).orElse("");
         }
         return ret;

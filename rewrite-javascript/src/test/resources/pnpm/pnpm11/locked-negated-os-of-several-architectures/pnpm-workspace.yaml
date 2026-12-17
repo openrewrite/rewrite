@@ -1,0 +1,6 @@
+packages:
+  - .
+supportedArchitectures:
+  os: [darwin, linux]
+  cpu: [x64, arm64]
+engineStrict: true

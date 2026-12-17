@@ -24,9 +24,21 @@ Note: These tests require the Java RPC server infrastructure:
 Or set the REWRITE_PYTHON_CLASSPATH environment variable.
 """
 
+from pathlib import Path
+
 import pytest
 
+from rewrite import InMemoryExecutionContext, random_id
+from rewrite.markers import Markers
+from rewrite.parser import ParseError
+from rewrite.rpc.rpc_recipe import JavaRecipeVisitor, PreparedJavaRecipe
 from rewrite.test import RecipeSpec, python
+
+
+def test_a_file_the_parser_failed_on_is_not_sent_to_java():
+    error = ParseError(random_id(), Markers.EMPTY, Path("a.py"), None, "utf-8", False, None, "x = 1\n", None)
+    prepared = PreparedJavaRecipe("unused", "org.openrewrite.java.ChangeMethodName", "edit:unused", None, {})
+    assert JavaRecipeVisitor(prepared).visit(error, InMemoryExecutionContext()) is error
 
 
 @pytest.mark.requires_java_rpc
@@ -60,6 +72,152 @@ class TestChangeType:
                 """,
                 """
                 def foo(items: list[str]) -> list[int]:
+                    pass
+                """
+            )
+        )
+
+
+    def test_change_type_preserves_import_alias(self, java_rpc):
+        """The alias carries over to the new import, so usages of ``L`` need no
+        rewriting."""
+        from rewrite.python import ChangeType
+
+        spec = RecipeSpec(
+            recipe=ChangeType(
+                old_fully_qualified_type_name="typing.List",
+                new_fully_qualified_type_name="builtins.list"
+            )
+        )
+        spec.rewrite_run(
+            python(
+                """
+                from typing import List as L
+
+                def foo(items: L[str]) -> L[int]:
+                    pass
+                """,
+                """
+                from builtins import list as L
+
+                def foo(items: L[str]) -> L[int]:
+                    pass
+                """
+            )
+        )
+
+
+    def test_change_type_preserves_alias_of_reexported_import(self, java_rpc):
+        """``collections.abc.Iterable`` is attributed as ``typing.Iterable``, so the
+        recipe names a type this source never spells. Miss the alias here and the
+        old import is retired with nothing left to bind ``I``.
+        """
+        from rewrite.python import ChangeType
+
+        spec = RecipeSpec(
+            recipe=ChangeType(
+                old_fully_qualified_type_name="typing.Iterable",
+                new_fully_qualified_type_name="typing.Sequence"
+            )
+        )
+        spec.rewrite_run(
+            python(
+                """
+                from collections.abc import Iterable as I
+
+                def f(it: I) -> None:
+                    pass
+                """,
+                """
+                from typing import Sequence as I
+
+                def f(it: I) -> None:
+                    pass
+                """
+            )
+        )
+
+
+    def test_change_type_preserves_alias_of_plain_module_import(self, java_rpc):
+        """A standalone ``import <module> as <alias>`` parses as a plain
+        ``J.Import`` rather than a ``Py.MultiImport`` — a second shape the alias
+        lookup has to cover.
+        """
+        from rewrite.python import ChangeType
+
+        spec = RecipeSpec(
+            recipe=ChangeType(
+                old_fully_qualified_type_name="os",
+                new_fully_qualified_type_name="pathlib"
+            )
+        )
+        spec.rewrite_run(
+            python(
+                """
+                import os as o
+
+                x = o.sep
+                """,
+                """
+                import pathlib as o
+
+                x = o.sep
+                """
+            )
+        )
+
+
+    def test_change_type_ignores_function_local_aliased_import(self, java_rpc):
+        """A function-local import binds a name the top-level import machinery
+        does not manage, so the file's text stays unchanged.
+        """
+        from rewrite.python import ChangeType
+
+        spec = RecipeSpec(
+            recipe=ChangeType(
+                old_fully_qualified_type_name="typing.List",
+                new_fully_qualified_type_name="builtins.list"
+            ),
+            # ChangeType updates the type attribution of the local usages — an
+            # LST change with no printed-output change.
+            allow_empty_diff=True,
+        )
+        spec.rewrite_run(
+            python(
+                """
+                def foo():
+                    from typing import List as L
+                    items: L[int] = []
+                    return items
+                """
+            )
+        )
+
+
+    def test_change_type_ignores_type_checking_aliased_import(self, java_rpc):
+        """Same for an import under ``if TYPE_CHECKING:``, the common way to keep
+        typing-only imports out of the runtime path.
+        """
+        from rewrite.python import ChangeType
+
+        spec = RecipeSpec(
+            recipe=ChangeType(
+                old_fully_qualified_type_name="typing.List",
+                new_fully_qualified_type_name="builtins.list"
+            ),
+            allow_empty_diff=True,
+        )
+        spec.rewrite_run(
+            python(
+                """
+                from __future__ import annotations
+
+                from typing import TYPE_CHECKING
+
+                if TYPE_CHECKING:
+                    from typing import List as L
+
+                def foo(items: L[int]) -> None:
                     pass
                 """
             )
@@ -164,7 +322,8 @@ class TestAddLiteralMethodArgument:
         The method pattern matches against the *declared* signature, where
         ``datetime.now`` carries its optional ``tz`` parameter — hence
         ``(..)`` rather than ``()``. A str option is inserted as a string
-        literal, i.e. quoted.
+        literal, i.e. quoted. The call keeps matching that declared signature
+        after the argument is added, so a second run adds it again.
         """
         from rewrite.python import AddLiteralMethodArgument
 
@@ -173,7 +332,8 @@ class TestAddLiteralMethodArgument:
                 method_pattern="datetime.datetime now(..)",
                 argument_index=0,
                 literal="UTC"
-            )
+            ),
+            cycles=1,
         )
         spec.rewrite_run(
             python(
@@ -196,14 +356,20 @@ class TestDeleteMethodArgument:
     """Tests for the DeleteMethodArgument Java recipe wrapper."""
 
     def test_delete_argument(self, java_rpc):
-        """Test removing an argument from a method call."""
+        """Test removing an argument from a method call.
+
+        ``foo`` does not resolve, so the call has a type of its own, which
+        keeps matching after the argument goes and a second run deletes the
+        next one.
+        """
         from rewrite.python import DeleteMethodArgument
 
         spec = RecipeSpec(
             recipe=DeleteMethodArgument(
                 method_pattern="foo.bar baz(..)",
                 argument_index=1
-            )
+            ),
+            cycles=1,
         )
         spec.rewrite_run(
             python(

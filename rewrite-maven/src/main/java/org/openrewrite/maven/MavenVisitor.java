@@ -76,6 +76,21 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
                 sourceFile.getMarkers().findFirst(MavenResolutionResult.class).isPresent();
     }
 
+    @Override
+    public @Nullable Xml preVisit(Xml tree, P p) {
+        if (resolutionResult == null && p instanceof ExecutionContext) {
+            Xml.Document doc = tree instanceof Xml.Document ?
+                    (Xml.Document) tree :
+                    getCursor().firstEnclosing(Xml.Document.class);
+            if (doc != null) {
+                doc.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(marker ->
+                        resolutionResult = MavenExecutionContextView.view((ExecutionContext) p)
+                                .getResolutionResult(marker));
+            }
+        }
+        return super.preVisit(tree, p);
+    }
+
     protected MavenResolutionResult getResolutionResult() {
         Iterator<Object> itr = getCursor()
                 .getPath(Xml.Document.class::isInstance);
@@ -130,29 +145,18 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
         for (Scope scope : Scope.values()) {
             if (dependencies.containsKey(scope)) {
                 for (ResolvedDependency resolvedDependency : dependencies.get(scope)) {
-                    if (matchesGlob(resolvedDependency.getGroupId(), groupId) && matchesGlob(resolvedDependency.getArtifactId(), artifactId)) {
-                        String scopeName = tag.getChildValue("scope").orElse(null);
-                        Scope tagScope = scopeName != null ? Scope.fromName(scopeName) : null;
-                        if (tagScope == null) {
-                            tagScope = getResolutionResult().getPom().getManagedScope(
-                                    groupId,
-                                    artifactId,
-                                    tag.getChildValue("type").orElse(null),
-                                    tag.getChildValue("classifier").orElse(null)
-                            );
-                            if (tagScope == null) {
-                                tagScope = Scope.Compile;
-                            }
-                        }
-                        Dependency req = resolvedDependency.getRequested();
-                        ResolvedPom pom = getResolutionResult().getPom();
-                        String reqGroup = pom.getValue(req.getGroupId());
-                        String reqArtifact = pom.getValue(req.getArtifactId());
+                    // Match what the tag declares. A relocated dependency resolves to other coordinates.
+                    Dependency req = resolvedDependency.getRequested();
+                    ResolvedPom pom = getResolutionResult().getPom();
+                    String reqGroup = pom.getValue(req.getGroupId());
+                    String reqArtifact = pom.getValue(req.getArtifactId());
+                    if (matchesGlob(reqGroup == null ? resolvedDependency.getGroupId() : reqGroup, groupId) &&
+                            matchesGlob(reqArtifact, artifactId)) {
                         String tagGroupId = pom.getValue(tag.getChildValue("groupId").orElse(null));
                         String tagArtifactId = pom.getValue(tag.getChildValue("artifactId").orElse(null));
                         if ((reqGroup == null || reqGroup.equals(tagGroupId)) &&
                                 reqArtifact.equals(tagArtifactId) &&
-                                scope == tagScope) {
+                                scope == effectiveScope(tag, resolvedDependency, pom)) {
                             return true;
                         }
                     }
@@ -160,6 +164,17 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
             }
         }
         return false;
+    }
+
+    private static Scope effectiveScope(Xml.Tag tag, ResolvedDependency resolvedDependency, ResolvedPom pom) {
+        String scopeName = tag.getChildValue("scope").orElse(null);
+        Scope tagScope = scopeName != null ? Scope.fromName(scopeName) : pom.getManagedScope(
+                resolvedDependency.getGroupId(),
+                resolvedDependency.getArtifactId(),
+                pom.getValue(tag.getChildValue("type").orElse(null)),
+                pom.getValue(tag.getChildValue("classifier").orElse(null))
+        );
+        return tagScope != null ? tagScope : Scope.Compile;
     }
 
     public boolean isPluginDependencyTag() {

@@ -14,12 +14,6 @@
  * limitations under the License.
  */
 
-/*
- * -------------------THIS FILE IS AUTO GENERATED--------------------------
- * Changes to this file may cause incorrect behavior and will be lost if
- * the code is regenerated.
-*/
-
 package org.openrewrite.csharp;
 
 import org.openrewrite.csharp.tree.Cs;
@@ -285,6 +279,11 @@ public class CSharpIsoVisitor<P> extends CSharpVisitor<P>
     }
 
     @Override
+    public Cs.TypeOf visitTypeOf(Cs.TypeOf typeOf, P p) {
+        return (Cs.TypeOf) super.visitTypeOf(typeOf, p);
+    }
+
+    @Override
     public Cs.DefaultExpression visitDefaultExpression(Cs.DefaultExpression defaultExpression, P p) {
         return (Cs.DefaultExpression) super.visitDefaultExpression(defaultExpression, p);
     }
@@ -422,6 +421,11 @@ public class CSharpIsoVisitor<P> extends CSharpVisitor<P>
     @Override
     public Cs.DelegateDeclaration visitDelegateDeclaration(Cs.DelegateDeclaration delegateDeclaration, P p) {
         return (Cs.DelegateDeclaration) super.visitDelegateDeclaration(delegateDeclaration, p);
+    }
+
+    @Override
+    public Cs.ExtensionBlockDeclaration visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, P p) {
+        return (Cs.ExtensionBlockDeclaration) super.visitExtensionBlockDeclaration(extensionBlockDeclaration, p);
     }
 
     @Override

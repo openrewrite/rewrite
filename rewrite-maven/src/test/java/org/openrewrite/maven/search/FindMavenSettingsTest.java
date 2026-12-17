@@ -66,13 +66,18 @@ class FindMavenSettingsTest implements RewriteTest {
           spec -> spec
             .executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
               .setMavenSettings(SPRING_MILESTONES_SETTINGS, "repo"))
-            .dataTable(EffectiveMavenSettings.Row.class, rows -> assertThat(rows).hasSize(2)),
+            .dataTable(EffectiveMavenSettings.Row.class, rows -> assertThat(rows)
+              .hasSize(2)
+              .allSatisfy(row -> assertThat(row.getMavenSettings())
+                .contains("<id>spring-milestones</id>")
+                .doesNotContain("@ref"))),
           pomXml(
             """
               <project>
                   <groupId>org.openrewrite.example</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>module</module>
                   </modules>
@@ -106,6 +111,7 @@ class FindMavenSettingsTest implements RewriteTest {
                   <groupId>org.openrewrite.example</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
               </project>
               """,
             spec -> spec.path("pom.xml")

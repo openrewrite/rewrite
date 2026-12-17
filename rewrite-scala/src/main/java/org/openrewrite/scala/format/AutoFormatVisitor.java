@@ -18,13 +18,22 @@ package org.openrewrite.scala.format;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.Tree;
-import org.openrewrite.java.format.*;
+import org.openrewrite.java.format.NormalizeLineBreaksVisitor;
+import org.openrewrite.java.format.NormalizeTabsOrSpacesVisitor;
+import org.openrewrite.java.format.RemoveTrailingWhitespaceVisitor;
+import org.openrewrite.java.style.BlankLinesStyle;
+import org.openrewrite.java.style.SpacesStyle;
+import org.openrewrite.java.style.TabsAndIndentsStyle;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.scala.ScalaIsoVisitor;
+import org.openrewrite.scala.style.IntelliJ;
+import org.openrewrite.scala.tree.S;
+import org.openrewrite.style.GeneralFormatStyle;
 import org.openrewrite.style.NamedStyles;
+import org.openrewrite.style.Style;
 
-import java.util.List;
+import java.util.function.Supplier;
 
 public class AutoFormatVisitor<P> extends ScalaIsoVisitor<P> {
     @Nullable
@@ -44,28 +53,33 @@ public class AutoFormatVisitor<P> extends ScalaIsoVisitor<P> {
         if (tree == null) {
             tree = cursor.getValue();
         }
-        JavaSourceFile cu = (tree instanceof JavaSourceFile) ?
+        JavaSourceFile cu = tree instanceof JavaSourceFile ?
                 (JavaSourceFile) tree :
                 cursor.firstEnclosingOrThrow(JavaSourceFile.class);
+        if (!(cu instanceof S.CompilationUnit)) {
+            return (J) tree;
+        }
 
-        List<NamedStyles> activeStyles = cu.getMarkers().findAll(NamedStyles.class);
+        TabsAndIndentsStyle tabsAndIndents = style(TabsAndIndentsStyle.class, cu, IntelliJ::tabsAndIndents);
 
-        // Format the tree in multiple passes to visitors that "enlarge" the space (Eg. first spaces, then wrapping, then indents...)
-        J t = new NormalizeFormatVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
-        t = new SpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new WrappingAndBracesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new NormalizeTabsOrSpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new TabsAndIndentsVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(t, p, cursor.fork());
+        J t = new SpacesVisitor<>(style(SpacesStyle.class, cu, IntelliJ::spaces), stopAfter).visitNonNull(tree, p, cursor.fork());
+        t = new BlankLinesVisitor<>(style(BlankLinesStyle.class, cu, IntelliJ::blankLines), stopAfter).visitNonNull(t, p, cursor.fork());
+        t = new NormalizeTabsOrSpacesVisitor<>(tabsAndIndents, stopAfter).visitNonNull(t, p, cursor.fork());
+        t = new TabsAndIndentsVisitor<>(tabsAndIndents, stopAfter).visitNonNull(t, p, cursor.fork());
+        t = new NormalizeLineBreaksVisitor<>(style(GeneralFormatStyle.class, cu, () -> new GeneralFormatStyle(false)), stopAfter).visitNonNull(t, p, cursor.fork());
+        return new RemoveTrailingWhitespaceVisitor<>(stopAfter).visitNonNull(t, p, cursor.fork());
+    }
 
-        // With the updated tree, overwrite the original space with the newly computed space
-        tree = new MergeSpacesVisitor(activeStyles).visitNonNull(tree, t, cursor.fork());
-
-        // Then apply formatting that applies on line-endings / #lines / ...
-        tree = new BlankLinesVisitor<>(activeStyles, stopAfter).visitNonNull(tree, p, cursor.fork());
-        tree = new NormalizeLineBreaksVisitor<>(activeStyles, cu, stopAfter).visitNonNull(tree, p, cursor.fork());
-        tree = new RemoveTrailingWhitespaceVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
-
+    @Override
+    public @Nullable J visit(@Nullable Tree tree, P p) {
+        if (tree instanceof S.CompilationUnit) {
+            return visit(tree, p, getCursor());
+        }
         return (J) tree;
+    }
+
+    private static <S extends Style> S style(Class<S> styleClass, JavaSourceFile cu, Supplier<S> defaultStyle) {
+        S style = NamedStyles.merge(styleClass, cu.getMarkers().findAll(NamedStyles.class));
+        return style == null ? defaultStyle.get() : style;
     }
 }

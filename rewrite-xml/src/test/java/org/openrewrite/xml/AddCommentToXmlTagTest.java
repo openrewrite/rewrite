@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.xml.Assertions.xml;
 
 
@@ -142,5 +143,11 @@ class AddCommentToXmlTagTest implements RewriteTest {
             "<root><foo bar=\"baz\"><!-- hello --></foo></root>"
           )
         );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new AddCommentToXmlTag("//foo", " hello ").getInstanceName())
+          .isEqualTo("Add a comment to an XML tag matching `//foo`");
     }
 }

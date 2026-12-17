@@ -1,0 +1,10 @@
+Scope: all 3 workspace projects
+? Verifying lockfile at pnpm-lock.yaml against supply-chain policies (1 entry)...
+undefined
+✓ Lockfile at pnpm-lock.yaml passes supply-chain policies (1 entry in 37ms)
+../a                                     | Progress: resolved 1, reused 0, downloaded 0, added 0
+undefined
+/project:
+[ERR_PNPM_UNUSED_PATCH] The following patches were not used: is-odd@1.0.0
+
+Either remove them from "patchedDependencies" or update them to match packages in your dependencies.

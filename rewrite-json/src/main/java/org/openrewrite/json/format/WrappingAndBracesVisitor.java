@@ -81,6 +81,11 @@ public class WrappingAndBracesVisitor<P> extends JsonIsoVisitor<P> {
     }
 
     @Override
+    public Json.Lines visitLines(Json.Lines lines, P p) {
+        return lines;
+    }
+
+    @Override
     public @Nullable Json postVisit(Json tree, P p) {
         if (tree instanceof Json.JsonObject || tree instanceof Json.Array) {
             String newIndent = getCurrentIndent() + this.singleIndent;
@@ -153,7 +158,7 @@ public class WrappingAndBracesVisitor<P> extends JsonIsoVisitor<P> {
             // visiting only partial tree.
             Optional<Json> containingNode = getCursor().getPathAsStream().filter(obj ->
                     (obj instanceof Json) && ((Json) obj).getPrefix().getWhitespace().contains("\n")
-            ).findFirst().map(obj -> (Json) obj);
+            ).findFirst().map(Json.class::cast);
             return containingNode.map(node -> node.getPrefix().getWhitespaceIndent()).orElse("");
         }
         return ret;

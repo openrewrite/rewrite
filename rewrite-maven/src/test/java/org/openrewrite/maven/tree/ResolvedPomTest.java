@@ -21,10 +21,14 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
-import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.maven.MavenExecutionContextView;
+import org.openrewrite.maven.MavenParser;
+import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.test.RewriteTest;
 
 import java.io.IOException;
@@ -32,11 +36,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.java.Assertions.mavenProject;
 import static org.openrewrite.maven.Assertions.pomXml;
+import static org.openrewrite.maven.MavenCentralMirrorExtension.withMavenCentralMirror;
 
 class ResolvedPomTest implements RewriteTest {
 
@@ -49,6 +58,7 @@ class ResolvedPomTest implements RewriteTest {
                 <groupId>org.example</groupId>
                 <artifactId>foo-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <properties>
                   <netty.version>4.1.101.Final</netty.version>
                   <netty-transport-native-epoll-classifier>linux-x86_64</netty-transport-native-epoll-classifier>
@@ -111,13 +121,16 @@ class ResolvedPomTest implements RewriteTest {
 
     @Test
     void projectVersion() {
-        rewriteRun(
+        // Maven's interpolator rejects ${project.version} used as the project's own version
+        // as a recursive expression cycle.
+        assertThatThrownBy(() -> rewriteRun(
           pomXml(
             """
               <project>
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>3.17.0</version>
+                  <packaging>pom</packaging>
               </project>
               """
           ),
@@ -143,21 +156,16 @@ class ResolvedPomTest implements RewriteTest {
                         </dependency>
                     </dependencies>
                 </project>
-                """,
-              spec -> spec
-                .afterRecipe(doc -> {
-                    List<ResolvedDependency> deps = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getDependencies()
-                      .get(Scope.Compile);
-                    assertThat(deps).hasSize(1);
-                    assertThat(deps.getFirst().getVersion()).isEqualTo("3.17.0");
-                })
+                """
             )
           )
-        );
+        )).isInstanceOf(MavenParsingException.class)
+          .hasMessageContaining("Detected the following recursive expression cycle in 'project.version'");
     }
 
     @Test
     void dependencyWithCircularProjectVersionReference() {
+        // Maven's interpolator fails fast on the recursive expression cycle
         assertThatThrownBy(() -> rewriteRun(
             pomXml(
               """
@@ -177,9 +185,8 @@ class ResolvedPomTest implements RewriteTest {
             )
           )
         )
-          .cause()
-          .isInstanceOf(MavenDownloadingException.class)
-          .hasMessageContaining("org.apache.commons:commons-lang3:error.circular.project.version");
+          .isInstanceOf(MavenParsingException.class)
+          .hasMessageContaining("Detected the following recursive expression cycle in 'project.version'");
     }
 
     @Test
@@ -337,7 +344,8 @@ class ResolvedPomTest implements RewriteTest {
                     ),
                     new Plugin.Execution(
                       "grandfather-execution-id",
-                      List.of("enforce", "clean"),
+                      // Goals merge preserving declaration order: child (dominant) goals before the parent's
+                      List.of("clean", "enforce"),
                       "override-by-father",
                       null,
                       objectMapper.readTree(
@@ -405,6 +413,7 @@ class ResolvedPomTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>${revision}${sha1}${changelist}</version>
+                  <packaging>pom</packaging>
                   <properties>
                       <revision>1.2.3</revision>
                       <changelist>-SNAPSHOT</changelist>
@@ -438,6 +447,9 @@ class ResolvedPomTest implements RewriteTest {
     @Issue("https://github.com/openrewrite/rewrite/issues/4687")
     @Nested
     class TolerateMissingPom {
+        // Resolution fails a resolved-graph jar dependency whose pom is missing, matching real
+        // Maven, rather than synthesizing a stub pom from the sibling jar. The failure surfaces as a
+        // ParseExceptionResult marker and the downloadError event still fires.
 
         @Language("xml")
         private static final String POM_WITH_DEPENDENCY = """
@@ -467,7 +479,7 @@ class ResolvedPomTest implements RewriteTest {
             createJarFile(localRepository);
 
             List<List<@Nullable Object>> downloadErrorArgs = new ArrayList<>();
-            MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext(Throwable::printStackTrace));
+            MavenExecutionContextView ctx = withMavenCentralMirror(MavenExecutionContextView.view(new InMemoryExecutionContext(Throwable::printStackTrace)));
             ctx.setRepositories(List.of(mavenLocal));
             ctx.setResolutionListener(new ResolutionEventListener() {
                 @Override
@@ -484,6 +496,7 @@ class ResolvedPomTest implements RewriteTest {
               pomXml(POM_WITH_DEPENDENCY)
             );
             assertThat(downloadErrorArgs).hasSize(1);
+            assertThat(downloadErrorArgs.get(0).get(2)).as("no containing POM").isNull();
         }
 
         @Test
@@ -493,7 +506,7 @@ class ResolvedPomTest implements RewriteTest {
             createJarFile(localRepository2);
 
             List<List<@Nullable Object>> downloadErrorArgs = new ArrayList<>();
-            MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext(Throwable::printStackTrace));
+            MavenExecutionContextView ctx = withMavenCentralMirror(MavenExecutionContextView.view(new InMemoryExecutionContext(Throwable::printStackTrace)));
             ctx.setRepositories(List.of(mavenLocal, mavenLocal2));
             ctx.setResolutionListener(new ResolutionEventListener() {
                 @Override
@@ -510,6 +523,7 @@ class ResolvedPomTest implements RewriteTest {
               pomXml(POM_WITH_DEPENDENCY)
             );
             assertThat(downloadErrorArgs).hasSize(1);
+            assertThat(downloadErrorArgs.get(0).get(2)).as("no containing POM").isNull();
         }
 
     }
@@ -522,9 +536,11 @@ class ResolvedPomTest implements RewriteTest {
         void resolveVersionFromParentDependencyManagement(@TempDir Path localRepository) throws Exception {
             MavenRepository mavenLocal = createMavenRepository(localRepository, "local");
             createJarFile(localRepository, "com.some", "some-artifact", "1");
+            // Resolution fails a jar dependency whose pom is missing (matching real Maven), so publish one
+            createPomFile(localRepository, "com.some", "some-artifact", "1");
 
-            MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext())
-              .setRepositories(List.of(mavenLocal));
+            MavenExecutionContextView ctx = withMavenCentralMirror(MavenExecutionContextView.view(new InMemoryExecutionContext())
+              .setRepositories(List.of(mavenLocal)));
 
             rewriteRun(
               spec -> spec.executionContext(ctx),
@@ -619,9 +635,11 @@ class ResolvedPomTest implements RewriteTest {
     void ignoreScopeInDependencyManagement(@TempDir Path localRepository) throws Exception {
         MavenRepository mavenLocal = createMavenRepository(localRepository, "local");
         createJarFile(localRepository, "com.some", "some-artifact", "1");
+        // Resolution fails a jar dependency whose pom is missing (matching real Maven), so publish one
+        createPomFile(localRepository, "com.some", "some-artifact", "1");
 
-        MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext())
-          .setRepositories(List.of(mavenLocal));
+        MavenExecutionContextView ctx = withMavenCentralMirror(MavenExecutionContextView.view(new InMemoryExecutionContext())
+          .setRepositories(List.of(mavenLocal)));
 
         rewriteRun(
           spec -> spec.executionContext(ctx),
@@ -842,6 +860,22 @@ class ResolvedPomTest implements RewriteTest {
         Files.writeString(localJar, "some content not to be empty");
     }
 
+    private static void createPomFile(Path localRepository, String groupId, String artifactId, String version) throws IOException {
+        Path localPom = localRepository.resolve("%s/%s/%s/%s-%s.pom".formatted(
+          groupId.replace('.', '/'), artifactId, version, artifactId, version));
+        Files.createDirectories(localPom.getParent());
+        Files.writeString(localPom,
+          //language=xml
+          """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>%s</groupId>
+                <artifactId>%s</artifactId>
+                <version>%s</version>
+            </project>
+            """.formatted(groupId, artifactId, version));
+    }
+
     @Test
     void siblingDependencyWithTgzPackagingAndSnapshot() {
         rewriteRun(
@@ -917,5 +951,304 @@ class ResolvedPomTest implements RewriteTest {
           .snapshots(false)
           .knownToExist(true)
           .build();
+    }
+
+    @Test
+    void dependencyResolution() {
+        // A minimal, fully synthetic dependency graph exercising every interesting case for scope-bucket
+        // membership without a large, real-world transitive closure to enumerate:
+        //   app -[compile]-> lib -[runtime]-> runtime-transitive   (a transitive dependency that is
+        //                                                            "runtime" in its own pom, reached
+        //                                                            beneath a "compile" root)
+        //   app -[provided]-> provided-leaf   (a direct "provided" dependency also belongs on the
+        //                                      compile and test classpaths, but not runtime)
+        //   app -[runtime]->  runtime-leaf
+        //   app -[test]->     test-leaf
+        rewriteRun(
+          pomXml("""
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>app</artifactId>
+              <version>1</version>
+              <dependencies>
+                <dependency>
+                  <groupId>com.example</groupId>
+                  <artifactId>lib</artifactId>
+                  <version>1</version>
+                </dependency>
+                <dependency>
+                  <groupId>com.example</groupId>
+                  <artifactId>provided-leaf</artifactId>
+                  <version>1</version>
+                  <scope>provided</scope>
+                </dependency>
+                <dependency>
+                  <groupId>com.example</groupId>
+                  <artifactId>runtime-leaf</artifactId>
+                  <version>1</version>
+                  <scope>runtime</scope>
+                </dependency>
+                <dependency>
+                  <groupId>com.example</groupId>
+                  <artifactId>test-leaf</artifactId>
+                  <version>1</version>
+                  <scope>test</scope>
+                </dependency>
+              </dependencies>
+            </project>
+            """,
+            spec -> spec.path("pom.xml").afterRecipe(pom -> {
+                MavenResolutionResult resolution = pom.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                assertThat(coordinates(resolution, Scope.Compile)).isEqualTo(Set.of(
+                  "com.example:lib:1",
+                  "com.example:provided-leaf:1"
+                ));
+                assertThat(coordinates(resolution, Scope.Provided)).isEqualTo(Set.of(
+                  "com.example:provided-leaf:1"
+                ));
+                assertThat(coordinates(resolution, Scope.Runtime)).isEqualTo(Set.of(
+                  "com.example:lib:1",
+                  "com.example:runtime-leaf:1",
+                  "com.example:runtime-transitive:1"
+                ));
+                assertThat(coordinates(resolution, Scope.Test)).isEqualTo(Set.of(
+                  "com.example:lib:1",
+                  "com.example:provided-leaf:1",
+                  "com.example:runtime-leaf:1",
+                  "com.example:runtime-transitive:1",
+                  "com.example:test-leaf:1"
+                ));
+            })
+          ),
+          pomXml("""
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>lib</artifactId>
+              <version>1</version>
+              <dependencies>
+                <dependency>
+                  <groupId>com.example</groupId>
+                  <artifactId>runtime-transitive</artifactId>
+                  <version>1</version>
+                  <scope>runtime</scope>
+                </dependency>
+              </dependencies>
+            </project>
+            """,
+            spec -> spec.path("lib/pom.xml")
+          ),
+          pomXml("""
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>runtime-transitive</artifactId>
+              <version>1</version>
+            </project>
+            """,
+            spec -> spec.path("runtime-transitive/pom.xml")
+          ),
+          pomXml("""
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>provided-leaf</artifactId>
+              <version>1</version>
+            </project>
+            """,
+            spec -> spec.path("provided-leaf/pom.xml")
+          ),
+          pomXml("""
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>runtime-leaf</artifactId>
+              <version>1</version>
+            </project>
+            """,
+            spec -> spec.path("runtime-leaf/pom.xml")
+          ),
+          pomXml("""
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>test-leaf</artifactId>
+              <version>1</version>
+            </project>
+            """,
+            spec -> spec.path("test-leaf/pom.xml")
+          )
+        );
+    }
+
+    private static Set<String> coordinates(MavenResolutionResult resolution, Scope scope) {
+        return resolution.getDependencies().get(scope).stream()
+          .map(d -> d.getGav().toString())
+          .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    @Test
+    void superPomAddsNoPluginManagementOrRepositories() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+              </project>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                ResolvedPom pom = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getPom();
+                assertThat(pom.getPluginManagement()).isEmpty();
+                assertThat(pom.getRepositories()).isEmpty();
+                assertThat(pom.getPluginRepositories()).isEmpty();
+            })
+          )
+        );
+    }
+
+    @Test
+    void inheritedPluginManagementKeepsItsPlaceholders() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>parent</artifactId>
+                <version>1</version>
+                <packaging>pom</packaging>
+                <properties>
+                  <surefire.version>3.5.4</surefire.version>
+                </properties>
+                <build>
+                  <pluginManagement>
+                    <plugins>
+                      <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <version>${surefire.version}</version>
+                      </plugin>
+                    </plugins>
+                  </pluginManagement>
+                </build>
+              </project>
+              """
+          ),
+          mavenProject("child",
+            pomXml(
+              """
+                <project>
+                  <parent>
+                    <groupId>org.example</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+                </project>
+                """,
+              spec -> spec.afterRecipe(doc -> {
+                  ResolvedPom pom = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getPom();
+                  assertThat(pom.getPluginManagement()).singleElement().satisfies(plugin -> {
+                      assertThat(plugin.getArtifactId()).isEqualTo("maven-surefire-plugin");
+                      assertThat(plugin.getVersion()).isEqualTo("${surefire.version}");
+                      assertThat(pom.getValue(plugin.getVersion())).isEqualTo("3.5.4");
+                  });
+              })
+            )
+          )
+        );
+    }
+
+    @Test
+    void duplicateDeclarationsStayInRequestedDependencies() {
+        rewriteRun(
+          spec -> spec.parser(MavenParser.builder().skipDependencyResolution(true)),
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>junit</groupId>
+                    <artifactId>junit</artifactId>
+                    <version>4.13.2</version>
+                  </dependency>
+                  <dependency>
+                    <groupId>junit</groupId>
+                    <artifactId>junit</artifactId>
+                    <version>4.13.2</version>
+                    <scope>test</scope>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                .getPom().getRequestedDependencies())
+                .extracting(Dependency::getScope)
+                .containsExactly(null, "test"))
+          )
+        );
+    }
+
+    @Test
+    void pluginWithoutGroupIdIsAMavenPlugin() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <build>
+                  <plugins>
+                    <plugin>
+                      <artifactId>maven-surefire-plugin</artifactId>
+                    </plugin>
+                  </plugins>
+                </build>
+              </project>
+              """,
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getPom().getPlugins())
+                .singleElement()
+                .extracting(Plugin::getGroupId)
+                .isEqualTo("org.apache.maven.plugins"))
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Windows 11,true", "Linux,false"})
+    void osProfileActivatesFromPinnedSystemProperties(String osName, boolean active) {
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext());
+        ctx.setActivationSystemProperties(Map.of("os.name", osName, "os.arch", "amd64", "os.version", "10"));
+        rewriteRun(
+          spec -> spec.executionContext(ctx),
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <profiles>
+                  <profile>
+                    <id>windows</id>
+                    <activation>
+                      <os>
+                        <family>windows</family>
+                      </os>
+                    </activation>
+                    <properties>
+                      <os.profile>windows</os.profile>
+                    </properties>
+                  </profile>
+                </profiles>
+              </project>
+              """,
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                .getPom().getProperties().containsKey("os.profile"))
+                .isEqualTo(active))
+          )
+        );
     }
 }

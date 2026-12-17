@@ -42,7 +42,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -69,69 +71,6 @@ class GradleProjectTest {
         }
         return buffer.toByteArray();
     }
-
-    @Nested
-    class gradle4Compatibility {
-        @TempDir
-        static Path dir;
-
-        static GradleProject gradleProject;
-
-        //language=groovy
-        static String buildGradle = """
-          plugins{
-              id 'java'
-          }
-
-          repositories{
-              mavenCentral()
-          }
-
-          dependencies{
-              implementation 'org.openrewrite:rewrite-java:8.56.0'
-          }
-          """;
-
-        //language=groovy
-        static String settingsGradle = """
-          rootProject.name = "sample"
-          """;
-
-
-        @BeforeAll
-        static void gradleProject() throws IOException {
-            try (InputStream is = new ByteArrayInputStream(buildGradle.getBytes(StandardCharsets.UTF_8))) {
-                Files.write(dir.resolve("build.gradle"), readAllBytes(is));
-            }
-
-            try (InputStream is = new ByteArrayInputStream(settingsGradle.getBytes(StandardCharsets.UTF_8))) {
-                Files.write(dir.resolve("settings.gradle"), readAllBytes(is));
-            }
-
-            OpenRewriteModel model = OpenRewriteModelBuilder.forProjectDirectory(dir.toFile(), dir.resolve("build.gradle").toFile());
-            gradleProject = model.getGradleProject();
-        }
-
-        @Test
-        void requestedCorrespondsDirectlyToResolved() {
-            assertThat(requireNonNull(gradleProject.getConfiguration("compileClasspath")).getRequested())
-              .hasSize(1);
-            assertThat(requireNonNull(gradleProject.getConfiguration("compileClasspath")).getDirectResolved())
-              .hasSize(1);
-        }
-
-        @Test
-        void serializable() throws Exception {
-            ObjectMapper m = new RecipeSerializer().getMapper();
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            m.writeValue(baos, gradleProject);
-            ByteArrayInputStream bais = new ByteArrayInputStream(baos.toByteArray());
-            GradleProject roundTripped = m.readValue(bais, GradleProject.class);
-            assertThat(roundTripped).isEqualTo(gradleProject);
-        }
-
-    }
-
 
     @Nested
     @DisabledIf("org.openrewrite.gradle.marker.GradleProjectTest#gradleOlderThan8")
@@ -193,6 +132,11 @@ class GradleProjectTest {
         }
 
         @Test
+        void recordsBuildFilePathRelativeToProjectDirectory() {
+            assertThat(gradleProject.getBuildFilePath()).isEqualTo("build.gradle");
+        }
+
+        @Test
         void resolutionStrategy() {
             GradleDependencyConfiguration runtimeClasspath = requireNonNull(gradleProject.getConfiguration("runtimeClasspath"));
             assertThat(runtimeClasspath.getAllConstraints())
@@ -234,6 +178,29 @@ class GradleProjectTest {
               .hasSize(3);
             assertThat(requireNonNull(gradleProject.getConfiguration("compileClasspath")).getDirectResolved())
               .hasSize(3);
+        }
+
+        /**
+         * A dependency declared once appears in every configuration that inherits it. Each must name the
+         * configuration it is listed under, whichever configuration or project was seen first.
+         */
+        @Test
+        void requestedDependenciesNameTheirOwnConfiguration() {
+            for (GradleDependencyConfiguration configuration : gradleProject.getConfigurations()) {
+                assertThat(configuration.getRequested())
+                  .as("requested in %s", configuration.getName())
+                  .allSatisfy(dep -> assertThat(dep.getScope()).isEqualTo(configuration.getName()));
+                for (ResolvedDependency resolved : configuration.getDirectResolved()) {
+                    if (configuration.getRequested().stream().anyMatch(dep -> dep == resolved.getRequested())) {
+                        assertThat(resolved.getRequested().getScope())
+                          .as("%s resolved in %s", resolved.getGav(), configuration.getName())
+                          .isEqualTo(configuration.getName());
+                    }
+                }
+            }
+            assertThat(requireNonNull(gradleProject.getConfiguration("implementation")).getRequested())
+              .as("the fixture declares in implementation what the classpaths inherit")
+              .anyMatch(dep -> "rewrite-java".equals(dep.getArtifactId()));
         }
 
         @Test
@@ -321,6 +288,87 @@ class GradleProjectTest {
     }
 
     @Nested
+    @DisabledIf("org.openrewrite.gradle.marker.GradleProjectTest#gradleOlderThan8")
+    class directDependencyReachedTransitivelyFirst {
+        @TempDir
+        static Path dir;
+
+        static GradleProject gradleProject;
+
+        //language=groovy
+        static String buildGradle = """
+          plugins {
+              id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.0'
+              implementation('com.fasterxml.jackson.core:jackson-core') {
+                  version {
+                      prefer '2.17.0'
+                      strictly '[2.17.0,2.18.0)'
+                  }
+              }
+          }
+          """;
+
+        @BeforeAll
+        static void gradleProject() throws IOException {
+            Files.write(dir.resolve("build.gradle"), buildGradle.getBytes(StandardCharsets.UTF_8));
+            Files.write(dir.resolve("settings.gradle"), "rootProject.name = \"sample\"\n".getBytes(StandardCharsets.UTF_8));
+            gradleProject = OpenRewriteModelBuilder.forProjectDirectory(dir.toFile(), dir.resolve("build.gradle").toFile())
+              .getGradleProject();
+        }
+
+        @Test
+        void directDependencyKeepsDeclaredRequestedAndDepth() {
+            for (String name : List.of("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath")) {
+                ResolvedDependency core = requireNonNull(gradleProject.getConfiguration(name)).getDirectResolved().stream()
+                  .filter(d -> "jackson-core".equals(d.getArtifactId()))
+                  .findFirst()
+                  .orElseThrow();
+                assertThat(core.getRequested().getVersion()).as(name).isEqualTo("[2.17.0,2.18.0)");
+                assertThat(core.getDepth()).as(name).isZero();
+            }
+        }
+
+        @Test
+        void transitiveEdgeSharesTheDirectNode() {
+            GradleDependencyConfiguration compileClasspath = requireNonNull(gradleProject.getConfiguration("compileClasspath"));
+            ResolvedDependency databind = compileClasspath.getDirectResolved().stream()
+              .filter(d -> "jackson-databind".equals(d.getArtifactId()))
+              .findFirst()
+              .orElseThrow();
+            ResolvedDependency core = compileClasspath.getDirectResolved().stream()
+              .filter(d -> "jackson-core".equals(d.getArtifactId()))
+              .findFirst()
+              .orElseThrow();
+            assertThat(databind.getDependencies()).anyMatch(d -> d == core);
+        }
+
+        @Test
+        void everyDirectDependencyHasItsDeclaredRequested() {
+            for (GradleDependencyConfiguration configuration : gradleProject.getConfigurations()) {
+                for (ResolvedDependency resolved : configuration.getDirectResolved()) {
+                    configuration.getRequested().stream()
+                      .filter(dep -> Objects.equals(dep.getGroupId(), resolved.getGroupId()) &&
+                                     Objects.equals(dep.getArtifactId(), resolved.getArtifactId()))
+                      .findFirst()
+                      .ifPresent(declared -> {
+                          String description = resolved.getGav() + " in " + configuration.getName();
+                          assertThat(resolved.getRequested()).as(description).isEqualTo(declared);
+                          assertThat(resolved.getDepth()).as(description).isZero();
+                      });
+                }
+            }
+        }
+    }
+
+    @Nested
     class multiProject {
         @TempDir
         static Path dir;
@@ -403,6 +451,183 @@ class GradleProjectTest {
         void projectDependencyHasAttribute() {
             assertThat(requireNonNull(bGradleProject.getConfiguration("compileClasspath")).getRequested())
               .anyMatch(dep -> dep.findAttribute(ProjectAttribute.class).isPresent() && "a".equals(dep.getGav().getArtifactId()));
+        }
+    }
+
+    /**
+     * Configurations are read in name order, so c's annotationProcessor reaches a through b, with no attribute
+     * to say a is a project, before c's compileClasspath declares a.
+     */
+    @Nested
+    class projectReachedTransitivelyFirst {
+        @TempDir
+        static Path dir;
+
+        static GradleProject cGradleProject;
+
+        //language=groovy
+        static String bBuildGradle = """
+          plugins{
+              id 'java'
+          }
+
+          dependencies{
+              implementation project(":a")
+          }
+          """;
+
+        //language=groovy
+        static String cBuildGradle = """
+          plugins{
+              id 'java'
+          }
+
+          dependencies{
+              annotationProcessor project(":b")
+              implementation project(":a")
+          }
+          """;
+
+        //language=groovy
+        static String settingsGradle = """
+          rootProject.name = "reached-transitively-first"
+          include("a")
+          include("b")
+          include("c")
+          """;
+
+        @BeforeAll
+        static void gradleProject() throws IOException {
+            Files.write(dir.resolve("build.gradle"), "\n".getBytes(StandardCharsets.UTF_8));
+            Files.write(dir.resolve("settings.gradle"), settingsGradle.getBytes(StandardCharsets.UTF_8));
+            Files.createDirectory(dir.resolve("a"));
+            Files.write(dir.resolve("a/build.gradle"), "plugins { id 'java' }\n".getBytes(StandardCharsets.UTF_8));
+            Files.createDirectory(dir.resolve("b"));
+            Files.write(dir.resolve("b/build.gradle"), bBuildGradle.getBytes(StandardCharsets.UTF_8));
+            Path cDir = dir.resolve("c");
+            Files.createDirectory(cDir);
+            Files.write(cDir.resolve("build.gradle"), cBuildGradle.getBytes(StandardCharsets.UTF_8));
+
+            cGradleProject = OpenRewriteModelBuilder.forProjectDirectory(cDir.toFile(), cDir.resolve("build.gradle").toFile())
+              .getGradleProject();
+        }
+
+        @Test
+        void projectDependencyKeepsItsAttribute() {
+            assertThat(requireNonNull(cGradleProject.getConfiguration("compileClasspath")).getRequested())
+              .anyMatch(dep -> dep.findAttribute(ProjectAttribute.class).isPresent() && "a".equals(dep.getGav().getArtifactId()));
+        }
+    }
+
+    @Nested
+    @DisabledIf("org.openrewrite.gradle.marker.GradleProjectTest#gradleOlderThan8")
+    class SpringDependencyManagement {
+        @TempDir
+        static Path dir;
+
+        static GradleProject gradleProject;
+
+        //language=groovy
+        static String buildGradle = """
+          plugins{
+              id 'java'
+              id 'org.springframework.boot' version '3.3.5'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+
+          repositories{
+              mavenCentral()
+          }
+
+          dependencies{
+              implementation 'org.yaml:snakeyaml'
+          }
+          """;
+
+        //language=groovy
+        static String settingsGradle = """
+          rootProject.name = "sample"
+          """;
+
+        @BeforeAll
+        static void gradleProject() throws IOException {
+            try (InputStream is = new ByteArrayInputStream(buildGradle.getBytes(StandardCharsets.UTF_8))) {
+                Files.write(dir.resolve("build.gradle"), readAllBytes(is));
+            }
+
+            try (InputStream is = new ByteArrayInputStream(settingsGradle.getBytes(StandardCharsets.UTF_8))) {
+                Files.write(dir.resolve("settings.gradle"), readAllBytes(is));
+            }
+
+            OpenRewriteModel model = OpenRewriteModelBuilder.forProjectDirectory(dir.toFile(), dir.resolve("build.gradle").toFile());
+            gradleProject = model.getGradleProject();
+        }
+
+        @Test
+        void capturesBomImportedByBootPlugin() {
+            SpringDependencyManagementPlugin dependencyManagement = requireNonNull(gradleProject.getSpringDependencyManagementPlugin());
+            assertThat(dependencyManagement.getImportedBoms())
+              .anyMatch(bom -> "org.springframework.boot".equals(bom.getGroupId()) &&
+                               "spring-boot-dependencies".equals(bom.getArtifactId()) &&
+                               "3.3.5".equals(bom.getVersion()));
+            assertThat(dependencyManagement.getImportedProperties())
+              .containsKey("snakeyaml.version");
+            assertThat(dependencyManagement.getManagedVersions())
+              .containsEntry("org.yaml:snakeyaml", dependencyManagement.getImportedProperties().get("snakeyaml.version"));
+        }
+
+        @Test
+        void serializable() throws Exception {
+            ObjectMapper m = new RecipeSerializer().getMapper();
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            m.writeValue(baos, gradleProject);
+            ByteArrayInputStream bais = new ByteArrayInputStream(baos.toByteArray());
+            GradleProject roundTripped = m.readValue(bais, GradleProject.class);
+            assertThat(roundTripped).isEqualTo(gradleProject);
+        }
+    }
+
+    @Nested
+    class RenamedBuildFile {
+        @TempDir
+        static Path dir;
+
+        static OpenRewriteModel model;
+
+        //language=groovy
+        static String buildGradle = """
+          plugins{
+              id 'java'
+          }
+          """;
+
+        //language=groovy
+        static String settingsGradle = """
+          rootProject.name = "sample"
+          rootProject.buildFileName = 'root.gradle'
+          include("api")
+          project(':api').buildFileName = 'api.gradle'
+          """;
+
+        @BeforeAll
+        static void gradleProject() throws IOException {
+            Files.write(dir.resolve("root.gradle"), buildGradle.getBytes(StandardCharsets.UTF_8));
+            Files.write(dir.resolve("settings.gradle"), settingsGradle.getBytes(StandardCharsets.UTF_8));
+            Path apiDir = Files.createDirectory(dir.resolve("api"));
+            Files.write(apiDir.resolve("api.gradle"), buildGradle.getBytes(StandardCharsets.UTF_8));
+
+            model = OpenRewriteModelBuilder.forProjectDirectory(dir.toFile(), null);
+        }
+
+        @Test
+        void recordsRenamedRootBuildFile() {
+            assertThat(model.getGradleProject().getBuildFilePath()).isEqualTo("root.gradle");
+        }
+
+        @Test
+        void recordsRenamedSubprojectBuildFileRelativeToItsOwnDirectory() {
+            assertThat(requireNonNull(model.getGradleProjectsByPath().get(":api")).getBuildFilePath())
+              .isEqualTo("api.gradle");
         }
     }
 }

@@ -33,6 +33,11 @@ public class ScalaIsoVisitor<P> extends ScalaVisitor<P> {
     }
 
     @Override
+    public S.DoubleBoundedWildcard visitDoubleBoundedWildcard(S.DoubleBoundedWildcard wildcard, P p) {
+        return (S.DoubleBoundedWildcard) super.visitDoubleBoundedWildcard(wildcard, p);
+    }
+
+    @Override
     public S.Wildcard visitWildcard(S.Wildcard wildcard, P p) {
         return (S.Wildcard) super.visitWildcard(wildcard, p);
     }
@@ -115,6 +120,11 @@ public class ScalaIsoVisitor<P> extends ScalaVisitor<P> {
     @Override
     public J.Case visitCase(J.Case _case, P p) {
         return (J.Case) super.visitCase(_case, p);
+    }
+
+    @Override
+    public J.DeconstructionPattern visitDeconstructionPattern(J.DeconstructionPattern deconstructionPattern, P p) {
+        return (J.DeconstructionPattern) super.visitDeconstructionPattern(deconstructionPattern, p);
     }
 
     @Override
@@ -206,6 +216,16 @@ public class ScalaIsoVisitor<P> extends ScalaVisitor<P> {
     @Override
     public J.Import visitImport(J.Import _import, P p) {
         return (J.Import) super.visitImport(_import, p);
+    }
+
+    @Override
+    public S.SelfType visitSelfType(S.SelfType selfType, P p) {
+        return (S.SelfType) super.visitSelfType(selfType, p);
+    }
+
+    @Override
+    public S.TypeAlias visitTypeAlias(S.TypeAlias typeAlias, P p) {
+        return (S.TypeAlias) super.visitTypeAlias(typeAlias, p);
     }
 
     @Override
@@ -352,6 +372,11 @@ public class ScalaIsoVisitor<P> extends ScalaVisitor<P> {
     @Override
     public J.TypeParameter visitTypeParameter(J.TypeParameter typeParam, P p) {
         return (J.TypeParameter) super.visitTypeParameter(typeParam, p);
+    }
+
+    @Override
+    public J.TypeBound visitTypeBound(J.TypeBound typeBound, P p) {
+        return (J.TypeBound) super.visitTypeBound(typeBound, p);
     }
 
     @Override

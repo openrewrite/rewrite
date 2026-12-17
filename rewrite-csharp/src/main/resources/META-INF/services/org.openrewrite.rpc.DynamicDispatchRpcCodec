@@ -1,1 +1,3 @@
 org.openrewrite.csharp.rpc.CSharpRpcCodec
+org.openrewrite.csharp.rpc.CSharpTrailingCommaRpcCodec
+org.openrewrite.csharp.rpc.CSharpNullSafeRpcCodec

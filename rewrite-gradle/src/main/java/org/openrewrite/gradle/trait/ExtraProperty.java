@@ -21,8 +21,14 @@ import org.openrewrite.Cursor;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.kotlin.marker.By;
+import org.openrewrite.kotlin.marker.IndexedAccess;
 import org.openrewrite.trait.Trait;
+
+import static java.util.Collections.singletonList;
+import static java.util.Objects.requireNonNull;
 
 /**
  * Represents an extra property in a Gradle build script where the value is a string literal.
@@ -37,8 +43,9 @@ import org.openrewrite.trait.Trait;
  *   <li>ext block assignments: {@code ext { propertyName = 'value' }}</li>
  *   <li>ext field access: {@code ext.propertyName = 'value'}</li>
  *   <li>ext.set() method: {@code ext.set("propertyName", "value")}</li>
- *   <li>ext subscript access: {@code ext['propertyName'] = 'value'}</li>
+ *   <li>ext subscript access: {@code ext['propertyName'] = 'value'} or Kotlin {@code extra["propertyName"] = "value"}</li>
  *   <li>set() in ext block: {@code ext { set('propertyName', 'value') }}</li>
+ *   <li>Kotlin delegated property: {@code val propertyName by extra("value")}</li>
  * </ul>
  */
 @Value
@@ -75,7 +82,15 @@ public class ExtraProperty implements Trait<J> {
         /**
          * set() method inside ext block: {@code ext { set('foo', 'bar') }}
          */
-        EXT_BLOCK_SET_METHOD
+        EXT_BLOCK_SET_METHOD,
+        /**
+         * Kotlin delegated property: {@code val foo by extra("bar")}
+         */
+        EXTRA_DELEGATE,
+        /**
+         * Entry of a map literal assigned to a property: {@code ext.versions = [foo: "bar"]}
+         */
+        MAP_ENTRY
     }
 
     public String getName() {
@@ -141,6 +156,24 @@ public class ExtraProperty implements Trait<J> {
                     return method.withArguments(ListUtils.mapLast(method.getArguments(), arg -> newValueLiteral));
                 }
                 break;
+
+            case EXTRA_DELEGATE:
+                J.VariableDeclarations.NamedVariable delegated = (J.VariableDeclarations.NamedVariable) tree;
+                if (delegated.getInitializer() instanceof J.MethodInvocation) {
+                    J.MethodInvocation extra = (J.MethodInvocation) delegated.getInitializer();
+                    if (extra.getArguments().get(0) instanceof J.Literal) {
+                        J.Literal newValueLiteral = ChangeStringLiteral.withStringValue((J.Literal) extra.getArguments().get(0), newValue);
+                        return delegated.withInitializer(extra.withArguments(singletonList(newValueLiteral)));
+                    }
+                }
+                break;
+
+            case MAP_ENTRY:
+                if (tree instanceof G.MapEntry && ((G.MapEntry) tree).getValue() instanceof J.Literal) {
+                    G.MapEntry entry = (G.MapEntry) tree;
+                    return entry.withValue(ChangeStringLiteral.withStringValue((J.Literal) entry.getValue(), newValue));
+                }
+                break;
         }
 
         return tree;
@@ -151,6 +184,8 @@ public class ExtraProperty implements Trait<J> {
         private String propertyName;
 
         private boolean matchVariableDeclarations = true;
+
+        private boolean qualifiedNames;
 
         /**
          * Match only properties with the specified name.
@@ -170,6 +205,16 @@ public class ExtraProperty implements Trait<J> {
         }
 
         /**
+         * Name a field of a class declared in the build script after its classes ({@code Versions.foo}), and also
+         * match the entries of a map literal assigned to a property, named after the map ({@code versions.foo}).
+         * Default is false.
+         */
+        public Matcher qualifiedNames(boolean qualifiedNames) {
+            this.qualifiedNames = qualifiedNames;
+            return this;
+        }
+
+        /**
          * Tests if the cursor points to an extra property with a string literal value.
          * Returns null if:
          * <ul>
@@ -184,123 +229,220 @@ public class ExtraProperty implements Trait<J> {
         @Override
         protected @Nullable ExtraProperty test(Cursor cursor) {
             Object node = cursor.getValue();
-
-            // Check for variable declaration: def foo = "bar" or val foo = "bar"
-            if (matchVariableDeclarations && node instanceof J.VariableDeclarations.NamedVariable) {
+            String name;
+            Expression value;
+            PropertySyntax syntax;
+            if (node instanceof J.VariableDeclarations.NamedVariable) {
                 J.VariableDeclarations.NamedVariable var = (J.VariableDeclarations.NamedVariable) node;
-                if (var.getInitializer() instanceof J.Literal) {
-                    J.Literal literal = (J.Literal) var.getInitializer();
-                    if (literal.getValue() instanceof String) {
-                        String name = var.getSimpleName();
-                        if (propertyName == null || propertyName.equals(name)) {
-                            return new ExtraProperty(
-                                    cursor,
-                                    name,
-                                    (String) literal.getValue(),
-                                    PropertySyntax.VARIABLE_DECLARATION
-                            );
-                        }
+                name = var.getSimpleName();
+                if (isDelegatedToExtra(cursor, var)) {
+                    value = ((J.MethodInvocation) requireNonNull(var.getInitializer())).getArguments().get(0);
+                    syntax = PropertySyntax.EXTRA_DELEGATE;
+                } else if (matchVariableDeclarations) {
+                    value = var.getInitializer();
+                    syntax = PropertySyntax.VARIABLE_DECLARATION;
+                    if (qualifiedNames && stringLiteral(value) != null) {
+                        name = qualifiedVariableName(cursor, name);
                     }
+                } else {
+                    return null;
                 }
+            } else if (node instanceof J.Assignment) {
+                J.Assignment assignment = (J.Assignment) node;
+                syntax = assignmentSyntax(assignment.getVariable(), cursor);
+                name = assignedName(assignment.getVariable());
+                value = assignment.getAssignment();
+            } else if (node instanceof J.MethodInvocation) {
+                J.MethodInvocation method = (J.MethodInvocation) node;
+                syntax = setSyntax(method, cursor);
+                name = syntax == null ? null : stringLiteral(method.getArguments().get(0));
+                value = syntax == null ? null : method.getArguments().get(1);
+            } else if (node instanceof G.MapEntry && qualifiedNames && stringLiteral(((G.MapEntry) node).getValue()) != null) {
+                syntax = PropertySyntax.MAP_ENTRY;
+                name = mapEntryName(cursor);
+                value = ((G.MapEntry) node).getValue();
+            } else {
+                return null;
             }
+            String literal = stringLiteral(value);
+            if (syntax == null || name == null || literal == null || (propertyName != null && !propertyName.equals(name))) {
+                return null;
+            }
+            return new ExtraProperty(cursor, name, literal, syntax);
+        }
 
-            // Check for assignment: ext { foo = "bar" } or ext.foo = "bar" or ext['foo'] = "bar"
+        /**
+         * The property assigned at the cursor through any {@code ext}/{@code extra} form, whatever the value's shape.
+         */
+        public static @Nullable String assignedProperty(Cursor cursor) {
+            Object node = cursor.getValue();
             if (node instanceof J.Assignment) {
                 J.Assignment assignment = (J.Assignment) node;
-                if (!(assignment.getAssignment() instanceof J.Literal)) {
-                    return null;
-                }
-                J.Literal literal = (J.Literal) assignment.getAssignment();
-                if (!(literal.getValue() instanceof String)) {
-                    return null;
-                }
-
-                String name = null;
-                PropertySyntax syntax = null;
-
-                // Check for ext { foo = "bar" }
-                if (assignment.getVariable() instanceof J.Identifier) {
-                    name = ((J.Identifier) assignment.getVariable()).getSimpleName();
-                    J.MethodInvocation enclosingMethod = cursor.firstEnclosing(J.MethodInvocation.class);
-                    if (enclosingMethod != null && "ext".equals(enclosingMethod.getSimpleName())) {
-                        syntax = PropertySyntax.EXT_BLOCK_ASSIGNMENT;
-                    }
-                }
-                // Check for ext.foo = "bar"
-                else if (assignment.getVariable() instanceof J.FieldAccess) {
-                    J.FieldAccess fieldAccess = (J.FieldAccess) assignment.getVariable();
-                    name = fieldAccess.getSimpleName();
-                    if ((fieldAccess.getTarget() instanceof J.Identifier &&
-                            "ext".equals(((J.Identifier) fieldAccess.getTarget()).getSimpleName())) ||
-                            (fieldAccess.getTarget() instanceof J.FieldAccess &&
-                                    "ext".equals(((J.FieldAccess) fieldAccess.getTarget()).getSimpleName()))) {
-                        syntax = PropertySyntax.EXT_FIELD_ACCESS;
-                    }
-                }
-                // Check for ext['foo'] = "bar" (subscript/indexed access)
-                else if (assignment.getVariable() instanceof G.Binary) {
-                    G.Binary binary = (G.Binary) assignment.getVariable();
-                    if (binary.getOperator() == G.Binary.Type.Access &&
-                            binary.getLeft() instanceof J.Identifier &&
-                            "ext".equals(((J.Identifier) binary.getLeft()).getSimpleName()) &&
-                            binary.getRight() instanceof J.Literal) {
-                        J.Literal keyLiteral = (J.Literal) binary.getRight();
-                        if (keyLiteral.getValue() instanceof String) {
-                            name = (String) keyLiteral.getValue();
-                            syntax = PropertySyntax.EXT_SUBSCRIPT_ACCESS;
-                        }
-                    }
-                }
-
-                if (name != null && syntax != null && (propertyName == null || propertyName.equals(name))) {
-                    return new ExtraProperty(cursor, name, (String) literal.getValue(), syntax);
-                }
+                return assignmentSyntax(assignment.getVariable(), cursor) == null ? null : assignedName(assignment.getVariable());
             }
-
-            // Check for ext.set("foo", "bar") or ext { set("foo", "bar") }
             if (node instanceof J.MethodInvocation) {
                 J.MethodInvocation method = (J.MethodInvocation) node;
-                if ("set".equals(method.getSimpleName()) && method.getArguments().size() == 2) {
-                    // Determine if this is ext.set() or set() inside ext block
-                    PropertySyntax setSyntax = null;
-                    if (method.getSelect() instanceof J.Identifier &&
-                            "ext".equals(((J.Identifier) method.getSelect()).getSimpleName())) {
-                        setSyntax = PropertySyntax.EXT_SET_METHOD;
-                    } else if (withinBlock(cursor, "ext")) {
-                        setSyntax = PropertySyntax.EXT_BLOCK_SET_METHOD;
-                    }
+                return setSyntax(method, cursor) == null ? null : stringLiteral(method.getArguments().get(0));
+            }
+            if (node instanceof J.VariableDeclarations) {
+                // Kotlin's val foo by extra("bar"), as opposed to val foo: String by extra reading it
+                J.VariableDeclarations declarations = (J.VariableDeclarations) node;
+                return declarations.getMarkers().findFirst(By.class).isPresent() && declarations.getVariables().size() == 1 &&
+                       isExtraDelegate(declarations.getVariables().get(0).getInitializer()) ?
+                        declarations.getVariables().get(0).getSimpleName() : null;
+            }
+            return null;
+        }
 
-                    if (setSyntax != null) {
-                        if (!(method.getArguments().get(0) instanceof J.Literal)) {
-                            return null;
-                        }
-                        J.Literal keyLiteral = (J.Literal) method.getArguments().get(0);
-                        if (!(keyLiteral.getValue() instanceof String)) {
-                            return null;
-                        }
-                        String name = (String) keyLiteral.getValue();
+        /**
+         * Whether the invocation configures extra properties in a closure or lambda: {@code ext { }}, or Kotlin's
+         * {@code extra.apply { }} and {@code with(extra) { }}.
+         */
+        public static boolean isExtBlock(J.MethodInvocation method) {
+            switch (method.getSimpleName()) {
+                case "ext":
+                    return true;
+                case "apply":
+                    return isExt(method.getSelect());
+                case "with":
+                    return method.getArguments().size() == 2 && isExt(method.getArguments().get(0));
+                default:
+                    return false;
+            }
+        }
 
-                        if (!(method.getArguments().get(1) instanceof J.Literal)) {
-                            return null;
-                        }
-                        J.Literal valueLiteral = (J.Literal) method.getArguments().get(1);
-                        if (!(valueLiteral.getValue() instanceof String)) {
-                            return null;
-                        }
+        /**
+         * The name of the property a dotted reference reads, as {@link #qualifiedNames(boolean)} names its
+         * declaration: without a leading {@code project}, {@code rootProject} and {@code ext}, so
+         * {@code rootProject.ext.versions.foo} becomes {@code versions.foo}. A reference that would become
+         * {@code version}, such as {@code project.version}, is kept, as it reads the project's own version.
+         */
+        public static @Nullable String referenceName(@Nullable String reference) {
+            if (reference == null) {
+                return null;
+            }
+            String name = reference;
+            while (name.startsWith("project.") || name.startsWith("rootProject.")) {
+                name = name.substring(name.indexOf('.') + 1);
+            }
+            if (name.startsWith("ext.")) {
+                name = name.substring("ext.".length());
+            }
+            return "version".equals(name) ? reference : name;
+        }
 
-                        if (propertyName == null || propertyName.equals(name)) {
-                            return new ExtraProperty(
-                                    cursor,
-                                    name,
-                                    (String) valueLiteral.getValue(),
-                                    setSyntax
-                            );
-                        }
-                    }
+        // A Kotlin companion object adds no name, as `Deps.foo` refers to its field
+        private static String qualifiedVariableName(Cursor cursor, String name) {
+            String qualified = name;
+            for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
+                Object value = c.getValue();
+                if (value instanceof J.MethodDeclaration) {
+                    return name;
+                }
+                if (value instanceof J.ClassDeclaration &&
+                    ((J.ClassDeclaration) value).getModifiers().stream().noneMatch(modifier -> "companion".equals(modifier.getKeyword()))) {
+                    qualified = ((J.ClassDeclaration) value).getSimpleName() + "." + qualified;
                 }
             }
+            return qualified;
+        }
 
+        private static @Nullable String mapEntryName(Cursor cursor) {
+            Cursor map = cursor.getParentTreeCursor();
+            if (!(map.getValue() instanceof G.MapLiteral)) {
+                return null;
+            }
+            Expression keyTree = ((G.MapEntry) cursor.getValue()).getKey();
+            String key = keyTree instanceof J.Identifier ? ((J.Identifier) keyTree).getSimpleName() : stringLiteral(keyTree);
+            String mapName = key == null ? null : mapName(map.getParentTreeCursor());
+            return mapName == null ? null : mapName + "." + key;
+        }
+
+        private static @Nullable String mapName(Cursor owner) {
+            Object ownerValue = owner.getValue();
+            if (ownerValue instanceof G.MapEntry) {
+                return mapEntryName(owner);
+            }
+            if (ownerValue instanceof J.VariableDeclarations.NamedVariable) {
+                return qualifiedVariableName(owner, ((J.VariableDeclarations.NamedVariable) ownerValue).getSimpleName());
+            }
+            return assignedProperty(owner);
+        }
+
+        private static boolean isDelegatedToExtra(Cursor cursor, J.VariableDeclarations.NamedVariable variable) {
+            J.VariableDeclarations declarations = cursor.firstEnclosing(J.VariableDeclarations.class);
+            return declarations != null && declarations.getMarkers().findFirst(By.class).isPresent() &&
+                   isExtraDelegate(variable.getInitializer());
+        }
+
+        private static boolean isExtraDelegate(@Nullable Expression initializer) {
+            if (!(initializer instanceof J.MethodInvocation)) {
+                return false;
+            }
+            J.MethodInvocation delegate = (J.MethodInvocation) initializer;
+            return "extra".equals(delegate.getSimpleName()) && delegate.getArguments().size() == 1 &&
+                   !(delegate.getArguments().get(0) instanceof J.Empty);
+        }
+
+        private static @Nullable PropertySyntax assignmentSyntax(Expression variable, Cursor cursor) {
+            if (variable instanceof J.Identifier) {
+                J.MethodInvocation enclosingMethod = cursor.firstEnclosing(J.MethodInvocation.class);
+                return enclosingMethod != null && "ext".equals(enclosingMethod.getSimpleName()) ? PropertySyntax.EXT_BLOCK_ASSIGNMENT : null;
+            }
+            if (variable instanceof J.FieldAccess) {
+                return isExt(((J.FieldAccess) variable).getTarget()) ? PropertySyntax.EXT_FIELD_ACCESS : null;
+            }
+            if (variable instanceof G.Binary) {
+                G.Binary binary = (G.Binary) variable;
+                return binary.getOperator() == G.Binary.Type.Access && isExt(binary.getLeft()) && stringLiteral(binary.getRight()) != null ?
+                        PropertySyntax.EXT_SUBSCRIPT_ACCESS : null;
+            }
+            if (variable instanceof J.MethodInvocation) {
+                // Kotlin extra["foo"] parses as an indexed <get> invocation
+                J.MethodInvocation get = (J.MethodInvocation) variable;
+                return get.getMarkers().findFirst(IndexedAccess.class).isPresent() && isExt(get.getSelect()) &&
+                        get.getArguments().size() == 1 && stringLiteral(get.getArguments().get(0)) != null ?
+                        PropertySyntax.EXT_SUBSCRIPT_ACCESS : null;
+            }
             return null;
+        }
+
+        private static @Nullable String assignedName(Expression variable) {
+            if (variable instanceof J.Identifier) {
+                return ((J.Identifier) variable).getSimpleName();
+            }
+            if (variable instanceof J.FieldAccess) {
+                return ((J.FieldAccess) variable).getSimpleName();
+            }
+            if (variable instanceof G.Binary) {
+                return stringLiteral(((G.Binary) variable).getRight());
+            }
+            if (variable instanceof J.MethodInvocation) {
+                return stringLiteral(((J.MethodInvocation) variable).getArguments().get(0));
+            }
+            return null;
+        }
+
+        private static @Nullable PropertySyntax setSyntax(J.MethodInvocation method, Cursor cursor) {
+            if (!"set".equals(method.getSimpleName()) || method.getArguments().size() != 2) {
+                return null;
+            }
+            if (isExt(method.getSelect())) {
+                return PropertySyntax.EXT_SET_METHOD;
+            }
+            return cursor.getPathAsStream().anyMatch(v -> v instanceof J.MethodInvocation && isExtBlock((J.MethodInvocation) v)) ?
+                    PropertySyntax.EXT_BLOCK_SET_METHOD : null;
+        }
+
+        private static boolean isExt(@Nullable Expression expression) {
+            String name = expression instanceof J.Identifier ? ((J.Identifier) expression).getSimpleName() :
+                    expression instanceof J.FieldAccess ? ((J.FieldAccess) expression).getSimpleName() : null;
+            return "ext".equals(name) || "extra".equals(name);
+        }
+
+        private static @Nullable String stringLiteral(@Nullable Expression expression) {
+            return expression instanceof J.Literal && ((J.Literal) expression).getValue() instanceof String ?
+                    (String) ((J.Literal) expression).getValue() : null;
         }
     }
 }

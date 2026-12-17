@@ -1,0 +1,1 @@
+{"name":"app","version":"1.0.0","dependencies":{"is-odd":"1.0.0","a":"workspace:*","b":"workspace:*"},"dependenciesMeta":{"a":{"injected":true}}}

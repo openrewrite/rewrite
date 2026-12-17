@@ -16,7 +16,6 @@
 package org.openrewrite.config;
 
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.Contributor;
 import org.openrewrite.Recipe;
 import org.openrewrite.style.NamedStyles;
 
@@ -27,7 +26,9 @@ public interface ResourceLoader {
     enum RecipeDetail {
         @Deprecated(/* No longer populated */)
         CONTRIBUTORS,
+        @Deprecated(/* No longer populated */)
         MAINTAINERS,
+        @Deprecated(/* No longer populated */)
         EXAMPLES;
 
         boolean includedIn(RecipeDetail... include) {
@@ -56,7 +57,5 @@ public interface ResourceLoader {
     Collection<CategoryDescriptor> listCategoryDescriptors();
 
     @Deprecated(/* No longer populated */)
-    Map<String, List<Contributor>> listContributors();
-
     Map<String, List<RecipeExample>> listRecipeExamples();
 }

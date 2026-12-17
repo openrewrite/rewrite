@@ -27,8 +27,10 @@ import org.openrewrite.java.JavaPrinter;
 import org.openrewrite.java.JavaTypeVisitor;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.JavadocVisitor;
+import org.openrewrite.java.internal.PackageNameUtils;
 import org.openrewrite.java.internal.TypesInUse;
 import org.openrewrite.java.search.FindTypes;
+import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.marker.Markers;
 
 import java.beans.Transient;
@@ -129,24 +131,6 @@ public interface J extends Tree {
             return withTypeExpression(typeExpression.withType(type));
         }
 
-        /**
-         * @deprecated Use {@link org.openrewrite.java.service.AnnotationService#getAllAnnotations(Cursor)} instead.
-         */
-        @Deprecated
-        public List<Annotation> getAllAnnotations() {
-            List<J.Annotation> allAnnotations = annotations;
-            List<J.Annotation> moreAnnotations;
-            if (typeExpression instanceof FieldAccess &&
-                !(moreAnnotations = ((FieldAccess) typeExpression).getName().getAnnotations()).isEmpty()) {
-                if (allAnnotations.isEmpty()) {
-                    allAnnotations = moreAnnotations;
-                } else {
-                    allAnnotations = new ArrayList<>(annotations);
-                    allAnnotations.addAll(moreAnnotations);
-                }
-            }
-            return allAnnotations;
-        }
 
         @Override
         public <P> J acceptJava(JavaVisitor<P> v, P p) {
@@ -302,6 +286,15 @@ public interface J extends Tree {
         @Transient
         public CoordinateBuilder.Expression getCoordinates() {
             return new CoordinateBuilder.Expression(this);
+        }
+
+        @Override
+        @Transient
+        public List<J> getSideEffects() {
+            List<J> sideEffects = new ArrayList<>(2);
+            sideEffects.addAll(indexed.getSideEffects());
+            sideEffects.addAll(dimension.getIndex().getSideEffects());
+            return sideEffects;
         }
 
         @Override
@@ -714,9 +707,13 @@ public interface J extends Tree {
         @Transient
         @Override
         public List<J> getSideEffects() {
+            List<J> rightSideEffects = right.getSideEffects();
+            if ((getOperator() == Type.And || getOperator() == Type.Or) && !rightSideEffects.isEmpty()) {
+                return singletonList(this);
+            }
             List<J> sideEffects = new ArrayList<>(2);
             sideEffects.addAll(left.getSideEffects());
-            sideEffects.addAll(right.getSideEffects());
+            sideEffects.addAll(rightSideEffects);
             return sideEffects;
         }
 
@@ -1025,24 +1022,6 @@ public interface J extends Tree {
         }
 
         /**
-         * @return The pattern of this case statement.
-         * @deprecated Prior to Java 12, there could only be one pattern. Use {@link #getExpressions()} instead.
-         */
-        @Deprecated
-        public Expression getPattern() {
-            return getExpressions().get(0);
-        }
-
-        /**
-         * @return A new Case instance with the assigned pattern.
-         * @deprecated Prior to Java 12, there could only be one pattern. Use {@link #withExpressions(List)} instead.
-         */
-        @Deprecated
-        public Case withPattern(@Nullable Expression pattern) {
-            return withExpressions(ListUtils.mapFirst(getExpressions(), first -> pattern));
-        }
-
-        /**
          * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
          * Use {@link #getCaseLabels} and {@link #withCaseLabels(List)} instead.
          */
@@ -1183,29 +1162,6 @@ public interface J extends Tree {
 
             public Case withStatements(JContainer<Statement> statements) {
                 return t.statements == statements ? t : new Case(t.id, t.prefix, t.markers, t.type, null, null, t.caseLabels, t.guard, statements, t.body);
-            }
-
-            /**
-             * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
-             * Use {@link #getCaseLabels} and {@link #withCaseLabels(JContainer)} instead.
-             */
-            @Deprecated
-            public JContainer<Expression> getExpressions() {
-                return JContainer.build(t.caseLabels.getBefore(), t.caseLabels.getElements().stream().filter(Expression.class::isInstance).map(Expression.class::cast).map(JRightPadded::build).collect(toList()), t.caseLabels.getMarkers());
-            }
-
-            /**
-             * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
-             * Use {@link #getCaseLabels} and {@link #withCaseLabels(JContainer)} instead.
-             */
-            @Deprecated
-            public Case withExpressions(JContainer<Expression> expressions) {
-                if (t.getExpressions() == expressions) {
-                    return t;
-                } else if (t.caseLabels.getElements().stream().allMatch(Expression.class::isInstance)) {
-                    return new Case(t.id, t.prefix, t.markers, t.type, null, expressions, null, t.guard, t.statements, t.body);
-                }
-                throw new IllegalStateException("caseLabels contains an entry that is not an Expression, use withCaseLabels instead.");
             }
 
             public JContainer<J> getCaseLabels() {
@@ -1543,9 +1499,23 @@ public interface J extends Tree {
         @Getter
         Space prefix;
 
-        @With
         @Getter
         Markers markers;
+
+        @Override
+        public CompilationUnit withMarkers(Markers markers) {
+            if (this.markers == markers) {
+                return this;
+            }
+            CompilationUnit cu = new CompilationUnit(id, prefix, markers, sourcePath, fileAttributes, charsetName, charsetBomMarked, checksum,
+                    packageDeclaration, imports, classes, eof);
+            // Types in use come from the tree alone, so a change of markers keeps them
+            TypesInUse cache = this.typesInUse == null ? null : this.typesInUse.get();
+            if (cache != null && cache.getCu() == this) {
+                cu.typesInUse = new SoftReference<>(cache.withCu(cu));
+            }
+            return cu;
+        }
 
         @With
         @Getter
@@ -2750,8 +2720,8 @@ public interface J extends Tree {
 
         @Override
         @Transient
-        public CoordinateBuilder.Statement getCoordinates() {
-            return new CoordinateBuilder.Statement(this);
+        public CoordinateBuilder.If getCoordinates() {
+            return new CoordinateBuilder.If(this);
         }
 
         @ToString
@@ -2933,7 +2903,9 @@ public interface J extends Tree {
 
                 // the compiler doesn't type attribute static imports of classes
                 Expression target = qualid.getTarget();
-                if (fq == null) {
+                // a member's owner may be typed without its members, as a Scala object is
+                boolean typedAsMember = qualid.getType() instanceof JavaType.Method || qualid.getType() instanceof JavaType.Variable;
+                if (fq == null && !typedAsMember) {
                     String possibleInnerClassFqn = getTypeName(qualid);
                     String possibleInnerClassName = possibleInnerClassFqn.substring(possibleInnerClassFqn.lastIndexOf('$') + 1);
                     if ("*".equals(possibleInnerClassName)) {
@@ -3188,18 +3160,6 @@ public interface J extends Tree {
             return p;
         }
 
-        @Deprecated
-        public InstanceOf(UUID id, Space prefix, Markers markers, JRightPadded<Expression> expression, J clazz, @Nullable J pattern, @Nullable JavaType type) {
-            this.id = id;
-            this.prefix = prefix;
-            this.markers = markers;
-            this.expression = expression;
-            this.clazz = clazz;
-            this.pattern = pattern;
-            this.type = type;
-            this.modifier = null;
-        }
-
         @RequiredArgsConstructor
         public static class Padding {
             private final InstanceOf t;
@@ -3209,16 +3169,6 @@ public interface J extends Tree {
             }
 
             public InstanceOf withExpression(JRightPadded<Expression> expression) {
-                return t.expression == expression ? t : new InstanceOf(t.id, t.prefix, t.markers, expression, t.clazz, t.pattern, t.type, t.modifier);
-            }
-
-            @Deprecated
-            public JRightPadded<Expression> getExpr() {
-                return t.expression;
-            }
-
-            @Deprecated
-            public InstanceOf withExpr(JRightPadded<Expression> expression) {
                 return t.expression == expression ? t : new InstanceOf(t.id, t.prefix, t.markers, expression, t.clazz, t.pattern, t.type, t.modifier);
             }
         }
@@ -3626,16 +3576,6 @@ public interface J extends Tree {
                 public Parameters withParameters(List<JRightPadded<J>> parameters) {
                     return t.parameters == parameters ? t : new Parameters(t.id, t.prefix, t.markers, t.parenthesized, parameters);
                 }
-
-                @Deprecated
-                public List<JRightPadded<J>> getParams() {
-                    return t.parameters;
-                }
-
-                @Deprecated
-                public Parameters withParams(List<JRightPadded<J>> parameters) {
-                    return t.parameters == parameters ? t : new Parameters(t.id, t.prefix, t.markers, t.parenthesized, parameters);
-                }
             }
         }
     }
@@ -3654,10 +3594,18 @@ public interface J extends Tree {
         @With
         Markers markers;
 
+        /**
+         * The decoded value, with any escape sequence in {@link #valueSource} expanded; the source spelling
+         * instead when {@link #unicodeEscapes} is set.
+         */
         @With
         @Nullable
         Object value;
 
+        /**
+         * The literal as spelled in the source, delimiters included, minus any escape held in
+         * {@link #unicodeEscapes}. This is what gets printed, so a change to {@link #value} must be mirrored here.
+         */
         @With
         @Nullable
         String valueSource;
@@ -3987,8 +3935,34 @@ public interface J extends Tree {
             return name.getIdentifier();
         }
 
+        /**
+         * Replace the name, keeping the method type in sync with it, as {@link MethodInvocation#withName(Identifier)} does.
+         * A name that carries a method type other than this declaration's makes that the method type. Otherwise the
+         * method type is renamed to the new simple name. The name is given the resulting method type.
+         */
         public MethodDeclaration withName(Identifier name) {
-            return getAnnotations().withName(this.name.withIdentifier(name));
+            if (this.name.getIdentifier() == name) {
+                return this;
+            }
+            JavaType.Method newType = methodTypeForName(this.methodType, name);
+            Identifier newName = name.withType(newType);
+            return new MethodDeclaration(id, prefix, markers, leadingAnnotations, modifiers, typeParameters, returnTypeExpression, this.name.withIdentifier(newName), parameters, dimensionsAfterName, throwz, body, defaultValue, newType);
+        }
+
+        /**
+         * The method type a declaration or invocation has once renamed to {@code name}: the method type the name
+         * carries when it differs from {@code current}, otherwise {@code current} renamed to the name's simple name.
+         */
+        private static JavaType.@Nullable Method methodTypeForName(JavaType.@Nullable Method current, Identifier name) {
+            if (name.getType() instanceof JavaType.Method && name.getType() != current) {
+                return (JavaType.Method) name.getType();
+            }
+            if (current == null) {
+                return null;
+            }
+            // A constructor type is named <constructor> whatever the source spells, like the class name, `super` or `this`
+            return current.isConstructor() || current.getName().equals(name.getSimpleName()) ?
+                    current : current.withName(name.getSimpleName());
         }
 
         JContainer<Statement> parameters;
@@ -4055,11 +4029,17 @@ public interface J extends Tree {
         @Getter
         JavaType.@Nullable Method methodType;
 
+        /**
+         * Replace the method type, and give the name the same type.
+         */
         public MethodDeclaration withMethodType(JavaType.@Nullable Method type) {
             if (type == this.methodType) {
                 return this;
             }
-            return new MethodDeclaration(id, prefix, markers, leadingAnnotations, modifiers, typeParameters, returnTypeExpression, name, parameters, dimensionsAfterName, throwz, body, defaultValue, type);
+            Identifier n = name.getIdentifier();
+            //noinspection ConstantValue
+            IdentifierWithAnnotations newName = n == null ? name : name.withIdentifier(n.withType(type));
+            return new MethodDeclaration(id, prefix, markers, leadingAnnotations, modifiers, typeParameters, returnTypeExpression, newName, parameters, dimensionsAfterName, throwz, body, defaultValue, type);
         }
 
         @Override
@@ -4278,14 +4258,7 @@ public interface J extends Tree {
             if (this.name == name) {
                 return this;
             }
-            JavaType.Method newType = null;
-            if (this.methodType != null) {
-                if (name.getType() instanceof JavaType.Method && name.getType() != this.methodType) {
-                    newType = (JavaType.Method) name.getType();
-                } else {
-                    newType = this.methodType.getName().equals(name.getSimpleName()) ? this.methodType : this.methodType.withName(name.getSimpleName());
-                }
-            }
+            JavaType.Method newType = MethodDeclaration.methodTypeForName(this.methodType, name);
             return new MethodInvocation(id, prefix, markers, select, typeParameters, name.withType(newType), arguments, newType);
         }
 
@@ -4305,12 +4278,16 @@ public interface J extends Tree {
         @Getter
         JavaType.@Nullable Method methodType;
 
+        /**
+         * Replace the method type, and give the name the same type.
+         */
         @Override
         public MethodInvocation withMethodType(JavaType.@Nullable Method type) {
             if (type == this.methodType) {
                 return this;
             }
-            return new MethodInvocation(id, prefix, markers, select, typeParameters, name, arguments, type);
+            //noinspection ConstantValue
+            return new MethodInvocation(id, prefix, markers, select, typeParameters, name == null ? name : name.withType(type), arguments, type);
         }
 
         @SuppressWarnings("unchecked")
@@ -5003,9 +4980,7 @@ public interface J extends Tree {
 
 
         public String getPackageName() {
-            return expression.withPrefix(Space.EMPTY).print(new Cursor(null,
-                    new J.CompilationUnit(null, null, Tree.randomId(), Space.EMPTY, Markers.EMPTY, null,
-                            null, null, false, null, null, null, null, Space.EMPTY)));
+            return PackageNameUtils.getPackageName(this);
         }
 
         @Override
@@ -5557,6 +5532,15 @@ public interface J extends Tree {
             return v.visitTernary(this, p);
         }
 
+        @Override
+        @Transient
+        public List<J> getSideEffects() {
+            if (getTruePart().getSideEffects().isEmpty() && getFalsePart().getSideEffects().isEmpty()) {
+                return condition.getSideEffects();
+            }
+            return singletonList(this);
+        }
+
         public Padding getPadding() {
             Padding p;
             if (this.padding == null) {
@@ -5999,8 +5983,7 @@ public interface J extends Tree {
 
         @Override
         public <P> J acceptJava(JavaVisitor<P> v, P p) {
-            // Visited as part of TypeParameter bounds traversal
-            return this;
+            return v.visitTypeBound(this, p);
         }
     }
 
@@ -6232,34 +6215,10 @@ public interface J extends Tree {
         @With
         @Nullable
         @Getter
+        @Deprecated
         Space varargs;
 
-        @Deprecated
-        @ToBeRemoved(after = "2025-10-31")
-        public List<JLeftPadded<Space>> getDimensionsBeforeName() {
-            return emptyList();
-        }
-
-        @Deprecated
-        @ToBeRemoved(after = "2025-10-31")
-        public VariableDeclarations withDimensionsBeforeName(List<JLeftPadded<Space>> dimensionsBeforeName) {
-            return this;
-        }
-
         List<JRightPadded<NamedVariable>> variables;
-
-        @Deprecated
-        @ToBeRemoved(after = "2025-10-31")
-        public VariableDeclarations(UUID id, Space prefix, Markers markers, List<Annotation> leadingAnnotations, List<Modifier> modifiers, @Nullable TypeTree typeExpression, @Nullable Space varargs, @Nullable List<JLeftPadded<Space>> dimensionsBeforeName, List<JRightPadded<NamedVariable>> variables) {
-            this.id = id;
-            this.prefix = prefix;
-            this.markers = markers;
-            this.leadingAnnotations = leadingAnnotations;
-            this.modifiers = modifiers;
-            this.typeExpression = typeExpression;
-            this.varargs = varargs;
-            this.variables = variables;
-        }
 
         public List<NamedVariable> getVariables() {
             return JRightPadded.getElements(variables);
@@ -6284,16 +6243,8 @@ public interface J extends Tree {
          * @deprecated Use {@link org.openrewrite.java.service.AnnotationService#getAllAnnotations(Cursor)} instead.
          */
         @Deprecated
-        // gather annotations from everywhere they may occur
         public List<J.Annotation> getAllAnnotations() {
-            List<Annotation> allAnnotations = new ArrayList<>(leadingAnnotations);
-            for (J.Modifier modifier : modifiers) {
-                allAnnotations.addAll(modifier.getAnnotations());
-            }
-            if (typeExpression instanceof J.AnnotatedType) {
-                allAnnotations.addAll(((J.AnnotatedType) typeExpression).getAnnotations());
-            }
-            return allAnnotations;
+            return new AnnotationService().getAllAnnotations(new Cursor(null, this));
         }
 
         public JavaType.@Nullable FullyQualified getTypeAsFullyQualified() {

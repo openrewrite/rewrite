@@ -51,10 +51,10 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.*;
-import java.util.stream.Collectors;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptySet;
+import static java.util.stream.Collectors.toList;
 import static org.openrewrite.internal.RecipeIntrospectionUtils.dataTableDescriptorFromDataTable;
 
 /**
@@ -145,7 +145,7 @@ public abstract class Recipe implements Cloneable {
             }
 
             List<OptionDescriptor> options = new ArrayList<>(getOptionDescriptors());
-            options.removeIf(opt -> !opt.isRequired());
+            options.removeIf(opt -> !opt.isRequired() || opt.isSecret());
             if (options.isEmpty()) {
                 return getDisplayName();
             }
@@ -276,10 +276,11 @@ public abstract class Recipe implements Cloneable {
                         option.example().isEmpty() ? null : option.example(),
                         validValues(option, field.getType()),
                         option.required(),
-                        value));
+                        value,
+                        option.secret()));
             }
         }
-        // Option annotations can be placed on fields, bean-style getters, or on the primary constructor
+        // Recipes compiled before @Option was restricted to fields may still carry it on getters or constructor parameters
         for (Method method : recipe.getClass().getDeclaredMethods()) {
             if (method.getName().startsWith("get") && method.getParameterCount() == 0) {
                 Option option = method.getAnnotation(Option.class);
@@ -291,7 +292,8 @@ public abstract class Recipe implements Cloneable {
                             option.example().isEmpty() ? null : option.example(),
                             validValues(option, method.getReturnType()),
                             option.required(),
-                            null));
+                            null,
+                            option.secret()));
                 }
             }
         }
@@ -307,7 +309,8 @@ public abstract class Recipe implements Cloneable {
                             option.example().isEmpty() ? null : option.example(),
                             validValues(option, parameter.getType()),
                             option.required(),
-                            null));
+                            null,
+                            option.secret()));
                 }
             }
         } catch (RecipeIntrospectionException ignored) {
@@ -325,7 +328,7 @@ public abstract class Recipe implements Cloneable {
         if (type.isEnum()) {
             return Arrays.stream(type.getEnumConstants())
                     .map(e -> ((Enum<?>) e).name())
-                    .collect(Collectors.toList());
+                    .collect(toList());
         }
         return null;
     }
@@ -424,7 +427,8 @@ public abstract class Recipe implements Cloneable {
      * a further cycle is needed to update method invocations of that declaration that were visited prior to the declaration change. But other
      * visitors never need to cause another cycle, such as those that format whitespace or add search markers. Note that even when this is false,
      * the recipe will still run on another cycle if any other recipe causes another cycle to run. But if every recipe reports no need to run
-     * another cycle (or if there are no changes made in a cycle), then another will not run.
+     * another cycle (or if there are no changes made in a cycle), then another will not run. A change made by any
+     * recipe nested in this recipe's recipe list counts as a change made by this recipe.
      */
     public boolean causesAnotherCycle() {
         return false;
@@ -599,7 +603,10 @@ public abstract class Recipe implements Cloneable {
 
     @Incubating(since = "8.67.0")
     public Recipe withOptions(@Nullable Map<String, Object> options) {
-        Map<String, Object> m = new HashMap<>();
+        if (options == null) {
+            return clone();
+        }
+        Map<String, Object> m = new HashMap<>(options);
         m.put("@c", getName());
         ObjectMapper objectMapper = JsonMapper.builder()
                 .constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED)
@@ -613,23 +620,22 @@ public abstract class Recipe implements Cloneable {
         objectMapper.setVisibility(objectMapper.getSerializationConfig().getDefaultVisibilityChecker()
                 .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
         try {
-            Recipe clone = clone();
-            if (options != null) {
-                m.putAll(options);
-                for (OptionDescriptor optionDescriptor : clone.getDescriptor().getOptions()) {
-                    Object value = options.get(optionDescriptor.getName());
-                    if (value != null) {
-                        Map<String, Object> option = new HashMap<>();
-                        option.put("value", value);
-                        objectMapper.updateValue(optionDescriptor, option);
-
-                        if (value instanceof String && optionDescriptor.getType().equals("List")) {
-                            m.put(optionDescriptor.getName(), Arrays.asList(((String) value).split(",")));
-                        }
-                    }
+            Map<String, OptionDescriptor> optionDescriptors = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            for (OptionDescriptor optionDescriptor : getOptionDescriptors()) {
+                optionDescriptors.put(optionDescriptor.getName(), optionDescriptor);
+            }
+            for (Map.Entry<String, Object> option : options.entrySet()) {
+                OptionDescriptor optionDescriptor = optionDescriptors.get(option.getKey());
+                if (optionDescriptor != null && option.getValue() instanceof String &&
+                    optionDescriptor.getType().equals("List")) {
+                    m.remove(option.getKey());
+                    m.put(optionDescriptor.getName(), Arrays.asList(((String) option.getValue()).split(",")));
                 }
             }
-            return objectMapper.updateValue(clone, m);
+
+            Recipe configured = clone();
+            configured.descriptor = null;
+            return objectMapper.updateValue(configured, m);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

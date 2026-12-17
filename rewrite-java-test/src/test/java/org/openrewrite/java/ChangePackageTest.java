@@ -29,6 +29,7 @@ import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
+import org.openrewrite.test.TypeValidation;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -36,15 +37,14 @@ import java.util.List;
 
 import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.fail;
 import static org.openrewrite.java.Assertions.addTypesToSourceSet;
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.java.Assertions.markSourceSetDirty;
 import static org.openrewrite.java.Assertions.mavenProject;
 import static org.openrewrite.java.Assertions.srcMainJava;
-import static org.openrewrite.java.Assertions.withSourceTypesOnClasspath;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.SourceSpecs.text;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 import static org.openrewrite.yaml.Assertions.yaml;
 
@@ -289,6 +289,52 @@ class ChangePackageTest implements RewriteTest {
                 assertThat(TypeUtils.asFullyQualified(methodType.getParameterTypes().getFirst()).getFullyQualifiedName())
                   .isEqualTo("org.openrewrite.test.Test");
             })
+          )
+        );
+    }
+
+    @Test
+    void updateThrownExceptionType() {
+        rewriteRun(
+          java(testClassBefore, testClassAfter),
+          java(
+            """
+              import org.openrewrite.Test;
+              public class A {
+                  void m() throws Test {
+                  }
+              }
+              """,
+            """
+              import org.openrewrite.test.Test;
+              public class A {
+                  void m() throws Test {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void updateThrownTypeVariableBound() {
+        rewriteRun(
+          java(testClassBefore, testClassAfter),
+          java(
+            """
+              import org.openrewrite.Test;
+              public class A {
+                  <E extends Test> void m() throws E {
+                  }
+              }
+              """,
+            """
+              import org.openrewrite.test.Test;
+              public class A {
+                  <E extends Test> void m() throws E {
+                  }
+              }
+              """
           )
         );
     }
@@ -879,6 +925,46 @@ class ChangePackageTest implements RewriteTest {
                   class A {
                       @NotNull
                       private String someField;
+                  }
+                  """
+              )
+            )
+          )
+        );
+    }
+
+    @Test
+    void expandedPackageStarDoesNotImportNestedTypes() {
+        InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+        markSourceSetDirty(ctx, "demo");
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("before.api", "after.api", true))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              "package before.api; public interface FilterRegistration { interface Dynamic {} }",
+              "package before.api; public interface ServletRegistration { interface Dynamic {} }"))
+            .executionContext(ctx),
+          mavenProject("demo",
+            srcMainJava(
+              java(
+                """
+                  import java.util.*;
+                  import before.api.*;
+
+                  class A {
+                      FilterRegistration.Dynamic filter;
+                      ServletRegistration.Dynamic servlet;
+                      List<String> names;
+                  }
+                  """,
+                """
+                  import java.util.*;
+                  import after.api.FilterRegistration;
+                  import after.api.ServletRegistration;
+
+                  class A {
+                      FilterRegistration.Dynamic filter;
+                      ServletRegistration.Dynamic servlet;
+                      List<String> names;
                   }
                   """
               )
@@ -1489,6 +1575,44 @@ class ChangePackageTest implements RewriteTest {
     }
 
     @Test
+    void typeVariableBoundThatRefersToTheVariable() {
+        rewriteRun(
+          java(
+            """
+              package org.openrewrite;
+              public class Node<T extends Node<T>> {
+              }
+              """,
+            """
+              package org.openrewrite.test;
+              public class Node<T extends Node<T>> {
+              }
+              """
+          ),
+          java(
+            """
+              import org.openrewrite.Node;
+              import java.util.List;
+
+              class Test {
+                  <T extends Node<T>> void sort(List<T> nodes) {
+                  }
+              }
+              """,
+            """
+              import org.openrewrite.test.Node;
+              import java.util.List;
+
+              class Test {
+                  <T extends Node<T>> void sort(List<T> nodes) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void multiCatch() {
         rewriteRun(
           java(testClassBefore, testClassAfter),
@@ -1980,14 +2104,50 @@ class ChangePackageTest implements RewriteTest {
           xml(
             """
               <?xml version="1.0" encoding="UTF-8"?>
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="abc" class="test.type.A"/>
               </beans>
               """,
             """
               <?xml version="1.0" encoding="UTF-8"?>
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="abc" class="test.test.type.A"/>
+              </beans>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changePackageInSpringXmlLeavesPomAndPropertyKeys() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("test.type", "test.test.type", true)),
+          xml(
+            """
+              <project>
+                <groupId>test.type</groupId>
+                <artifactId>app</artifactId>
+              </project>
+              """,
+            spec -> spec.path("pom.xml")
+          ),
+          xml(
+            """
+              <beans xmlns="http://www.springframework.org/schema/beans">
+                <bean class="test.type.A">
+                  <property name="delegate" value="test.type.B"/>
+                  <property name="messageKey" value="test.type.error.title"/>
+                  <property name="basename" value="test.type.Messages"/>
+                </bean>
+              </beans>
+              """,
+            """
+              <beans xmlns="http://www.springframework.org/schema/beans">
+                <bean class="test.test.type.A">
+                  <property name="delegate" value="test.test.type.B"/>
+                  <property name="messageKey" value="test.type.error.title"/>
+                  <property name="basename" value="test.type.Messages"/>
+                </bean>
               </beans>
               """
           )
@@ -2053,6 +2213,30 @@ class ChangePackageTest implements RewriteTest {
                   org.apache.hc.core5.http: debug
               """,
             spec -> spec.path("application.yaml")
+          )
+        );
+    }
+
+    @Test
+    void changePackageInYamlOfHyphenatedProfile() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage(
+            "org.springframework.boot.actuate.autoconfigure.security.servlet",
+            "org.springframework.boot.security.autoconfigure.actuate.web.servlet", null)),
+          yaml(
+            """
+              spring:
+                autoconfigure:
+                  exclude:
+                    - org.springframework.boot.actuate.autoconfigure.security.servlet.ManagementWebSecurityAutoConfiguration
+              """,
+            """
+              spring:
+                autoconfigure:
+                  exclude:
+                    - org.springframework.boot.security.autoconfigure.actuate.web.servlet.ManagementWebSecurityAutoConfiguration
+              """,
+            spec -> spec.path("application-disable-security.yml")
           )
         );
     }
@@ -2332,4 +2516,439 @@ class ChangePackageTest implements RewriteTest {
         );
     }
 
+    @Test
+    @Issue("https://github.com/openrewrite/rewrite/issues/4142")
+    void singleElementPackageName() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("somepkg", "org.openrewrite.somepkg", null)),
+          java(
+            """
+              package somepkg;
+
+              public class Test {
+              }
+              """,
+            """
+              package org.openrewrite.somepkg;
+
+              public class Test {
+              }
+              """
+          ),
+          java(
+            """
+              package somepkg.sub;
+
+              public class Other {
+              }
+              """
+          ),
+          java(
+            """
+              import somepkg.Test;
+              import somepkg.sub.Other;
+
+              /**
+               * {@link somepkg.Test}
+               */
+              class A {
+                  Test a;
+                  somepkg.Test b;
+                  Other c;
+
+                  void test(String somepkg) {
+                      int len = somepkg.length();
+                  }
+
+                  void test(Integer somepkg) {
+                      int max = somepkg.MAX_VALUE;
+                  }
+              }
+              """,
+            """
+              import org.openrewrite.somepkg.Test;
+              import somepkg.sub.Other;
+
+              /**
+               * {@link org.openrewrite.somepkg.Test}
+               */
+              class A {
+                  Test a;
+                  org.openrewrite.somepkg.Test b;
+                  Other c;
+
+                  void test(String somepkg) {
+                      int len = somepkg.length();
+                  }
+
+                  void test(Integer somepkg) {
+                      int max = somepkg.MAX_VALUE;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    @Issue("https://github.com/openrewrite/rewrite/issues/4142")
+    void singleElementPackageNameRecursive() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("somepkg", "org.openrewrite.somepkg", true)),
+          java(
+            """
+              package somepkg;
+
+              public class Test {
+              }
+              """,
+            """
+              package org.openrewrite.somepkg;
+
+              public class Test {
+              }
+              """
+          ),
+          java(
+            """
+              package somepkg.sub;
+
+              public class Other {
+              }
+              """,
+            """
+              package org.openrewrite.somepkg.sub;
+
+              public class Other {
+              }
+              """
+          ),
+          java(
+            """
+              import somepkg.*;
+              import somepkg.sub.Other;
+
+              class A {
+                  Test a;
+                  Other b;
+              }
+              """,
+            """
+              import org.openrewrite.somepkg.*;
+              import org.openrewrite.somepkg.sub.Other;
+
+              class A {
+                  Test a;
+                  Other b;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void recursiveRenameToPackageNameThatIsAStringPrefix() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.acme.boot3", "com.acme.boot", true)),
+          java(
+            """
+              package com.acme.boot3.retry;
+              public class Retry {
+              }
+              """,
+            """
+              package com.acme.boot.retry;
+              public class Retry {
+              }
+              """
+          ),
+          java(
+            """
+              import com.acme.boot3.retry.Retry;
+              class A {
+                  Retry retry;
+              }
+              """,
+            """
+              import com.acme.boot.retry.Retry;
+              class A {
+                  Retry retry;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getTypesInUse().getTypesInUse())
+              .extracting(JavaType::toString)
+              .contains("com.acme.boot.retry.Retry")
+              .doesNotContain("com.acme.boot3.retry.Retry"))
+          )
+        );
+    }
+
+    @Test
+    void recursiveRenameKeepsSubpackageNamedLikeTheNewPackageTail() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.acme.boot3", "com.acme.boot", true)),
+          java(
+            """
+              package com.acme.boot3.boot;
+              public class Retry {
+              }
+              """,
+            """
+              package com.acme.boot.boot;
+              public class Retry {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.findType("com.acme.boot.boot.Retry")).isNotEmpty())
+          )
+        );
+    }
+
+    @Test
+    void recursiveRenameToParentPackage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.acme.boot.legacy", "com.acme.boot", true)),
+          java(
+            """
+              package com.acme.boot.legacy.retry;
+              public class Retry {
+              }
+              """,
+            """
+              package com.acme.boot.retry;
+              public class Retry {
+              }
+              """
+          ),
+          java(
+            """
+              import com.acme.boot.legacy.retry.Retry;
+              class A {
+                  Retry retry;
+              }
+              """,
+            """
+              import com.acme.boot.retry.Retry;
+              class A {
+                  Retry retry;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getTypesInUse().getTypesInUse())
+              .extracting(JavaType::toString)
+              .contains("com.acme.boot.retry.Retry")
+              .doesNotContain("com.acme.boot.legacy.retry.Retry"))
+          )
+        );
+    }
+
+    @Test
+    @Issue("https://github.com/openrewrite/rewrite/issues/4142")
+    void singleElementPackageNameToSubpackage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("somepkg", "somepkg.sub", false)),
+          java(
+            """
+              package somepkg;
+
+              public class Test {
+              }
+              """,
+            """
+              package somepkg.sub;
+
+              public class Test {
+              }
+              """
+          ),
+          java(
+            """
+              package somepkg.sub;
+
+              public class Other {
+              }
+              """
+          ),
+          java(
+            """
+              import somepkg.Test;
+              import somepkg.sub.Other;
+
+              class A {
+                  Test a;
+                  Other b;
+              }
+              """,
+            """
+              import somepkg.sub.Test;
+              import somepkg.sub.Other;
+
+              class A {
+                  Test a;
+                  Other b;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    @Issue("https://github.com/openrewrite/rewrite/issues/4142")
+    void singleElementPackageNameRecursiveKeepsUnresolvedFieldAccess() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("somepkg", "org.openrewrite.somepkg", true))
+            .typeValidationOptions(TypeValidation.all().identifiers(false)),
+          java(
+            """
+              package somepkg;
+
+              public class Test {
+              }
+              """,
+            """
+              package org.openrewrite.somepkg;
+
+              public class Test {
+              }
+              """
+          ),
+          java(
+            """
+              import somepkg.Test;
+
+              class A extends Missing {
+                  Test a;
+                  int b = somepkg.count;
+              }
+              """,
+            """
+              import org.openrewrite.somepkg.Test;
+
+              class A extends Missing {
+                  Test a;
+                  int b = somepkg.count;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void typeArgumentsWithinTypeArguments() {
+        rewriteRun(
+          java(testClassBefore, testClassAfter, spec -> spec.path("org/openrewrite/Test.java")),
+          java(
+            """
+              import org.openrewrite.Test;
+
+              import java.util.List;
+
+              class B {
+                  List<List<Test>> nested;
+                  List<? extends List<Test>> bound;
+                  List<Test[]> array;
+              }
+              """,
+            """
+              import org.openrewrite.test.Test;
+
+              import java.util.List;
+
+              class B {
+                  List<List<Test>> nested;
+                  List<? extends List<Test>> bound;
+                  List<Test[]> array;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void changePackageInJsp() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("javax.servlet", "jakarta.servlet", true)),
+          jsp(
+            """
+              <%@ page contentType="text/html" import="java.util.List, javax.servlet.http.*,
+                  javax.servlet.jsp.PageContext" %>
+              <%@ page import="javax.servlet.ServletContext" %>
+              <html>
+              <jsp:useBean id="cart" class="com.acme.Cart" type="javax.servlet.http.HttpSessionBindingListener" scope="session"/>
+              </html>
+              """,
+            """
+              <%@ page contentType="text/html" import="java.util.List, jakarta.servlet.http.*,
+                  jakarta.servlet.jsp.PageContext" %>
+              <%@ page import="jakarta.servlet.ServletContext" %>
+              <html>
+              <jsp:useBean id="cart" class="com.acme.Cart" type="jakarta.servlet.http.HttpSessionBindingListener" scope="session"/>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changePackageInJspRenamesPackageAndTypeImportsOfTheSameValueOnce() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.acme.model", "com.acme.domain", true)),
+          jsp(
+            """
+              <%@ page import="com.acme.model.*, com.acme.model.Owner, com.acme.model.sub.Pet, com.acme.modeling.Tool" %>
+              <html></html>
+              """,
+            """
+              <%@ page import="com.acme.domain.*, com.acme.domain.Owner, com.acme.domain.sub.Pet, com.acme.modeling.Tool" %>
+              <html></html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changePackageInTagLibraryDescriptor() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.acme.web", "com.acme.ui", true)),
+          xml(
+            """
+              <taglib xmlns="http://java.sun.com/xml/ns/javaee" version="2.1">
+                <tag>
+                  <name>price</name>
+                  <tag-class>com.acme.web.tags.PriceTag</tag-class>
+                  <attribute><name>value</name><type>com.acme.web.Money</type></attribute>
+                </tag>
+                <function>
+                  <name>format</name>
+                  <function-class>com.acme.web.Functions</function-class>
+                  <function-signature>java.lang.String format(com.acme.web.Money, java.util.Locale)</function-signature>
+                </function>
+                <function>
+                  <name>total</name>
+                  <function-class>com.acme.web.Functions</function-class>
+                  <function-signature>com.acme.web.Money total(java.util.List&lt;com.acme.web.Money&gt;)</function-signature>
+                </function>
+              </taglib>
+              """,
+            """
+              <taglib xmlns="http://java.sun.com/xml/ns/javaee" version="2.1">
+                <tag>
+                  <name>price</name>
+                  <tag-class>com.acme.ui.tags.PriceTag</tag-class>
+                  <attribute><name>value</name><type>com.acme.ui.Money</type></attribute>
+                </tag>
+                <function>
+                  <name>format</name>
+                  <function-class>com.acme.ui.Functions</function-class>
+                  <function-signature>java.lang.String format(com.acme.ui.Money, java.util.Locale)</function-signature>
+                </function>
+                <function>
+                  <name>total</name>
+                  <function-class>com.acme.ui.Functions</function-class>
+                  <function-signature>com.acme.ui.Money total(java.util.List&lt;com.acme.ui.Money&gt;)</function-signature>
+                </function>
+              </taglib>
+              """,
+            spec -> spec.path("WEB-INF/acme.tld")
+          )
+        );
+    }
 }

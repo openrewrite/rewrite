@@ -1,0 +1,2 @@
+[ERROR] The patchedDependencies field should be an object, but got null
+For help, run: pnpm help install

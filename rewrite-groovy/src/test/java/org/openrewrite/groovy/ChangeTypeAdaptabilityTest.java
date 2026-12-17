@@ -16,7 +16,6 @@
 package org.openrewrite.groovy;
 
 import org.junit.jupiter.api.Test;
-import org.junitpioneer.jupiter.ExpectedToFail;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
 import org.openrewrite.java.ChangeType;
@@ -89,6 +88,29 @@ class ChangeTypeAdaptabilityTest implements RewriteTest {
         );
     }
 
+    @Test
+    void changeImportKeepsAlias() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.ArrayList", "java.util.LinkedList", true)),
+          groovy(
+            """
+              import java.util.ArrayList as MyList
+
+              class A {
+                  MyList type
+              }
+              """,
+            """
+              import java.util.LinkedList as MyList
+
+              class A {
+                  MyList type
+              }
+              """
+          )
+        );
+    }
+
     @SuppressWarnings("GrPackage")
     @Test
     void changeType() {
@@ -118,13 +140,12 @@ class ChangeTypeAdaptabilityTest implements RewriteTest {
         );
     }
 
-    @ExpectedToFail("fails because there's a reference change but no content diff but that's the point; would need to adjust RewriteTest")
     @Issue("https://github.com/openrewrite/rewrite/issues/3058")
     @SuppressWarnings("DataFlowIssue")
     @Test
     void changeTypeAttributionImplicitUsage() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.ArrayList", false)),
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.ArrayList", false)).expectedCyclesThatMakeChanges(1),
           groovy(
             """
               import java.util.Collections

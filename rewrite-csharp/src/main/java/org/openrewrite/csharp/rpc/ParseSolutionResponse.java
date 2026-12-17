@@ -27,6 +27,8 @@ import java.util.List;
  */
 class ParseSolutionResponse {
     private List<Item> items = new ArrayList<>();
+    private long restoreTimeMs;
+    private @Nullable String next;
 
     public List<Item> getItems() {
         return items;
@@ -34,6 +36,26 @@ class ParseSolutionResponse {
 
     public void setItems(List<Item> items) {
         this.items = items;
+    }
+
+    public long getRestoreTimeMs() {
+        return restoreTimeMs;
+    }
+
+    public void setRestoreTimeMs(long restoreTimeMs) {
+        this.restoreTimeMs = restoreTimeMs;
+    }
+
+    /**
+     * The parse to ask {@link ParseSolutionNext} for more files of, or null when this response ends it, as every
+     * response of a server that predates streaming does.
+     */
+    public @Nullable String getNext() {
+        return next;
+    }
+
+    public void setNext(@Nullable String next) {
+        this.next = next;
     }
 
     /**
@@ -53,8 +75,9 @@ class ParseSolutionResponse {
         String sourceFileType;
 
         /**
-         * The relative source path; populated only for Quark items, from which the
-         * Java side builds the Quark locally. Null for normal items.
+         * The relative source path. Quark items are built from it locally, and it names the
+         * file in the {@link org.openrewrite.tree.ParseError} substituted for an item that
+         * could not be fetched. Null from a C# peer that predates populating it for every item.
          */
         @Nullable
         String sourcePath;

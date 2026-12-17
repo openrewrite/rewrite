@@ -20,13 +20,13 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.gradle.marker.GradlePluginDescriptor;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.marker.SearchResult;
-import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static java.util.Collections.singletonList;
 import static org.openrewrite.gradle.Assertions.*;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.toml.Assertions.toml;
 
 class GradlePluginTest implements RewriteTest {
@@ -35,7 +35,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void corePlugin() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradle(
                 """
                   plugins {
@@ -54,7 +54,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void externalPlugin() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
               buildGradle(
                 """
                   plugins {
@@ -73,7 +73,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void externalPluginWithoutVersion() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
               settingsGradle(
                 """
                   pluginManagement {
@@ -108,7 +108,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void externalPluginApplyFalse() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
               buildGradle(
                 """
                   plugins {
@@ -125,9 +125,54 @@ class GradlePluginTest implements RewriteTest {
         }
 
         @Test
+        void externalPluginApplyFalseWithoutVersion() {
+            rewriteRun(
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              buildGradle(
+                """
+                  plugins {
+                      id "org.openrewrite.rewrite" apply false
+                  }
+                  """,
+                """
+                  plugins {
+                      /*~~(org.openrewrite.rewrite:null:false)~~>*/id "org.openrewrite.rewrite" apply false
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void aliasApplyFalse() {
+            rewriteRun(
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              toml(
+                """
+                  [plugins]
+                  openrewrite = { id = "org.openrewrite.rewrite", version = "7.0.0" }
+                  """,
+                spec -> spec.path("gradle/libs.versions.toml")
+              ),
+              buildGradle(
+                """
+                  plugins {
+                      alias libs.plugins.openrewrite apply false
+                  }
+                  """,
+                """
+                  plugins {
+                      /*~~(null:null:false)~~>*/alias libs.plugins.openrewrite apply false
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
         void apply() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradle(
                 """
                   buildscript {
@@ -158,7 +203,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void property() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               properties("rewritePluginVersion=7.0.0", spec -> spec.path("gradle.properties")),
               buildGradle(
                 """
@@ -180,7 +225,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void fullyQualifiedClassName() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradle(
                 """
                   buildscript {
@@ -211,7 +256,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void className() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradle(
                 """
                   import org.openrewrite.gradle.RewritePlugin
@@ -244,7 +289,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void markerId() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().pluginIdPattern("org.openrewrite.rewrite").acceptTransitive(true).asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().pluginIdPattern("org.openrewrite.rewrite").acceptTransitive(true).asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradle(
                 """
                   plugins {
@@ -271,7 +316,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void markerClass() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().pluginClass("org.openrewrite.gradle.GradlePlugin").acceptTransitive(true).asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().pluginClass("org.openrewrite.gradle.GradlePlugin").acceptTransitive(true).asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradle(
                 """
                   plugins {
@@ -298,7 +343,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void patternMatching() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().pluginIdPattern("org.openrewrite.*").asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().pluginIdPattern("org.openrewrite.*").asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradle(
                 """
                   plugins {
@@ -319,7 +364,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void alias() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               toml(
                 """
                   [plugins]
@@ -347,7 +392,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void settingsPlugin() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
               settingsGradle(
                 """
                   plugins {
@@ -369,7 +414,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void corePlugin() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradleKts(
                 """
                   plugins {
@@ -388,7 +433,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void corePluginShorthand() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree()))))
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree()))))
                 .beforeRecipe(withToolingApi()),
               buildGradleKts(
                 """
@@ -408,7 +453,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void externalPlugin() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
               buildGradleKts(
                 """
                   plugins {
@@ -427,7 +472,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void externalPluginWithoutVersion() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
               settingsGradleKts(
                 """
                   pluginManagement {
@@ -462,7 +507,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void externalPluginApplyFalse() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
               buildGradleKts(
                 """
                   plugins {
@@ -479,9 +524,73 @@ class GradlePluginTest implements RewriteTest {
         }
 
         @Test
+        void externalPluginApplyFalseWithoutVersion() {
+            rewriteRun(
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              buildGradleKts(
+                """
+                  plugins {
+                      id("org.openrewrite.rewrite") apply false
+                  }
+                  """,
+                """
+                  plugins {
+                      /*~~(org.openrewrite.rewrite:null:false)~~>*/id("org.openrewrite.rewrite") apply false
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void aliasApplyFalse() {
+            rewriteRun(
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              toml(
+                """
+                  [plugins]
+                  openrewrite = { id = "org.openrewrite.rewrite", version = "7.0.0" }
+                  """,
+                spec -> spec.path("gradle/libs.versions.toml")
+              ),
+              buildGradleKts(
+                """
+                  plugins {
+                      alias(libs.plugins.openrewrite) apply false
+                  }
+                  """,
+                """
+                  plugins {
+                      /*~~(null:null:false)~~>*/alias(libs.plugins.openrewrite) apply false
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void kotlinPluginApplyFalseWithoutVersion() {
+            rewriteRun(
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              buildGradleKts(
+                """
+                  plugins {
+                      kotlin("jvm") apply false
+                  }
+                  """,
+                """
+                  plugins {
+                      /*~~(org.jetbrains.kotlin.jvm:null:false)~~>*/kotlin("jvm") apply false
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
         void apply() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradleKts(
                 """
                   buildscript {
@@ -512,7 +621,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void kotlinPlugin() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
               buildGradleKts(
                 """
                   plugins {
@@ -531,7 +640,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void kotlinPluginWithoutVersion() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion())))),
               settingsGradleKts(
                 """
                   pluginManagement {
@@ -566,7 +675,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void propertyViaSettings() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree()))))
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree()))))
                 .beforeRecipe(withToolingApi()),
               properties("rewritePluginVersion=7.0.0", spec -> spec.path("gradle.properties")),
               settingsGradleKts(
@@ -607,7 +716,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void fullyQualifiedClassName() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradleKts(
                 """
                   buildscript {
@@ -638,7 +747,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void className() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradleKts(
                 """
                   import org.openrewrite.gradle.RewritePlugin
@@ -671,7 +780,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void markerId() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().pluginIdPattern("org.openrewrite.rewrite").acceptTransitive(true).asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().pluginIdPattern("org.openrewrite.rewrite").acceptTransitive(true).asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradle(
                 """
                   plugins {
@@ -698,7 +807,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void markerClass() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().pluginClass("org.openrewrite.gradle.GradlePlugin").acceptTransitive(true).asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().pluginClass("org.openrewrite.gradle.GradlePlugin").acceptTransitive(true).asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradle(
                 """
                   plugins {
@@ -725,7 +834,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void patternMatching() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().pluginIdPattern("org.openrewrite.*").asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().pluginIdPattern("org.openrewrite.*").asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               buildGradleKts(
                 """
                   plugins {
@@ -746,7 +855,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void alias() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
               toml(
                 """
                   [plugins]
@@ -774,7 +883,7 @@ class GradlePluginTest implements RewriteTest {
         @Test
         void settingsPlugin() {
             rewriteRun(
-              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              spec -> spec.recipe(toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
               settingsGradleKts(
                 """
                   plugins {

@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using Rewrite.Core.Rpc;
 using OpenRewrite.Core;
 using OpenRewrite.Core.Rpc;
 using OpenRewrite.Java;
@@ -81,6 +82,7 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
             IsPattern ip => VisitIsPattern(ip, q),
             StatementExpression se => VisitStatementExpression(se, q),
             SizeOf sof => VisitSizeOf(sof, q),
+            TypeOf tof => VisitTypeOf(tof, q),
             UnsafeStatement us => VisitUnsafeStatement(us, q),
             FixedStatement fs => VisitFixedStatement(fs, q),
             PointerType pt => VisitPointerType(pt, q),
@@ -145,6 +147,7 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
             RangeExpression rang => VisitRangeExpression(rang, q),
             IndexerDeclaration idxd => VisitIndexerDeclaration(idxd, q),
             DelegateDeclaration deld => VisitDelegateDeclaration(deld, q),
+            ExtensionBlockDeclaration ebd => VisitExtensionBlockDeclaration(ebd, q),
             ConversionOperatorDeclaration cod => VisitConversionOperatorDeclaration(cod, q),
             OperatorDeclaration opd => VisitOperatorDeclaration(opd, q),
             EnumDeclaration enumd => VisitEnumDeclaration(enumd, q),
@@ -183,8 +186,8 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
     public new J PreVisit(J j, RpcSendQueue q)
     {
         q.GetAndSend(j, (J t) => t.Id);
-        q.GetAndSend(j, (J t) => t.Prefix, space => VisitSpace(GetValueNonNull<Space>(space), q));
-        q.GetAndSend(j, (J t) => t.Markers);
+        q.GetAndSend(j, (J t) => JavaSender.SpaceRef(t.Prefix), space => VisitSpace(GetValueNonNull<Space>(space), q));
+        q.GetAndSend(j, (J t) => Reference.AsRef(t.Markers));
         return j;
     }
 
@@ -207,18 +210,16 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
             a => (object)a.Id, a => Visit(a, q));
         q.GetAndSendList(cu, c => c.Members,
             r => (object)r.Element.Id, r => VisitRightPadded(r, q));
-        q.GetAndSend(cu, c => c.Eof, space => VisitSpace(space, q));
+        q.GetAndSend(cu, c => JavaSender.SpaceRef(c.Eof), space => VisitSpace(GetValueNonNull<Space>(space), q));
         return cu;
     }
 
     // ---- UsingDirective ----
-    // Java protocol: Global (RP<Keyword>?), Static (LP<Keyword>?), Unsafe (LP<Keyword>?),
-    //   Alias (RP<Identifier>?), NamespaceOrType
-    // Nagoya model: Global (RP<bool>), Static (LP<bool>), Alias (RP<Identifier>?), NamespaceOrType
     public override J VisitUsingDirective(UsingDirective ud, RpcSendQueue q)
     {
         q.GetAndSend(ud, u => u.Global, rp => VisitRightPadded(rp, q));
         q.GetAndSend(ud, u => u.Static, lp => VisitLeftPadded(lp, q));
+        q.GetAndSend(ud, u => u.Unsafe, lp => VisitLeftPadded(lp!, q));
         q.GetAndSend(ud, u => u.Alias, rp => VisitRightPadded(rp!, q));
         q.GetAndSend(ud, u => (J)u.NamespaceOrType, el => Visit(el, q));
         return ud;
@@ -314,9 +315,16 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
 
     public override J VisitSizeOf(SizeOf sizeOf, RpcSendQueue q)
     {
-        q.GetAndSend(sizeOf, s => (J)s.Expression, el => Visit(el, q));
+        q.GetAndSend(sizeOf, s => (J)s.Clazz, el => Visit(el, q));
         q.GetAndSend(sizeOf, s => AsRef(s.Type), t => VisitType(GetValueNonNull<JavaType>(t), q));
         return sizeOf;
+    }
+
+    public override J VisitTypeOf(TypeOf typeOf, RpcSendQueue q)
+    {
+        q.GetAndSend(typeOf, t => (J)t.Clazz, el => Visit(el, q));
+        q.GetAndSend(typeOf, t => AsRef(t.Type), t => VisitType(GetValueNonNull<JavaType>(t), q));
+        return typeOf;
     }
 
     public override J VisitUnsafeStatement(UnsafeStatement unsafeStatement, RpcSendQueue q)
@@ -409,17 +417,19 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
     // ---- Interpolation ----
     public override J VisitInterpolation(Interpolation interp, RpcSendQueue q)
     {
-        // Java sends Expression (RP), Alignment (RP), Format (RP)
+        // Java sends Expression (RP), AlignmentBefore (Space), Alignment (RP), FormatBefore (Space), Format (RP)
         // Nagoya has Expression, Alignment (LP?), Format (LP?), After (Space)
         q.GetAndSend(interp,
             i => new JRightPadded<Expression>(i.Expression, i.After, Markers.Empty),
             rp => VisitRightPadded(rp, q));
+        q.GetAndSend(interp, i => JavaSender.SpaceRef(i.Alignment?.Before ?? Space.Empty), space => VisitSpace(GetValueNonNull<Space>(space), q));
         q.GetAndSend(interp,
             i => i.Alignment != null
                 ? (JRightPadded<Expression>?)new JRightPadded<Expression>(
                     i.Alignment.Element, Space.Empty, Markers.Empty)
                 : null,
             rp => VisitRightPadded(rp!, q));
+        q.GetAndSend(interp, i => JavaSender.SpaceRef(i.Format?.Before ?? Space.Empty), space => VisitSpace(GetValueNonNull<Space>(space), q));
         q.GetAndSend(interp,
             i => i.Format != null
                 ? (JRightPadded<Expression>?)new JRightPadded<Expression>(
@@ -455,7 +465,7 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
             r => (object)r.Element.Id, r => VisitRightPadded(r, q));
         q.GetAndSendList(ns, n => n.Members,
             r => (object)r.Element.Id, r => VisitRightPadded(r, q));
-        q.GetAndSend(ns, n => n.End, space => VisitSpace(space, q));
+        q.GetAndSend(ns, n => JavaSender.SpaceRef(n.End), space => VisitSpace(GetValueNonNull<Space>(space), q));
         return ns;
     }
 
@@ -495,8 +505,8 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
     public override J VisitPragmaWarningDirective(PragmaWarningDirective pwd, RpcSendQueue q)
     {
         q.GetAndSend(pwd, p => (object)p.Action);
-        q.GetAndSend(pwd, p => p.KeywordSpacing, space => VisitSpace(space, q));
-        q.GetAndSend(pwd, p => p.ActionSpacing, space => VisitSpace(space, q));
+        q.GetAndSend(pwd, p => JavaSender.SpaceRef(p.KeywordSpacing), space => VisitSpace(GetValueNonNull<Space>(space), q));
+        q.GetAndSend(pwd, p => JavaSender.SpaceRef(p.ActionSpacing), space => VisitSpace(GetValueNonNull<Space>(space), q));
         q.GetAndSendList(pwd, p => p.WarningCodes,
             r => (object)r.Element.Id, r => VisitRightPadded(r, q));
         return pwd;
@@ -560,7 +570,7 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
     // ---- PragmaChecksumDirective ----
     public override J VisitPragmaChecksumDirective(PragmaChecksumDirective pcd, RpcSendQueue q)
     {
-        q.GetAndSend(pcd, p => p.KeywordSpacing, space => VisitSpace(space, q));
+        q.GetAndSend(pcd, p => JavaSender.SpaceRef(p.KeywordSpacing), space => VisitSpace(GetValueNonNull<Space>(space), q));
         q.GetAndSend(pcd, p => (object)p.Arguments);
         return pcd;
     }
@@ -759,7 +769,7 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
 
     public override J VisitUsingStatement(UsingStatement ust, RpcSendQueue q)
     {
-        q.GetAndSend(ust, u => u.ExpressionPadded, lp => VisitLeftPadded(lp, q));
+        q.GetAndSend(ust, u => (J)u.Expression, el => Visit(el, q));
         q.GetAndSend(ust, u => (J)u.Statement, el => Visit(el, q));
         return ust;
     }
@@ -903,6 +913,19 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         return deld;
     }
 
+    public override J VisitExtensionBlockDeclaration(ExtensionBlockDeclaration ebd, RpcSendQueue q)
+    {
+        q.GetAndSendList(ebd, e => e.AttributeLists,
+            t => (object)t.Id, t => Visit(t, q));
+        q.GetAndSendList(ebd, e => e.Modifiers,
+            m => (object)m.Id, m => Visit(m, q));
+        q.GetAndSend(ebd, e => (J)e.ExtensionKeyword, el => Visit(el, q));
+        q.GetAndSend(ebd, e => e.TypeParameters, c => VisitContainer(c!, q));
+        q.GetAndSend(ebd, e => e.Parameters, c => VisitContainer(c, q));
+        q.GetAndSend(ebd, e => (J)e.Body, el => Visit(el, q));
+        return ebd;
+    }
+
     public override J VisitConversionOperatorDeclaration(ConversionOperatorDeclaration cod, RpcSendQueue q)
     {
         q.GetAndSendList(cod, c => c.Modifiers,
@@ -913,6 +936,7 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         q.GetAndSend(cod, c => c.Parameters, c2 => VisitContainer(c2, q));
         q.GetAndSend(cod, c => c.ExpressionBody, lp => VisitLeftPadded(lp!, q));
         q.GetAndSend(cod, c => (J?)c.Body, el => Visit(el!, q));
+        q.GetAndSend(cod, c => AsRef(c.MethodType), t => VisitType(GetValueNonNull<JavaType>(t), q));
         return cod;
     }
 
@@ -1092,7 +1116,12 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         public override void VisitSpace(Space space, RpcSendQueue q)
         {
             q.GetAndSendList(space, s => s.Comments,
-                c => c is CsDocComment.DocComment dc ? dc.Id : (object)(c.Text + c.Suffix),
+                c => c switch
+                {
+                    CsDocComment.DocComment dc => dc.Id,
+                    DirectiveComment dir => dir.Id,
+                    _ => (object)(c.Text + c.Suffix)
+                },
                 c =>
                 {
                     if (c is CsDocComment.DocComment dc)
@@ -1101,13 +1130,19 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
                         // decomposed over RPC (mirroring the Java CSharpSender).
                         new CsDocCommentSender(_outer).Visit(dc, q);
                     }
+                    else if (c is DirectiveComment dir)
+                    {
+                        q.GetAndSend(dir, d => d.Id);
+                        q.GetAndSend(dir, d => Reference.AsRef(d.Markers));
+                        q.GetAndSend(dir, d => d.Directive, d => _outer.Visit(d, q));
+                        q.GetAndSend(dir, d => d.Suffix);
+                    }
                     else
                     {
                         q.GetAndSend(c, cm => cm.Multiline);
                         q.GetAndSend(c, cm => cm.Text);
                         q.GetAndSend(c, cm => cm.Suffix);
-                        // C# Comment has no Markers; send empty Markers for protocol compatibility.
-                        q.GetAndSend(c, _ => Markers.Empty);
+                        q.GetAndSend(c, cm => Reference.AsRef(cm is TextComment text ? text.Markers : Markers.Empty));
                     }
                 });
             q.GetAndSend(space, s => s.Whitespace);

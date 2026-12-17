@@ -16,11 +16,14 @@
 package org.openrewrite.java.service;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Incubating;
+import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.AddImport;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.RemoveImport;
+import org.openrewrite.java.RemoveUnusedImports;
 import org.openrewrite.java.ShortenFullyQualifiedTypeReferences;
 import org.openrewrite.java.tree.J;
 
@@ -39,6 +42,10 @@ public class ImportService {
         return new RemoveImport<>(fullyQualifiedName);
     }
 
+    public TreeVisitor<?, ExecutionContext> removeUnusedImportsVisitor() {
+        return new RemoveUnusedImports().getVisitor();
+    }
+
     /**
      * Whether the language keeps its imports among the statements rather than in
      * {@link org.openrewrite.java.tree.JavaSourceFile#getImports()}. Such a language exposes no
@@ -46,6 +53,14 @@ public class ImportService {
      * through this service instead.
      */
     public boolean usesStatementBasedImports() {
+        return false;
+    }
+
+    /**
+     * Whether the type name at the cursor is written where imports don't apply, as after C#'s {@code global::}, so that
+     * only the fully qualified name of another type can replace it.
+     */
+    public boolean ignoresImports(Cursor typeName) {
         return false;
     }
 
