@@ -1102,6 +1102,51 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
             );
         }
 
+        @Test
+        void followsDictUpdate() {
+            // tarbell-project/tarbell
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  settings = dict()
+                  settings.update(name="tarbell", install_requires=["requests==2.3.0"])
+                  settings.update({"extras_require": {"test": ["requests==2.3.0"]}})
+                  setup(**settings)
+                  """,
+                """
+                  from setuptools import setup
+
+                  settings = dict()
+                  settings.update(name="tarbell", install_requires=["requests>=2.32.0"])
+                  settings.update({"extras_require": {"test": ["requests>=2.32.0"]}})
+                  setup(**settings)
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void leavesUpdateOfOtherDictsAlone() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  settings = dict(name="myapp")
+                  pins = dict()
+                  pins.update(install_requires=["requests==2.3.0"])
+                  setup(**settings)
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
         /**
          * Attributes every call of {@code setup} to {@code module}, as the type checker does where that
          * module is installed.

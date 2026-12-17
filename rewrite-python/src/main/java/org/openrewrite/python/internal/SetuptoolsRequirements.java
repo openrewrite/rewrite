@@ -265,7 +265,8 @@ public final class SetuptoolsRequirements {
      * Rewrites the string literals that reach a requirement keyword of {@code setup()}: through lists,
      * tuples, sets, {@code +}, parentheses, the dicts and {@code dict()} calls of {@code extras_require}
      * or of keyword arguments unpacked into {@code setup(**kwargs)}, and the variables the file
-     * assigns (also with {@code +=}, by subscript, or with append, extend and insert) and passes on to them.
+     * assigns (also with {@code +=}, by subscript, with append, extend and insert, or with a dict's
+     * {@code update}) and passes on to them.
      * <p>
      * A variable is the binding of its name in the scope Python resolves it to, and an assignment or
      * mutation reaches {@code setup()} only when it comes before the variable is read on the way there,
@@ -496,7 +497,7 @@ public final class SetuptoolsRequirements {
                         Placement placement = placement(name, names);
                         return placement == null ? emptyList() : singletonList(placement);
                     }
-                    if (!isDict(call)) {
+                    if (!isDict(call) && !isDictUpdate(call)) {
                         return emptyList();
                     }
                     names.add(name);
@@ -507,6 +508,10 @@ public final class SetuptoolsRequirements {
                     }
                     if (isListAddition(call)) {
                         // reqs.append("pkg"), reqs.extend([...]) and reqs.insert(0, "pkg") add to reqs as += does
+                        return placementsOf(call.getSelect(), names, c);
+                    }
+                    if (isDictUpdate(call)) {
+                        // settings.update(install_requires=[...]) or settings.update({...}) adds to settings
                         return placementsOf(call.getSelect(), names, c);
                     }
                     if (!isDict(call)) {
@@ -700,6 +705,10 @@ public final class SetuptoolsRequirements {
 
         private static boolean isDict(J.MethodInvocation call) {
             return "dict".equals(call.getSimpleName()) && call.getSelect() == null;
+        }
+
+        private static boolean isDictUpdate(J.MethodInvocation call) {
+            return "update".equals(call.getSimpleName()) && call.getSelect() != null;
         }
 
         private static @Nullable String stringValue(Expression e) {
