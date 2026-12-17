@@ -146,6 +146,18 @@ class XmlParserReader {
     parse(): Omit<Xml.Document, "sourcePath"> {
         const prefix = this.markupWhitespace();
         const prolog = this.parseProlog();
+        if (this.htmlMode) {
+            const roots = this.parseHtmlRoots();
+            return {
+                kind: Xml.Kind.Document,
+                id: randomId(),
+                prefix,
+                markers: emptyMarkers,
+                prolog,
+                roots,
+                eof: this.source.substring(this.cursor)
+            };
+        }
         const beforeRoot = this.cursor;
         const rootPrefix = this.markupWhitespace();
         let root: Xml.Tag | undefined;
@@ -172,7 +184,7 @@ class XmlParserReader {
         const xmlDecl = this.startsWithXmlDecl() ? this.parseXmlDecl() : undefined;
 
         const misc: Xml.Misc[] = [];
-        while (true) {
+        while (!this.htmlMode) {
             const start = this.cursor;
             const prefix = this.markupWhitespace();
             if (this.startsWith("<!--")) {
@@ -198,6 +210,37 @@ class XmlParserReader {
             misc,
             jspDirectives: []
         };
+    }
+
+    /**
+     * As in the Java parser, everything after an HTML or JSP page's XML declaration is a root, up to the whitespace
+     * that ends the page. Unlike it, this reads a single element, so a page with text or several elements at the
+     * top level is reported as content outside the root.
+     */
+    private parseHtmlRoots(): Xml.Content[] {
+        const roots: Xml.Content[] = [];
+        let hasElement = false;
+        while (true) {
+            const start = this.cursor;
+            const prefix = this.markupWhitespace();
+            if (this.startsWith("<!--")) {
+                roots.push(this.parseComment(prefix));
+            } else if (this.startsWithDocTypeDecl()) {
+                roots.push(this.parseDocTypeDecl(prefix));
+            } else if (this.startsWith("<?") && !this.startsWithXmlDecl()) {
+                roots.push(this.parseProcessingInstruction(prefix));
+            } else if (this.startsWithJsp()) {
+                roots.push(this.parseJsp(prefix));
+            } else if (!hasElement && this.startsWithTag()) {
+                roots.push(this.parseTag(prefix));
+                hasElement = true;
+            } else {
+                this.cursor = start;
+                break;
+            }
+        }
+        this.requireNothingAfterRoot();
+        return roots;
     }
 
     private parseXmlDecl(): Xml.XmlDecl {

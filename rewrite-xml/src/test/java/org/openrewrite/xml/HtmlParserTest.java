@@ -277,7 +277,7 @@ class HtmlParserTest implements RewriteTest {
           html(
             "<!doctype html><p>a <!-- note --> b <![CDATA[c]]> d <!foo> e</p>",
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getProlog().getMisc()).singleElement()
+                assertThat(doc.getRoots().get(0))
                   .isInstanceOfSatisfying(Xml.DocTypeDecl.class, doctype -> assertThat(doctype.getName().getName()).isEqualTo("html"));
                 assertThat(doc.getRoot().getContent()).satisfiesExactly(
                   text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
@@ -570,9 +570,11 @@ class HtmlParserTest implements RewriteTest {
           html(
             "<!-- greeting -->\nHello\n",
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.Comment.class);
-                assertThat(doc.getRoots()).singleElement().isInstanceOfSatisfying(Xml.CharData.class,
-                  text -> assertThat(text.getText()).isEqualTo("Hello"));
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.Comment.class,
+                  Xml.CharData.class);
+                assertThat(((Xml.CharData) doc.getRoots().get(1)).getText()).isEqualTo("Hello");
                 assertThat(doc.getRoot()).isNull();
             })
           )
@@ -580,13 +582,19 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void commentsBetweenElementsAreRootsAndCommentsAfterTheLastAreNot() {
+    void commentsAroundElementsAreRoots() {
         rewriteRun(
           html(
-            "<p>one</p>\n<!-- between -->\n<p>two</p>\n<!-- after -->\n",
+            "<!-- before -->\n<p>one</p>\n<!-- between -->\n<p>two</p>\n<!-- after -->\n",
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(Xml.Tag.class, Xml.Comment.class, Xml.Tag.class);
-                assertThat(doc.getEof()).isEqualTo("\n<!-- after -->");
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.Comment.class,
+                  Xml.Tag.class,
+                  Xml.Comment.class,
+                  Xml.Tag.class,
+                  Xml.Comment.class);
+                assertThat(doc.getEof()).isEmpty();
             })
           )
         );

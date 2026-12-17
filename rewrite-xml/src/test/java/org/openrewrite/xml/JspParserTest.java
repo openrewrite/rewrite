@@ -184,15 +184,18 @@ class JspParserTest implements RewriteTest {
               <html></html>
               """,
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.JspComment.class, Xml.JspScriptlet.class);
-                assertThat(doc.getRoot().getName()).isEqualTo("html");
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.JspComment.class,
+                  Xml.JspScriptlet.class,
+                  Xml.Tag.class);
             })
           )
         );
     }
 
     @Test
-    void prologInterleavesDirectivesWithOtherMarkup() {
+    void directivesInterleaveWithOtherTopLevelMarkup() {
         rewriteRun(
           jsp(
             """
@@ -209,9 +212,14 @@ class JspParserTest implements RewriteTest {
               </html>
               """,
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(
-                  Xml.JspDirective.class, Xml.JspComment.class, Xml.JspDirective.class, Xml.JspScriptlet.class,
-                  Xml.DocTypeDecl.class);
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.JspDirective.class,
+                  Xml.JspComment.class,
+                  Xml.JspDirective.class,
+                  Xml.JspScriptlet.class,
+                  Xml.DocTypeDecl.class,
+                  Xml.Tag.class);
                 Xml.Tag body = doc.getRoot().getChildren().get(0);
                 assertThat(body.getContent()).filteredOn(Xml.JspDirective.class::isInstance).singleElement()
                   .isInstanceOfSatisfying(Xml.JspDirective.class, include -> assertThat(include.getType()).isEqualTo("include"));
@@ -231,12 +239,15 @@ class JspParserTest implements RewriteTest {
               """,
             spec -> spec.afterRecipe(doc -> {
                 Xml.Prolog prolog = doc.getProlog();
-                Xml.JspDirective directive = (Xml.JspDirective) prolog.getMisc().get(1);
-                Xml.Prolog olderShape = new Xml.Prolog(prolog.getId(), prolog.getPrefix(), prolog.getMarkers(),
-                  prolog.getXmlDecl(), List.of(prolog.getMisc().get(0)), List.of(directive));
+                Xml.JspComment comment = (Xml.JspComment) doc.getRoots().get(0);
+                Xml.JspDirective directive = (Xml.JspDirective) doc.getRoots().get(1);
+                Xml.Prolog olderProlog = new Xml.Prolog(prolog.getId(), prolog.getPrefix(), prolog.getMarkers(),
+                  prolog.getXmlDecl(), List.of(comment), List.of(directive));
+                Xml.Document olderShape = doc.withProlog(olderProlog).withRoots(List.of(doc.getRoot()));
 
-                assertThat(olderShape.getMisc()).containsExactlyElementsOf(prolog.getMisc());
-                assertThat(doc.withProlog(olderShape).printAll()).isEqualTo(doc.printAll());
+                assertThat(olderProlog.getMisc()).containsExactly(comment, directive);
+                assertThat(olderShape.getJspDirectives()).containsExactly(directive);
+                assertThat(olderShape.printAll()).isEqualTo(doc.printAll());
             })
           )
         );
@@ -405,7 +416,8 @@ class JspParserTest implements RewriteTest {
               <nav class=main><a href="/">Home</a><br><input disabled></nav>
               """,
             spec -> spec.path("WEB-INF/jspf/header.jspf").afterRecipe(doc -> {
-                assertThat(doc.getProlog().getMisc()).singleElement().isInstanceOfSatisfying(Xml.JspDirective.class, directive -> {
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots().get(0)).isInstanceOfSatisfying(Xml.JspDirective.class, directive -> {
                     assertThat(directive.getType()).isEqualTo("page");
                     assertThat(directive.getBeforeTypePrefix()).isEqualTo(" ");
                     assertThat(directive.getAttributes()).singleElement().satisfies(attribute -> {
@@ -426,11 +438,11 @@ class JspParserTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
               @Override
-              public Xml.Prolog visitProlog(Xml.Prolog prolog, ExecutionContext ctx) {
-                  Xml.Prolog p = super.visitProlog(prolog, ctx);
-                  return p.withJspDirectives(ListUtils.map(p.getJspDirectives(), d -> "taglib".equals(d.getType()) ?
-                    d.withAttributes(ListUtils.map(d.getAttributes(), a -> "uri".equals(a.getKeyAsString()) ?
-                      a.withValue(a.getValue().withValue("jakarta.tags.core")) : a)) : d));
+              public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                  Xml.Document d = (Xml.Document) super.visitDocument(document, ctx);
+                  return d.withJspDirectives(ListUtils.map(d.getJspDirectives(), j -> "taglib".equals(j.getType()) ?
+                    j.withAttributes(ListUtils.map(j.getAttributes(), a -> "uri".equals(a.getKeyAsString()) ?
+                      a.withValue(a.getValue().withValue("jakarta.tags.core")) : a)) : j));
               }
           })),
           jsp(
@@ -448,7 +460,7 @@ class JspParserTest implements RewriteTest {
               <%@ taglib prefix="c" uri="jakarta.tags.core" %>
               <html></html>
               """,
-            spec -> spec.afterRecipe(doc -> assertThat(doc.getProlog().getJspDirectives())
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getJspDirectives())
               .extracting(Xml.JspDirective::getType).containsExactly("page", "taglib"))
           )
         );
@@ -485,9 +497,9 @@ class JspParserTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
               @Override
-              public Xml.Prolog visitProlog(Xml.Prolog prolog, ExecutionContext ctx) {
-                  Xml.Prolog p = super.visitProlog(prolog, ctx);
-                  return p.withJspDirectives(ListUtils.map(p.getJspDirectives(), d -> "page".equals(d.getType()) ? null : d));
+              public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                  Xml.Document d = (Xml.Document) super.visitDocument(document, ctx);
+                  return d.withJspDirectives(ListUtils.map(d.getJspDirectives(), j -> "page".equals(j.getType()) ? null : j));
               }
           })),
           jsp(
@@ -511,17 +523,13 @@ class JspParserTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
               @Override
-              public Xml.Prolog visitProlog(Xml.Prolog prolog, ExecutionContext ctx) {
-                  Xml.Prolog p = super.visitProlog(prolog, ctx);
-                  List<Xml.JspDirective> directives = p.getJspDirectives();
-                  if (directives.stream().anyMatch(d -> "include".equals(d.getType()))) {
-                      return p;
+              public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                  Xml.Document d = (Xml.Document) super.visitDocument(document, ctx);
+                  List<Xml.JspDirective> directives = d.getJspDirectives();
+                  if (directives.stream().anyMatch(j -> "include".equals(j.getType()))) {
+                      return d;
                   }
-                  Xml.JspDirective include = (Xml.JspDirective) ((Xml.Document) XmlParser.builder().build()
-                    .parseInputs(List.of(Input.fromString(Path.of("snippet.jsp"), "<%@ include file=\"x.jspf\" %><x/>")),
-                      null, new InMemoryExecutionContext()).findFirst().orElseThrow())
-                    .getProlog().getMisc().get(0);
-                  return p.withJspDirectives(ListUtils.concat(directives, include.withPrefix("\n")));
+                  return d.withJspDirectives(ListUtils.concat(directives, include().withPrefix("\n")));
               }
           })),
           jsp(
@@ -554,9 +562,11 @@ class JspParserTest implements RewriteTest {
               </html>
               """,
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.JspDirective.class);
-                assertThat(doc.getRoots()).extracting(r -> ((Xml.Tag) r).getName())
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots()).filteredOn(Xml.Tag.class::isInstance)
+                  .extracting(r -> ((Xml.Tag) r).getName())
                   .containsExactly("jsp:useBean", "html");
+                assertThat(doc.getRoot().getName()).isEqualTo("jsp:useBean");
             })
           )
         );
@@ -573,7 +583,8 @@ class JspParserTest implements RewriteTest {
                 <web:body/>
               </web:html>
               """,
-            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoots()).extracting(r -> ((Xml.Tag) r).getName())
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoots()).filteredOn(Xml.Tag.class::isInstance)
+              .extracting(r -> ((Xml.Tag) r).getName())
               .containsExactly("web:useBean", "web:html"))
           )
         );
@@ -595,15 +606,16 @@ class JspParserTest implements RewriteTest {
               <% } %>
               """,
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.JspDirective.class,
-                  Xml.JspScriptlet.class);
+                assertThat(doc.getProlog().getMisc()).isEmpty();
                 assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.JspDirective.class,
+                  Xml.JspScriptlet.class,
                   Xml.CharData.class,
                   Xml.JspScriptlet.class,
                   Xml.DocTypeDecl.class,
                   Xml.Tag.class,
                   Xml.JspScriptlet.class);
-                assertThat(((Xml.CharData) doc.getRoots().get(0)).getText()).isEqualTo("f_error");
+                assertThat(((Xml.CharData) doc.getRoots().get(2)).getText()).isEqualTo("f_error");
                 assertThat(doc.getRoot().getName()).isEqualTo("html");
                 assertThat(doc.getEof()).isEmpty();
             })
@@ -622,8 +634,12 @@ class JspParserTest implements RewriteTest {
               <div>b</div>
               """,
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getProlog().getJspDirectives()).hasSize(2);
-                assertThat(doc.getRoots()).hasSize(2);
+                assertThat(doc.getJspDirectives()).hasSize(2);
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.JspDirective.class,
+                  Xml.JspDirective.class,
+                  Xml.Tag.class,
+                  Xml.Tag.class);
             })
           )
         );
@@ -640,9 +656,8 @@ class JspParserTest implements RewriteTest {
               <div>b</div>
               """,
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getProlog().getJspDirectives()).extracting(Xml.JspDirective::getType)
-                  .containsExactly("page");
                 assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.JspDirective.class,
                   Xml.Tag.class,
                   Xml.JspDirective.class,
                   Xml.Tag.class);
@@ -654,7 +669,7 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
-    void scriptletsAfterTheLastElementAreRoots() {
+    void scriptletsAroundThePageAreRoots() {
         rewriteRun(
           jsp(
             """
@@ -665,12 +680,14 @@ class JspParserTest implements RewriteTest {
               <!-- after -->
               """,
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.JspScriptlet.class);
+                assertThat(doc.getProlog().getMisc()).isEmpty();
                 assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.JspScriptlet.class,
                   Xml.Tag.class,
                   Xml.JspScriptlet.class,
-                  Xml.JspComment.class);
-                assertThat(doc.getEof()).isEqualTo("\n<!-- after -->");
+                  Xml.JspComment.class,
+                  Xml.Comment.class);
+                assertThat(doc.getEof()).isEmpty();
             })
           )
         );
@@ -827,8 +844,68 @@ class JspParserTest implements RewriteTest {
               {"name": "<%= name %>"}
               """,
             spec -> spec.afterRecipe(doc -> assertThat(doc.getRoots())
-              .hasExactlyElementsOfTypes(Xml.CharData.class, Xml.JspExpression.class, Xml.CharData.class))
+              .hasExactlyElementsOfTypes(
+                Xml.JspDirective.class,
+                Xml.CharData.class,
+                Xml.JspExpression.class,
+                Xml.CharData.class))
           )
         );
+    }
+
+    @Test
+    void commentsAndDoctypeBeforeTheFirstJspElementAreRoots() {
+        rewriteRun(
+          jsp(
+            """
+              <!-- header -->
+              <!DOCTYPE html>
+              <%@ page contentType="text/html" %>
+              <html></html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.Comment.class,
+                  Xml.DocTypeDecl.class,
+                  Xml.JspDirective.class,
+                  Xml.Tag.class);
+            })
+          )
+        );
+    }
+
+    @Test
+    void addedJspDirectiveComesFirstOnAPageWithoutAny() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
+              @Override
+              public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                  Xml.Document d = (Xml.Document) super.visitDocument(document, ctx);
+                  if (!d.getJspDirectives().isEmpty()) {
+                      return d;
+                  }
+                  return d.withJspDirectives(List.of(include().withPrefix("\n")));
+              }
+          })),
+          jsp(
+            """
+              <!DOCTYPE html>
+              <html></html>
+              """,
+            """
+              <%@ include file="x.jspf" %>
+              <!DOCTYPE html>
+              <html></html>
+              """
+          )
+        );
+    }
+
+    private static Xml.JspDirective include() {
+        return (Xml.JspDirective) ((Xml.Document) XmlParser.builder().build()
+          .parseInputs(List.of(Input.fromString(Path.of("snippet.jsp"), "<%@ include file=\"x.jspf\" %><x/>")),
+            null, new InMemoryExecutionContext()).findFirst().orElseThrow())
+          .getRoots().get(0);
     }
 }

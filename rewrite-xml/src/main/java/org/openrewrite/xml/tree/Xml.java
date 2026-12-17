@@ -47,11 +47,11 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -161,8 +161,8 @@ public interface Xml extends Tree {
         Tag root;
 
         /// The top-level content after the prolog, in source order. An XML document has its single root element
-        /// here. An HTML or JSP page may have several top-level elements, and the text and JSP elements between
-        /// them, from its first element or text through its last element, text or JSP element.
+        /// here. An HTML or JSP page has everything after its XML declaration here, up to the whitespace that ends
+        /// it: its DOCTYPE, comments, JSP elements, text and any number of top-level elements.
         @With
         List<Content> roots;
 
@@ -206,10 +206,10 @@ public interface Xml extends Tree {
             return null;
         }
 
-        /// The JSP directives in the prolog and among the top-level content, in source order. A page usually
-        /// declares its directives before its first element, where [Prolog#getJspDirectives()] finds them, but a
-        /// fragment of several elements may declare one between them.
+        /// The JSP directives among the top-level content, in source order, which is where an HTML or JSP page keeps
+        /// them. An LST parsed before that may have some in its prolog, which come first.
         @JsonIgnore
+        @SuppressWarnings("deprecation")
         public List<JspDirective> getJspDirectives() {
             List<JspDirective> directives = new ArrayList<>(prolog.getJspDirectives());
             for (Content content : roots) {
@@ -218,6 +218,25 @@ public interface Xml extends Tree {
                 }
             }
             return directives;
+        }
+
+        /// Sets the JSP directives among the top-level content, matching them to the ones there by id. A directive
+        /// whose id is still in the list keeps its place, and one whose id is not is removed. New directives follow
+        /// the last of those kept, or take the place of the first directive if none is kept, or else come before
+        /// the rest of the top-level content.
+        @SuppressWarnings("deprecation")
+        public Document withJspDirectives(List<JspDirective> jspDirectives) {
+            Set<UUID> inProlog = new HashSet<>();
+            for (JspDirective directive : prolog.getJspDirectives()) {
+                inProlog.add(directive.getId());
+            }
+            List<JspDirective> forProlog = new ArrayList<>();
+            List<JspDirective> forRoots = new ArrayList<>();
+            for (JspDirective directive : jspDirectives) {
+                (inProlog.contains(directive.getId()) ? forProlog : forRoots).add(directive);
+            }
+            return withProlog(prolog.withJspDirectives(forProlog))
+                    .withRoots(JspDirectives.replace(roots, forRoots, true));
         }
 
         /// Replaces the first top-level element, or removes it when `root` is `null`. A document without any
@@ -299,7 +318,9 @@ public interface Xml extends Tree {
         @Nullable
         XmlDecl xmlDecl;
 
-        /// Everything before the root element, in source order, JSP directives and scriptlets included.
+        /// The comments, processing instructions and DOCTYPE before the root element, in source order. An HTML or
+        /// JSP page keeps these among [Document#getRoots()] instead, with the rest of what follows its XML
+        /// declaration.
         List<Misc> misc;
 
         /// Always empty. JSP directives are kept in order with the rest of [#misc], and directives in an LST
@@ -334,6 +355,10 @@ public interface Xml extends Tree {
         }
 
         /// The JSP directives among [#misc].
+        ///
+        /// @deprecated An HTML or JSP page keeps its JSP directives among [Document#getRoots()], so this only
+        /// finds those of an LST parsed before that. Use [Document#getJspDirectives()].
+        @Deprecated
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
         public List<JspDirective> getJspDirectives() {
             return misc.stream()
@@ -345,47 +370,13 @@ public interface Xml extends Tree {
         /// Sets the JSP directives among [#misc], matching them to the ones there by id. A directive whose id is
         /// still in the list keeps its place, and one whose id is not is removed. New directives follow the last of
         /// those kept, or take the place of the first directive if none is kept, or else follow the rest of [#misc].
+        ///
+        /// @deprecated An HTML or JSP page keeps its JSP directives among [Document#getRoots()], so this only
+        /// finds those of an LST parsed before that. Use [Document#withJspDirectives(List)].
+        @Deprecated
         public Prolog withJspDirectives(List<JspDirective> jspDirectives) {
-            Map<UUID, JspDirective> remaining = new LinkedHashMap<>();
-            for (JspDirective directive : jspDirectives) {
-                remaining.put(directive.getId(), directive);
-            }
-            List<Misc> replaced = new ArrayList<>(misc.size() + jspDirectives.size());
-            int insertAt = -1;
-            String removedLeadingPrefix = null;
-            for (Misc m : misc) {
-                Misc kept = m;
-                if (m instanceof JspDirective) {
-                    if (insertAt < 0) {
-                        insertAt = replaced.size();
-                    }
-                    kept = remaining.remove(m.getId());
-                    if (kept == null) {
-                        if (replaced.isEmpty() && removedLeadingPrefix == null) {
-                            removedLeadingPrefix = m.getPrefix();
-                        }
-                        continue;
-                    }
-                }
-                if (removedLeadingPrefix != null) {
-                    kept = (Misc) kept.withPrefix(removedLeadingPrefix);
-                    removedLeadingPrefix = null;
-                }
-                replaced.add(kept);
-                if (kept instanceof JspDirective) {
-                    insertAt = replaced.size();
-                }
-            }
-            List<Misc> added = new ArrayList<>(remaining.values());
-            if (removedLeadingPrefix != null && !added.isEmpty()) {
-                added.set(0, (Misc) added.get(0).withPrefix(removedLeadingPrefix));
-            }
-            replaced.addAll(insertAt < 0 ? replaced.size() : insertAt, added);
-            boolean unchanged = replaced.size() == misc.size();
-            for (int i = 0; unchanged && i < misc.size(); i++) {
-                unchanged = replaced.get(i) == misc.get(i);
-            }
-            return unchanged ? this : withMisc(replaced);
+            List<Misc> replaced = JspDirectives.replace(misc, jspDirectives, false);
+            return replaced == misc ? this : withMisc(replaced);
         }
 
         @Override

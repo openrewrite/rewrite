@@ -93,34 +93,23 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         });
     }
 
-    /// An HTML page may declare beans before its `<html>`, or be a fragment of several elements, so everything from
-    /// its first element or text through its last element, text or JSP element is a root. What comes before that
-    /// is the prolog, and the comments and whitespace after it are left to `eof`, as in an XML document. A page
-    /// often ends in a scriptlet that closes a block opened before its `<html>`, which would be invisible to
-    /// recipes in `eof`.
+    /// An HTML page may declare beans before its `<html>`, open a scriptlet block there that it closes after
+    /// `</html>`, or be a fragment of several elements. So everything after its XML declaration is a root, up to
+    /// the whitespace that ends the page, and a recipe that adds or removes a top-level node never leaves a tree
+    /// the parser would make differently.
     @Override
     public Xml.Document visitHtmlDocument(XMLParser.HtmlDocumentContext ctx) {
-        List<ParserRuleContext> nodes = new ArrayList<>();
+        List<ParserRuleContext> rootNodes = new ArrayList<>();
         for (int i = 0; i < ctx.getChildCount(); i++) {
             ParseTree child = ctx.getChild(i);
             if (isRecoveredFrom(child)) {
                 break;
             }
             if (child instanceof XMLParser.ContentContext || child instanceof XMLParser.DoctypedeclContext) {
-                nodes.add((ParserRuleContext) child);
+                rootNodes.add((ParserRuleContext) child);
             }
         }
-        int rootsStart = 0;
-        while (rootsStart < nodes.size() && isMisc(nodes.get(rootsStart))) {
-            rootsStart++;
-        }
-        int rootsEnd = nodes.size();
-        while (rootsEnd > rootsStart && isMisc(nodes.get(rootsEnd - 1)) && !isJsp(nodes.get(rootsEnd - 1))) {
-            rootsEnd--;
-        }
-        List<ParserRuleContext> prologNodes = nodes.subList(0, rootsStart);
-        List<ParserRuleContext> rootNodes = nodes.subList(rootsStart, rootsEnd);
-        return document(ctx, () -> prolog("", ctx.xmldecl(), prologNodes), () -> {
+        return document(ctx, () -> prolog("", ctx.xmldecl(), emptyList()), () -> {
             List<Content> roots = new ArrayList<>(rootNodes.size());
             for (ParserRuleContext rootNode : rootNodes) {
                 roots.add((Content) visit(rootNode));
@@ -160,18 +149,6 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     private static boolean isRecoveredFrom(ParseTree child) {
         return child instanceof ErrorNode ||
                child instanceof ParserRuleContext && ((ParserRuleContext) child).exception != null;
-    }
-
-    private static boolean isMisc(ParserRuleContext node) {
-        if (node instanceof XMLParser.DoctypedeclContext) {
-            return true;
-        }
-        XMLParser.ContentContext content = (XMLParser.ContentContext) node;
-        return content.COMMENT() != null || content.processinginstruction() != null || content.jsp() != null;
-    }
-
-    private static boolean isJsp(ParserRuleContext node) {
-        return node instanceof XMLParser.ContentContext && ((XMLParser.ContentContext) node).jsp() != null;
     }
 
     // Ctrl-Z, which old Windows editors leave at the end of a file

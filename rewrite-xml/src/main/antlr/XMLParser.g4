@@ -41,7 +41,7 @@ document
     ;
 
 // An HTML or JSP page, which unlike an XML document may have several top-level elements and text between them.
-// XmlParserVisitor splits these into the prolog and the document's roots.
+// XmlParserVisitor keeps everything after the XML declaration as the document's roots.
 htmlDocument
     :   UTF_ENCODING_BOM? xmldecl? (content | doctypedecl)*
     ;

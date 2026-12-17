@@ -230,9 +230,10 @@ describe("XML parsing", () => {
         const jsp = await parseDocument(source, "home.jsp");
 
         // then
-        expect(jsp.prolog.misc.map(m => m.kind)).toEqual([
+        expect(jsp.prolog.misc).toEqual([]);
+        expect(jsp.roots.map(r => r.kind)).toEqual([
             Xml.Kind.JspDirective, Xml.Kind.JspComment, Xml.Kind.JspDirective, Xml.Kind.JspScriptlet,
-            Xml.Kind.DocTypeDecl
+            Xml.Kind.DocTypeDecl, Xml.Kind.Tag
         ]);
         expect(jsp.prolog.jspDirectives).toEqual([]);
         const body = getChildren(getRoot(jsp)!)[0];
