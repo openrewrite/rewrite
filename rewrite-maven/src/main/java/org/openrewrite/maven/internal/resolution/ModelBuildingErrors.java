@@ -95,8 +95,11 @@ public final class ModelBuildingErrors {
             return "";
         }
         GroupArtifactVersion gav = gav(unresolvable);
+        if (gav.equals(failedOn)) {
+            return "";
+        }
         Map<MavenRepository, String> responses = pomReader.responsesFor(gav);
-        if (gav.equals(failedOn) || responses == null || responses.isEmpty()) {
+        if (responses == null || responses.isEmpty()) {
             return "";
         }
         StringJoiner joiner = new StringJoiner(", ", " (", ")");
