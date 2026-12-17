@@ -24,6 +24,7 @@ import lombok.experimental.Accessors;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.maven.internal.UriPasswords;
 
 import java.io.File;
 import java.io.Serializable;
@@ -53,6 +54,7 @@ public class MavenRepository implements Serializable {
      */
     @EqualsAndHashCode.Include
     @With
+    @ToString.Exclude
     String uri;
 
     @EqualsAndHashCode.Include
@@ -106,6 +108,11 @@ public class MavenRepository implements Serializable {
         this.deriveMetadataIfMissing = deriveMetadataIfMissing;
     }
 
+    @ToString.Include(name = "uri")
+    private String uriWithoutPassword() {
+        return UriPasswords.redact(uri);
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -116,6 +123,8 @@ public class MavenRepository implements Serializable {
     @Accessors(fluent = true, chain = true)
     public static class Builder {
         String id;
+
+        @ToString.Exclude
         String uri;
 
         String releases;
@@ -130,6 +139,11 @@ public class MavenRepository implements Serializable {
         Duration timeout;
 
         private Builder() {
+        }
+
+        @ToString.Include(name = "uri")
+        private @Nullable String uriWithoutPassword() {
+            return uri == null ? null : UriPasswords.redact(uri);
         }
 
         public MavenRepository build() {

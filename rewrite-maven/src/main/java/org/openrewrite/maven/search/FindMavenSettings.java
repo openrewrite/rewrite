@@ -15,7 +15,7 @@
  */
 package org.openrewrite.maven.search;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.EqualsAndHashCode;
@@ -29,22 +29,20 @@ import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenIsoVisitor;
 import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.internal.MavenXmlMapper;
+import org.openrewrite.maven.internal.UriPasswords;
 import org.openrewrite.maven.table.EffectiveMavenSettings;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.xml.tree.Xml;
 
 import java.io.UncheckedIOException;
-import java.util.regex.Pattern;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindMavenSettings extends Recipe {
     private static final ObjectMapper SECRET_FREE_MAPPER = MavenXmlMapper.writeMapper().copy()
-            .addMixIn(MavenSettings.Server.class, OmitPassword.class)
-            .addMixIn(MavenSettings.Proxy.class, OmitPassword.class)
-            .addMixIn(MavenSettings.HttpHeader.class, OmitValue.class);
-
-    private static final Pattern URL_PASSWORD = Pattern.compile("(://[^/?#@:\\s<]*):[^/?#\\s<]*@");
+            .addMixIn(MavenSettings.Server.class, OmitSecrets.class)
+            .addMixIn(MavenSettings.Proxy.class, OmitSecrets.class)
+            .addMixIn(MavenSettings.HttpHeader.class, OmitSecrets.class);
 
     @Option(displayName = "Existence check only",
             description = "Only record that a maven settings file exists; do not include its contents.",
@@ -85,16 +83,10 @@ public class FindMavenSettings extends Recipe {
 
     private static String withoutSecrets(MavenSettings settings) throws JsonProcessingException {
         String xml = SECRET_FREE_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(settings);
-        return URL_PASSWORD.matcher(xml).replaceAll("$1@");
+        return UriPasswords.redactAll(xml);
     }
 
-    private interface OmitPassword {
-        @JsonIgnore
-        String getPassword();
-    }
-
-    private interface OmitValue {
-        @JsonIgnore
-        String getValue();
+    @JsonIgnoreProperties({"password", "value"})
+    private interface OmitSecrets {
     }
 }

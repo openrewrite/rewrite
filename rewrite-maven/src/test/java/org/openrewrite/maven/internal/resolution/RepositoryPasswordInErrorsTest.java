@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.MavenRepositoryCredentials;
+import org.openrewrite.maven.tree.MavenRepositoryMirror;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -60,6 +61,38 @@ class RepositoryPasswordInErrorsTest {
                     .isNotEmpty()
                     .allSatisfy(t -> assertThat(t).hasStackTraceContaining("missing-parent:1.0"))
                     .allSatisfy(t -> assertThat(t).hasStackTraceContaining(repo.url()))
+                    .allSatisfy(t -> assertThat(stackTrace(t)).doesNotContain(PASSWORD));
+        }
+    }
+
+    @Test
+    void unresolvableParentDoesNotRevealAPasswordInTheRepositoryUrl() {
+        // given
+        try (MockMavenRepo repo = new MockMavenRepo()) {
+            String url = repo.url().replace("://", "://user:" + PASSWORD + "@");
+            MavenRepository withCredentialsInUrl = MavenRepository.builder().id("mock").uri(url).knownToExist(true).build();
+
+            // when
+            SyntheticHarness.Resolution resolution = new SyntheticHarness.Session(
+                    ctx -> ctx.setRepositories(List.of(withCredentialsInUrl)))
+                    .resolve("""
+                            <project>
+                                <modelVersion>4.0.0</modelVersion>
+                                <parent>
+                                    <groupId>org.example</groupId>
+                                    <artifactId>missing-parent</artifactId>
+                                    <version>1.0</version>
+                                    <relativePath/>
+                                </parent>
+                                <artifactId>root</artifactId>
+                            </project>
+                            """);
+
+            // then
+            assertThat(resolution.errors())
+                    .isNotEmpty()
+                    .allSatisfy(t -> assertThat(t).hasStackTraceContaining("missing-parent:1.0"))
+                    .allSatisfy(t -> assertThat(t).hasStackTraceContaining("user@localhost"))
                     .allSatisfy(t -> assertThat(stackTrace(t)).doesNotContain(PASSWORD));
         }
     }
@@ -124,9 +157,14 @@ class RepositoryPasswordInErrorsTest {
     static Stream<Object> toStringDoesNotRevealSecrets() {
         MavenRepository.Builder builder = MavenRepository.builder().id("visible").uri("https://repo.example.org/maven")
                 .username("user").password(PASSWORD);
+        String urlWithPassword = "https://user:" + PASSWORD + "@visible.example.org/maven";
         return Stream.of(
                 builder,
                 builder.build(),
+                MavenRepository.builder().uri(urlWithPassword),
+                MavenRepository.builder().uri(urlWithPassword).build(),
+                new MavenRepositoryMirror("mirror", urlWithPassword, "*", null, null, null),
+                new MavenSettings.Mirror("mirror", urlWithPassword, "*", null, null),
                 new MavenRepositoryCredentials("visible", "user", PASSWORD),
                 new MavenSettings.Server("visible", "user", PASSWORD, null),
                 new MavenSettings.Proxy("visible", true, "https", "proxy.example.org", 8080, "user", PASSWORD, null),

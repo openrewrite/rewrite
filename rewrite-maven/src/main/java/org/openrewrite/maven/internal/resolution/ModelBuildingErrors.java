@@ -23,6 +23,7 @@ import org.apache.maven.model.building.ModelBuildingException;
 import org.apache.maven.model.building.ModelProblem;
 import org.apache.maven.model.resolution.UnresolvableModelException;
 import org.openrewrite.maven.internal.MavenParsingException;
+import org.openrewrite.maven.internal.UriPasswords;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 
@@ -95,12 +96,15 @@ public final class ModelBuildingErrors {
             return "";
         }
         GroupArtifactVersion gav = gav(unresolvable);
+        if (gav.equals(failedOn)) {
+            return "";
+        }
         Map<MavenRepository, String> responses = pomReader.responsesFor(gav);
-        if (gav.equals(failedOn) || responses == null || responses.isEmpty()) {
+        if (responses == null || responses.isEmpty()) {
             return "";
         }
         StringJoiner joiner = new StringJoiner(", ", " (", ")");
-        responses.forEach((repository, response) -> joiner.add(repository.getUri() + ": " + response));
+        responses.forEach((repository, response) -> joiner.add(UriPasswords.redact(repository.getUri()) + ": " + response));
         return joiner.toString();
     }
 
