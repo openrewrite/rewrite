@@ -248,6 +248,8 @@ class JspParserTest implements RewriteTest {
                 Xml.Document olderShape = doc.withProlog(olderProlog).withRoots(List.of(doc.getRoot()));
 
                 assertThat(olderProlog.getMisc()).containsExactly(comment, directive);
+                //noinspection deprecation
+                assertThat(olderProlog.getJspDirectives()).isEmpty();
                 assertThat(olderShape.printAll()).isEqualTo(doc.printAll());
             })
           )
