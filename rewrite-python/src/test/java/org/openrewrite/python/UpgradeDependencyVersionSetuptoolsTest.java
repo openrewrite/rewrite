@@ -319,6 +319,104 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
               )
             );
         }
+
+        @Test
+        void raisesOptionLineIndentedUnderItsSection() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              setupCfg(
+                """
+                  [options]
+                    install_requires = requests==2.25.1
+                    zip_safe = False
+                  """,
+                """
+                  [options]
+                    install_requires = requests>=2.32.0
+                    zip_safe = False
+                  """
+              )
+            );
+        }
+
+        @Test
+        void raisesDashSeparatedKey() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              setupCfg(
+                """
+                  [options]
+                  install-requires =
+                      requests==2.25.1
+                  """,
+                """
+                  [options]
+                  install-requires =
+                      requests>=2.32.0
+                  """
+              )
+            );
+        }
+
+        @Test
+        void valueContinuesPastBlankAndCommentLines() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              setupCfg(
+                """
+                  [options]
+                  install_requires =
+                      flask
+                  # pinned for the server
+                      requests==2.25.1
+
+                      urllib3==1.26.0
+                  zip_safe = False
+                  """,
+                """
+                  [options]
+                  install_requires =
+                      flask
+                  # pinned for the server
+                      requests>=2.32.0
+
+                      urllib3==1.26.0
+                  zip_safe = False
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepsCrlfLineEndings() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              setupCfg(
+                "[options]\r\ninstall_requires =\r\n    requests==2.25.1\r\n    flask\r\n",
+                "[options]\r\ninstall_requires =\r\n    requests>=2.32.0\r\n    flask\r\n"
+              )
+            );
+        }
+
+        @Test
+        void buildSystemRequiresScopeIsSetupRequires() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion(
+                "requests", ">=2.32.0", "build-system.requires", null)),
+              setupCfg(
+                """
+                  [options]
+                  install_requires = requests==2.25.1
+                  setup_requires = requests==2.25.1
+                  """,
+                """
+                  [options]
+                  install_requires = requests==2.25.1
+                  setup_requires = requests>=2.32.0
+                  """
+              )
+            );
+        }
     }
 
     @Nested

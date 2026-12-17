@@ -24,8 +24,8 @@ import org.openrewrite.Tree;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
-import org.openrewrite.python.PythonIsoVisitor;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
+import org.openrewrite.python.PythonIsoVisitor;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.trait.PythonDependencyFile;
 import org.openrewrite.python.tree.Py;
@@ -33,8 +33,6 @@ import org.openrewrite.text.PlainText;
 
 import java.util.*;
 import java.util.function.Function;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -59,9 +57,6 @@ public final class SetuptoolsRequirements {
     private static final String EXTRAS_REQUIRE = "extras_require";
     private static final Set<String> KEYS = new HashSet<>(Arrays.asList(
             INSTALL_REQUIRES, SETUP_REQUIRES, TESTS_REQUIRES, EXTRAS_REQUIRE));
-
-    private static final Pattern SECTION = Pattern.compile("^\\[\\s*([^\\]]+?)\\s*]\\s*$");
-    private static final Pattern OPTION = Pattern.compile("^([^\\s=:#;\\[][^=:]*?)\\s*[=:](.*)$");
 
     private SetuptoolsRequirements() {
     }
@@ -184,91 +179,55 @@ public final class SetuptoolsRequirements {
     }
 
     /**
-     * Edit setup.cfg line by line, as configparser reads it: a value starts after its key's
-     * {@code =} or {@code :} and continues over the indented lines below it.
+     * Edit the requirement lists of setup.cfg's {@code [options]} and {@code [options.extras_require]},
+     * where {@link SetupCfgOptions} says their values sit.
      */
     static String editSetupCfg(String text, @Nullable String scope, @Nullable String groupName,
                                Function<String, String> rewrite) {
-        String[] lines = text.split("\n", -1);
-        String section = null;
-        String key = null;
-        String group = null;
+        String[] raw = text.split("\n", -1);
+        String[] lines = SetupCfgOptions.lines(text);
         boolean changed = false;
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            // keep a \r of CRLF line endings out of the requirement
-            boolean cr = line.endsWith("\r");
-            String content = cr ? line.substring(0, line.length() - 1) : line;
-            String trimmed = content.trim();
-            if (trimmed.isEmpty()) {
-                continue;
-            }
-            boolean indented = Character.isWhitespace(content.charAt(0));
-            if (indented) {
-                if (key != null && !trimmed.startsWith("#") && !trimmed.startsWith(";") &&
-                        inScope(key, group, scope, groupName)) {
-                    String rewritten = rewrite.apply(content);
-                    if (!rewritten.equals(content)) {
-                        lines[i] = cr ? rewritten + "\r" : rewritten;
-                        changed = true;
-                    }
-                }
-                continue;
-            }
-            key = null;
-            group = null;
-            if (trimmed.startsWith("#") || trimmed.startsWith(";")) {
-                continue;
-            }
-            Matcher sectionHeader = SECTION.matcher(content);
-            if (sectionHeader.matches()) {
-                section = sectionHeader.group(1);
-                continue;
-            }
-            Matcher option = OPTION.matcher(content);
-            if (!option.matches() || section == null) {
-                continue;
-            }
-            String name = option.group(1).trim();
-            if ("options".equals(section) && KEYS.contains(name) && !EXTRAS_REQUIRE.equals(name)) {
-                key = name;
-            } else if ("options.extras_require".equals(section)) {
+        for (SetupCfgOptions.Option option : SetupCfgOptions.read(text)) {
+            String key;
+            String group = null;
+            if ("options".equals(option.getSection()) && KEYS.contains(option.getKey()) &&
+                    !EXTRAS_REQUIRE.equals(option.getKey())) {
+                key = option.getKey();
+            } else if ("options.extras_require".equals(option.getSection())) {
                 key = EXTRAS_REQUIRE;
-                group = name;
+                group = option.getKey();
             } else {
                 continue;
             }
-            if (inScope(key, group, scope, groupName)) {
-                int valueStart = option.start(2);
-                String value = content.substring(valueStart);
-                // setuptools splits a value that spans several lines into lines, where a ';' starts an
-                // environment marker, and a value on one line on ';'
-                String rewritten = continues(lines, i + 1) ? rewrite.apply(value) :
-                        rewriteSemicolonList(value, rewrite);
-                if (!rewritten.equals(value)) {
-                    lines[i] = content.substring(0, valueStart) + rewritten + (cr ? "\r" : "");
+            if (!inScope(key, group, scope, groupName)) {
+                continue;
+            }
+            String content = lines[option.getLine()];
+            String value = content.substring(option.getValueStart());
+            // setuptools splits a value that spans several lines into lines, where a ';' starts an
+            // environment marker, and a value on one line on ';'
+            String rewritten = option.isMultiLine() ? rewrite.apply(value) : rewriteSemicolonList(value, rewrite);
+            if (!rewritten.equals(value)) {
+                raw[option.getLine()] = withLineEnding(content.substring(0, option.getValueStart()) + rewritten,
+                        raw[option.getLine()]);
+                changed = true;
+            }
+            for (int line : option.getContinuationLines()) {
+                String continuation = rewrite.apply(lines[line]);
+                if (!continuation.equals(lines[line])) {
+                    raw[line] = withLineEnding(continuation, raw[line]);
                     changed = true;
                 }
             }
         }
-        return changed ? String.join("\n", lines) : text;
+        return changed ? String.join("\n", raw) : text;
     }
 
     /**
-     * Whether the value of the option on the line before {@code from} continues on an indented line
-     * that is neither blank nor a comment.
+     * {@code line} with the {@code \r} that ended {@code original}, if any.
      */
-    private static boolean continues(String[] lines, int from) {
-        for (int i = from; i < lines.length; i++) {
-            String line = lines[i];
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || (Character.isWhitespace(line.charAt(0)) &&
-                    (trimmed.startsWith("#") || trimmed.startsWith(";")))) {
-                continue;
-            }
-            return Character.isWhitespace(line.charAt(0));
-        }
-        return false;
+    private static String withLineEnding(String line, String original) {
+        return original.endsWith("\r") ? line + "\r" : line;
     }
 
     /**
