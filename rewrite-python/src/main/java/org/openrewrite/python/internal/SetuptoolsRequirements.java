@@ -104,8 +104,13 @@ public final class SetuptoolsRequirements {
         }
         PythonResolutionResult marker = edited.getMarkers().findFirst(PythonResolutionResult.class).orElse(null);
         if (marker != null) {
+            // the marker looks versions up by normalized package name
+            Map<String, String> normalized = new HashMap<>();
+            for (Map.Entry<String, String> upgrade : upgrades.entrySet()) {
+                normalized.put(PythonResolutionResult.normalizeName(upgrade.getKey()), upgrade.getValue());
+            }
             edited = edited.withMarkers(edited.getMarkers().setByType(
-                    PythonDependencyFile.updateResolvedVersions(marker, upgrades)));
+                    PythonDependencyFile.updateResolvedVersions(marker, normalized)));
         }
         return edited;
     }

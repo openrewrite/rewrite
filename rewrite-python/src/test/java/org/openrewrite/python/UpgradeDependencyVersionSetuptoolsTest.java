@@ -17,8 +17,12 @@ package org.openrewrite.python;
 
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.test.RewriteTest;
 
+import static java.util.Collections.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.python.Assertions.python;
 import static org.openrewrite.python.Assertions.setupCfg;
 
@@ -732,6 +736,33 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
                   setup(install_requires=["requests>=2.32.1"], extras_require={"test": ["requests~=2.33"]})
                   """,
                 s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void updatesResolvedVersionForPackageNameNotNormalized() {
+            PythonResolutionResult marker = new PythonResolutionResult(randomId(), "app", "1.0.0", null, null, "setup.py",
+              null, null, emptyList(),
+              singletonList(new PythonResolutionResult.Dependency("PyYAML", "==5.4", null, null, null)),
+              emptyMap(), emptyMap(), emptyList(), emptyList(),
+              singletonList(new PythonResolutionResult.ResolvedDependency("pyyaml", "5.4", null, null)), null, null);
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("PyYAML", ">=6.0.1", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  setup(install_requires=["PyYAML==5.4"])
+                  """,
+                """
+                  from setuptools import setup
+
+                  setup(install_requires=["PyYAML>=6.0.1"])
+                  """,
+                s -> s.path("setup.py").markers(marker).afterRecipe(cu ->
+                  assertThat(cu.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow()
+                    .getResolvedDependency("pyyaml").getVersion()).isNotEqualTo("5.4"))
               )
             );
         }

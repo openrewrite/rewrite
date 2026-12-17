@@ -215,7 +215,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (SetuptoolsRequirements.isSetupCfg(sourceFile) || SetuptoolsRequirements.isSetupPy(sourceFile)) {
                     // setuptools metadata has no lock file to regenerate
                     return SetuptoolsRequirements.withUpgradedVersions(sourceFile,
-                            singletonMap(packageName, newVersion), scope, groupName,
+                            singletonMap(PythonResolutionResult.normalizeName(packageName), newVersion), scope, groupName,
                             getCursor().getParentOrThrow(), ctx);
                 }
 
