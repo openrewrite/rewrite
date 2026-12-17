@@ -741,6 +741,9 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
     }
 
     private boolean startsWithSign(Expression expression, char sign) {
+        if (expression instanceof J.Binary) {
+            return startsWithSign(((J.Binary) expression).getLeft(), sign);
+        }
         if (expression instanceof J.Unary) {
             J.Unary.Type operator = ((J.Unary) expression).getOperator();
             return sign == '+' ? operator == J.Unary.Type.Positive || operator == J.Unary.Type.PreIncrement :
