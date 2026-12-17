@@ -838,12 +838,12 @@ class ChangeManagedDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                             <dependency>
                                 <groupId>org.hamcrest</groupId>
                                 <artifactId>hamcrest-core</artifactId>
-                                <version>1.3</version>
+                                <version>2.1</version>
                             </dependency>
                             <dependency>
                                 <groupId>org.hamcrest</groupId>
                                 <artifactId>hamcrest-library</artifactId>
-                                <version>1.3</version>
+                                <version>2.1</version>
                                 <scope>test</scope>
                             </dependency>
                         </dependencies>
@@ -864,7 +864,7 @@ class ChangeManagedDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                             <dependency>
                                 <groupId>org.hamcrest</groupId>
                                 <artifactId>hamcrest</artifactId>
-                                <version>1.3</version>
+                                <version>2.1</version>
                                 <scope>test</scope>
                             </dependency>
                         </dependencies>
@@ -1540,7 +1540,7 @@ class ChangeManagedDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <artifactId>my-app</artifactId>
                   <version>1</version>
                   <properties>
-                      <swagger.version>1.5.16</swagger.version>
+                      <swagger.version>2.1.10</swagger.version>
                   </properties>
                   <dependencyManagement>
                       <dependencies>
@@ -1560,7 +1560,7 @@ class ChangeManagedDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <artifactId>my-app</artifactId>
                   <version>1</version>
                   <properties>
-                      <swagger.version>1.5.16</swagger.version>
+                      <swagger.version>2.1.10</swagger.version>
                   </properties>
                   <dependencyManagement>
                       <dependencies>
@@ -1855,8 +1855,8 @@ class ChangeManagedDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       <dependencies>
                           <dependency>
                               <groupId>javax.persistence</groupId>
-                              <artifactId>javax.persistence-api</artifactId>
-                              <version>2.2</version>
+                              <artifactId>persistence-tck-common</artifactId>
+                              <version>4.0.0-M3</version>
                           </dependency>
                           <dependency>
                               <groupId>jakarta.persistence</groupId>
@@ -1880,8 +1880,8 @@ class ChangeManagedDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       <dependencies>
                           <dependency>
                               <groupId>jakarta.persistence</groupId>
-                              <artifactId>javax.persistence-api</artifactId>
-                              <version>2.2</version>
+                              <artifactId>persistence-tck-common</artifactId>
+                              <version>4.0.0-M3</version>
                           </dependency>
                           <dependency>
                               <groupId>jakarta.persistence</groupId>
@@ -2443,5 +2443,52 @@ class ChangeManagedDependencyGroupIdAndArtifactIdTest implements RewriteTest {
           .isEqualTo("Change Maven managed dependency `javax.activation:javax.activation-api` to `jakarta.activation:jakarta.activation-api:2.1.3`");
         assertThat(new ChangeManagedDependencyGroupIdAndArtifactId(null, null, null, null, null).getInstanceName())
           .isEqualTo("Change Maven managed dependency groupId, artifactId and optionally the version");
+    }
+
+    @Test
+    void doNotChangeWhenVersionDoesNotExistForNewCoordinatesAndNoNewVersionProvided() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeManagedDependencyGroupIdAndArtifactId(
+            "javax.servlet",
+            "javax.servlet-api",
+            "jakarta.servlet",
+            "jakarta.servlet-api",
+            null
+          )),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>javax.servlet</groupId>
+                              <artifactId>javax.servlet-api</artifactId>
+                              <version>4.0.1</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>    
+                  <dependencyManagement>
+                      <dependencies>
+                          <!--~~(Version 4.0.1 is not valid for jakarta.servlet:jakarta.servlet-api)~~>--><dependency>
+                              <groupId>javax.servlet</groupId>
+                              <artifactId>javax.servlet-api</artifactId>
+                              <version>4.0.1</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
+              """
+          )
+        );
     }
 }

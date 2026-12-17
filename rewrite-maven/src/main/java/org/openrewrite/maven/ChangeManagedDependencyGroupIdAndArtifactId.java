@@ -20,6 +20,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.ExactVersion;
@@ -151,20 +152,26 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
             // The resolved version of each entry this pass changed, by tag id, and the ids of those it renamed.
             private Map<UUID, @Nullable String> changedVersions = new HashMap<>();
             private Set<UUID> renamed = new HashSet<>();
+            private Map<UUID, Xml.Tag> renamedTags = new HashMap<>();
 
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
                 safeVersionPlaceholdersToChange = getSafeVersionPlaceholdersToChange(oldGroupId, oldArtifactId, ctx);
                 changedVersions = new HashMap<>();
                 renamed = new HashSet<>();
+                renamedTags = new HashMap<>();
                 Xml.Document d = super.visitDocument(document, ctx);
                 if (changedVersions.isEmpty()) {
                     return d;
                 }
                 // Removed before the model update and the redundant-version pass run, so that neither sees two
                 // managed entries for the same coordinates.
-                for (Xml.Tag superseded : supersededEntries(d)) {
-                    d = (Xml.Document) new RemoveContentVisitor<>(superseded, true, true).visitNonNull(d, ctx);
+                List<Xml.Tag> superseded = supersededEntries(d);
+                if (!superseded.isEmpty()) {
+                    maybeUpdateModel();
+                    for (Xml.Tag entry : superseded) {
+                        d = (Xml.Document) new RemoveContentVisitor<>(entry, true, true).visitNonNull(d, ctx);
+                    }
                 }
                 return d;
             }
@@ -191,7 +198,8 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                         continue;
                     }
                     for (Xml.Tag dependency : dependencies) {
-                        byKey.computeIfAbsent(managementKey(pom, dependency), k -> new ArrayList<>()).add(dependency);
+                        Xml.Tag targetTag = renamedTags.getOrDefault(dependency.getId(), dependency);
+                        byKey.computeIfAbsent(managementKey(pom, targetTag), k -> new ArrayList<>()).add(targetTag);
                     }
                     for (Map.Entry<GroupArtifactClassifierType, List<Xml.Tag>> group : byKey.entrySet()) {
                         List<Xml.Tag> entries = group.getValue();
@@ -272,14 +280,21 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                         }
                     }
                     if (t != tag) {
+                        changedVersions.put(t.getId(), renamedVersion);
+                        renamedTags.put(t.getId(), t);
+                        if (!managementKey(pom, t).equals(managementKey(pom, tag))) {
+                            renamed.add(t.getId());
+                        }
+                        if (newVersion == null && t.getChild("version").isPresent()) {
+                            String currentVersion = pom.getValue(t.getChildValue("version").orElse(null));
+                            if (!versionExists(ctx, changedGroupId, changedArtifactId, currentVersion)) {
+                                return Markup.warn(tag, new IllegalStateException(String.format("Version %s is not valid for %s:%s", currentVersion, changedGroupId, changedArtifactId)));
+                            }
+                        }
                         maybeUpdateModel();
                         doAfterVisit(isManagedDependencyImportTag(oldGroupId, oldArtifactId) ?
                                 RemoveRedundantDependencyVersions.versionsManagedByBom(changedGroupId, changedArtifactId, null) :
                                 new RemoveRedundantDependencyVersions(changedGroupId, changedArtifactId, null, null).getVisitor());
-                        changedVersions.put(t.getId(), renamedVersion);
-                        if (!managementKey(pom, t).equals(managementKey(pom, tag))) {
-                            renamed.add(t.getId());
-                        }
                     }
                 }
                 return t;
@@ -375,6 +390,27 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                     return newVersion;
                 }
                 String finalCurrentVersion = currentVersion != null ? currentVersion : newVersion;
+                List<String> availableVersions = new ArrayList<>();
+                for (String v : availableVersions(ctx, groupId, artifactId)) {
+                    if (versionComparator.isValid(finalCurrentVersion, v)) {
+                        availableVersions.add(v);
+                    }
+                }
+                return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
+            }
+
+            private boolean versionExists(ExecutionContext ctx, String groupId, String artifactId, @Nullable String version) {
+                if (version == null) {
+                    return false;
+                }
+                try {
+                    return availableVersions(ctx, groupId, artifactId).contains(version);
+                } catch (MavenDownloadingException e) {
+                    return false;
+                }
+            }
+
+            private List<String> availableVersions(ExecutionContext ctx, String groupId, String artifactId) throws MavenDownloadingException {
                 String key = groupId + ':' + artifactId;
                 List<String> versions = availableVersionsByArtifact.get(key);
                 if (versions == null) {
@@ -382,13 +418,7 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                     versions = mavenMetadata.getVersioning().getVersions();
                     availableVersionsByArtifact.put(key, versions);
                 }
-                List<String> availableVersions = new ArrayList<>();
-                for (String v : versions) {
-                    if (versionComparator.isValid(finalCurrentVersion, v)) {
-                        availableVersions.add(v);
-                    }
-                }
-                return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
+                return versions;
             }
         };
     }
