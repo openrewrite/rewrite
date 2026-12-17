@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.json;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.lockfile;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.objectForm;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.sortedJson;
@@ -109,5 +110,62 @@ class LockfileMergerTest {
         LockfileObject merged = LockfileMerger.mergeLockfileChanges(lockfile(base),
           lockfile(base.replace("link:../pkg1", "link:../pkg2")));
         assertThat(merged.getPackages().get("/a@1.0.0").getDependencies()).containsEntry("linked", "link:../pkg2");
+    }
+
+    // the simple lock with the given top-level fields beside its own
+    private static LockfileObject simpleWith(String fields) {
+        String simple = simple("{'foo':'1.0.0'}", SIMPLE_PACKAGES);
+        return lockfile(simple.substring(0, simple.length() - 1) + "," + fields + "}");
+    }
+
+    /**
+     * lockfile/merger/test/index.ts of 11.28.0 (pnpm/pnpm#15488).
+     */
+    @Test
+    void preservesAndMergesTheConfigFieldsFrom11280() {
+        LockfileObject merged = LockfileMerger.mergeLockfileChanges(
+          simpleWith("'overrides':{'foo':'1.0.0','bar':'2.0.0'},'neverBuiltDependencies':['fsevents']," +
+                     "'onlyBuiltDependencies':['esbuild'],'patchedDependencies':{'foo@1.0.0':'hash-ours'," +
+                     "'baz@3.0.0':'hash-baz'},'packageExtensionsChecksum':'checksum-ours','settings':{" +
+                     "'autoInstallPeers':true,'excludeLinksFromLockfile':false,'dedupePeers':true},'catalogs':{" +
+                     "'default':{'react':{'specifier':'^18.0.0','version':'18.2.0'},'lodash':{" +
+                     "'specifier':'^4.17.20','version':'4.17.21'}}},'time':{'foo':'2024-01-01T00:00:00.000Z'}"),
+          simpleWith("'overrides':{'foo':'1.1.0','qar':'3.0.0'},'neverBuiltDependencies':['node-gyp']," +
+                     "'onlyBuiltDependencies':['sqlite3'],'patchedDependencies':{'foo@1.0.0':'hash-theirs'," +
+                     "'qar@2.0.0':'hash-qar'},'packageExtensionsChecksum':'checksum-theirs','settings':{" +
+                     "'autoInstallPeers':false,'excludeLinksFromLockfile':true,'peersSuffixMaxLength':500}," +
+                     "'catalogs':{'default':{'react':{'specifier':'^18.3.0','version':'18.3.1'},'axios':{" +
+                     "'specifier':'^1.0.0','version':'1.6.0'}},'other':{'vue':{'specifier':'^3.0.0'," +
+                     "'version':'3.4.0'}}},'time':{'bar':'2024-02-01T00:00:00.000Z'}"),
+          PnpmRelease.of("11.28.0"));
+        assertThat(json(merged.getOverrides())).isEqualTo("{'foo':'1.1.0','bar':'2.0.0','qar':'3.0.0'}");
+        assertThat(json(merged.get("neverBuiltDependencies"))).isEqualTo("['fsevents','node-gyp']");
+        assertThat(json(merged.get("onlyBuiltDependencies"))).isEqualTo("['esbuild','sqlite3']");
+        assertThat(json(merged.getPatchedDependencies()))
+          .isEqualTo("{'foo@1.0.0':'hash-theirs','baz@3.0.0':'hash-baz','qar@2.0.0':'hash-qar'}");
+        assertThat(merged.getPackageExtensionsChecksum()).isEqualTo("checksum-ours");
+        assertThat(json(merged.getSettings())).isEqualTo("{'autoInstallPeers':true,'excludeLinksFromLockfile':true," +
+                                                         "'dedupePeers':true,'peersSuffixMaxLength':500}");
+        assertThat(json(merged.getCatalogs())).isEqualTo("{'default':{'react':{'specifier':'^18.3.0'," +
+                                                         "'version':'18.3.1'},'lodash':{'specifier':'^4.17.20'," +
+                                                         "'version':'4.17.21'},'axios':{'specifier':'^1.0.0'," +
+                                                         "'version':'1.6.0'}},'other':{'vue':{" +
+                                                         "'specifier':'^3.0.0','version':'3.4.0'}}}");
+        assertThat(json(merged.getTime()))
+          .isEqualTo("{'foo':'2024-01-01T00:00:00.000Z','bar':'2024-02-01T00:00:00.000Z'}");
+        assertThat(LockfileMerger.mergeLockfileChanges(simpleWith("'overrides':{'foo':'1.0.0'}"),
+          simpleWith("'overrides':{'foo':'1.1.0'}"), PnpmRelease.of("11.27.1")).getOverrides()).isNull();
+    }
+
+    /**
+     * lockfile/merger/test/index.ts of 11.28.0 (pnpm/pnpm#15488).
+     */
+    @Test
+    void preservesForeignTopLevelKeysFrom11280() {
+        LockfileObject merged = LockfileMerger.mergeLockfileChanges(
+          simpleWith("'bit':{'depsRequiringBuild':['ours']}"),
+          simpleWith("'bit':{'depsRequiringBuild':['theirs']},'otherTool':true"), PnpmRelease.of("11.28.0"));
+        assertThat(json(merged.get("bit"))).isEqualTo("{'depsRequiringBuild':['ours']}");
+        assertThat(merged.get("otherTool")).isEqualTo(true);
     }
 }

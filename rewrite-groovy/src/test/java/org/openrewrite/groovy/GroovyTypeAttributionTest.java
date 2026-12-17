@@ -942,6 +942,149 @@ class GroovyTypeAttributionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void useOfAClassTypeVariableIsTheDeclaredTypeVariable() {
+        rewriteRun(
+          groovy(
+            """
+              class Box<T> {
+                  T field
+                  T get() { null }
+                  void set(T t) {}
+                  T[] array() { null }
+                  List<T> list() { null }
+                  def <S extends T> S narrow(S s) { s }
+                  List<String>[] lists() { null }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration box = cu.getClasses().getFirst();
+                JavaType declared = ((JavaType.Parameterized) box.getType()).getTypeParameters().getFirst();
+                assertThat(declared).isInstanceOf(JavaType.GenericTypeVariable.class);
+                assertThat(((JavaType.GenericTypeVariable) declared).getName()).isEqualTo("T");
+                assertThat(((JavaType.GenericTypeVariable) declared).getBounds()).isEmpty();
+                Map<String, JavaType.Method> methods = methodTypes(cu);
+                assertThat(methods.get("get").getReturnType()).isSameAs(declared);
+                assertThat(methods.get("set").getParameterTypes()).containsExactly(declared);
+                assertThat(((JavaType.Array) methods.get("array").getReturnType()).getElemType()).isSameAs(declared);
+                JavaType.Parameterized list = (JavaType.Parameterized) methods.get("list").getReturnType();
+                assertThat(list.getFullyQualifiedName()).isEqualTo("java.util.List");
+                assertThat(list.getTypeParameters()).containsExactly(declared);
+                JavaType.GenericTypeVariable s = (JavaType.GenericTypeVariable) methods.get("narrow").getReturnType();
+                assertThat(s.getName()).isEqualTo("S");
+                assertThat(s.getBounds()).containsExactly(declared);
+                JavaType lists = ((JavaType.Array) methods.get("lists").getReturnType()).getElemType();
+                assertThat(lists).hasToString("java.util.List<java.lang.String>");
+                assertThat(fieldType(cu, "field").getType()).isSameAs(declared);
+            })
+          )
+        );
+    }
+
+    @Test
+    void useOfABoundedTypeVariableKeepsItsBound() {
+        rewriteRun(
+          groovy(
+            """
+              class Box<T extends Number> {
+                  T field
+                  T get() { null }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration box = cu.getClasses().getFirst();
+                JavaType declared = ((JavaType.Parameterized) box.getType()).getTypeParameters().getFirst();
+                assertThat(declared).isInstanceOf(JavaType.GenericTypeVariable.class);
+                JavaType.GenericTypeVariable t = (JavaType.GenericTypeVariable) declared;
+                assertThat(t.getName()).isEqualTo("T");
+                assertThat(t.getVariance()).isEqualTo(JavaType.GenericTypeVariable.Variance.COVARIANT);
+                assertThat(t.getBounds()).satisfiesExactly(
+                  bound -> assertThat(TypeUtils.isOfClassType(bound, "java.lang.Number")).isTrue());
+                assertThat(methodTypes(cu).get("get").getReturnType()).isSameAs(declared);
+                assertThat(fieldType(cu, "field").getType()).isSameAs(declared);
+            })
+          )
+        );
+    }
+
+    @Test
+    void useOfAMethodTypeVariableIsATypeVariable() {
+        rewriteRun(
+          groovy(
+            """
+              class A {
+                  def <U> U m(U u) { u }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Method m = methodTypes(cu).get("m");
+                assertThat(m.getReturnType()).isInstanceOf(JavaType.GenericTypeVariable.class);
+                assertThat(((JavaType.GenericTypeVariable) m.getReturnType()).getName()).isEqualTo("U");
+                assertThat(m.getParameterTypes()).containsExactly(m.getReturnType());
+            })
+          )
+        );
+    }
+
+    @Test
+    void valueOfABoundedTypeVariableIsTypedByItsBound() {
+        rewriteRun(
+          groovy(
+            """
+              @groovy.transform.CompileStatic
+              class A {
+                  def <M extends Map<String, Integer>> void key(M m) { m.foo }
+                  def <T extends Integer> void sum(T t) { t + 1 }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
+                @Override
+                public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, Integer p) {
+                    if ("foo".equals(fieldAccess.getSimpleName())) {
+                        JavaType.Variable key = fieldAccess.getName().getFieldType();
+                        assertThat(key).isNotNull();
+                        assertThat(TypeUtils.isOfClassType(key.getOwner(), "java.util.Map")).isTrue();
+                    }
+                    return fieldAccess;
+                }
+
+                @Override
+                public J.Binary visitBinary(J.Binary binary, Integer p) {
+                    assertThat(binary.getType()).isEqualTo(JavaType.Primitive.Int);
+                    return binary;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    private static Map<String, JavaType.Method> methodTypes(G.CompilationUnit cu) {
+        Map<String, JavaType.Method> methods = new HashMap<>();
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, Integer p) {
+                methods.put(method.getSimpleName(), method.getMethodType());
+                return method;
+            }
+        }.visit(cu, 0);
+        return methods;
+    }
+
+    private static JavaType.Variable fieldType(G.CompilationUnit cu, String name) {
+        List<JavaType.Variable> fields = new ArrayList<>();
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, Integer p) {
+                if (name.equals(variable.getSimpleName())) {
+                    fields.add(variable.getVariableType());
+                }
+                return variable;
+            }
+        }.visit(cu, 0);
+        assertThat(fields).hasSize(1);
+        return fields.getFirst();
+    }
+
     private Consumer<SourceSpec<G.CompilationUnit>> isAttributed(boolean attributed) {
         return spec -> spec.afterRecipe(cu -> new JavaVisitor<Integer>() {
             @Override

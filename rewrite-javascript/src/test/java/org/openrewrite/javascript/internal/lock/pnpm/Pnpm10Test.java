@@ -211,7 +211,7 @@ class Pnpm10Test {
         Map<String, Map<String, PreferredVersions.Selector>> preferred =
           PreferredVersions.getPreferredVersionsFromLockfileAndManifests(
             lockfile("{'packages':{'ms@2.1.3':{'resolution':{'integrity':'sha512-a'}}}}").getPackages(),
-            Collections.emptyList(), PnpmRelease.of(version));
+            Collections.emptyList(), Collections.emptyMap(), PnpmRelease.of(version));
         assertThat(preferred.get("ms").get("2.1.3").getWeight()).isNull();
         assertThat(ReadPackageHook.compatPackageExtensions(PnpmRelease.of(version)))
           .doesNotContainKey("notistack@^3.0.0");
@@ -931,6 +931,17 @@ class Pnpm10Test {
     }
 
     /**
+     * An empty pnpm-workspace.yaml beside a package.json in another directory: getConfig leaves the patterns unset
+     * before 10.5.0, so that findPackages takes that package.json as a project; from 10.5.0 (pnpm/pnpm#9121) the root
+     * alone.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.15.9", "10.0.0", "10.4.1", "10.5.0"})
+    void anEmptyWorkspaceManifest(String version) {
+        assertRecorded("workspace-manifest-empty", version);
+    }
+
+    /**
      * A lock whose importer version its unchanged range does not admit, as pnpm installed it: from 10.15.0
      * (pnpm/pnpm#9832) the importer is out of date and resolved again; before, the lock is kept as it is.
      */
@@ -1140,6 +1151,18 @@ class Pnpm10Test {
       "override-tag-of-a-peer, 10.11.0", "override-tag-of-a-peer, 10.34.9"})
     void anOverrideOfAPeerThatIsNoPeerRange(String recording, String version) {
         assertRecorded(recording, version);
+    }
+
+    /**
+     * What pnpm 11 does otherwise from 11.0.1 and 11.0.2: a named catalog that is null fails as its entries are read,
+     * an os of negations is refused under several supportedArchitectures, and a package manager is not checked where
+     * corepack runs pnpm.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"null-named-catalog", "negated-os-of-several-architectures",
+      "other-package-manager-under-corepack", "other-pnpm-under-corepack"})
+    void whatPnpm11DoesOtherwise(String recording) {
+        assertRecorded(recording, "10.34.9");
     }
 
     /**

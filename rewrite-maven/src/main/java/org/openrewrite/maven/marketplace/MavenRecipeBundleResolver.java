@@ -19,6 +19,7 @@ import org.openrewrite.internal.StringUtils;
 import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.marketplace.*;
 import org.openrewrite.maven.MavenParser;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
@@ -87,6 +88,8 @@ public class MavenRecipeBundleResolver implements RecipeBundleResolver {
                 "</project>";
         return MavenParser.builder().build().parse(ctx, pomXml)
                 .findFirst()
+                // A failed resolution keeps the scopes that did resolve, but a recipe needs its whole runtime classpath
+                .filter(sf -> !sf.getMarkers().findFirst(ParseExceptionResult.class).isPresent())
                 .flatMap(sf -> sf.getMarkers().findFirst(MavenResolutionResult.class))
                 .filter(mrr -> !mrr.getDependencies().isEmpty());
     }

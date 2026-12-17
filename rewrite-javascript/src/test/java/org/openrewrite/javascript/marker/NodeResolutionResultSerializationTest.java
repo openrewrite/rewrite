@@ -30,6 +30,7 @@ import org.openrewrite.javascript.marker.NodeResolutionResult.Dependency;
 import org.openrewrite.javascript.marker.NodeResolutionResult.ResolvedDependency;
 
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.UUID;
 
 import static java.util.Collections.singletonList;
@@ -91,6 +92,35 @@ class NodeResolutionResultSerializationTest {
         assertThat(b.getPeerDependencies().get(0).getResolved())
                 .as("the back-reference closing the cycle must resolve to the same instance")
                 .isSameAs(a);
+    }
+
+    @Test
+    void roundTripOverrides() throws Exception {
+        // given
+        Map<String, Object> overrides = Map.of(
+                "overrides", Map.of("ms", "2.1.3", "debug", Map.of(".", "2.6.9", "ms", "2.1.2")),
+                "resolutions", Map.of("**/ms", "2.1.3"));
+        ObjectMapper mapper = mapper();
+
+        // when
+        NodeResolutionResult read = mapper.readValue(
+                mapper.writeValueAsString(cyclicMarker().withOverrides(overrides)), NodeResolutionResult.class);
+
+        // then
+        assertThat(read.getOverrides()).isEqualTo(overrides);
+    }
+
+    @Test
+    void readsMarkerWrittenWithoutOverridesAsNotHavingReadThem() throws Exception {
+        // given
+        ObjectMapper mapper = mapper();
+
+        // when
+        NodeResolutionResult read = mapper.readValue(mapper.writeValueAsString(cyclicMarker()),
+                NodeResolutionResult.class);
+
+        // then
+        assertThat(read.getOverrides()).isNull();
     }
 
     @Test

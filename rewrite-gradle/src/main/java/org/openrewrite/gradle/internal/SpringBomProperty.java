@@ -73,7 +73,7 @@ public class SpringBomProperty {
      */
     public static List<GroupArtifactVersion> importedBoms(JavaSourceFile cu) {
         Map<String, String> properties = new HashMap<>();
-        new ExtraProperty.Matcher().<Integer>asVisitor((property, p) -> {
+        new ExtraProperty.Matcher().qualifiedNames(true).<Integer>asVisitor((property, p) -> {
             properties.put(property.getName(), property.getValue());
             return property.getTree();
         }).visit(cu, 0);
@@ -81,7 +81,7 @@ public class SpringBomProperty {
         new SpringDependencyManagementPluginEntry.Matcher().<Integer>asVisitor((entry, p) -> {
             if ("mavenBom".equals(entry.getTree().getSimpleName())) {
                 String version = entry.getVersion();
-                String property = placeholder(version);
+                String property = ExtraProperty.Matcher.referenceName(placeholder(version));
                 if (property != null) {
                     version = properties.get(property);
                 }

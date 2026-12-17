@@ -1,0 +1,2 @@
+overrides:
+  mid>bar: file:./vendor/bar

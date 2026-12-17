@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using System.Text.RegularExpressions;
 using OpenRewrite.Core;
 
 namespace OpenRewrite.Xml;
@@ -23,6 +24,17 @@ namespace OpenRewrite.Xml;
 /// </summary>
 public class XmlPrinter<P> : XmlVisitor<PrintOutputCapture<P>>
 {
+    // The HTML markers of a Java-parsed tree, which have no type here and arrive as UnknownMarker
+    private const string HtmlVoidElement = "org.openrewrite.xml.marker.HtmlVoidElement";
+    private const string HtmlImpliedClose = "org.openrewrite.xml.marker.HtmlImpliedClose";
+    private const string ImplicitTrue = "org.openrewrite.xml.marker.ImplicitTrue";
+
+    // What the Java HTML lexer reads back as an unquoted attribute value
+    private static readonly Regex UnquotedAttributeValue = new("\\A[^\"'=< \t\n\r\f>][^ \t\n\r\f>]*\\z");
+
+    private static bool HasMarker(Markers markers, string javaType) =>
+        markers.MarkerList.Any(m => m is UnknownMarker u && u.JavaType == javaType);
+
     private static string XmlMarkerWrapper(string text) =>
         "<!--~~" + text + (text.Length == 0 ? "" : "~~") + ">-->";
 
@@ -63,7 +75,19 @@ public class XmlPrinter<P> : XmlVisitor<PrintOutputCapture<P>>
         p.Append('<').Append(tag.Name);
         foreach (var attr in tag.Attributes) Visit(attr, p);
         p.Append(tag.BeforeTagDelimiterPrefix);
-        if (tag.ClosingTag == null)
+        if (HasMarker(tag.Markers, HtmlVoidElement))
+        {
+            p.Append('>');
+        }
+        else if (tag.ClosingTag == null && HasMarker(tag.Markers, HtmlImpliedClose))
+        {
+            p.Append('>');
+            if (tag.ContentList != null)
+            {
+                foreach (var content in tag.ContentList) Visit(content, p);
+            }
+        }
+        else if (tag.ClosingTag == null)
         {
             p.Append("/>");
         }
@@ -92,8 +116,11 @@ public class XmlPrinter<P> : XmlVisitor<PrintOutputCapture<P>>
     {
         BeforeSyntax(attribute, p);
         p.Append(attribute.Key.Prefix).Append(attribute.Key.Name);
-        p.Append(attribute.BeforeEquals).Append('=');
-        Visit(attribute.Val, p);
+        if (!HasMarker(attribute.Markers, ImplicitTrue) || attribute.Val.Val != "true")
+        {
+            p.Append(attribute.BeforeEquals).Append('=');
+            Visit(attribute.Val, p);
+        }
         AfterSyntax(attribute, p);
         return attribute;
     }
@@ -101,7 +128,13 @@ public class XmlPrinter<P> : XmlVisitor<PrintOutputCapture<P>>
     public override Xml VisitAttributeValue(Attribute.Value value, PrintOutputCapture<P> p)
     {
         BeforeSyntax(value, p);
-        var delim = value.QuoteStyle == Attribute.Value.Quote.Double ? '"' : '\'';
+        if (value.QuoteStyle == Attribute.Value.Quote.None && UnquotedAttributeValue.IsMatch(value.Val))
+        {
+            p.Append(value.Val);
+            AfterSyntax(value, p);
+            return value;
+        }
+        var delim = value.QuoteStyle == Attribute.Value.Quote.Single ? '\'' : '"';
         p.Append(delim).Append(value.Val).Append(delim);
         AfterSyntax(value, p);
         return value;

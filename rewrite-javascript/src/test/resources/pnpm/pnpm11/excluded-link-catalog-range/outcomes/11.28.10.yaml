@@ -1,0 +1,33 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: true
+
+catalogs:
+  default:
+    b:
+      specifier: ^1.0.0
+      version: 1.0.0
+
+importers:
+
+  .: {}
+
+  a:
+    dependencies:
+      is-odd:
+        specifier: ^3.0.0
+        version: 3.0.1
+
+  b: {}
+
+packages:
+
+  is-odd@3.0.1:
+    resolution: {integrity: sha512-7zpOJ5MQxalANcOzE3srLhkHqARPHJm/mLUA9h+nX+StOFlOlVinqjywkrpEps0FUVLDOo3paVWluffpw8C9nA==}
+    deprecated: gone
+
+snapshots:
+
+  is-odd@3.0.1: {}

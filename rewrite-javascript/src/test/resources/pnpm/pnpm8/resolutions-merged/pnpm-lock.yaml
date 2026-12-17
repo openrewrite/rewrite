@@ -1,0 +1,9 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+overrides:
+  b: 1.0.0
+  c: 1.0.0

@@ -141,10 +141,10 @@ public sealed class ProcessingInstruction : Xml, Content, Misc
     public string Prefix { get; }
     public Markers Markers { get; }
     public string Name { get; }
-    public CharData ProcessingInstructions { get; }
+    public CharData? ProcessingInstructions { get; }
     public string BeforeTagDelimiterPrefix { get; }
 
-    public ProcessingInstruction(Guid id, string prefix, Markers markers, string name, CharData processingInstructions, string beforeTagDelimiterPrefix)
+    public ProcessingInstruction(Guid id, string prefix, Markers markers, string name, CharData? processingInstructions, string beforeTagDelimiterPrefix)
     {
         Id = id;
         Prefix = prefix;
@@ -158,7 +158,7 @@ public sealed class ProcessingInstruction : Xml, Content, Misc
     public ProcessingInstruction WithPrefix(string prefix) => prefix == Prefix ? this : new ProcessingInstruction(Id, prefix, Markers, Name, ProcessingInstructions, BeforeTagDelimiterPrefix);
     public ProcessingInstruction WithMarkers(Markers markers) => ReferenceEquals(markers, Markers) ? this : new ProcessingInstruction(Id, Prefix, markers, Name, ProcessingInstructions, BeforeTagDelimiterPrefix);
     public ProcessingInstruction WithName(string name) => name == Name ? this : new ProcessingInstruction(Id, Prefix, Markers, name, ProcessingInstructions, BeforeTagDelimiterPrefix);
-    public ProcessingInstruction WithProcessingInstructions(CharData processingInstructions) => ReferenceEquals(processingInstructions, ProcessingInstructions) ? this : new ProcessingInstruction(Id, Prefix, Markers, Name, processingInstructions, BeforeTagDelimiterPrefix);
+    public ProcessingInstruction WithProcessingInstructions(CharData? processingInstructions) => ReferenceEquals(processingInstructions, ProcessingInstructions) ? this : new ProcessingInstruction(Id, Prefix, Markers, Name, processingInstructions, BeforeTagDelimiterPrefix);
     public ProcessingInstruction WithBeforeTagDelimiterPrefix(string beforeTagDelimiterPrefix) => beforeTagDelimiterPrefix == BeforeTagDelimiterPrefix ? this : new ProcessingInstruction(Id, Prefix, Markers, Name, ProcessingInstructions, beforeTagDelimiterPrefix);
 }
 
@@ -247,7 +247,10 @@ public sealed class Attribute : Xml
 
     public sealed class Value : Xml
     {
-        public enum Quote { Double, Single }
+        /// <summary>
+        /// None is an HTML attribute value written without quotes, such as the main in class=main.
+        /// </summary>
+        public enum Quote { Double, Single, None }
 
         public Guid Id { get; }
         public string Prefix { get; }
@@ -422,7 +425,7 @@ public sealed class Ident : Xml
     public Ident WithName(string name) => name == Name ? this : new Ident(Id, Prefix, Markers, name);
 }
 
-public sealed class JspDirective : Xml, Content
+public sealed class JspDirective : Xml, Content, Misc
 {
     public Guid Id { get; }
     public string Prefix { get; }
@@ -452,7 +455,7 @@ public sealed class JspDirective : Xml, Content
     public JspDirective WithBeforeDirectiveEndPrefix(string beforeDirectiveEndPrefix) => beforeDirectiveEndPrefix == BeforeDirectiveEndPrefix ? this : new JspDirective(Id, Prefix, Markers, BeforeTypePrefix, Type, Attributes, beforeDirectiveEndPrefix);
 }
 
-public sealed class JspScriptlet : Xml, Content
+public sealed class JspScriptlet : Xml, Content, Misc
 {
     public Guid Id { get; }
     public string Prefix { get; }
@@ -473,7 +476,7 @@ public sealed class JspScriptlet : Xml, Content
     public JspScriptlet WithJspContent(string jspContent) => jspContent == JspContent ? this : new JspScriptlet(Id, Prefix, Markers, jspContent);
 }
 
-public sealed class JspExpression : Xml, Content
+public sealed class JspExpression : Xml, Content, Misc
 {
     public Guid Id { get; }
     public string Prefix { get; }

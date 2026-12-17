@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using OpenRewrite.CSharp;
+using OpenRewrite.Java;
 using OpenRewrite.Test;
 
 namespace OpenRewrite.Tests.Tree;
@@ -138,5 +140,59 @@ public class VariableDeclarationsTests : RewriteTest
                 """
             )
         );
+    }
+
+    [Fact]
+    public void ScopedLocals()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                using System;
+
+                class Locals
+                {
+                    void M(Span<int> span, ref int y)
+                    {
+                        scoped Span<byte> buffer = stackalloc byte[4];
+                        scoped  ReadOnlySpan<char> text;
+                        scoped ref int r = ref y;
+                        scoped ref readonly int ro = ref y;
+                        scoped var copy = span;
+                        using scoped var resource = new Resource();
+                        for (scoped ref int i = ref y; i < 3; i++) { }
+                        foreach ( scoped ref int item in span) { }
+                    }
+                }
+
+                ref struct Resource { public void Dispose() { } }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void ScopedIsAModifierOfTheLocal()
+    {
+        const string source = """
+            class Locals
+            {
+                void M(ref int y)
+                {
+                    scoped ref int r = ref y;
+                    using scoped var resource = new Resource();
+                }
+            }
+            """;
+        var cu = new CSharpParser().Parse(source);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(cu));
+        var method = Assert.IsType<MethodDeclaration>(Assert.IsType<ClassDeclaration>(cu.Members[0].Element).Body.Statements[0].Element);
+        var locals = method.Body!.Statements.Select(s => Assert.IsType<VariableDeclarations>(s.Element)).ToList();
+
+        var scoped = Assert.Single(locals[0].Modifiers);
+        Assert.Equal(Modifier.ModifierType.LanguageExtension, scoped.Type);
+        Assert.Equal("scoped", scoped.Keyword);
+        Assert.IsType<RefType>(locals[0].TypeExpression);
+        Assert.Equal(new[] { "using", "scoped" }, locals[1].Modifiers.Select(m => m.Keyword));
     }
 }

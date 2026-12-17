@@ -24,6 +24,7 @@ import org.openrewrite.marker.SearchResult;
 import org.openrewrite.quark.Quark;
 import org.openrewrite.remote.Remote;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static java.util.Objects.requireNonNull;
@@ -109,15 +110,15 @@ public class FindAndReplace extends Recipe {
                 }
                 PlainText plainText = PlainTextParser.convert(sourceFile);
                 String replacement = replace == null ? "" : replace;
-                if (!Boolean.TRUE.equals(regex)) {
-                    replacement = replacement.replace("$", "\\$");
-                }
 
                 String newText;
                 if (!Boolean.TRUE.equals(regex) && Boolean.TRUE.equals(caseSensitive)) {
                     // optimize the case when doing case-sensitive string replacements
                     newText = plainText.getText().replace(find, replacement);
                 } else {
+                    if (!Boolean.TRUE.equals(regex)) {
+                        replacement = Matcher.quoteReplacement(replacement);
+                    }
                     int patternOptions = 0;
                     if (!Boolean.TRUE.equals(regex)) {
                         patternOptions |= Pattern.LITERAL;

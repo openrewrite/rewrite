@@ -2817,6 +2817,37 @@ def test_a_call_after_a_form_feed_is_attributed():
         _cleanup_parse(tmpdir, client)
 
 
+@requires_ty_types_cli
+def test_a_star_parameters_declaration_shares_the_variable_of_its_uses():
+    cu, tmpdir, client = _parse_with_types({'m.py': '''
+        def g(*args: int, **  # a line break may part the stars from the name
+              kwargs: str):
+            return args, kwargs
+    '''})
+    try:
+        declared: dict = {}
+        used: dict = {}
+
+        class _Collector(PythonVisitor):
+            def visit_variable_declarations(self, vd, p):
+                for nv in vd.variables:
+                    declared[nv.name.simple_name] = nv
+                return vd
+
+            def visit_identifier(self, ident, p):
+                used[ident.simple_name] = ident
+                return ident
+
+        _Collector().visit(cu, None)
+        for name in ('args', 'kwargs'):
+            use_type = used[name].type
+            assert use_type is not None
+            assert declared[name].name.type == use_type
+            assert declared[name].variable_type is used[name].field_type
+    finally:
+        _cleanup_parse(tmpdir, client)
+
+
 def _collect_method_invocations(cu) -> list:
     """Collect all J.MethodInvocation nodes in a parsed tree."""
     found: list = []
@@ -3723,6 +3754,24 @@ class TestSubprocessEnvVirtualEnv:
         )
         assert env['VIRTUAL_ENV'] == '/dev/.venv'
 
+    def test_engine_pythonpath_is_not_inherited_on_any_path(self, tmp_path):
+        # ty reads PYTHONPATH as extra search paths, so the engine's own directory would shadow a
+        # wheel that shares a top-level name with one of the engine's dependencies.
+        (tmp_path / '.venv').mkdir()
+        (tmp_path / '.venv' / 'pyvenv.cfg').write_text('home = /usr/bin\n')
+        inherited = {'PATH': '/usr/bin', 'PYTHONPATH': '/engine' + os.pathsep + '/recipes'}
+
+        for kwargs in (
+            {'virtual_env': '/tmp/ws/.venv'},
+            {'project_root': str(tmp_path)},
+            {'prefix': '/dev/.venv', 'base_prefix': '/usr'},
+            {},
+        ):
+            env = TyTypesClient._subprocess_env(base_env=inherited, **kwargs)
+            assert 'PYTHONPATH' not in env, kwargs
+            assert env['PATH'].endswith('/usr/bin')
+        assert inherited['PYTHONPATH'], 'the caller\'s environment is left alone'
+
 
 class TestDependencyPathForwarding:
     """The parse RPC handlers forward the caller-supplied dependency path to
@@ -4016,7 +4065,7 @@ class TestProjectParseSupertypeAcrossFiles:
 
         by_name = {}
         for it in items:
-            obj = server.local_objects[it["id"]]
+            obj = server.resolve_local_object(it["id"])
             sp = getattr(obj, "source_path", None)
             if sp:
                 by_name[os.path.basename(str(sp))] = obj
@@ -5157,3 +5206,115 @@ class TestSessionTypeFallback:
         # Iterating and membership see only the file's own descriptors.
         assert list(registry) == [2]
         assert 1 not in registry
+
+
+@requires_ty_types_cli
+class TestCallsOnProjectInstances:
+    """A call on an instance of a class the project defines is owned by that class,
+    named after the module defining it, however the instance was reached."""
+
+    PACKAGE = {
+        'acme/__init__.py': 'from acme._client import Client\n',
+        'acme/_client.py': '''
+            class Transport:
+                def send(self, data: bytes) -> int:
+                    return len(data)
+
+
+            class Client:
+                def __init__(self) -> None:
+                    self.transport = Transport()
+
+                def get(self, url: str) -> str:
+                    return url
+
+                def fetch(self, data: bytes) -> int:
+                    return self.transport.send(data)
+            ''',
+    }
+
+    def _method_types(self, main_filename='m.py', src=None):
+        files = {**self.PACKAGE, 'm.py': src} if src is not None else self.PACKAGE
+        cu, tmpdir, client = _parse_with_types(files, main_filename)
+        try:
+            return [(mi.name.simple_name, mi.method_type) for mi in _collect_method_invocations(cu)]
+        finally:
+            _cleanup_parse(tmpdir, client)
+
+    @staticmethod
+    def _owner(method_types, name):
+        [method_type] = [t for n, t in method_types if n == name]
+        return method_type.declaring_type.fully_qualified_name
+
+    def test_a_call_on_a_locally_constructed_instance(self):
+        method_types = self._method_types(src='''
+            from acme._client import Client
+
+
+            def run():
+                client = Client()
+                return client.get("/")
+            ''')
+        [get] = [t for n, t in method_types if n == 'get']
+        assert get.declaring_type.fully_qualified_name == 'acme._client.Client'
+        assert get.return_type == JavaType.Primitive.String
+
+    def test_a_call_on_an_attribute_of_self(self):
+        assert self._owner(self._method_types('acme/_client.py'), 'send') == 'acme._client.Transport'
+
+    @pytest.mark.parametrize('src', [
+        'from acme import Client\n\nClient().get("/")\n',
+        'import acme\n\nacme.Client().get("/")\n',
+        'from acme import Client\n\nc = Client()\nc.get("/")\n',
+    ], ids=['from-import', 'module-attribute', 'assigned'])
+    def test_a_call_through_a_reexported_import_names_the_defining_module(self, src):
+        assert self._owner(self._method_types(src=src), 'get') == 'acme._client.Client'
+
+    def test_a_receiver_ty_only_partly_knows_is_owned_by_the_member_it_knows(self):
+        method_types = self._method_types(src='''
+            from acme import Client
+
+
+            def run(payload):
+                (payload or Client()).get("/")
+                (payload or "x").upper()
+            ''')
+        assert self._owner(method_types, 'get') == 'acme._client.Client'
+        assert self._owner(method_types, 'upper') == 'str'
+
+    def test_a_member_none_of_a_partly_known_receivers_types_declare_stays_unknown(self):
+        method_types = self._method_types(src='''
+            def run(payload):
+                (payload or "x").decode()
+                (payload or {}).nosuch()
+            ''')
+        assert [n for n, _ in method_types] == ['decode', 'nosuch']
+        assert all(isinstance(t.declaring_type, JavaType.Unknown) for _, t in method_types)
+
+    def test_a_member_no_type_declares_on_an_optional_receiver_is_owned_as_on_the_type(self):
+        method_types = self._method_types(src='''
+            from acme import Client
+
+
+            def run(client: Client | None, plain: Client):
+                client.removed()
+                plain.removed()
+            ''')
+        assert [t.declaring_type.fully_qualified_name for _, t in method_types] == [
+            'acme._client.Client', 'acme._client.Client']
+
+    def test_a_class_ty_only_partly_knows_owns_a_call_through_it(self):
+        method_types = self._method_types(src='''
+            from acme import Client
+
+
+            def run(fallback, flag):
+                owner = fallback if flag else Client
+                owner.get(Client(), "/")
+            ''')
+        assert self._owner(method_types, 'get') == 'acme._client.Client'
+
+    def test_an_unknown_receiver_is_not_named_after_its_spelling(self):
+        method_types = self._method_types(src='def run(obj):\n    obj.options.get("x")\n')
+        [(_, get)] = method_types
+        assert isinstance(get.declaring_type, JavaType.Unknown)

@@ -55,16 +55,21 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
         this(StyleHelper.getStyle(SpacesStyle.class, styles, (Supplier<SpacesStyle>) IntelliJ::spaces), StyleHelper.getStyle(EmptyForInitializerPadStyle.class, styles), StyleHelper.getStyle(EmptyForIteratorPadStyle.class, styles), StyleHelper.getStyle(WrappingAndBracesStyle.class, styles, (Supplier<WrappingAndBracesStyle>) IntelliJ::wrappingAndBraces), stopAfter);
     }
 
+    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] or [#SpacesVisitor(List, Tree)].
     @Deprecated
     public SpacesVisitor(SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
-        this(spacesStyle, null, null, stopAfter);
+        this(spacesStyle, null, null, IntelliJ.wrappingAndBraces(), stopAfter);
     }
 
+    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] or [#SpacesVisitor(List, Tree)].
     @Deprecated
     public SpacesVisitor(SpacesStyle spacesStyle, @Nullable EmptyForInitializerPadStyle emptyForInitializerPadStyle, @Nullable EmptyForIteratorPadStyle emptyForIteratorPadStyle, @Nullable Tree stopAfter) {
         this(spacesStyle, emptyForInitializerPadStyle, emptyForIteratorPadStyle, IntelliJ.wrappingAndBraces(), stopAfter);
     }
 
+    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] to format with the styles on a source file, or
+    /// [#SpacesVisitor(List, Tree)] with styles wrapped by `StyleHelper.fromStyles(...)` to pass them explicitly.
+    /// A missing `SpacesStyle` or `WrappingAndBracesStyle` falls back to the IntelliJ defaults.
     @Deprecated
     public SpacesVisitor(SpacesStyle spacesStyle, @Nullable EmptyForInitializerPadStyle emptyForInitializerPadStyle, @Nullable EmptyForIteratorPadStyle emptyForIteratorPadStyle, WrappingAndBracesStyle wrappingAndBracesStyle, @Nullable Tree stopAfter) {
         this.spacesStyle = spacesStyle;
@@ -612,6 +617,11 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
                     } else {
                         whitespace = evaluate(() -> spacesStyle.getBeforeLeftBrace().getAnnotationArrayInitializerLeftBrace(), false) ? " " : "";
                     }
+                } else if (getCursor().getParentTreeCursor().getValue() instanceof J.NewArray &&
+                           ((J.NewArray) getCursor().getParentTreeCursor().getValue()).getTypeExpression() == null) {
+                    // `int[] a = {1}` and nested `{{1}, {2}}` have no type before the brace; the space before it
+                    // is that after `=` or `,`, which is not this setting's to add to
+                    whitespace = "";
                 } else {
                     whitespace = evaluate(() -> spacesStyle.getBeforeLeftBrace().getArrayInitializerLeftBrace(), false) ? " " : "";
                 }
@@ -709,7 +719,12 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
             case Negative:
             case Complement:
             case Not:
-                unary = unary.withExpression(minimized(unary.getExpression(), evaluate(() -> spacesStyle.getAroundOperators().getUnary(), false) ? " " : ""));
+                String whitespace = evaluate(() -> spacesStyle.getAroundOperators().getUnary(), false) ? " " : "";
+                if (unary.getOperator() == J.Unary.Type.Positive && startsWithSign(unary.getExpression(), '+') ||
+                    unary.getOperator() == J.Unary.Type.Negative && startsWithSign(unary.getExpression(), '-')) {
+                    whitespace = " ";
+                }
+                unary = unary.withExpression(minimized(unary.getExpression(), whitespace));
                 break;
         }
         return super.visitUnary(unary, p);
@@ -717,7 +732,29 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
 
     @Override
     public J.Binary visitBinary(J.Binary binary, P p) {
-        return super.visitBinary(binary.withRight(minimized(binary.getRight(), getWhitespaceAroundOperator(binary.getOperator()))), p);
+        String whitespace = getWhitespaceAroundOperator(binary.getOperator());
+        if (binary.getOperator() == J.Binary.Type.Addition && startsWithSign(binary.getRight(), '+') ||
+            binary.getOperator() == J.Binary.Type.Subtraction && startsWithSign(binary.getRight(), '-')) {
+            whitespace = " ";
+        }
+        return super.visitBinary(binary.withRight(minimized(binary.getRight(), whitespace)), p);
+    }
+
+    private boolean startsWithSign(Expression expression, char sign) {
+        if (expression instanceof J.Binary) {
+            return startsWithSign(((J.Binary) expression).getLeft(), sign);
+        }
+        if (expression instanceof J.Unary) {
+            J.Unary.Type operator = ((J.Unary) expression).getOperator();
+            return sign == '+' ? operator == J.Unary.Type.Positive || operator == J.Unary.Type.PreIncrement :
+                    operator == J.Unary.Type.Negative || operator == J.Unary.Type.PreDecrement;
+        }
+        // javac represents a negative numeric literal as a literal rather than a unary expression.
+        if (expression instanceof J.Literal) {
+            String valueSource = ((J.Literal) expression).getValueSource();
+            return valueSource != null && !valueSource.isEmpty() && valueSource.charAt(0) == sign;
+        }
+        return false;
     }
 
     @Override

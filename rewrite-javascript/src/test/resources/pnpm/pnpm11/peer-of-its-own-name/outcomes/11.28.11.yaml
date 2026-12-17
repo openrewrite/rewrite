@@ -1,0 +1,55 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: false
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      aliased:
+        specifier: npm:provider@2.0.0
+        version: provider@2.0.0
+      provider:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  app:
+    dependencies:
+      aliased:
+        specifier: npm:provider@2.0.0
+        version: provider@2.0.0
+      provider:
+        specifier: 3.0.0
+        version: 3.0.0
+
+packages:
+
+  consumer@1.0.0:
+    resolution: {integrity: sha512-DvuOu9LlYJ8/V53lPn8CzjsWB+uJBj2L0VTC3U+s9xMobqO70tC2CIx/0KSIppQh5vL1TP2fFYpk+kFJsadq/Q==}
+    peerDependencies:
+      provider: '*'
+
+  provider@1.0.0:
+    resolution: {integrity: sha512-gO/td1MZJ5WuenDH78gl8IkmBXuCTJ2RLcIZ9IKVbgX54bsPhPDswoHerCbB/cC+ADypzXVmOLWq5CTpsLfcLg==}
+
+  provider@2.0.0:
+    resolution: {integrity: sha512-43AlF3D2/ti2Huc2zHHIeWfETefd+t+9IJ+TQB2V2HQmKQ5FxRgaxgscj98g359m7+p4W6Gd+4yXmPqCtWFQXQ==}
+
+  provider@3.0.0:
+    resolution: {integrity: sha512-zLkQpDmd935pxcxfnu9T4lOGPAJJ0/s5M/yG4K1O5j+UJGUS3Zte0vOKhcRXafWMcTU9LSnMiYcmnyDr5S47AA==}
+
+snapshots:
+
+  consumer@1.0.0(provider@1.0.0):
+    dependencies:
+      provider: 1.0.0
+
+  provider@1.0.0: {}
+
+  provider@2.0.0:
+    dependencies:
+      consumer: 1.0.0(provider@1.0.0)
+
+  provider@3.0.0: {}

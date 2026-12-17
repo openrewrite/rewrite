@@ -1,0 +1,30 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@x/y':
+        specifier: jsr:^1.0.0
+        version: '@jsr/x__y@1.0.0'
+      y2:
+        specifier: work:@jsr/x__y@^1.0.0
+        version: '@jsr/x__y@work:1.0.0'
+
+packages:
+
+  '@jsr/x__y@1.0.0':
+    resolution: {integrity: sha512-v5MSQ2yg9Cbn/h2dStFIfw/dbWYP4iOCoUPk2SQfucADC3odFNdR5kSaZk/uclO/AaVPts3OqRmPQuZvyidBtg==}
+
+  '@jsr/x__y@work:1.0.0':
+    resolution: {integrity: sha512-v5MSQ2yg9Cbn/h2dStFIfw/dbWYP4iOCoUPk2SQfucADC3odFNdR5kSaZk/uclO/AaVPts3OqRmPQuZvyidBtg==}
+
+snapshots:
+
+  '@jsr/x__y@1.0.0': {}
+
+  '@jsr/x__y@work:1.0.0': {}

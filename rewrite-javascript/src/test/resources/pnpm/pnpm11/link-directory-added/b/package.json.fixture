@@ -1,0 +1,1 @@
+{"name":"b","version":"1.0.0","publishConfig":{"directory":"dist","linkDirectory":false},"dependencies":{"a":"1.0.0","c":"1.0.0"}}

@@ -59,6 +59,15 @@ export class JsonVisitor<P> extends TreeVisitor<Json, P> {
         return updateIfChanged(identifier, updates);
     }
 
+    protected async visitLines(lines: Json.Lines, p: P): Promise<Json | undefined> {
+        const updates: any = {
+            prefix: await this.visitSpace(lines.prefix, p),
+            markers: await this.visitMarkers(lines.markers, p),
+            records: await mapAsync(lines.records, record => this.visitRightPadded(record, p))
+        };
+        return updateIfChanged(lines, updates);
+    }
+
     protected async visitLiteral(literal: Json.Literal, p: P): Promise<Json | undefined> {
         const updates: any = {
             prefix: await this.visitSpace(literal.prefix, p),
@@ -130,6 +139,8 @@ export class JsonVisitor<P> extends TreeVisitor<Json, P> {
                 return this.visitIdentifier(t as Json.Identifier, p);
             case Json.Kind.Literal:
                 return this.visitLiteral(t as Json.Literal, p);
+            case Json.Kind.Lines:
+                return this.visitLines(t as Json.Lines, p);
             case Json.Kind.Member:
                 return this.visitMember(t as Json.Member, p);
             case Json.Kind.Object:

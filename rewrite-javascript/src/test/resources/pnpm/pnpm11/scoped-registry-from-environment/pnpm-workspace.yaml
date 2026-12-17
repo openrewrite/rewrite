@@ -1,0 +1,2 @@
+registries:
+  "@s": https://${MY_REG}/

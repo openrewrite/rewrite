@@ -16,11 +16,73 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.java.marker.Semicolon;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.ruby.RubyVisitor;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class LambdaTest implements RewriteTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "-> value { value }",
+      "-> first, second { [first, second] }",
+      "-> value = fallback() { value }",
+      "-> key: 1 { key }",
+      "-> *args, **kwargs, &block { block.call(args, kwargs) }",
+      "-> value do value end",
+      "-> value  { value }"
+    })
+    void unparenthesizedParameters(String source) {
+        rewriteRun(
+          ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+              @Override
+              public J visitLambda(J.Lambda lambda, Integer p) {
+                  assertThat(lambda.getParameters().isParenthesized()).isFalse();
+                  return super.visitLambda(lambda, p);
+              }
+          }.visit(cu, 0)))
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"->(){ 1 }", "-> (  ) { 1 }", "-> (x, y) { x + y }"})
+    void explicitParameterParentheses(String source) {
+        rewriteRun(
+          ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+              @Override
+              public J visitLambda(J.Lambda lambda, Integer p) {
+                  assertThat(lambda.getParameters().isParenthesized()).isTrue();
+                  return super.visitLambda(lambda, p);
+              }
+          }.visit(cu, 0)))
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "->(arg; local) { local = arg; local }",
+      "->(; local) { local = 1; local }",
+      "->(arg ; first, second) do first = arg; second = first; second end"
+    })
+    void blockLocalParameters(String source) {
+        rewriteRun(
+          ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+              @Override
+              public J visitLambda(J.Lambda lambda, Integer p) {
+                  assertThat(lambda.getParameters().getPadding().getParameters())
+                    .filteredOn(parameter -> parameter.getMarkers().findFirst(Semicolon.class).isPresent())
+                    .hasSize(1);
+                  return super.visitLambda(lambda, p);
+              }
+          }.visit(cu, 0)))
+        );
+    }
 
     @Test
     void passBlock() {

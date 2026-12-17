@@ -75,7 +75,8 @@ final class Manifests {
     static Map<String, @Nullable Object> readPackageYaml(String text, String path, PnpmRelease release) {
         Object value;
         try {
-            value = JsYaml.load(StripBom.stripBom(text));
+            value = JsYaml.load(StripBom.stripBom(text), JsYaml.Release.V4_3_2,
+                release::readsYamlWithTheUpstreamLibrary);
         } catch (JsYaml.YamlException e) {
             throw new PnpmError("YAML_PARSE", e.getMessage() + "\nin " + path);
         }

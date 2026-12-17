@@ -17,6 +17,7 @@ package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
@@ -661,7 +662,7 @@ class InlineMethodCallsTest implements RewriteTest {
               null,
               null))
             // Without `classpathFromResources` holding `com.lib.Old`, the template can not attribute the new call
-            .afterTypeValidationOptions(TypeValidation.builder().constructorInvocations(false).build()),
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.builder().constructorInvocations(false).build()).build()),
           java(
             """
               package com.lib;
@@ -693,6 +694,102 @@ class InlineMethodCallsTest implements RewriteTest {
               class Usage {
                   Object usage() {
                       return new Old("x", null);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void constructorNeedsNoImportOfConstructedClass() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.ArrayList <constructor>(int)",
+            "this()",
+            null,
+            null,
+            null)),
+          java(
+            """
+              import java.util.ArrayList;
+              import java.util.List;
+
+              class Test {
+                  List<String> list() {
+                      return new ArrayList<>(10);
+                  }
+              }
+              """,
+            """
+              import java.util.ArrayList;
+              import java.util.List;
+
+              class Test {
+                  List<String> list() {
+                      return new ArrayList<>();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void constructorOfNestedClassNeedsNoImportOfOuterClass() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.AbstractMap$SimpleEntry <constructor>(java.util.Map$Entry)",
+            "this(\"key\", \"value\")",
+            null,
+            null,
+            null)),
+          java(
+            """
+              import java.util.AbstractMap;
+              import java.util.Map;
+
+              class Test {
+                  Map.Entry<String, String> entry(Map.Entry<String, String> other) {
+                      return new AbstractMap.SimpleEntry<>(other);
+                  }
+              }
+              """,
+            """
+              import java.util.AbstractMap;
+              import java.util.Map;
+
+              class Test {
+                  Map.Entry<String, String> entry(Map.Entry<String, String> other) {
+                      return new AbstractMap.SimpleEntry<>("key", "value");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifiedConstructorStaysFullyQualified() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.ArrayList <constructor>(int)",
+            "this()",
+            null,
+            null,
+            null)),
+          java(
+            """
+              class Test {
+                  Object list() {
+                      return new java.util.ArrayList<String>(10);
+                  }
+              }
+              """,
+            """
+              class Test {
+                  Object list() {
+                      return new java.util.ArrayList<String>();
                   }
               }
               """
@@ -1447,6 +1544,234 @@ class InlineMethodCallsTest implements RewriteTest {
 
                   void usage() {
                       old(1, 2);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void multiLineLambdaArgumentKeepsItsFormatting() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(r, 1)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(Runnable r, int i) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      old(() -> {
+                            System.out.println("a");
+                              System.out.println( "b" );
+                      });
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(Runnable r, int i) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      replacement(() -> {
+                            System.out.println("a");
+                              System.out.println( "b" );
+                      }, 1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void wrappedArgumentKeepsItsFormatting() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(s)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(String s) {}
+
+                  @Deprecated
+                  static void old(String s) {}
+
+                  void usage() {
+                      old(new StringBuilder()
+                              .append("a")
+                                .append( "b" )
+                              .toString());
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(String s) {}
+
+                  @Deprecated
+                  static void old(String s) {}
+
+                  void usage() {
+                      replacement(new StringBuilder()
+                              .append("a")
+                                .append( "b" )
+                              .toString());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void callInFluentChainKeepsChainWrapped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old()",
+              "this.replacement()",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  Lib replacement() { return this; }
+
+                  @Deprecated
+                  Lib old() { return this; }
+
+                  Lib other() { return this; }
+
+                  void usage(Lib lib) {
+                      lib
+                          .other()
+                          .old()
+                          .other();
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  Lib replacement() { return this; }
+
+                  @Deprecated
+                  Lib old() { return this; }
+
+                  Lib other() { return this; }
+
+                  void usage(Lib lib) {
+                      lib
+                          .other()
+                          .replacement()
+                          .other();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentMovedOntoCallLineIsReindented() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(r, s)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(Runnable r, String s) {}
+
+                  @Deprecated
+                  static void old(String s, Runnable r) {}
+
+                  void usage() {
+                      old("x",
+                              () -> {
+                                  System.out.println("a");
+                              });
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(Runnable r, String s) {}
+
+                  @Deprecated
+                  static void old(String s, Runnable r) {}
+
+                  void usage() {
+                      replacement(() -> {
+                          System.out.println("a");
+                      }, "x");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentUsedTwiceIsFormattedAlike() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(r, r)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(Runnable r, Runnable s) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      old(() -> {
+                            System.out.println("a");
+                      });
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(Runnable r, Runnable s) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      replacement(() -> {
+                          System.out.println("a");
+                      }, () -> {
+                          System.out.println("a");
+                      });
                   }
               }
               """

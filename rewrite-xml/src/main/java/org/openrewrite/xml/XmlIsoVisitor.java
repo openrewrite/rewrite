@@ -89,6 +89,26 @@ public class XmlIsoVisitor<P> extends XmlVisitor<P> {
     }
 
     @Override
+    public Xml.JspScriptlet visitJspScriptlet(Xml.JspScriptlet jspScriptlet, P p) {
+        return (Xml.JspScriptlet) super.visitJspScriptlet(jspScriptlet, p);
+    }
+
+    @Override
+    public Xml.JspExpression visitJspExpression(Xml.JspExpression jspExpression, P p) {
+        return (Xml.JspExpression) super.visitJspExpression(jspExpression, p);
+    }
+
+    @Override
+    public Xml.JspDeclaration visitJspDeclaration(Xml.JspDeclaration jspDeclaration, P p) {
+        return (Xml.JspDeclaration) super.visitJspDeclaration(jspDeclaration, p);
+    }
+
+    @Override
+    public Xml.JspComment visitJspComment(Xml.JspComment jspComment, P p) {
+        return (Xml.JspComment) super.visitJspComment(jspComment, p);
+    }
+
+    @Override
     public Xml.Element visitElement(Xml.Element element, P p) {
         return (Xml.Element) super.visitElement(element, p);
     }

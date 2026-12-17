@@ -30,8 +30,10 @@ import java.nio.file.Paths;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.toList;
 
 @Value
@@ -80,9 +82,7 @@ public class CreateJsonFile extends ScanningRecipe<AtomicBoolean> {
     @Override
     public Collection<SourceFile> generate(AtomicBoolean shouldCreate, ExecutionContext ctx) {
         if (shouldCreate.get()) {
-            return JsonParser.builder().build().parse(getJsonContents(ctx))
-                    .map(brandNewFile -> (SourceFile) brandNewFile.withSourcePath(Paths.get(relativeFileName)))
-                    .collect(toList());
+            return parse(getJsonContents(ctx)).collect(toList());
         }
         return emptyList();
     }
@@ -102,9 +102,7 @@ public class CreateJsonFile extends ScanningRecipe<AtomicBoolean> {
                     if (document.printAll().equals(jsonContents)) {
                         return document;
                     }
-                    Optional<SourceFile> sourceFiles = JsonParser.builder().build()
-                            .parse(jsonContents)
-                            .findFirst();
+                    Optional<SourceFile> sourceFiles = parse(jsonContents).findFirst();
                     if (sourceFiles.isPresent()) {
                         SourceFile sourceFile = sourceFiles.get();
                         if (sourceFile instanceof Json.Document) {
@@ -115,6 +113,15 @@ public class CreateJsonFile extends ScanningRecipe<AtomicBoolean> {
                 return document;
             }
         };
+    }
+
+    /**
+     * Parses as the target file, whose name decides whether the contents are one JSON value or JSON Lines.
+     */
+    private Stream<SourceFile> parse(@Language("json") String contents) {
+        return JsonParser.builder().build().parseInputs(
+                singletonList(Parser.Input.fromString(Paths.get(relativeFileName), contents)),
+                null, new InMemoryExecutionContext());
     }
 
     @Language("json")

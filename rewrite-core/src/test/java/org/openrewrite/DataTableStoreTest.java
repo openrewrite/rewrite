@@ -113,7 +113,7 @@ class DataTableStoreTest {
 
         // Both contributed to the same group bucket
         List<?> rows;
-        try (Stream<?> stream = store.getRows(TestTable.class.getName(), "shared")) {
+        try (Stream<?> stream = store.getRows(TestTable.class, "shared")) {
             rows = stream.collect(toList());
         }
         assertThat(rows).hasSize(2);

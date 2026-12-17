@@ -1,0 +1,3 @@
+packages:
+  - lib
+dedupeInjectedDeps: false

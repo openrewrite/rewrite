@@ -1,0 +1,6 @@
+catalog:
+  "@acme/b": ^1.0.0
+namedRegistries:
+  work: http://127.0.0.1:5460/
+registries:
+  "@acme": http://127.0.0.1:5460/

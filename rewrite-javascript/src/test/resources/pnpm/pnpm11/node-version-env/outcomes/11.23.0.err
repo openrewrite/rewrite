@@ -1,0 +1,14 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 15ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_UNSUPPORTED_ENGINE] Unsupported environment (bad pnpm and/or Node.js version)
+
+This error happened while installing a direct dependency of /project
+
+Your Node version is incompatible with "n@1.0.0".
+
+Expected version: >=18
+Got: 16.0.0
+
+This is happening because the package's manifest has an engines.node field specified.
+To fix this issue, install the required Node version.

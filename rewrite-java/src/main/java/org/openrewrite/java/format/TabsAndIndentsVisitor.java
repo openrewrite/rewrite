@@ -55,11 +55,6 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 stopAfter);
     }
 
-    @Deprecated
-    public TabsAndIndentsVisitor(TabsAndIndentsStyle style, SpacesStyle spacesStyle, WrappingAndBracesStyle wrappingStyle) {
-        this(style, spacesStyle, wrappingStyle, null);
-    }
-
     public TabsAndIndentsVisitor(TabsAndIndentsStyle style, SpacesStyle spacesStyle, WrappingAndBracesStyle wrappingStyle, @Nullable Tree stopAfter) {
         // Indent math measures a tab as `tabSize` columns and divides by it, so only a positive width has meaning
         this.style = style.getTabSize() > 0 ? style : style.withTabSize(IntelliJ.tabsAndIndents().getTabSize());

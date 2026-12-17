@@ -1,0 +1,61 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  p1:
+    dependencies:
+      uhas:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  p2:
+    dependencies:
+      ucarrier:
+        specifier: 1.0.0
+        version: 1.0.0(user@1.0.0)
+      user:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  ucarrier@1.0.0:
+    resolution: {integrity: sha512-bqD0ahRkotu/8281vw8CBncqgNwEXGwFVfLrSxtdcFtMZUP6CVQweCefKa8SqPE6WDH/HMV/mSMSSzS4bkvWfA==}
+    peerDependencies:
+      user: ^3.0.0
+
+  uhas@1.0.0:
+    resolution: {integrity: sha512-HWuTFUz08Bj9ywuHY75j5zFoMNRA6D0pZLWDoJklx7Yrz91mmZ1EFHcDOaofRoSrpAxuyJy2MYC24725sjjXgg==}
+    peerDependencies:
+      ucarrier: ^1.0.0
+    peerDependenciesMeta:
+      ucarrier:
+        optional: true
+
+  user@1.0.0:
+    resolution: {integrity: sha512-fx7CzxjB0vfTv/KzvDVoYkKkLABV2Ry4u/KLh/mdRug81mWLSHydMMySD1F57hlk1RkoGss+IGilghBxRqNvJg==}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  ucarrier@1.0.0(user@1.0.0):
+    dependencies:
+      user: 1.0.0
+
+  uhas@1.0.0: {}
+
+  user@1.0.0: {}
+
+  z@1.0.0: {}

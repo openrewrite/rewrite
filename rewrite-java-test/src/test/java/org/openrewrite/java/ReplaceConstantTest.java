@@ -82,6 +82,38 @@ class ReplaceConstantTest implements RewriteTest {
     }
 
     @Test
+    void replaceConstantStaticallyImportedThroughSubtype() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("example.Settings", "KEY", "\"key\""))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package example;
+                public interface Settings {
+                    String KEY = "key";
+                }
+                """,
+              """
+                package example;
+                public class Environment implements Settings {}
+                """
+            )),
+          java(
+            """
+              import static example.Environment.KEY;
+              class Test {
+                  Object o = KEY;
+              }
+              """,
+            """
+              class Test {
+                  Object o = "key";
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void replaceConstantInLambda() {
         rewriteRun(
           spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),

@@ -19,7 +19,9 @@ import org.openrewrite.Cursor;
 import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.xml.XmlVisitor;
+import org.openrewrite.xml.marker.HtmlImpliedClose;
 import org.openrewrite.xml.marker.HtmlVoidElement;
+import org.openrewrite.xml.marker.ImplicitTrue;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.function.UnaryOperator;
@@ -72,6 +74,9 @@ public class XmlPrinter<P> extends XmlVisitor<PrintOutputCapture<P>> {
         if (tag.getMarkers().findFirst(HtmlVoidElement.class).isPresent()) {
             // HTML void element such as <br> printed with a bare '>' (no slash, no closing tag).
             p.append('>');
+        } else if (tag.getClosing() == null && tag.getMarkers().findFirst(HtmlImpliedClose.class).isPresent()) {
+            p.append('>');
+            visit(tag.getContent(), p);
         } else if (tag.getClosing() == null) {
             p.append("/>");
         } else {
@@ -98,10 +103,13 @@ public class XmlPrinter<P> extends XmlVisitor<PrintOutputCapture<P>> {
     public Xml visitAttribute(Xml.Attribute attribute, PrintOutputCapture<P> p) {
         beforeSyntax(attribute, p);
         p.append(attribute.getKey().getPrefix())
-                .append(attribute.getKeyAsString())
-                .append(attribute.getBeforeEquals())
-                .append('=');
-        visit(attribute.getValue(), p);
+                .append(attribute.getKeyAsString());
+        if (!attribute.getMarkers().findFirst(ImplicitTrue.class).isPresent() ||
+            !"true".equals(attribute.getValueAsString())) {
+            p.append(attribute.getBeforeEquals())
+                    .append('=');
+            visit(attribute.getValue(), p);
+        }
         afterSyntax(attribute, p);
         return attribute;
     }
@@ -109,15 +117,16 @@ public class XmlPrinter<P> extends XmlVisitor<PrintOutputCapture<P>> {
     @Override
     public Xml visitAttributeValue(Xml.Attribute.Value value, PrintOutputCapture<P> p) {
         beforeSyntax(value, p);
-        char valueDelim;
-        if (Xml.Attribute.Value.Quote.Double == value.getQuote()) {
-            valueDelim = '"';
-        } else {
-            valueDelim = '\'';
+        switch (value.getQuote()) {
+            case None:
+                p.append(value.getValue());
+                break;
+            case Single:
+                p.append('\'').append(value.getValue()).append('\'');
+                break;
+            default:
+                p.append('"').append(value.getValue()).append('"');
         }
-        p.append(valueDelim)
-                .append(value.getValue())
-                .append(valueDelim);
         afterSyntax(value, p);
         return value;
     }

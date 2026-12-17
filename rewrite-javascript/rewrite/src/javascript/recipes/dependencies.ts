@@ -136,3 +136,12 @@ export function upgradeTransitiveDependencyVersion(
         options,
     );
 }
+
+/**
+ * Regenerate the lock file of each `package.json` whose dependencies or `engines` an earlier recipe changed without
+ * regenerating it, as a recipe editing `package.json` directly does. Place it after such recipes in a composite.
+ * Delegates to the Java recipe `org.openrewrite.javascript.RegenerateLockFiles` via RPC.
+ */
+export function regenerateLockFiles(): Promise<Recipe> {
+    return prepareJavaRecipe("org.openrewrite.javascript.RegenerateLockFiles");
+}
