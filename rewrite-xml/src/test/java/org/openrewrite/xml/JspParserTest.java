@@ -601,10 +601,11 @@ class JspParserTest implements RewriteTest {
                   Xml.CharData.class,
                   Xml.JspScriptlet.class,
                   Xml.DocTypeDecl.class,
-                  Xml.Tag.class);
+                  Xml.Tag.class,
+                  Xml.JspScriptlet.class);
                 assertThat(((Xml.CharData) doc.getRoots().get(0)).getText()).isEqualTo("f_error");
                 assertThat(doc.getRoot().getName()).isEqualTo("html");
-                assertThat(doc.getEof()).isEqualTo("\n<% } %>");
+                assertThat(doc.getEof()).isEmpty();
             })
           )
         );
@@ -623,6 +624,53 @@ class JspParserTest implements RewriteTest {
             spec -> spec.afterRecipe(doc -> {
                 assertThat(doc.getProlog().getJspDirectives()).hasSize(2);
                 assertThat(doc.getRoots()).hasSize(2);
+            })
+          )
+        );
+    }
+
+    @Test
+    void directiveBetweenTopLevelElements() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <div>a</div>
+              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+              <div>b</div>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getJspDirectives()).extracting(Xml.JspDirective::getType)
+                  .containsExactly("page");
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.Tag.class,
+                  Xml.JspDirective.class,
+                  Xml.Tag.class);
+                assertThat(doc.getJspDirectives()).extracting(Xml.JspDirective::getType)
+                  .containsExactly("page", "taglib");
+            })
+          )
+        );
+    }
+
+    @Test
+    void scriptletsAfterTheLastElementAreRoots() {
+        rewriteRun(
+          jsp(
+            """
+              <% if (ok) { %>
+              <div>a</div>
+              <% } %>
+              <%-- end --%>
+              <!-- after -->
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.JspScriptlet.class);
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.Tag.class,
+                  Xml.JspScriptlet.class,
+                  Xml.JspComment.class);
+                assertThat(doc.getEof()).isEqualTo("\n<!-- after -->");
             })
           )
         );

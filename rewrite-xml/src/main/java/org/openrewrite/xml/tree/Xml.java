@@ -16,6 +16,7 @@
 package org.openrewrite.xml.tree;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
@@ -161,7 +162,7 @@ public interface Xml extends Tree {
 
         /// The top-level content after the prolog, in source order. An XML document has its single root element
         /// here. An HTML or JSP page may have several top-level elements, and the text and JSP elements between
-        /// them, from its first element or text through its last.
+        /// them, from its first element or text through its last element, text or JSP element.
         @With
         List<Content> roots;
 
@@ -203,6 +204,20 @@ public interface Xml extends Tree {
             }
             //noinspection DataFlowIssue
             return null;
+        }
+
+        /// The JSP directives in the prolog and among the top-level content, in source order. A page usually
+        /// declares its directives before its first element, where [Prolog#getJspDirectives()] finds them, but a
+        /// fragment of several elements may declare one between them.
+        @JsonIgnore
+        public List<JspDirective> getJspDirectives() {
+            List<JspDirective> directives = new ArrayList<>(prolog.getJspDirectives());
+            for (Content content : roots) {
+                if (content instanceof JspDirective) {
+                    directives.add((JspDirective) content);
+                }
+            }
+            return directives;
         }
 
         /// Replaces the first top-level element, or removes it when `root` is `null`. A document without any

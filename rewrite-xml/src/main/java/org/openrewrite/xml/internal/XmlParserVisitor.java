@@ -94,8 +94,10 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     }
 
     /// An HTML page may declare beans before its `<html>`, or be a fragment of several elements, so everything from
-    /// its first element or text through its last is a root. What comes before that is the prolog, and what comes
-    /// after it is left to `eof`, as in an XML document.
+    /// its first element or text through its last element, text or JSP element is a root. What comes before that
+    /// is the prolog, and the comments and whitespace after it are left to `eof`, as in an XML document. A page
+    /// often ends in a scriptlet that closes a block opened before its `<html>`, which would be invisible to
+    /// recipes in `eof`.
     @Override
     public Xml.Document visitHtmlDocument(XMLParser.HtmlDocumentContext ctx) {
         List<ParserRuleContext> nodes = new ArrayList<>();
@@ -113,7 +115,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
             rootsStart++;
         }
         int rootsEnd = nodes.size();
-        while (rootsEnd > rootsStart && isMisc(nodes.get(rootsEnd - 1))) {
+        while (rootsEnd > rootsStart && isMisc(nodes.get(rootsEnd - 1)) && !isJsp(nodes.get(rootsEnd - 1))) {
             rootsEnd--;
         }
         List<ParserRuleContext> prologNodes = nodes.subList(0, rootsStart);
@@ -166,6 +168,10 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         }
         XMLParser.ContentContext content = (XMLParser.ContentContext) node;
         return content.COMMENT() != null || content.processinginstruction() != null || content.jsp() != null;
+    }
+
+    private static boolean isJsp(ParserRuleContext node) {
+        return node instanceof XMLParser.ContentContext && ((XMLParser.ContentContext) node).jsp() != null;
     }
 
     // Ctrl-Z, which old Windows editors leave at the end of a file
