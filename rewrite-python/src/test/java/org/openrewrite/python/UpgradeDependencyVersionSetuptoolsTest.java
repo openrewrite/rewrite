@@ -35,30 +35,30 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void raisesInstallRequires() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               setupCfg(
                 """
                   [metadata]
                   name = myapp
-                  description = Helpers for pyspark==3.3.2 jobs
+                  description = Helpers for requests==2.25.1 clients
 
                   [options]
                   packages = find:
                   install_requires =
-                      requests>=2.28
-                      pyspark==3.3.2  # the cluster's version
+                      urllib3>=1.26
+                      requests==2.25.1  # the server's version
                       pandas[pyarrow]>=1.5 ; python_version >= "3.8"
                   """,
                 """
                   [metadata]
                   name = myapp
-                  description = Helpers for pyspark==3.3.2 jobs
+                  description = Helpers for requests==2.25.1 clients
 
                   [options]
                   packages = find:
                   install_requires =
-                      requests>=2.28
-                      pyspark>=3.5.0  # the cluster's version
+                      urllib3>=1.26
+                      requests>=2.32.0  # the server's version
                       pandas[pyarrow]>=1.5 ; python_version >= "3.8"
                   """
               )
@@ -68,17 +68,17 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void keepsExtrasAndEnvironmentMarker() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               setupCfg(
                 """
                   [options]
                   install_requires =
-                      PySpark[sql] >= 3.1 ; python_version >= "3.8"
+                      Requests[socks] >= 2.21 ; python_version >= "3.8"
                   """,
                 """
                   [options]
                   install_requires =
-                      PySpark[sql] >= 3.5.0; python_version >= "3.8"
+                      Requests[socks] >= 2.32.0; python_version >= "3.8"
                   """
               )
             );
@@ -87,19 +87,84 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void raisesValueOnTheKeyLine() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               setupCfg(
                 """
                   [options]
-                  install_requires = pyspark>=3.0,<4
-                  tests_require = pyspark==3.2.1
+                  install_requires = requests>=2.20,<3
+                  tests_require = requests==2.22.0
                   setup_requires = setuptools_scm
                   """,
                 """
                   [options]
-                  install_requires = pyspark>=3.5.0
-                  tests_require = pyspark>=3.5.0
+                  install_requires = requests>=2.32.0
+                  tests_require = requests>=2.32.0
                   setup_requires = setuptools_scm
+                  """
+              )
+            );
+        }
+
+        @Test
+        void raisesEachRequirementOfOneLineSemicolonList() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              setupCfg(
+                """
+                  [options]
+                  install_requires = requests==2.25.1; urllib3>=1.26
+                  setup_requires = urllib3>=1.26; requests==2.25.1
+                  tests_require = urllib3>=1.26 ; requests==2.25.1 ; pytest  # pinned for CI
+
+                  [options.extras_require]
+                  http = pandas; requests==2.25.1
+                  """,
+                """
+                  [options]
+                  install_requires = requests>=2.32.0; urllib3>=1.26
+                  setup_requires = urllib3>=1.26; requests>=2.32.0
+                  tests_require = urllib3>=1.26 ; requests>=2.32.0 ; pytest  # pinned for CI
+
+                  [options.extras_require]
+                  http = pandas; requests>=2.32.0
+                  """
+              )
+            );
+        }
+
+        @Test
+        void semicolonOnKeyLineOfMultiLineValueStartsAMarker() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              setupCfg(
+                """
+                  [options]
+                  install_requires = requests==2.25.1; python_version >= "3.8"
+                      urllib3>=1.26
+                  """,
+                """
+                  [options]
+                  install_requires = requests>=2.32.0; python_version >= "3.8"
+                      urllib3>=1.26
+                  """
+              )
+            );
+        }
+
+        @Test
+        void semicolonOnKeyLineOfMultiLineValueDoesNotSplit() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              setupCfg(
+                """
+                  [options]
+                  install_requires = urllib3>=1.26; python_version >= "3.8"
+                      requests==2.25.1
+                  """,
+                """
+                  [options]
+                  install_requires = urllib3>=1.26; python_version >= "3.8"
+                      requests>=2.32.0
                   """
               )
             );
@@ -108,37 +173,37 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void raisesEveryExtrasGroupByDefault() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               setupCfg(
                 """
                   [options]
                   install_requires =
-                      requests
+                      urllib3
 
                   [options.extras_require]
                   test =
                       pytest
-                      pyspark>=3.0
-                  spark = pyspark>=3.1
+                      requests>=2.20
+                  http = requests>=2.21
 
                   [options.entry_points]
                   console_scripts =
-                      pyspark = myapp.cli:main
+                      requests = myapp.cli:main
                   """,
                 """
                   [options]
                   install_requires =
-                      requests
+                      urllib3
 
                   [options.extras_require]
                   test =
                       pytest
-                      pyspark>=3.5.0
-                  spark = pyspark>=3.5.0
+                      requests>=2.32.0
+                  http = requests>=2.32.0
 
                   [options.entry_points]
                   console_scripts =
-                      pyspark = myapp.cli:main
+                      requests = myapp.cli:main
                   """
               )
             );
@@ -148,29 +213,29 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         void scopeAndGroupNarrowToOneExtra() {
             rewriteRun(
               spec -> spec.recipe(new UpgradeDependencyVersion(
-                "pyspark", ">=3.5.0", "project.optional-dependencies", "test")),
+                "requests", ">=2.32.0", "project.optional-dependencies", "test")),
               setupCfg(
                 """
                   [options]
                   install_requires =
-                      pyspark>=3.0
+                      requests>=2.20
 
                   [options.extras_require]
                   test =
-                      pyspark>=3.0
-                  spark =
-                      pyspark>=3.0
+                      requests>=2.20
+                  http =
+                      requests>=2.20
                   """,
                 """
                   [options]
                   install_requires =
-                      pyspark>=3.0
+                      requests>=2.20
 
                   [options.extras_require]
                   test =
-                      pyspark>=3.5.0
-                  spark =
-                      pyspark>=3.0
+                      requests>=2.32.0
+                  http =
+                      requests>=2.20
                   """
               )
             );
@@ -180,27 +245,27 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         void projectDependenciesScopeIsInstallRequires() {
             rewriteRun(
               spec -> spec.recipe(new UpgradeDependencyVersion(
-                "pyspark", ">=3.5.0", "project.dependencies", null)),
+                "requests", ">=2.32.0", "project.dependencies", null)),
               setupCfg(
                 """
                   [options]
                   install_requires =
-                      pyspark>=3.0
+                      requests>=2.20
                   tests_require =
-                      pyspark>=3.0
+                      requests>=2.20
 
                   [options.extras_require]
-                  test = pyspark>=3.0
+                  test = requests>=2.20
                   """,
                 """
                   [options]
                   install_requires =
-                      pyspark>=3.5.0
+                      requests>=2.32.0
                   tests_require =
-                      pyspark>=3.0
+                      requests>=2.20
 
                   [options.extras_require]
-                  test = pyspark>=3.0
+                  test = requests>=2.20
                   """
               )
             );
@@ -209,14 +274,14 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void leavesFileReferencesAndOtherSectionsAlone() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               setupCfg(
                 """
                   [options]
                   install_requires = file: requirements.txt
 
                   [tool:pytest]
-                  install_requires = pyspark==3.0.0
+                  install_requires = requests==2.20.0
                   """
               )
             );
@@ -225,13 +290,13 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void leavesConstraintAlreadyAtOrAboveTarget() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               setupCfg(
                 """
                   [options]
                   install_requires =
-                      pyspark>=3.5.1
-                      pyspark-test==0.2.0
+                      requests>=2.32.3
+                      requests-mock==1.11.0
                   """
               )
             );
@@ -244,20 +309,20 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void raisesLiteralListsPassedToSetup() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               python(
                 """
                   from setuptools import setup, find_packages
 
                   setup(
                       name="myapp",
-                      description="pyspark==3.3.2 helpers",
+                      description="requests==2.25.1 helpers",
                       packages=find_packages(),
-                      install_requires=["requests>=2.28", "pyspark==3.3.2"],
-                      tests_require=['pyspark>=3.0; python_version >= "3.8"'],
+                      install_requires=["urllib3>=1.26", "requests==2.25.1"],
+                      tests_require=['requests>=2.20; python_version >= "3.8"'],
                       setup_requires=["setuptools_scm"],
                       extras_require={
-                          "test": ["pytest", "pyspark[sql]>=3.1"],
+                          "test": ["pytest", "requests[socks]>=2.21"],
                           "docs": ["sphinx"],
                       },
                   )
@@ -267,13 +332,13 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
 
                   setup(
                       name="myapp",
-                      description="pyspark==3.3.2 helpers",
+                      description="requests==2.25.1 helpers",
                       packages=find_packages(),
-                      install_requires=["requests>=2.28", "pyspark>=3.5.0"],
-                      tests_require=['pyspark>=3.5.0; python_version >= "3.8"'],
+                      install_requires=["urllib3>=1.26", "requests>=2.32.0"],
+                      tests_require=['requests>=2.32.0; python_version >= "3.8"'],
                       setup_requires=["setuptools_scm"],
                       extras_require={
-                          "test": ["pytest", "pyspark[sql]>=3.5.0"],
+                          "test": ["pytest", "requests[socks]>=2.32.0"],
                           "docs": ["sphinx"],
                       },
                   )
@@ -286,20 +351,20 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void raisesModuleLevelListsReferencedBySetup() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               python(
                 """
                   import setuptools
 
                   REQUIRED = [
-                      "requests",
-                      "pyspark>=3.0.0,<3.4",
+                      "urllib3",
+                      "requests>=2.20.0,<2.31",
                   ]
-                  TEST_REQUIRED = ["pytest", "pyspark==3.2.0"]
+                  TEST_REQUIRED = ["pytest", "requests==2.22.0"]
                   EXTRAS = {
-                      "spark": ["pyspark>=3.1"],
+                      "http": ["requests>=2.21"],
                   }
-                  OTHER = ["pyspark==3.0.0"]
+                  OTHER = ["requests==2.20.0"]
 
                   setuptools.setup(
                       name="myapp",
@@ -311,14 +376,14 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
                   import setuptools
 
                   REQUIRED = [
-                      "requests",
-                      "pyspark>=3.5.0",
+                      "urllib3",
+                      "requests>=2.32.0",
                   ]
-                  TEST_REQUIRED = ["pytest", "pyspark>=3.5.0"]
+                  TEST_REQUIRED = ["pytest", "requests>=2.32.0"]
                   EXTRAS = {
-                      "spark": ["pyspark>=3.5.0"],
+                      "http": ["requests>=2.32.0"],
                   }
-                  OTHER = ["pyspark==3.0.0"]
+                  OTHER = ["requests==2.20.0"]
 
                   setuptools.setup(
                       name="myapp",
@@ -334,14 +399,14 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void followsVariablesThroughOtherVariables() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               python(
                 """
                   from setuptools import setup
 
                   TESTS_REQUIRE = [
                       "pytest",
-                      "pyspark>=3.4",  # fixed in 3.4.0
+                      "requests>=2.31",  # fixed in 2.31.0
                   ]
                   QUALITY_REQUIRE = ["ruff"]
                   EXTRAS_REQUIRE = {
@@ -356,7 +421,7 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
 
                   TESTS_REQUIRE = [
                       "pytest",
-                      "pyspark>=3.5.0",  # fixed in 3.4.0
+                      "requests>=2.32.0",  # fixed in 2.31.0
                   ]
                   QUALITY_REQUIRE = ["ruff"]
                   EXTRAS_REQUIRE = {
@@ -374,16 +439,16 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void followsAugmentedAndSubscriptAssignments() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               python(
                 """
                   from setuptools import setup
 
 
-                  def run_setup(test_spark):
+                  def run_setup(test_http):
                       tests_require = ["pytest"]
-                      if test_spark:
-                          tests_require += ["pyspark==3.0.0"]
+                      if test_http:
+                          tests_require += ["requests==2.20.0"]
                       extras_require = {"plots": ["matplotlib"]}
                       extras_require["test"] = tests_require
                       setup(name="myapp", extras_require=extras_require)
@@ -392,10 +457,10 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
                   from setuptools import setup
 
 
-                  def run_setup(test_spark):
+                  def run_setup(test_http):
                       tests_require = ["pytest"]
-                      if test_spark:
-                          tests_require += ["pyspark>=3.5.0"]
+                      if test_http:
+                          tests_require += ["requests>=2.32.0"]
                       extras_require = {"plots": ["matplotlib"]}
                       extras_require["test"] = tests_require
                       setup(name="myapp", extras_require=extras_require)
@@ -406,19 +471,59 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         }
 
         @Test
+        void followsAppendExtendAndInsert() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  install_requires = ["urllib3>=1.26"]
+                  install_requires.append("requests==2.20.0")
+                  tests_require = []
+                  tests_require.extend(["pytest", "requests==2.20.0"])
+                  extras_require = {"http": []}
+                  extras_require["http"].insert(0, "requests==2.20.0")
+                  other = []
+                  other.append("requests==2.20.0")
+
+                  setup(install_requires=install_requires, tests_require=tests_require,
+                        extras_require=extras_require)
+                  """,
+                """
+                  from setuptools import setup
+
+                  install_requires = ["urllib3>=1.26"]
+                  install_requires.append("requests>=2.32.0")
+                  tests_require = []
+                  tests_require.extend(["pytest", "requests>=2.32.0"])
+                  extras_require = {"http": []}
+                  extras_require["http"].insert(0, "requests>=2.32.0")
+                  other = []
+                  other.append("requests==2.20.0")
+
+                  setup(install_requires=install_requires, tests_require=tests_require,
+                        extras_require=extras_require)
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
         void followsKeywordArgumentsUnpackedIntoSetup() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               python(
                 """
                   from setuptools import setup
 
                   setup_args = dict(
                       name="myapp",
-                      install_requires=["pyspark==3.3.0"],
-                      extras_require={"test": ["pyspark==3.3.0"]},
+                      install_requires=["requests==2.28.0"],
+                      extras_require={"test": ["requests==2.28.0"]},
                   )
-                  more_args = {"tests_require": ["pyspark==3.3.0"], "keywords": ["pyspark==3.3.0"]}
+                  more_args = {"tests_require": ["requests==2.28.0"], "keywords": ["requests==2.28.0"]}
 
                   if __name__ == "__main__":
                       setup(**setup_args, **more_args)
@@ -428,10 +533,10 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
 
                   setup_args = dict(
                       name="myapp",
-                      install_requires=["pyspark>=3.5.0"],
-                      extras_require={"test": ["pyspark>=3.5.0"]},
+                      install_requires=["requests>=2.32.0"],
+                      extras_require={"test": ["requests>=2.32.0"]},
                   )
-                  more_args = {"tests_require": ["pyspark>=3.5.0"], "keywords": ["pyspark==3.3.0"]}
+                  more_args = {"tests_require": ["requests>=2.32.0"], "keywords": ["requests==2.28.0"]}
 
                   if __name__ == "__main__":
                       setup(**setup_args, **more_args)
@@ -445,25 +550,25 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         void scopeAndGroupFollowVariables() {
             rewriteRun(
               spec -> spec.recipe(new UpgradeDependencyVersion(
-                "pyspark", ">=3.5.0", "project.optional-dependencies", "spark")),
+                "requests", ">=2.32.0", "project.optional-dependencies", "http")),
               python(
                 """
                   from setuptools import setup
 
-                  SPARK = ["pyspark>=3.0"]
-                  TEST = ["pyspark>=3.0"]
-                  EXTRAS = {"spark": SPARK, "test": TEST}
+                  HTTP = ["requests>=2.20"]
+                  TEST = ["requests>=2.20"]
+                  EXTRAS = {"http": HTTP, "test": TEST}
 
-                  setup(install_requires=["pyspark>=3.0"], extras_require=EXTRAS)
+                  setup(install_requires=["requests>=2.20"], extras_require=EXTRAS)
                   """,
                 """
                   from setuptools import setup
 
-                  SPARK = ["pyspark>=3.5.0"]
-                  TEST = ["pyspark>=3.0"]
-                  EXTRAS = {"spark": SPARK, "test": TEST}
+                  HTTP = ["requests>=2.32.0"]
+                  TEST = ["requests>=2.20"]
+                  EXTRAS = {"http": HTTP, "test": TEST}
 
-                  setup(install_requires=["pyspark>=3.0"], extras_require=EXTRAS)
+                  setup(install_requires=["requests>=2.20"], extras_require=EXTRAS)
                   """,
                 s -> s.path("setup.py")
               )
@@ -474,22 +579,22 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         void scopeAndGroupNarrowToOneExtra() {
             rewriteRun(
               spec -> spec.recipe(new UpgradeDependencyVersion(
-                "pyspark", ">=3.5.0", "project.optional-dependencies", "test")),
+                "requests", ">=2.32.0", "project.optional-dependencies", "test")),
               python(
                 """
                   from setuptools import setup
 
                   setup(
-                      install_requires=["pyspark>=3.0"],
-                      extras_require=dict(test=["pyspark>=3.0"], spark=["pyspark>=3.0"]),
+                      install_requires=["requests>=2.20"],
+                      extras_require=dict(test=["requests>=2.20"], http=["requests>=2.20"]),
                   )
                   """,
                 """
                   from setuptools import setup
 
                   setup(
-                      install_requires=["pyspark>=3.0"],
-                      extras_require=dict(test=["pyspark>=3.5.0"], spark=["pyspark>=3.0"]),
+                      install_requires=["requests>=2.20"],
+                      extras_require=dict(test=["requests>=2.32.0"], http=["requests>=2.20"]),
                   )
                   """,
                 s -> s.path("setup.py")
@@ -500,19 +605,19 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void raisesTuplesAndLeavesOtherCallsAlone() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               python(
                 """
                   from setuptools import setup
 
-                  print(["pyspark==3.0.0"])
-                  setup(install_requires=("pyspark~=3.3",), python_requires=">=3.8")
+                  print(["requests==2.20.0"])
+                  setup(install_requires=("requests~=2.28",), python_requires=">=3.8")
                   """,
                 """
                   from setuptools import setup
 
-                  print(["pyspark==3.0.0"])
-                  setup(install_requires=("pyspark>=3.5.0",), python_requires=">=3.8")
+                  print(["requests==2.20.0"])
+                  setup(install_requires=("requests>=2.32.0",), python_requires=">=3.8")
                   """,
                 s -> s.path("setup.py")
               )
@@ -522,18 +627,18 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void leavesRequirementsBuiltAtRuntimeAlone() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               python(
                 """
                   from setuptools import setup
 
-                  VERSION = "3.3.0"
+                  VERSION = "2.28.0"
 
                   setup(
                       install_requires=[
-                          "pyspark>=" + VERSION,
-                          "pyspark==%s" % VERSION,
-                          f"pyspark=={VERSION}",
+                          "requests>=" + VERSION,
+                          "requests==%s" % VERSION,
+                          f"requests=={VERSION}",
                       ],
                   )
                   """,
@@ -545,12 +650,12 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         @Test
         void leavesOtherPythonFilesAlone() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
               python(
                 """
                   from setuptools import setup
 
-                  setup(install_requires=["pyspark==3.3.2"])
+                  setup(install_requires=["requests==2.25.1"])
                   """,
                 s -> s.path("tools/make_dist.py")
               )

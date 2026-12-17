@@ -231,7 +231,10 @@ public final class SetuptoolsRequirements {
             if (inScope(key, group, scope, groupName)) {
                 int valueStart = option.start(2);
                 String value = content.substring(valueStart);
-                String rewritten = rewrite.apply(value);
+                // setuptools splits a value that spans several lines into lines, where a ';' starts an
+                // environment marker, and a value on one line on ';'
+                String rewritten = continues(lines, i + 1) ? rewrite.apply(value) :
+                        rewriteSemicolonList(value, rewrite);
                 if (!rewritten.equals(value)) {
                     lines[i] = content.substring(0, valueStart) + rewritten + (cr ? "\r" : "");
                     changed = true;
@@ -239,6 +242,42 @@ public final class SetuptoolsRequirements {
             }
         }
         return changed ? String.join("\n", lines) : text;
+    }
+
+    /**
+     * Whether the value of the option on the line before {@code from} continues on an indented line
+     * that is neither blank nor a comment.
+     */
+    private static boolean continues(String[] lines, int from) {
+        for (int i = from; i < lines.length; i++) {
+            String line = lines[i];
+            String trimmed = line.trim();
+            if (trimmed.isEmpty() || (Character.isWhitespace(line.charAt(0)) &&
+                    (trimmed.startsWith("#") || trimmed.startsWith(";")))) {
+                continue;
+            }
+            return Character.isWhitespace(line.charAt(0));
+        }
+        return false;
+    }
+
+    /**
+     * Rewrite each requirement of a one-line value that setuptools splits on {@code ;}, keeping the
+     * separators, the whitespace around each requirement and a trailing {@code #} comment.
+     */
+    private static String rewriteSemicolonList(String value, Function<String, String> rewrite) {
+        int commentStart = commentStart(value);
+        String body = commentStart < 0 ? value : value.substring(0, commentStart);
+        String comment = commentStart < 0 ? "" : value.substring(commentStart);
+        String[] items = body.split(";", -1);
+        StringBuilder rewritten = new StringBuilder();
+        for (int i = 0; i < items.length; i++) {
+            if (i > 0) {
+                rewritten.append(';');
+            }
+            rewritten.append(rewrite.apply(items[i]));
+        }
+        return rewritten + comment;
     }
 
     /**
@@ -386,7 +425,14 @@ public final class SetuptoolsRequirements {
                     names.add(name);
                 } else if (value instanceof J.MethodInvocation) {
                     J.MethodInvocation call = (J.MethodInvocation) value;
-                    if (!isDict(call) || !call.getArguments().contains(child)) {
+                    if (!call.getArguments().contains(child)) {
+                        return emptyList();
+                    }
+                    if (isListAddition(call)) {
+                        // reqs.append("pkg"), reqs.extend([...]) and reqs.insert(0, "pkg") add to reqs as += does
+                        return placementsOf(call.getSelect(), names, variables);
+                    }
+                    if (!isDict(call)) {
                         return emptyList();
                     }
                 } else if (value instanceof J.Assignment || value instanceof J.AssignmentOperation) {
@@ -405,39 +451,54 @@ public final class SetuptoolsRequirements {
                             return emptyList();
                         }
                     }
-                    if (variable instanceof J.ArrayAccess) {
-                        // extras_require["test"] = [...], or kwargs["install_requires"] = [...]
-                        J.ArrayAccess access = (J.ArrayAccess) variable;
-                        String index = stringValue(access.getDimension().getIndex());
-                        if (index == null) {
-                            return emptyList();
-                        }
-                        names.add(index);
-                        variable = access.getIndexed();
-                    }
-                    if (!(variable instanceof J.Identifier)) {
-                        return emptyList();
-                    }
-                    Set<Placement> assigned = variables.get(((J.Identifier) variable).getSimpleName());
-                    if (assigned == null) {
-                        return emptyList();
-                    }
-                    List<Placement> placements = new ArrayList<>(assigned.size());
-                    for (Placement p : assigned) {
-                        Placement resolved = SETUP_KWARGS.equals(p.getKey()) ? placement(null, names) :
-                                EXTRAS_REQUIRE.equals(p.getKey()) && p.getGroup() == null ?
-                                        new Placement(EXTRAS_REQUIRE, last(names)) : p;
-                        if (resolved != null) {
-                            placements.add(resolved);
-                        }
-                    }
-                    return placements;
+                    return placementsOf(variable, names, variables);
                 } else {
                     return emptyList();
                 }
                 child = value;
             }
             return emptyList();
+        }
+
+        /**
+         * The placements of what is added to {@code variable}, a variable or a string subscript of
+         * one, with {@code names} the dict keys passed through on the way to it.
+         */
+        private static List<Placement> placementsOf(@Nullable Expression variable, List<String> names,
+                                                    Map<String, Set<Placement>> variables) {
+            if (variable instanceof J.ArrayAccess) {
+                // extras_require["test"] = [...], or kwargs["install_requires"] = [...]
+                J.ArrayAccess access = (J.ArrayAccess) variable;
+                String index = stringValue(access.getDimension().getIndex());
+                if (index == null) {
+                    return emptyList();
+                }
+                names.add(index);
+                variable = access.getIndexed();
+            }
+            if (!(variable instanceof J.Identifier)) {
+                return emptyList();
+            }
+            Set<Placement> assigned = variables.get(((J.Identifier) variable).getSimpleName());
+            if (assigned == null) {
+                return emptyList();
+            }
+            List<Placement> placements = new ArrayList<>(assigned.size());
+            for (Placement p : assigned) {
+                Placement resolved = SETUP_KWARGS.equals(p.getKey()) ? placement(null, names) :
+                        EXTRAS_REQUIRE.equals(p.getKey()) && p.getGroup() == null ?
+                                new Placement(EXTRAS_REQUIRE, last(names)) : p;
+                if (resolved != null) {
+                    placements.add(resolved);
+                }
+            }
+            return placements;
+        }
+
+        private static boolean isListAddition(J.MethodInvocation call) {
+            String name = call.getSimpleName();
+            return call.getSelect() != null &&
+                    ("append".equals(name) || "extend".equals(name) || "insert".equals(name));
         }
 
         /**
