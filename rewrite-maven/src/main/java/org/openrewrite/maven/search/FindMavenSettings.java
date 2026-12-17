@@ -15,7 +15,7 @@
  */
 package org.openrewrite.maven.search;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.EqualsAndHashCode;
@@ -40,9 +40,9 @@ import java.util.regex.Pattern;
 @EqualsAndHashCode(callSuper = false)
 public class FindMavenSettings extends Recipe {
     private static final ObjectMapper SECRET_FREE_MAPPER = MavenXmlMapper.writeMapper().copy()
-            .addMixIn(MavenSettings.Server.class, OmitPassword.class)
-            .addMixIn(MavenSettings.Proxy.class, OmitPassword.class)
-            .addMixIn(MavenSettings.HttpHeader.class, OmitValue.class);
+            .addMixIn(MavenSettings.Server.class, OmitSecrets.class)
+            .addMixIn(MavenSettings.Proxy.class, OmitSecrets.class)
+            .addMixIn(MavenSettings.HttpHeader.class, OmitSecrets.class);
 
     private static final Pattern URL_PASSWORD = Pattern.compile("(://[^/?#@:\\s<]*):[^/?#\\s<]*@");
 
@@ -88,13 +88,7 @@ public class FindMavenSettings extends Recipe {
         return URL_PASSWORD.matcher(xml).replaceAll("$1@");
     }
 
-    private interface OmitPassword {
-        @JsonIgnore
-        String getPassword();
-    }
-
-    private interface OmitValue {
-        @JsonIgnore
-        String getValue();
+    @JsonIgnoreProperties({"password", "value"})
+    private interface OmitSecrets {
     }
 }
