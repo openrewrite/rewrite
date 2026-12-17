@@ -18,13 +18,17 @@ package org.openrewrite.java;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.*;
+import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.style.ImportLayoutStyle;
+import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 import org.openrewrite.test.TypeValidation;
 
+import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singletonList;
 import static org.openrewrite.java.Assertions.java;
@@ -39,6 +43,8 @@ class RemoveUnusedImportsTest implements RewriteTest {
     @Test
     void retainExplicitImportBesideWildcardWhenOwnPackageHasNamesake() {
         rewriteRun(
+          spec -> spec.beforeRecipe(sources -> sources.replaceAll(source -> source.withMarkers(source.getMarkers().add(
+            new JavaSourceSet(Tree.randomId(), "main", emptyList(), emptyMap()))))),
           java(
             """
               package p;
@@ -89,8 +95,7 @@ class RemoveUnusedImportsTest implements RewriteTest {
               public class A {
                   public static final int VALUE = 2;
               }
-              """,
-            SourceSpec::skip
+              """
           ),
           java(
             """
@@ -158,6 +163,33 @@ class RemoveUnusedImportsTest implements RewriteTest {
 
               class A {
                   Object list = emptyList();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void retainExplicitImportWhenClasspathHasSamePackageNamesake() {
+        rewriteRun(
+          spec -> spec
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null,
+              emptySet(), singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(4))))))
+            .beforeRecipe(sources -> sources.replaceAll(source -> source.withMarkers(source.getMarkers().add(
+              new JavaSourceSet(Tree.randomId(), "main",
+                singletonList(org.openrewrite.java.tree.JavaType.ShallowClass.build("q.Set")), emptyMap()))))),
+          java(
+            """
+              package q;
+
+              import java.util.Set;
+              import java.util.*;
+
+              class Test {
+                  Set<String> set;
+                  Collection<String> collection;
+                  List<String> list;
+                  Iterator<String> iterator;
               }
               """
           )
@@ -2104,13 +2136,14 @@ class RemoveUnusedImportsTest implements RewriteTest {
         );
     }
 
-    @Disabled
     @Test
     void removeDirectImportWithWildcardImport() {
         ExecutionContext ctx = new InMemoryExecutionContext();
         ctx.putMessage(JavaParser.SKIP_SOURCE_SET_TYPE_GENERATION, false);
         rewriteRun(
-          spec -> spec.executionContext(ctx),
+          spec -> spec.executionContext(ctx)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null, emptySet(),
+              singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(4)))))),
           java(
             """
               import java.util.Set;

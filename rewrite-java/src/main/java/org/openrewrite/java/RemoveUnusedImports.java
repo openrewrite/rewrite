@@ -21,6 +21,8 @@ import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.internal.ImportComments;
 import org.openrewrite.java.internal.PackageNameUtils;
+import org.openrewrite.java.marker.JavaProject;
+import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.tree.*;
@@ -47,7 +49,7 @@ import static org.openrewrite.java.tree.TypeUtils.toFullyQualifiedName;
  */
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class RemoveUnusedImports extends Recipe {
+public class RemoveUnusedImports extends ScanningRecipe<Map<String, Set<String>>> {
 
     String displayName = "Remove unused imports";
 
@@ -59,11 +61,56 @@ public class RemoveUnusedImports extends Recipe {
     Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new NoMissingTypes(), new RemoveUnusedImportsVisitor());
+    public Map<String, Set<String>> getInitialValue(ExecutionContext ctx) {
+        return new HashMap<>();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Map<String, Set<String>> sourceTypes) {
+        return new JavaIsoVisitor<ExecutionContext>() {
+            @Override
+            public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
+                Set<String> names = sourceTypes.computeIfAbsent(sourceSetKey(cu), k -> new HashSet<>());
+                for (J.ClassDeclaration declaration : cu.getClasses()) {
+                    if (declaration.getType() != null) {
+                        names.add(declaration.getType().getFullyQualifiedName());
+                    }
+                }
+                return cu;
+            }
+        };
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Map<String, Set<String>> sourceTypes) {
+        return Preconditions.check(new NoMissingTypes(), new RemoveUnusedImportsVisitor(sourceTypes));
+    }
+
+    private static String sourceSetKey(J.CompilationUnit cu) {
+        return cu.getMarkers().findFirst(JavaProject.class).map(p -> p.getId().toString()).orElse("") + ":" +
+               cu.getMarkers().findFirst(JavaSourceSet.class).map(JavaSourceSet::getName).orElse("");
     }
 
     private static class RemoveUnusedImportsVisitor extends JavaIsoVisitor<ExecutionContext> {
+        private final Map<String, Set<String>> sourceTypes;
+
+        private RemoveUnusedImportsVisitor(Map<String, Set<String>> sourceTypes) {
+            this.sourceTypes = sourceTypes;
+        }
+
+        private boolean conflictsWithSourcePackage(J.CompilationUnit cu, J.Import anImport,
+                                                    String sourcePackage) {
+            // A single-type import shadows a same-package type, whereas a wildcard does not.
+            String namesake = sourcePackage.isEmpty() ? anImport.getClassName() :
+                    sourcePackage + "." + anImport.getClassName();
+            Set<String> declared = sourceTypes.get(sourceSetKey(cu));
+            if (declared != null && declared.contains(namesake)) {
+                return true;
+            }
+            Optional<JavaSourceSet> sourceSet = cu.getMarkers().findFirst(JavaSourceSet.class);
+            return sourceSet.isPresent() && sourceSet.get().getClasspath().stream()
+                    .anyMatch(type -> fullyQualifiedNamesAreEqual(namesake, type.getFullyQualifiedName()));
+        }
 
         @Override
         public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
@@ -272,12 +319,9 @@ public class RemoveUnusedImports extends Recipe {
                             changed = true;
                         }
                     } else {
-                        // An explicit type import outranks a type in the source package; a wildcard does not.
-                        // Keep it when an unqualified type reference relies on that priority, including when a
-                        // same-package namesake lives in another source file and is absent from this unit's types.
                         if (usedWildcardImports.size() == 1 && usedWildcardImports.contains(elem.getPackageName()) &&
                             !elem.getTypeName().contains("$") && !conflictsWithJavaLang(elem) &&
-                            !unqualifiedTypeNames.contains(elem.getTypeName())) {
+                            !conflictsWithSourcePackage(cu, elem, sourcePackage)) {
                             anImport.used = false;
                             changed = true;
                         }
