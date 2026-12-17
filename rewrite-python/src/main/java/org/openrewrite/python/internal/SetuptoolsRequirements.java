@@ -1,0 +1,382 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.python.internal;
+
+import lombok.Value;
+import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.SourceFile;
+import org.openrewrite.Tree;
+import org.openrewrite.java.tree.Expression;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.python.PythonIsoVisitor;
+import org.openrewrite.python.marker.PythonResolutionResult;
+import org.openrewrite.python.trait.PythonDependencyFile;
+import org.openrewrite.python.tree.Py;
+import org.openrewrite.text.PlainText;
+
+import java.util.*;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Rewrites the PEP 508 requirement strings that setuptools metadata declares: the
+ * {@code install_requires}, {@code setup_requires} and {@code tests_require} values of
+ * setup.cfg's {@code [options]} and every group of its {@code [options.extras_require]},
+ * and the same keyword arguments when setup.py passes them to {@code setup()} as literals,
+ * directly or through a variable the file assigns.
+ * <p>
+ * Scopes follow pyproject.toml's names: {@code project.dependencies} is {@code install_requires},
+ * {@code build-system.requires} is {@code setup_requires}, and {@code project.optional-dependencies}
+ * with a group name is that group of {@code extras_require}. {@code tests_require} has no
+ * pyproject.toml counterpart and is edited only when no scope is given.
+ */
+public final class SetuptoolsRequirements {
+
+    private static final String INSTALL_REQUIRES = "install_requires";
+    private static final String SETUP_REQUIRES = "setup_requires";
+    private static final String TESTS_REQUIRES = "tests_require";
+    private static final String EXTRAS_REQUIRE = "extras_require";
+    private static final Set<String> KEYS = new HashSet<>(Arrays.asList(
+            INSTALL_REQUIRES, SETUP_REQUIRES, TESTS_REQUIRES, EXTRAS_REQUIRE));
+
+    private static final Pattern SECTION = Pattern.compile("^\\[\\s*([^\\]]+?)\\s*]\\s*$");
+    private static final Pattern OPTION = Pattern.compile("^([^\\s=:#;\\[][^=:]*?)\\s*[=:](.*)$");
+
+    private SetuptoolsRequirements() {
+    }
+
+    public static boolean isSetupCfg(SourceFile sourceFile) {
+        return sourceFile instanceof PlainText && "setup.cfg".equals(fileName(sourceFile));
+    }
+
+    public static boolean isSetupPy(SourceFile sourceFile) {
+        return sourceFile instanceof Py.CompilationUnit && "setup.py".equals(fileName(sourceFile));
+    }
+
+    private static String fileName(SourceFile sourceFile) {
+        java.nio.file.Path name = sourceFile.getSourcePath().getFileName();
+        return name == null ? "" : name.toString();
+    }
+
+    /**
+     * Raise the version constraints of the named packages in a setup.cfg or setup.py.
+     *
+     * @param upgrades package name → new version constraint
+     * @return the edited file, or the same instance when nothing changed or the file is neither
+     */
+    public static SourceFile withUpgradedVersions(SourceFile sourceFile, Map<String, String> upgrades,
+                                                  @Nullable String scope, @Nullable String groupName,
+                                                  Cursor parent, ExecutionContext ctx) {
+        Function<String, String> rewrite = spec -> upgradeSpec(spec, upgrades);
+        SourceFile edited = sourceFile;
+        if (isSetupCfg(sourceFile)) {
+            PlainText text = (PlainText) sourceFile;
+            String newText = editSetupCfg(text.getText(), scope, groupName, rewrite);
+            if (!newText.equals(text.getText())) {
+                edited = text.withText(newText);
+            }
+        } else if (isSetupPy(sourceFile)) {
+            edited = (SourceFile) new SetupPyEditor(scope, groupName, rewrite)
+                    .visitNonNull(sourceFile, ctx, parent);
+        }
+        if (edited == sourceFile) {
+            return sourceFile;
+        }
+        PythonResolutionResult marker = edited.getMarkers().findFirst(PythonResolutionResult.class).orElse(null);
+        if (marker != null) {
+            edited = edited.withMarkers(edited.getMarkers().setByType(
+                    PythonDependencyFile.updateResolvedVersions(marker, upgrades)));
+        }
+        return edited;
+    }
+
+    /**
+     * Whether a requirement list of {@code key} (in extras group {@code group}) is in the scope.
+     */
+    static boolean inScope(String key, @Nullable String group, @Nullable String scope, @Nullable String groupName) {
+        if (scope == null) {
+            return true;
+        }
+        switch (scope) {
+            case "project.dependencies":
+                return INSTALL_REQUIRES.equals(key);
+            case "build-system.requires":
+                return SETUP_REQUIRES.equals(key);
+            case "project.optional-dependencies":
+                return EXTRAS_REQUIRE.equals(key) && group != null && group.equals(groupName);
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Rewrite one requirement as a setuptools list holds it, keeping its surrounding whitespace and
+     * a trailing {@code #} comment.
+     */
+    private static String upgradeSpec(String segment, Map<String, String> upgrades) {
+        int commentStart = commentStart(segment);
+        String body = commentStart < 0 ? segment : segment.substring(0, commentStart);
+        String comment = commentStart < 0 ? "" : segment.substring(commentStart);
+        String spec = body.trim();
+        if (spec.isEmpty()) {
+            return segment;
+        }
+        String packageName = PyProjectHelper.extractPackageName(spec);
+        if (packageName == null) {
+            return segment;
+        }
+        String newVersion = PythonDependencyFile.getByNormalizedName(upgrades, packageName);
+        if (newVersion == null) {
+            return segment;
+        }
+        String newSpec = PythonDependencyFile.rewritePep508Spec(spec, packageName, newVersion);
+        if (newSpec.equals(spec)) {
+            return segment;
+        }
+        int lead = body.indexOf(spec);
+        return body.substring(0, lead) + newSpec + body.substring(lead + spec.length()) + comment;
+    }
+
+    /**
+     * Where a {@code #} comment starts: at the start of the text or after whitespace, as pip and
+     * setuptools read it.
+     */
+    private static int commentStart(String segment) {
+        for (int i = 0; i < segment.length(); i++) {
+            if (segment.charAt(i) == '#' && (i == 0 || Character.isWhitespace(segment.charAt(i - 1)))) {
+                int start = i;
+                while (start > 0 && Character.isWhitespace(segment.charAt(start - 1))) {
+                    start--;
+                }
+                return start;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Edit setup.cfg line by line, as configparser reads it: a value starts after its key's
+     * {@code =} or {@code :} and continues over the indented lines below it.
+     */
+    static String editSetupCfg(String text, @Nullable String scope, @Nullable String groupName,
+                               Function<String, String> rewrite) {
+        String[] lines = text.split("\n", -1);
+        String section = null;
+        String key = null;
+        String group = null;
+        boolean changed = false;
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            // keep a \r of CRLF line endings out of the requirement
+            boolean cr = line.endsWith("\r");
+            String content = cr ? line.substring(0, line.length() - 1) : line;
+            String trimmed = content.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            boolean indented = Character.isWhitespace(content.charAt(0));
+            if (indented) {
+                if (key != null && !trimmed.startsWith("#") && !trimmed.startsWith(";") &&
+                        inScope(key, group, scope, groupName)) {
+                    String rewritten = rewrite.apply(content);
+                    if (!rewritten.equals(content)) {
+                        lines[i] = cr ? rewritten + "\r" : rewritten;
+                        changed = true;
+                    }
+                }
+                continue;
+            }
+            key = null;
+            group = null;
+            if (trimmed.startsWith("#") || trimmed.startsWith(";")) {
+                continue;
+            }
+            Matcher sectionHeader = SECTION.matcher(content);
+            if (sectionHeader.matches()) {
+                section = sectionHeader.group(1);
+                continue;
+            }
+            Matcher option = OPTION.matcher(content);
+            if (!option.matches() || section == null) {
+                continue;
+            }
+            String name = option.group(1).trim();
+            if ("options".equals(section) && KEYS.contains(name) && !EXTRAS_REQUIRE.equals(name)) {
+                key = name;
+            } else if ("options.extras_require".equals(section)) {
+                key = EXTRAS_REQUIRE;
+                group = name;
+            } else {
+                continue;
+            }
+            if (inScope(key, group, scope, groupName)) {
+                int valueStart = option.start(2);
+                String value = content.substring(valueStart);
+                String rewritten = rewrite.apply(value);
+                if (!rewritten.equals(value)) {
+                    lines[i] = content.substring(0, valueStart) + rewritten + (cr ? "\r" : "");
+                    changed = true;
+                }
+            }
+        }
+        return changed ? String.join("\n", lines) : text;
+    }
+
+    /**
+     * Where a requirement string sits: the setuptools keyword it is passed to, and its extras group.
+     */
+    @Value
+    static class Placement {
+        String key;
+        @Nullable String group;
+    }
+
+    /**
+     * Rewrites the string literals that reach a requirement keyword of {@code setup()}: through lists,
+     * tuples, sets, {@code +}, parentheses, the dicts and {@code dict()} calls of
+     * {@code extras_require}, and variables the file assigns and passes to it.
+     */
+    private static class SetupPyEditor extends PythonIsoVisitor<ExecutionContext> {
+        private final @Nullable String scope;
+        private final @Nullable String groupName;
+        private final Function<String, String> rewrite;
+        private final Map<String, Placement> variables = new HashMap<>();
+
+        SetupPyEditor(@Nullable String scope, @Nullable String groupName, Function<String, String> rewrite) {
+            this.scope = scope;
+            this.groupName = groupName;
+            this.rewrite = rewrite;
+        }
+
+        @Override
+        public Py.CompilationUnit visitCompilationUnit(Py.CompilationUnit cu, ExecutionContext ctx) {
+            // First learn which variables setup() takes requirements from, then edit.
+            new PythonIsoVisitor<Map<String, Placement>>() {
+                @Override
+                public J.Identifier visitIdentifier(J.Identifier identifier, Map<String, Placement> vars) {
+                    Placement placement = placement(getCursor(), vars);
+                    if (placement != null) {
+                        vars.putIfAbsent(identifier.getSimpleName(), placement);
+                    }
+                    return identifier;
+                }
+            }.visit(cu, variables, getCursor().getParentOrThrow());
+            return super.visitCompilationUnit(cu, ctx);
+        }
+
+        @Override
+        public J.Literal visitLiteral(J.Literal literal, ExecutionContext ctx) {
+            if (!(literal.getValue() instanceof String) || literal.getValueSource() == null) {
+                return literal;
+            }
+            Placement placement = placement(getCursor(), variables);
+            if (placement == null || !inScope(placement.getKey(), placement.getGroup(), scope, groupName)) {
+                return literal;
+            }
+            String value = (String) literal.getValue();
+            String valueSource = literal.getValueSource();
+            int start = valueSource.indexOf(value);
+            if (value.isEmpty() || start < 0) {
+                return literal;
+            }
+            String newValue = rewrite.apply(value);
+            if (newValue.equals(value)) {
+                return literal;
+            }
+            return literal.withValue(newValue).withValueSource(
+                    valueSource.substring(0, start) + newValue + valueSource.substring(start + value.length()));
+        }
+
+        /**
+         * The placement of the expression at {@code cursor}, or null when it does not reach a
+         * requirement keyword of {@code setup()}.
+         */
+        static @Nullable Placement placement(Cursor cursor, Map<String, Placement> variables) {
+            Object child = cursor.getValue();
+            String group = null;
+            for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
+                Object value = c.getValue();
+                if (!(value instanceof Tree)) {
+                    continue;
+                }
+                if (value instanceof Py.CollectionLiteral || value instanceof J.Parentheses ||
+                        value instanceof Py.DictLiteral) {
+                    // pass through
+                } else if (value instanceof J.Binary) {
+                    if (((J.Binary) value).getOperator() != J.Binary.Type.Addition) {
+                        return null;
+                    }
+                } else if (value instanceof Py.KeyValue) {
+                    Py.KeyValue kv = (Py.KeyValue) value;
+                    if (kv.getValue() != child) {
+                        return null;
+                    }
+                    group = stringValue(kv.getKey());
+                } else if (value instanceof Py.Star) {
+                    // **EXTRAS inside dict(...)
+                    group = null;
+                } else if (value instanceof Py.NamedArgument) {
+                    Py.NamedArgument arg = (Py.NamedArgument) value;
+                    if (arg.getValue() != child) {
+                        return null;
+                    }
+                    J.MethodInvocation call = c.firstEnclosing(J.MethodInvocation.class);
+                    if (call == null) {
+                        return null;
+                    }
+                    String name = arg.getName().getSimpleName();
+                    if ("setup".equals(call.getSimpleName()) && KEYS.contains(name)) {
+                        return new Placement(name, EXTRAS_REQUIRE.equals(name) ? group : null);
+                    }
+                    if ("dict".equals(call.getSimpleName()) && call.getSelect() == null) {
+                        group = name;
+                    } else {
+                        return null;
+                    }
+                } else if (value instanceof J.MethodInvocation) {
+                    J.MethodInvocation call = (J.MethodInvocation) value;
+                    if (!"dict".equals(call.getSimpleName()) || call.getSelect() != null ||
+                            !call.getArguments().contains(child)) {
+                        return null;
+                    }
+                } else if (value instanceof J.Assignment) {
+                    J.Assignment assignment = (J.Assignment) value;
+                    if (assignment.getAssignment() != child || !(assignment.getVariable() instanceof J.Identifier)) {
+                        return null;
+                    }
+                    Placement assigned = variables.get(((J.Identifier) assignment.getVariable()).getSimpleName());
+                    if (assigned == null) {
+                        return null;
+                    }
+                    return EXTRAS_REQUIRE.equals(assigned.getKey()) && assigned.getGroup() == null ?
+                            new Placement(assigned.getKey(), group) : assigned;
+                } else {
+                    return null;
+                }
+                child = value;
+            }
+            return null;
+        }
+
+        private static @Nullable String stringValue(Expression e) {
+            return e instanceof J.Literal && ((J.Literal) e).getValue() instanceof String ?
+                    (String) ((J.Literal) e).getValue() : null;
+        }
+    }
+}

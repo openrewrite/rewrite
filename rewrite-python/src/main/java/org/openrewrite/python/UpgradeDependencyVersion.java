@@ -23,6 +23,7 @@ import org.openrewrite.json.tree.Json;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.python.internal.LockFileRegeneration;
 import org.openrewrite.python.internal.PyProjectHelper;
+import org.openrewrite.python.internal.SetuptoolsRequirements;
 import org.openrewrite.python.internal.pep440.PythonVersionSpecifierSet;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
@@ -38,7 +39,8 @@ import static java.util.Collections.singletonMap;
 
 /**
  * Upgrade the version constraint for a dependency. Supports {@code pyproject.toml}
- * (with scope and group targeting), {@code requirements.txt}, and {@code Pipfile}.
+ * (with scope and group targeting), {@code requirements.txt}, {@code Pipfile}, and the
+ * requirement lists of {@code setup.cfg} and {@code setup.py} (see {@link SetuptoolsRequirements}).
  * The lock file is regenerated to reflect the change: uv.lock by invoking {@code uv}
  * when available, Pipfile.lock natively via the project's package index.
  */
@@ -97,7 +99,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     @Override
     public String getDescription() {
         return "Upgrade the version constraint for a dependency. Supports `pyproject.toml` " +
-                "(with scope/group targeting), `requirements.txt`, and `Pipfile`. " +
+                "(with scope/group targeting), `requirements.txt`, `Pipfile`, and the `install_requires`, " +
+                "`extras_require`, `setup_requires` and `tests_require` lists of `setup.cfg` and of " +
+                "the `setup()` call in `setup.py`. " +
                 "A constraint whose lowest admitted version is already at or above the new one is left unchanged. " +
                 "For `pyproject.toml`, `uv.lock`, `poetry.lock`, and `pdm.lock` are regenerated natively without executing the package manager. " +
                 "For `Pipfile`, `Pipfile.lock` is regenerated natively by consulting the project's " +
@@ -207,6 +211,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
                 SourceFile sourceFile = (SourceFile) tree;
                 Path sourcePath = sourceFile.getSourcePath();
+
+                if (SetuptoolsRequirements.isSetupCfg(sourceFile) || SetuptoolsRequirements.isSetupPy(sourceFile)) {
+                    // setuptools metadata has no lock file to regenerate
+                    return SetuptoolsRequirements.withUpgradedVersions(sourceFile,
+                            singletonMap(packageName, newVersion), scope, groupName,
+                            getCursor().getParentOrThrow(), ctx);
+                }
 
                 ProjectState ps = acc.projects.get(sourcePath);
                 if (ps != null) {
