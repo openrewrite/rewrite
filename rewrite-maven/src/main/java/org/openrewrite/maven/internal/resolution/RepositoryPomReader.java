@@ -183,7 +183,7 @@ public class RepositoryPomReader {
         }
         listener.downloadError(gav, attemptedUris, null);
         throw new UnresolvableModelException(
-                "Could not resolve " + groupId + ":" + artifactId + ":" + version + " " + responses,
+                "Could not resolve " + groupId + ":" + artifactId + ":" + version,
                 groupId, artifactId, version);
     }
 

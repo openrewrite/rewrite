@@ -78,6 +78,7 @@ public class MavenRepository implements Serializable {
 
     @With
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    @ToString.Exclude
     @Nullable
     String password;
 
@@ -121,7 +122,10 @@ public class MavenRepository implements Serializable {
         String snapshots;
         boolean knownToExist;
         String username;
+
+        @ToString.Exclude
         String password;
+
         Boolean deriveMetadataIfMissing;
         Duration timeout;
 

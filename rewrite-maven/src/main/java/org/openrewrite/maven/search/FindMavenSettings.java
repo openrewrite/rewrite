@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.search;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.EqualsAndHashCode;
@@ -33,10 +34,18 @@ import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.xml.tree.Xml;
 
 import java.io.UncheckedIOException;
+import java.util.regex.Pattern;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindMavenSettings extends Recipe {
+    private static final ObjectMapper SECRET_FREE_MAPPER = MavenXmlMapper.writeMapper().copy()
+            .addMixIn(MavenSettings.Server.class, OmitPassword.class)
+            .addMixIn(MavenSettings.Proxy.class, OmitPassword.class)
+            .addMixIn(MavenSettings.HttpHeader.class, OmitValue.class);
+
+    private static final Pattern URL_PASSWORD = Pattern.compile("(://[^/?#@:\\s<]*):[^/?#\\s<]*@");
+
     @Option(displayName = "Existence check only",
             description = "Only record that a maven settings file exists; do not include its contents.",
             required = false)
@@ -47,12 +56,11 @@ public class FindMavenSettings extends Recipe {
 
     String displayName = "Find effective maven settings";
 
-    String description = "List the effective maven settings file for the current project.";
+    String description = "List the effective maven settings file for the current project. " +
+            "Passwords and HTTP header values are left out.";
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
-        ObjectMapper mapper = MavenXmlMapper.writeMapper();
-
         return new MavenIsoVisitor<ExecutionContext>() {
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
@@ -64,7 +72,7 @@ public class FindMavenSettings extends Recipe {
                                 document.getSourcePath().toString(),
                                 Boolean.TRUE.equals(existenceCheckOnly) ?
                                         "exists" :
-                                        mapper.writerWithDefaultPrettyPrinter().writeValueAsString(effectiveSettings)
+                                        withoutSecrets(effectiveSettings)
                         ));
                     } catch (JsonProcessingException e) {
                         throw new UncheckedIOException(e);
@@ -73,5 +81,20 @@ public class FindMavenSettings extends Recipe {
                 return document;
             }
         };
+    }
+
+    private static String withoutSecrets(MavenSettings settings) throws JsonProcessingException {
+        String xml = SECRET_FREE_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(settings);
+        return URL_PASSWORD.matcher(xml).replaceAll("$1@");
+    }
+
+    private interface OmitPassword {
+        @JsonIgnore
+        String getPassword();
+    }
+
+    private interface OmitValue {
+        @JsonIgnore
+        String getValue();
     }
 }
