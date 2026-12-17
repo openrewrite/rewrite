@@ -15,6 +15,7 @@
  */
 package org.openrewrite.xml;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -25,6 +26,7 @@ import org.openrewrite.Parser.Input;
 import org.openrewrite.SourceFile;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
@@ -246,7 +248,6 @@ class JspParserTest implements RewriteTest {
                 Xml.Document olderShape = doc.withProlog(olderProlog).withRoots(List.of(doc.getRoot()));
 
                 assertThat(olderProlog.getMisc()).containsExactly(comment, directive);
-                assertThat(olderShape.getJspDirectives()).containsExactly(directive);
                 assertThat(olderShape.printAll()).isEqualTo(doc.printAll());
             })
           )
@@ -438,11 +439,11 @@ class JspParserTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
               @Override
-              public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                  Xml.Document d = (Xml.Document) super.visitDocument(document, ctx);
-                  return d.withJspDirectives(ListUtils.map(d.getJspDirectives(), j -> "taglib".equals(j.getType()) ?
+              public Xml.JspDirective visitJspDirective(Xml.JspDirective jspDirective, ExecutionContext ctx) {
+                  Xml.JspDirective j = super.visitJspDirective(jspDirective, ctx);
+                  return "taglib".equals(j.getType()) ?
                     j.withAttributes(ListUtils.map(j.getAttributes(), a -> "uri".equals(a.getKeyAsString()) ?
-                      a.withValue(a.getValue().withValue("jakarta.tags.core")) : a)) : j));
+                      a.withValue(a.getValue().withValue("jakarta.tags.core")) : a)) : j;
               }
           })),
           jsp(
@@ -460,8 +461,12 @@ class JspParserTest implements RewriteTest {
               <%@ taglib prefix="c" uri="jakarta.tags.core" %>
               <html></html>
               """,
-            spec -> spec.afterRecipe(doc -> assertThat(doc.getJspDirectives())
-              .extracting(Xml.JspDirective::getType).containsExactly("page", "taglib"))
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+              Xml.JspComment.class,
+              Xml.JspDirective.class,
+              Xml.DocTypeDecl.class,
+              Xml.JspDirective.class,
+              Xml.Tag.class))
           )
         );
     }
@@ -497,9 +502,8 @@ class JspParserTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
               @Override
-              public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                  Xml.Document d = (Xml.Document) super.visitDocument(document, ctx);
-                  return d.withJspDirectives(ListUtils.map(d.getJspDirectives(), j -> "page".equals(j.getType()) ? null : j));
+              public Xml.@Nullable JspDirective visitJspDirective(Xml.JspDirective jspDirective, ExecutionContext ctx) {
+                  return "taglib".equals(jspDirective.getType()) ? null : super.visitJspDirective(jspDirective, ctx);
               }
           })),
           jsp(
@@ -510,8 +514,8 @@ class JspParserTest implements RewriteTest {
               <html></html>
               """,
             """
+              <%@ page language="java" %>
               <!-- c -->
-              <%@ taglib prefix="c" uri="x" %>
               <html></html>
               """
           )
@@ -519,17 +523,23 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
-    void addedJspDirectiveFollowsTheLastOneKept() {
+    void addedJspDirectiveFollowsTheLastOne() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
               @Override
               public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
                   Xml.Document d = (Xml.Document) super.visitDocument(document, ctx);
-                  List<Xml.JspDirective> directives = d.getJspDirectives();
-                  if (directives.stream().anyMatch(j -> "include".equals(j.getType()))) {
-                      return d;
+                  List<Content> roots = d.getRoots();
+                  int afterLastDirective = 0;
+                  for (int i = 0; i < roots.size(); i++) {
+                      if (roots.get(i) instanceof Xml.JspDirective) {
+                          if ("include".equals(((Xml.JspDirective) roots.get(i)).getType())) {
+                              return d;
+                          }
+                          afterLastDirective = i + 1;
+                      }
                   }
-                  return d.withJspDirectives(ListUtils.concat(directives, include().withPrefix("\n")));
+                  return d.withRoots(ListUtils.insert(roots, include().withPrefix("\n"), afterLastDirective));
               }
           })),
           jsp(
@@ -634,7 +644,6 @@ class JspParserTest implements RewriteTest {
               <div>b</div>
               """,
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getJspDirectives()).hasSize(2);
                 assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
                   Xml.JspDirective.class,
                   Xml.JspDirective.class,
@@ -661,8 +670,6 @@ class JspParserTest implements RewriteTest {
                   Xml.Tag.class,
                   Xml.JspDirective.class,
                   Xml.Tag.class);
-                assertThat(doc.getJspDirectives()).extracting(Xml.JspDirective::getType)
-                  .containsExactly("page", "taglib");
             })
           )
         );
@@ -871,33 +878,6 @@ class JspParserTest implements RewriteTest {
                   Xml.JspDirective.class,
                   Xml.Tag.class);
             })
-          )
-        );
-    }
-
-    @Test
-    void addedJspDirectiveComesFirstOnAPageWithoutAny() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
-              @Override
-              public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                  Xml.Document d = (Xml.Document) super.visitDocument(document, ctx);
-                  if (!d.getJspDirectives().isEmpty()) {
-                      return d;
-                  }
-                  return d.withJspDirectives(List.of(include().withPrefix("\n")));
-              }
-          })),
-          jsp(
-            """
-              <!DOCTYPE html>
-              <html></html>
-              """,
-            """
-              <%@ include file="x.jspf" %>
-              <!DOCTYPE html>
-              <html></html>
-              """
           )
         );
     }

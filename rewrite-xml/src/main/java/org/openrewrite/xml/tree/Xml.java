@@ -16,7 +16,6 @@
 package org.openrewrite.xml.tree;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
@@ -47,11 +46,11 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -206,39 +205,6 @@ public interface Xml extends Tree {
             return null;
         }
 
-        /// The JSP directives among the top-level content, in source order, which is where an HTML or JSP page keeps
-        /// them. An LST parsed before that may have some in its prolog, which come first.
-        @JsonIgnore
-        @SuppressWarnings("deprecation")
-        public List<JspDirective> getJspDirectives() {
-            List<JspDirective> directives = new ArrayList<>(prolog.getJspDirectives());
-            for (Content content : roots) {
-                if (content instanceof JspDirective) {
-                    directives.add((JspDirective) content);
-                }
-            }
-            return directives;
-        }
-
-        /// Sets the JSP directives among the top-level content, matching them to the ones there by id. A directive
-        /// whose id is still in the list keeps its place, and one whose id is not is removed. New directives follow
-        /// the last of those kept, or take the place of the first directive if none is kept, or else come before
-        /// the rest of the top-level content.
-        @SuppressWarnings("deprecation")
-        public Document withJspDirectives(List<JspDirective> jspDirectives) {
-            Set<UUID> inProlog = new HashSet<>();
-            for (JspDirective directive : prolog.getJspDirectives()) {
-                inProlog.add(directive.getId());
-            }
-            List<JspDirective> forProlog = new ArrayList<>();
-            List<JspDirective> forRoots = new ArrayList<>();
-            for (JspDirective directive : jspDirectives) {
-                (inProlog.contains(directive.getId()) ? forProlog : forRoots).add(directive);
-            }
-            return withProlog(prolog.withJspDirectives(forProlog))
-                    .withRoots(JspDirectives.replace(roots, forRoots, true));
-        }
-
         /// Replaces the first top-level element, or removes it when `root` is `null`. A document without any
         /// top-level element gets `root` as its last.
         public Document withRoot(@Nullable Tag root) {
@@ -357,7 +323,8 @@ public interface Xml extends Tree {
         /// The JSP directives among [#misc].
         ///
         /// @deprecated An HTML or JSP page keeps its JSP directives among [Document#getRoots()], so this only
-        /// finds those of an LST parsed before that. Use [Document#getJspDirectives()].
+        /// finds those of an LST parsed before that. Filter [Document#getRoots()] instead, or override
+        /// [XmlVisitor#visitJspDirective], which visits directives wherever they are.
         @Deprecated
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
         public List<JspDirective> getJspDirectives() {
@@ -372,11 +339,50 @@ public interface Xml extends Tree {
         /// those kept, or take the place of the first directive if none is kept, or else follow the rest of [#misc].
         ///
         /// @deprecated An HTML or JSP page keeps its JSP directives among [Document#getRoots()], so this only
-        /// finds those of an LST parsed before that. Use [Document#withJspDirectives(List)].
+        /// finds those of an LST parsed before that. Override [XmlVisitor#visitJspDirective] instead, which
+        /// visits directives wherever they are, or add directives with [Document#withRoots(List)].
         @Deprecated
         public Prolog withJspDirectives(List<JspDirective> jspDirectives) {
-            List<Misc> replaced = JspDirectives.replace(misc, jspDirectives, false);
-            return replaced == misc ? this : withMisc(replaced);
+            Map<UUID, JspDirective> remaining = new LinkedHashMap<>();
+            for (JspDirective directive : jspDirectives) {
+                remaining.put(directive.getId(), directive);
+            }
+            List<Misc> replaced = new ArrayList<>(misc.size() + jspDirectives.size());
+            int insertAt = -1;
+            String removedLeadingPrefix = null;
+            for (Misc m : misc) {
+                Misc kept = m;
+                if (m instanceof JspDirective) {
+                    if (insertAt < 0) {
+                        insertAt = replaced.size();
+                    }
+                    kept = remaining.remove(m.getId());
+                    if (kept == null) {
+                        if (replaced.isEmpty() && removedLeadingPrefix == null) {
+                            removedLeadingPrefix = m.getPrefix();
+                        }
+                        continue;
+                    }
+                }
+                if (removedLeadingPrefix != null) {
+                    kept = (Misc) kept.withPrefix(removedLeadingPrefix);
+                    removedLeadingPrefix = null;
+                }
+                replaced.add(kept);
+                if (kept instanceof JspDirective) {
+                    insertAt = replaced.size();
+                }
+            }
+            List<Misc> added = new ArrayList<>(remaining.values());
+            if (removedLeadingPrefix != null && !added.isEmpty()) {
+                added.set(0, (Misc) added.get(0).withPrefix(removedLeadingPrefix));
+            }
+            replaced.addAll(insertAt < 0 ? replaced.size() : insertAt, added);
+            boolean unchanged = replaced.size() == misc.size();
+            for (int i = 0; unchanged && i < misc.size(); i++) {
+                unchanged = replaced.get(i) == misc.get(i);
+            }
+            return unchanged ? this : withMisc(replaced);
         }
 
         @Override
