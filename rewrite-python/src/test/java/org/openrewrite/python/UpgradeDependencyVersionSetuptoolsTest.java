@@ -332,6 +332,145 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         }
 
         @Test
+        void followsVariablesThroughOtherVariables() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  TESTS_REQUIRE = [
+                      "pytest",
+                      "pyspark>=3.4",  # fixed in 3.4.0
+                  ]
+                  QUALITY_REQUIRE = ["ruff"]
+                  EXTRAS_REQUIRE = {
+                      "dev": TESTS_REQUIRE + QUALITY_REQUIRE,
+                      "tests": TESTS_REQUIRE,
+                  }
+
+                  setup(name="myapp", extras_require=EXTRAS_REQUIRE)
+                  """,
+                """
+                  from setuptools import setup
+
+                  TESTS_REQUIRE = [
+                      "pytest",
+                      "pyspark>=3.5.0",  # fixed in 3.4.0
+                  ]
+                  QUALITY_REQUIRE = ["ruff"]
+                  EXTRAS_REQUIRE = {
+                      "dev": TESTS_REQUIRE + QUALITY_REQUIRE,
+                      "tests": TESTS_REQUIRE,
+                  }
+
+                  setup(name="myapp", extras_require=EXTRAS_REQUIRE)
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void followsAugmentedAndSubscriptAssignments() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+
+                  def run_setup(test_spark):
+                      tests_require = ["pytest"]
+                      if test_spark:
+                          tests_require += ["pyspark==3.0.0"]
+                      extras_require = {"plots": ["matplotlib"]}
+                      extras_require["test"] = tests_require
+                      setup(name="myapp", extras_require=extras_require)
+                  """,
+                """
+                  from setuptools import setup
+
+
+                  def run_setup(test_spark):
+                      tests_require = ["pytest"]
+                      if test_spark:
+                          tests_require += ["pyspark>=3.5.0"]
+                      extras_require = {"plots": ["matplotlib"]}
+                      extras_require["test"] = tests_require
+                      setup(name="myapp", extras_require=extras_require)
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void followsKeywordArgumentsUnpackedIntoSetup() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  setup_args = dict(
+                      name="myapp",
+                      install_requires=["pyspark==3.3.0"],
+                      extras_require={"test": ["pyspark==3.3.0"]},
+                  )
+                  more_args = {"tests_require": ["pyspark==3.3.0"], "keywords": ["pyspark==3.3.0"]}
+
+                  if __name__ == "__main__":
+                      setup(**setup_args, **more_args)
+                  """,
+                """
+                  from setuptools import setup
+
+                  setup_args = dict(
+                      name="myapp",
+                      install_requires=["pyspark>=3.5.0"],
+                      extras_require={"test": ["pyspark>=3.5.0"]},
+                  )
+                  more_args = {"tests_require": ["pyspark>=3.5.0"], "keywords": ["pyspark==3.3.0"]}
+
+                  if __name__ == "__main__":
+                      setup(**setup_args, **more_args)
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void scopeAndGroupFollowVariables() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion(
+                "pyspark", ">=3.5.0", "project.optional-dependencies", "spark")),
+              python(
+                """
+                  from setuptools import setup
+
+                  SPARK = ["pyspark>=3.0"]
+                  TEST = ["pyspark>=3.0"]
+                  EXTRAS = {"spark": SPARK, "test": TEST}
+
+                  setup(install_requires=["pyspark>=3.0"], extras_require=EXTRAS)
+                  """,
+                """
+                  from setuptools import setup
+
+                  SPARK = ["pyspark>=3.5.0"]
+                  TEST = ["pyspark>=3.0"]
+                  EXTRAS = {"spark": SPARK, "test": TEST}
+
+                  setup(install_requires=["pyspark>=3.0"], extras_require=EXTRAS)
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
         void scopeAndGroupNarrowToOneExtra() {
             rewriteRun(
               spec -> spec.recipe(new UpgradeDependencyVersion(
@@ -374,6 +513,29 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
 
                   print(["pyspark==3.0.0"])
                   setup(install_requires=("pyspark>=3.5.0",), python_requires=">=3.8")
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void leavesRequirementsBuiltAtRuntimeAlone() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("pyspark", ">=3.5.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  VERSION = "3.3.0"
+
+                  setup(
+                      install_requires=[
+                          "pyspark>=" + VERSION,
+                          "pyspark==%s" % VERSION,
+                          f"pyspark=={VERSION}",
+                      ],
+                  )
                   """,
                 s -> s.path("setup.py")
               )

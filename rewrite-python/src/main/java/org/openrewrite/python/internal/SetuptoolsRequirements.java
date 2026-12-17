@@ -34,6 +34,9 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static java.util.Collections.emptyList;
+import static java.util.Collections.singletonList;
+
 /**
  * Rewrites the PEP 508 requirement strings that setuptools metadata declares: the
  * {@code install_requires}, {@code setup_requires} and {@code tests_require} values of
@@ -240,6 +243,7 @@ public final class SetuptoolsRequirements {
 
     /**
      * Where a requirement string sits: the setuptools keyword it is passed to, and its extras group.
+     * A variable unpacked into {@code setup(**kwargs)} has the key {@link #SETUP_KWARGS}.
      */
     @Value
     static class Placement {
@@ -247,16 +251,19 @@ public final class SetuptoolsRequirements {
         @Nullable String group;
     }
 
+    private static final String SETUP_KWARGS = "**";
+
     /**
      * Rewrites the string literals that reach a requirement keyword of {@code setup()}: through lists,
-     * tuples, sets, {@code +}, parentheses, the dicts and {@code dict()} calls of
-     * {@code extras_require}, and variables the file assigns and passes to it.
+     * tuples, sets, {@code +}, parentheses, the dicts and {@code dict()} calls of {@code extras_require}
+     * or of keyword arguments unpacked into {@code setup(**kwargs)}, and the variables the file
+     * assigns (also with {@code +=} or by subscript) and passes on to them.
      */
     private static class SetupPyEditor extends PythonIsoVisitor<ExecutionContext> {
         private final @Nullable String scope;
         private final @Nullable String groupName;
         private final Function<String, String> rewrite;
-        private final Map<String, Placement> variables = new HashMap<>();
+        private final Map<String, Set<Placement>> variables = new HashMap<>();
 
         SetupPyEditor(@Nullable String scope, @Nullable String groupName, Function<String, String> rewrite) {
             this.scope = scope;
@@ -266,27 +273,50 @@ public final class SetuptoolsRequirements {
 
         @Override
         public Py.CompilationUnit visitCompilationUnit(Py.CompilationUnit cu, ExecutionContext ctx) {
-            // First learn which variables setup() takes requirements from, then edit.
-            new PythonIsoVisitor<Map<String, Placement>>() {
+            // First learn which variables reach setup(), following variables through other variables
+            // until no more are found, then edit.
+            PythonIsoVisitor<Map<String, Set<Placement>>> collector = new PythonIsoVisitor<Map<String, Set<Placement>>>() {
                 @Override
-                public J.Identifier visitIdentifier(J.Identifier identifier, Map<String, Placement> vars) {
-                    Placement placement = placement(getCursor(), vars);
-                    if (placement != null) {
-                        vars.putIfAbsent(identifier.getSimpleName(), placement);
+                public J.Identifier visitIdentifier(J.Identifier identifier, Map<String, Set<Placement>> vars) {
+                    List<Placement> placements = placements(getCursor(), vars);
+                    if (!placements.isEmpty()) {
+                        vars.computeIfAbsent(identifier.getSimpleName(), k -> new LinkedHashSet<>()).addAll(placements);
                     }
                     return identifier;
                 }
-            }.visit(cu, variables, getCursor().getParentOrThrow());
+            };
+            int known;
+            do {
+                known = count(variables);
+                collector.visit(cu, variables, getCursor().getParentOrThrow());
+            } while (count(variables) > known);
             return super.visitCompilationUnit(cu, ctx);
+        }
+
+        private static int count(Map<String, Set<Placement>> vars) {
+            int n = 0;
+            for (Set<Placement> placements : vars.values()) {
+                n += placements.size();
+            }
+            return n;
         }
 
         @Override
         public J.Literal visitLiteral(J.Literal literal, ExecutionContext ctx) {
-            if (!(literal.getValue() instanceof String) || literal.getValueSource() == null) {
+            if (!(literal.getValue() instanceof String) || literal.getValueSource() == null ||
+                    // an operand of + is part of a requirement built by string concatenation
+                    getCursor().getParentTreeCursor().getValue() instanceof J.Binary) {
                 return literal;
             }
-            Placement placement = placement(getCursor(), variables);
-            if (placement == null || !inScope(placement.getKey(), placement.getGroup(), scope, groupName)) {
+            boolean inScope = false;
+            for (Placement placement : placements(getCursor(), variables)) {
+                if (!SETUP_KWARGS.equals(placement.getKey()) &&
+                        inScope(placement.getKey(), placement.getGroup(), scope, groupName)) {
+                    inScope = true;
+                    break;
+                }
+            }
+            if (!inScope) {
                 return literal;
             }
             String value = (String) literal.getValue();
@@ -304,12 +334,13 @@ public final class SetuptoolsRequirements {
         }
 
         /**
-         * The placement of the expression at {@code cursor}, or null when it does not reach a
-         * requirement keyword of {@code setup()}.
+         * The placements of the expression at {@code cursor}: empty when it does not reach
+         * {@code setup()}.
          */
-        static @Nullable Placement placement(Cursor cursor, Map<String, Placement> variables) {
+        static List<Placement> placements(Cursor cursor, Map<String, Set<Placement>> variables) {
             Object child = cursor.getValue();
-            String group = null;
+            // The dict keys and dict() keywords passed through on the way up, the nearest last.
+            List<String> names = new ArrayList<>();
             for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
                 Object value = c.getValue();
                 if (!(value instanceof Tree)) {
@@ -320,58 +351,126 @@ public final class SetuptoolsRequirements {
                     // pass through
                 } else if (value instanceof J.Binary) {
                     if (((J.Binary) value).getOperator() != J.Binary.Type.Addition) {
-                        return null;
+                        return emptyList();
                     }
                 } else if (value instanceof Py.KeyValue) {
                     Py.KeyValue kv = (Py.KeyValue) value;
-                    if (kv.getValue() != child) {
-                        return null;
+                    String key = stringValue(kv.getKey());
+                    if (kv.getValue() != child || key == null) {
+                        return emptyList();
                     }
-                    group = stringValue(kv.getKey());
+                    names.add(key);
                 } else if (value instanceof Py.Star) {
-                    // **EXTRAS inside dict(...)
-                    group = null;
+                    // **EXTRAS in a dict, or **kwargs in setup()
+                    J.MethodInvocation call = enclosingCall(c);
+                    if (call != null && isSetup(call)) {
+                        return singletonList(new Placement(SETUP_KWARGS, null));
+                    }
                 } else if (value instanceof Py.NamedArgument) {
                     Py.NamedArgument arg = (Py.NamedArgument) value;
                     if (arg.getValue() != child) {
-                        return null;
+                        return emptyList();
                     }
-                    J.MethodInvocation call = c.firstEnclosing(J.MethodInvocation.class);
+                    J.MethodInvocation call = enclosingCall(c);
                     if (call == null) {
-                        return null;
+                        return emptyList();
                     }
                     String name = arg.getName().getSimpleName();
-                    if ("setup".equals(call.getSimpleName()) && KEYS.contains(name)) {
-                        return new Placement(name, EXTRAS_REQUIRE.equals(name) ? group : null);
+                    if (isSetup(call)) {
+                        Placement placement = placement(name, names);
+                        return placement == null ? emptyList() : singletonList(placement);
                     }
-                    if ("dict".equals(call.getSimpleName()) && call.getSelect() == null) {
-                        group = name;
-                    } else {
-                        return null;
+                    if (!isDict(call)) {
+                        return emptyList();
                     }
+                    names.add(name);
                 } else if (value instanceof J.MethodInvocation) {
                     J.MethodInvocation call = (J.MethodInvocation) value;
-                    if (!"dict".equals(call.getSimpleName()) || call.getSelect() != null ||
-                            !call.getArguments().contains(child)) {
-                        return null;
+                    if (!isDict(call) || !call.getArguments().contains(child)) {
+                        return emptyList();
                     }
-                } else if (value instanceof J.Assignment) {
-                    J.Assignment assignment = (J.Assignment) value;
-                    if (assignment.getAssignment() != child || !(assignment.getVariable() instanceof J.Identifier)) {
-                        return null;
+                } else if (value instanceof J.Assignment || value instanceof J.AssignmentOperation) {
+                    Expression variable;
+                    if (value instanceof J.Assignment) {
+                        J.Assignment assignment = (J.Assignment) value;
+                        variable = assignment.getVariable();
+                        if (assignment.getAssignment() != child) {
+                            return emptyList();
+                        }
+                    } else {
+                        J.AssignmentOperation assignment = (J.AssignmentOperation) value;
+                        variable = assignment.getVariable();
+                        if (assignment.getAssignment() != child ||
+                                assignment.getOperator() != J.AssignmentOperation.Type.Addition) {
+                            return emptyList();
+                        }
                     }
-                    Placement assigned = variables.get(((J.Identifier) assignment.getVariable()).getSimpleName());
+                    if (variable instanceof J.ArrayAccess) {
+                        // extras_require["test"] = [...], or kwargs["install_requires"] = [...]
+                        J.ArrayAccess access = (J.ArrayAccess) variable;
+                        String index = stringValue(access.getDimension().getIndex());
+                        if (index == null) {
+                            return emptyList();
+                        }
+                        names.add(index);
+                        variable = access.getIndexed();
+                    }
+                    if (!(variable instanceof J.Identifier)) {
+                        return emptyList();
+                    }
+                    Set<Placement> assigned = variables.get(((J.Identifier) variable).getSimpleName());
                     if (assigned == null) {
-                        return null;
+                        return emptyList();
                     }
-                    return EXTRAS_REQUIRE.equals(assigned.getKey()) && assigned.getGroup() == null ?
-                            new Placement(assigned.getKey(), group) : assigned;
+                    List<Placement> placements = new ArrayList<>(assigned.size());
+                    for (Placement p : assigned) {
+                        Placement resolved = SETUP_KWARGS.equals(p.getKey()) ? placement(null, names) :
+                                EXTRAS_REQUIRE.equals(p.getKey()) && p.getGroup() == null ?
+                                        new Placement(EXTRAS_REQUIRE, last(names)) : p;
+                        if (resolved != null) {
+                            placements.add(resolved);
+                        }
+                    }
+                    return placements;
                 } else {
-                    return null;
+                    return emptyList();
                 }
                 child = value;
             }
-            return null;
+            return emptyList();
+        }
+
+        /**
+         * The placement under setuptools keyword {@code key}, or, when it is null, the nearest of
+         * {@code names}, which then is no longer a candidate group.
+         */
+        private static @Nullable Placement placement(@Nullable String key, List<String> names) {
+            List<String> rest = names;
+            if (key == null) {
+                key = last(names);
+                rest = names.isEmpty() ? names : names.subList(0, names.size() - 1);
+            }
+            if (key == null || !KEYS.contains(key)) {
+                return null;
+            }
+            return new Placement(key, EXTRAS_REQUIRE.equals(key) ? last(rest) : null);
+        }
+
+        private static @Nullable String last(List<String> names) {
+            return names.isEmpty() ? null : names.get(names.size() - 1);
+        }
+
+        private static J.@Nullable MethodInvocation enclosingCall(Cursor c) {
+            Cursor parent = c.getParentTreeCursor();
+            return parent.getValue() instanceof J.MethodInvocation ? parent.getValue() : null;
+        }
+
+        private static boolean isSetup(J.MethodInvocation call) {
+            return "setup".equals(call.getSimpleName());
+        }
+
+        private static boolean isDict(J.MethodInvocation call) {
+            return "dict".equals(call.getSimpleName()) && call.getSelect() == null;
         }
 
         private static @Nullable String stringValue(Expression e) {
