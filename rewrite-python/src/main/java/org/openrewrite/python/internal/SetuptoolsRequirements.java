@@ -23,6 +23,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.python.PythonIsoVisitor;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.python.marker.PythonResolutionResult;
@@ -305,13 +306,33 @@ public final class SetuptoolsRequirements {
      * Rewrites the string literals that reach a requirement keyword of {@code setup()}: through lists,
      * tuples, sets, {@code +}, parentheses, the dicts and {@code dict()} calls of {@code extras_require}
      * or of keyword arguments unpacked into {@code setup(**kwargs)}, and the variables the file
-     * assigns (also with {@code +=} or by subscript) and passes on to them.
+     * assigns (also with {@code +=}, by subscript, or with append, extend and insert) and passes on to them.
+     * <p>
+     * A variable is the binding of its name in the scope Python resolves it to, and an assignment or
+     * mutation reaches {@code setup()} only when it comes before the variable is read on the way there,
+     * unless that read is in a function, which may run later.
      */
     private static class SetupPyEditor extends PythonIsoVisitor<ExecutionContext> {
         private final @Nullable String scope;
         private final @Nullable String groupName;
         private final Function<String, String> rewrite;
-        private final Map<String, Set<Placement>> variables = new HashMap<>();
+
+        /**
+         * The names each scope binds: a function, lambda, class or comprehension, or the module.
+         */
+        private final Map<Tree, Set<String>> bindings = new IdentityHashMap<>();
+
+        /**
+         * Each tree's position in the order the file is read.
+         */
+        private final Map<Tree, Integer> positions = new IdentityHashMap<>();
+
+        /**
+         * Where the variables that reach {@code setup()} go, by scope and then by name.
+         */
+        private final Map<Tree, Map<String, Variable>> variables = new IdentityHashMap<>();
+
+        private boolean learned;
 
         SetupPyEditor(@Nullable String scope, @Nullable String groupName, Function<String, String> rewrite) {
             this.scope = scope;
@@ -319,34 +340,77 @@ public final class SetuptoolsRequirements {
             this.rewrite = rewrite;
         }
 
+        private static class Variable {
+            final Set<Placement> placements = new LinkedHashSet<>();
+
+            /**
+             * The position of the last read of the variable on the way to {@code setup()}.
+             */
+            int readAt = -1;
+        }
+
         @Override
         public Py.CompilationUnit visitCompilationUnit(Py.CompilationUnit cu, ExecutionContext ctx) {
-            // First learn which variables reach setup(), following variables through other variables
-            // until no more are found, then edit.
-            PythonIsoVisitor<Map<String, Set<Placement>>> collector = new PythonIsoVisitor<Map<String, Set<Placement>>>() {
+            Cursor root = getCursor().getParentOrThrow();
+            new PythonIsoVisitor<Integer>() {
                 @Override
-                public J.Identifier visitIdentifier(J.Identifier identifier, Map<String, Set<Placement>> vars) {
-                    List<Placement> placements = placements(getCursor(), vars);
+                public J preVisit(J tree, Integer p) {
+                    positions.put(tree, positions.size());
+                    return tree;
+                }
+
+                @Override
+                public J.Assignment visitAssignment(J.Assignment assignment, Integer p) {
+                    bind(assignment.getVariable());
+                    return super.visitAssignment(assignment, p);
+                }
+
+                @Override
+                public J.AssignmentOperation visitAssignmentOperation(J.AssignmentOperation assignment, Integer p) {
+                    bind(assignment.getVariable());
+                    return super.visitAssignmentOperation(assignment, p);
+                }
+
+                @Override
+                public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, Integer p) {
+                    bindings.computeIfAbsent(scopeOf(getCursor()), k -> new HashSet<>()).add(variable.getSimpleName());
+                    return super.visitVariable(variable, p);
+                }
+
+                private void bind(Expression variable) {
+                    if (variable instanceof J.Identifier) {
+                        bindings.computeIfAbsent(scopeOf(getCursor()), k -> new HashSet<>())
+                                .add(((J.Identifier) variable).getSimpleName());
+                    }
+                }
+            }.visit(cu, 0, root);
+
+            // Learn which variables reach setup(), following variables through other variables
+            // until no more are found, then edit.
+            PythonIsoVisitor<Integer> collector = new PythonIsoVisitor<Integer>() {
+                @Override
+                public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
+                    List<Placement> placements = placements(getCursor());
                     if (!placements.isEmpty()) {
-                        vars.computeIfAbsent(identifier.getSimpleName(), k -> new LinkedHashSet<>()).addAll(placements);
+                        Cursor bindingScope = resolve(getCursor(), identifier.getSimpleName());
+                        Variable variable = variables
+                                .computeIfAbsent(bindingScope.getValue(), k -> new HashMap<>())
+                                .computeIfAbsent(identifier.getSimpleName(), k -> new Variable());
+                        int readAt = readsLater(getCursor(), bindingScope) ? Integer.MAX_VALUE :
+                                positions.getOrDefault(identifier, -1);
+                        if (variable.placements.addAll(placements) | readAt > variable.readAt) {
+                            variable.readAt = Math.max(variable.readAt, readAt);
+                            learned = true;
+                        }
                     }
                     return identifier;
                 }
             };
-            int known;
             do {
-                known = count(variables);
-                collector.visit(cu, variables, getCursor().getParentOrThrow());
-            } while (count(variables) > known);
+                learned = false;
+                collector.visit(cu, 0, root);
+            } while (learned);
             return super.visitCompilationUnit(cu, ctx);
-        }
-
-        private static int count(Map<String, Set<Placement>> vars) {
-            int n = 0;
-            for (Set<Placement> placements : vars.values()) {
-                n += placements.size();
-            }
-            return n;
         }
 
         @Override
@@ -357,9 +421,9 @@ public final class SetuptoolsRequirements {
                 return literal;
             }
             boolean inScope = false;
-            for (Placement placement : placements(getCursor(), variables)) {
+            for (Placement placement : placements(getCursor())) {
                 if (!SETUP_KWARGS.equals(placement.getKey()) &&
-                        inScope(placement.getKey(), placement.getGroup(), scope, groupName)) {
+                        SetuptoolsRequirements.inScope(placement.getKey(), placement.getGroup(), scope, groupName)) {
                     inScope = true;
                     break;
                 }
@@ -399,7 +463,7 @@ public final class SetuptoolsRequirements {
          * The placements of the expression at {@code cursor}: empty when it does not reach
          * {@code setup()}.
          */
-        static List<Placement> placements(Cursor cursor, Map<String, Set<Placement>> variables) {
+        List<Placement> placements(Cursor cursor) {
             Object child = cursor.getValue();
             // The dict keys and dict() keywords passed through on the way up, the nearest last.
             List<String> names = new ArrayList<>();
@@ -411,6 +475,11 @@ public final class SetuptoolsRequirements {
                 if (value instanceof Py.CollectionLiteral || value instanceof J.Parentheses ||
                         value instanceof Py.DictLiteral) {
                     // pass through
+                } else if (value instanceof J.Ternary) {
+                    // either branch of "a if cond else b", but not its condition
+                    if (((J.Ternary) value).getCondition() == child) {
+                        return emptyList();
+                    }
                 } else if (value instanceof J.Binary) {
                     if (((J.Binary) value).getOperator() != J.Binary.Type.Addition) {
                         return emptyList();
@@ -426,7 +495,12 @@ public final class SetuptoolsRequirements {
                     // **EXTRAS in a dict, or **kwargs in setup()
                     J.MethodInvocation call = enclosingCall(c);
                     if (call != null && isSetup(call)) {
-                        return singletonList(new Placement(SETUP_KWARGS, null));
+                        if (names.isEmpty()) {
+                            return singletonList(new Placement(SETUP_KWARGS, null));
+                        }
+                        // setup(**{"install_requires": [...]})
+                        Placement placement = placement(null, names);
+                        return placement == null ? emptyList() : singletonList(placement);
                     }
                 } else if (value instanceof Py.NamedArgument) {
                     Py.NamedArgument arg = (Py.NamedArgument) value;
@@ -453,7 +527,7 @@ public final class SetuptoolsRequirements {
                     }
                     if (isListAddition(call)) {
                         // reqs.append("pkg"), reqs.extend([...]) and reqs.insert(0, "pkg") add to reqs as += does
-                        return placementsOf(call.getSelect(), names, variables);
+                        return placementsOf(call.getSelect(), names, c);
                     }
                     if (!isDict(call)) {
                         return emptyList();
@@ -474,7 +548,7 @@ public final class SetuptoolsRequirements {
                             return emptyList();
                         }
                     }
-                    return placementsOf(variable, names, variables);
+                    return placementsOf(variable, names, c);
                 } else {
                     return emptyList();
                 }
@@ -485,10 +559,9 @@ public final class SetuptoolsRequirements {
 
         /**
          * The placements of what is added to {@code variable}, a variable or a string subscript of
-         * one, with {@code names} the dict keys passed through on the way to it.
+         * one, at {@code at}, with {@code names} the dict keys passed through on the way to it.
          */
-        private static List<Placement> placementsOf(@Nullable Expression variable, List<String> names,
-                                                    Map<String, Set<Placement>> variables) {
+        private List<Placement> placementsOf(@Nullable Expression variable, List<String> names, Cursor at) {
             if (variable instanceof J.ArrayAccess) {
                 // extras_require["test"] = [...], or kwargs["install_requires"] = [...]
                 J.ArrayAccess access = (J.ArrayAccess) variable;
@@ -502,12 +575,15 @@ public final class SetuptoolsRequirements {
             if (!(variable instanceof J.Identifier)) {
                 return emptyList();
             }
-            Set<Placement> assigned = variables.get(((J.Identifier) variable).getSimpleName());
-            if (assigned == null) {
+            String name = ((J.Identifier) variable).getSimpleName();
+            Map<String, Variable> inScope = variables.get(resolve(at, name).getValue());
+            Variable assigned = inScope == null ? null : inScope.get(name);
+            // an assignment after the variable was read on the way to setup() never reaches it
+            if (assigned == null || positions.getOrDefault((Tree) at.getValue(), Integer.MAX_VALUE) >= assigned.readAt) {
                 return emptyList();
             }
-            List<Placement> placements = new ArrayList<>(assigned.size());
-            for (Placement p : assigned) {
+            List<Placement> placements = new ArrayList<>(assigned.placements.size());
+            for (Placement p : assigned.placements) {
                 Placement resolved = SETUP_KWARGS.equals(p.getKey()) ? placement(null, names) :
                         EXTRAS_REQUIRE.equals(p.getKey()) && p.getGroup() == null ?
                                 new Placement(EXTRAS_REQUIRE, last(names)) : p;
@@ -516,6 +592,62 @@ public final class SetuptoolsRequirements {
                 }
             }
             return placements;
+        }
+
+        /**
+         * The scope that a name read or written at {@code cursor} belongs to, as Python resolves it: the
+         * nearest enclosing scope that binds the name, where a class body is not visible to the functions
+         * in it, or else the module.
+         */
+        private Cursor resolve(Cursor cursor, String name) {
+            boolean inFunction = false;
+            Cursor module = cursor;
+            for (Cursor c = cursor; c != null; c = c.getParent()) {
+                Object value = c.getValue();
+                if (!isScope(value)) {
+                    continue;
+                }
+                module = c;
+                if (value instanceof J.ClassDeclaration && inFunction) {
+                    continue;
+                }
+                Set<String> bound = bindings.get(value);
+                if (bound != null && bound.contains(name)) {
+                    return c;
+                }
+                if (value instanceof J.MethodDeclaration || value instanceof J.Lambda) {
+                    inFunction = true;
+                }
+            }
+            return module;
+        }
+
+        /**
+         * Whether a read at {@code cursor} is in a function nested in {@code bindingScope}, so that it may
+         * run after anything the file does in that scope.
+         */
+        private static boolean readsLater(Cursor cursor, Cursor bindingScope) {
+            for (Cursor c = cursor.getParent(); c != null && c.getValue() != bindingScope.getValue(); c = c.getParent()) {
+                if (c.getValue() instanceof J.MethodDeclaration || c.getValue() instanceof J.Lambda) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean isScope(Object tree) {
+            return tree instanceof J.MethodDeclaration || tree instanceof J.Lambda ||
+                    tree instanceof J.ClassDeclaration || tree instanceof Py.ComprehensionExpression ||
+                    tree instanceof Py.CompilationUnit;
+        }
+
+        private static Tree scopeOf(Cursor cursor) {
+            for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
+                if (isScope(c.getValue())) {
+                    return c.getValue();
+                }
+            }
+            throw new IllegalStateException("Expected to be within a compilation unit");
         }
 
         private static boolean isListAddition(J.MethodInvocation call) {
@@ -549,8 +681,36 @@ public final class SetuptoolsRequirements {
             return parent.getValue() instanceof J.MethodInvocation ? parent.getValue() : null;
         }
 
+        /**
+         * Whether {@code call} is setuptools' or distutils' {@code setup()}: by the module its type is
+         * declared in when it is attributed, or else by being called bare or on one of those modules.
+         */
         private static boolean isSetup(J.MethodInvocation call) {
-            return "setup".equals(call.getSimpleName());
+            if (!"setup".equals(call.getSimpleName())) {
+                return false;
+            }
+            JavaType.Method type = call.getMethodType();
+            if (type != null && type.getDeclaringType() != null &&
+                    !(type.getDeclaringType() instanceof JavaType.Unknown)) {
+                return isSetupModule(type.getDeclaringType().getFullyQualifiedName());
+            }
+            return call.getSelect() == null || isSetupModule(dottedName(call.getSelect()));
+        }
+
+        private static boolean isSetupModule(@Nullable String module) {
+            return module != null && (module.equals("setuptools") || module.startsWith("setuptools.") ||
+                    module.equals("distutils.core") || module.equals("distutils"));
+        }
+
+        private static @Nullable String dottedName(Expression e) {
+            if (e instanceof J.Identifier) {
+                return ((J.Identifier) e).getSimpleName();
+            }
+            if (e instanceof J.FieldAccess) {
+                String target = dottedName(((J.FieldAccess) e).getTarget());
+                return target == null ? null : target + "." + ((J.FieldAccess) e).getSimpleName();
+            }
+            return null;
         }
 
         private static boolean isDict(J.MethodInvocation call) {

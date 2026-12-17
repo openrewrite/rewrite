@@ -741,6 +741,164 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
         }
 
         @Test
+        void leavesSameNameInAnotherFunctionAlone() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+
+                  def docs_requirements(reqs=None):
+                      reqs = ["requests==2.25.1"]
+                      return reqs
+
+
+                  def add_test_requirements(reqs):
+                      reqs.append("requests==2.25.1")
+
+
+                  reqs = ["flask"]
+                  setup(install_requires=reqs)
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void leavesAssignmentsAfterSetupAlone() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  reqs = ["flask"]
+                  setup(install_requires=reqs)
+                  reqs = ["requests==2.25.1"]
+                  reqs.append("requests==2.25.1")
+                  print(reqs)
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void followsModuleVariablesReadInAFunction() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+
+                  def main():
+                      setup(install_requires=REQUIREMENTS)
+
+
+                  REQUIREMENTS = ["requests==2.25.1"]
+
+                  if __name__ == "__main__":
+                      main()
+                  """,
+                """
+                  from setuptools import setup
+
+
+                  def main():
+                      setup(install_requires=REQUIREMENTS)
+
+
+                  REQUIREMENTS = ["requests>=2.32.0"]
+
+                  if __name__ == "__main__":
+                      main()
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void leavesSetupOfOtherObjectsAlone() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  import fixture
+
+                  fixture.setup(install_requires=["requests==2.25.1"])
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void raisesSetupCalledOnTheSetuptoolsModule() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  import setuptools
+
+                  setuptools.setup(install_requires=["requests==2.25.1"])
+                  """,
+                """
+                  import setuptools
+
+                  setuptools.setup(install_requires=["requests>=2.32.0"])
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void raisesUnpackedDictLiteral() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  setup(**{"name": "myapp", "install_requires": ["requests==2.25.1"]})
+                  """,
+                """
+                  from setuptools import setup
+
+                  setup(**{"name": "myapp", "install_requires": ["requests>=2.32.0"]})
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void raisesBothBranchesOfAConditional() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  import sys
+                  from setuptools import setup
+
+                  setup(install_requires=["requests==2.25.1" if sys.version_info >= (3, 8) else "requests==2.20.0"])
+                  """,
+                """
+                  import sys
+                  from setuptools import setup
+
+                  setup(install_requires=["requests>=2.32.0" if sys.version_info >= (3, 8) else "requests>=2.32.0"])
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
         void updatesResolvedVersionForPackageNameNotNormalized() {
             PythonResolutionResult marker = new PythonResolutionResult(randomId(), "app", "1.0.0", null, null, "setup.py",
               null, null, emptyList(),
