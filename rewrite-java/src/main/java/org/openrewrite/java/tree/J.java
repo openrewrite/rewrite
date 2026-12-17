@@ -3846,26 +3846,6 @@ public interface J extends Tree {
     @AllArgsConstructor(onConstructor_ = {@JsonCreator})
     final class MethodDeclaration implements J, Statement, TypedTree {
 
-        @Deprecated
-        @ToBeRemoved(after = "2026-09-17")
-        public MethodDeclaration(
-                UUID id,
-                Space prefix,
-                Markers markers,
-                List<Annotation> leadingAnnotations,
-                List<Modifier> modifiers,
-                @Nullable TypeParameters typeParameters,
-                @Nullable TypeTree returnTypeExpression,
-                IdentifierWithAnnotations name,
-                JContainer<Statement> parameters,
-                @Nullable JContainer<NameTree> throwz,
-                @Nullable Block body,
-                @Nullable JLeftPadded<Expression> defaultValue,
-                JavaType.@Nullable Method methodType) {
-            this(id, prefix, markers, leadingAnnotations, modifiers, typeParameters, returnTypeExpression,
-                    name, parameters, emptyList(), throwz, body, defaultValue, methodType);
-        }
-
         @Nullable
         @NonFinal
         transient WeakReference<Padding> padding;
