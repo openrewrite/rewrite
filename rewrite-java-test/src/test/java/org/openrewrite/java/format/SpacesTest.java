@@ -49,6 +49,116 @@ import static org.openrewrite.java.Assertions.java;
 })
 class SpacesTest implements RewriteTest {
 
+    @Test
+    void keepUnarySignsAsSeparateTokens() {
+        rewriteRun(
+          spaces(),
+          java(
+            """
+              class Test {
+                  int positive(int n) {
+                      return + +n;
+                  }
+                  int negative(int n) {
+                      return - -n;
+                  }
+                  int increment(int n) {
+                      return + ++n;
+                  }
+                  int decrement(int n) {
+                      return - --n;
+                  }
+                  int literal() {
+                      return - -1;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepAdditiveAndUnarySignsSeparateWithoutOperatorSpaces() {
+        rewriteRun(
+          spaces(style -> style.withAroundOperators(style.getAroundOperators().withAdditive(false))),
+          java(
+            """
+              class Test {
+                  int sum(int n, int m) {
+                      return n + +m;
+                  }
+                  int difference(int n, int m) {
+                      return n - -m;
+                  }
+                  int increment(int n, int m) {
+                      return n + ++m;
+                  }
+                  int decrement(int n, int m) {
+                      return n - --m;
+                  }
+                  int literal(int n) {
+                      return n - -1;
+                  }
+              }
+              """,
+            """
+              class Test {
+                  int sum(int n, int m) {
+                      return n+ +m;
+                  }
+                  int difference(int n, int m) {
+                      return n- -m;
+                  }
+                  int increment(int n, int m) {
+                      return n+ ++m;
+                  }
+                  int decrement(int n, int m) {
+                      return n- --m;
+                  }
+                  int literal(int n) {
+                      return n- -1;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeSpacesBetweenNoncollidingUnarySigns() {
+        rewriteRun(
+          spaces(),
+          java(
+            """
+              class Test {
+                  int positiveNegative(int n) {
+                      return +   -n;
+                  }
+                  int negativePositive(int n) {
+                      return -   +n;
+                  }
+                  int complement(int n) {
+                      return ~  ~n;
+                  }
+              }
+              """,
+            """
+              class Test {
+                  int positiveNegative(int n) {
+                      return +-n;
+                  }
+                  int negativePositive(int n) {
+                      return -+n;
+                  }
+                  int complement(int n) {
+                      return ~~n;
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @DocumentExample
     @Test
     void beforeParensMethodDeclarationTrue() {

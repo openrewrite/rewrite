@@ -719,7 +719,12 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
             case Negative:
             case Complement:
             case Not:
-                unary = unary.withExpression(minimized(unary.getExpression(), evaluate(() -> spacesStyle.getAroundOperators().getUnary(), false) ? " " : ""));
+                String whitespace = evaluate(() -> spacesStyle.getAroundOperators().getUnary(), false) ? " " : "";
+                if (unary.getOperator() == J.Unary.Type.Positive && startsWithSign(unary.getExpression(), '+') ||
+                    unary.getOperator() == J.Unary.Type.Negative && startsWithSign(unary.getExpression(), '-')) {
+                    whitespace = " ";
+                }
+                unary = unary.withExpression(minimized(unary.getExpression(), whitespace));
                 break;
         }
         return super.visitUnary(unary, p);
@@ -727,7 +732,26 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
 
     @Override
     public J.Binary visitBinary(J.Binary binary, P p) {
-        return super.visitBinary(binary.withRight(minimized(binary.getRight(), getWhitespaceAroundOperator(binary.getOperator()))), p);
+        String whitespace = getWhitespaceAroundOperator(binary.getOperator());
+        if (binary.getOperator() == J.Binary.Type.Addition && startsWithSign(binary.getRight(), '+') ||
+            binary.getOperator() == J.Binary.Type.Subtraction && startsWithSign(binary.getRight(), '-')) {
+            whitespace = " ";
+        }
+        return super.visitBinary(binary.withRight(minimized(binary.getRight(), whitespace)), p);
+    }
+
+    private boolean startsWithSign(Expression expression, char sign) {
+        if (expression instanceof J.Unary) {
+            J.Unary.Type operator = ((J.Unary) expression).getOperator();
+            return sign == '+' ? operator == J.Unary.Type.Positive || operator == J.Unary.Type.PreIncrement :
+                    operator == J.Unary.Type.Negative || operator == J.Unary.Type.PreDecrement;
+        }
+        // javac represents a negative numeric literal as a literal rather than a unary expression.
+        if (expression instanceof J.Literal) {
+            String valueSource = ((J.Literal) expression).getValueSource();
+            return valueSource != null && !valueSource.isEmpty() && valueSource.charAt(0) == sign;
+        }
+        return false;
     }
 
     @Override
