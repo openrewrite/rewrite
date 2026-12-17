@@ -49,7 +49,7 @@ import static org.openrewrite.java.tree.TypeUtils.toFullyQualifiedName;
  */
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class RemoveUnusedImports extends ScanningRecipe<Map<String, Set<String>>> {
+public class RemoveUnusedImports extends ScanningRecipe<Map<String, Map<String, RemoveUnusedImports.DeclaredType>>> {
 
     String displayName = "Remove unused imports";
 
@@ -61,28 +61,28 @@ public class RemoveUnusedImports extends ScanningRecipe<Map<String, Set<String>>
     Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
 
     @Override
-    public Map<String, Set<String>> getInitialValue(ExecutionContext ctx) {
+    public Map<String, Map<String, DeclaredType>> getInitialValue(ExecutionContext ctx) {
         return new HashMap<>();
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Map<String, Set<String>> sourceTypes) {
+    public TreeVisitor<?, ExecutionContext> getScanner(Map<String, Map<String, DeclaredType>> sourceTypes) {
         return new JavaIsoVisitor<ExecutionContext>() {
             @Override
-            public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
-                Set<String> names = sourceTypes.computeIfAbsent(sourceSetKey(cu), k -> new HashSet<>());
-                for (J.ClassDeclaration declaration : cu.getClasses()) {
-                    if (declaration.getType() != null) {
-                        names.add(declaration.getType().getFullyQualifiedName());
-                    }
+            public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration declaration, ExecutionContext ctx) {
+                JavaType.FullyQualified type = declaration.getType();
+                if (type != null) {
+                    J.CompilationUnit cu = getCursor().firstEnclosingOrThrow(J.CompilationUnit.class);
+                    sourceTypes.computeIfAbsent(sourceSetKey(cu), k -> new HashMap<>())
+                            .put(type.getFullyQualifiedName(), new DeclaredType(type));
                 }
-                return cu;
+                return super.visitClassDeclaration(declaration, ctx);
             }
         };
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Map<String, Set<String>> sourceTypes) {
+    public TreeVisitor<?, ExecutionContext> getVisitor(Map<String, Map<String, DeclaredType>> sourceTypes) {
         return Preconditions.check(new NoMissingTypes(), new RemoveUnusedImportsVisitor(sourceTypes));
     }
 
@@ -91,10 +91,25 @@ public class RemoveUnusedImports extends ScanningRecipe<Map<String, Set<String>>
                cu.getMarkers().findFirst(JavaSourceSet.class).map(JavaSourceSet::getName).orElse("");
     }
 
-    private static class RemoveUnusedImportsVisitor extends JavaIsoVisitor<ExecutionContext> {
-        private final Map<String, Set<String>> sourceTypes;
+    @Value
+    static class DeclaredType {
+        String packageName;
+        boolean staticMember;
+        boolean publicType;
+        boolean privateType;
 
-        private RemoveUnusedImportsVisitor(Map<String, Set<String>> sourceTypes) {
+        DeclaredType(JavaType.FullyQualified type) {
+            packageName = type.getPackageName();
+            staticMember = type.hasFlags(Flag.Static);
+            publicType = type.hasFlags(Flag.Public);
+            privateType = type.hasFlags(Flag.Private);
+        }
+    }
+
+    private static class RemoveUnusedImportsVisitor extends JavaIsoVisitor<ExecutionContext> {
+        private final Map<String, Map<String, DeclaredType>> sourceTypes;
+
+        private RemoveUnusedImportsVisitor(Map<String, Map<String, DeclaredType>> sourceTypes) {
             this.sourceTypes = sourceTypes;
         }
 
@@ -103,13 +118,61 @@ public class RemoveUnusedImports extends ScanningRecipe<Map<String, Set<String>>
             // A single-type import shadows a same-package type, whereas a wildcard does not.
             String namesake = sourcePackage.isEmpty() ? anImport.getClassName() :
                     sourcePackage + "." + anImport.getClassName();
-            Set<String> declared = sourceTypes.get(sourceSetKey(cu));
-            if (declared != null && declared.contains(namesake)) {
+            Map<String, DeclaredType> declared = sourceTypes.get(sourceSetKey(cu));
+            if (declared != null && declared.containsKey(namesake)) {
                 return true;
             }
             Optional<JavaSourceSet> sourceSet = cu.getMarkers().findFirst(JavaSourceSet.class);
             return sourceSet.isPresent() && sourceSet.get().getClasspath().stream()
                     .anyMatch(type -> fullyQualifiedNamesAreEqual(namesake, type.getFullyQualifiedName()));
+        }
+
+        private boolean conflictsWithStaticWildcard(J.CompilationUnit cu, J.Import direct,
+                                                     Set<String> usedStaticWildcardImports, String sourcePackage) {
+            if (usedStaticWildcardImports.isEmpty()) {
+                return false;
+            }
+            Map<String, DeclaredType> types = new HashMap<>();
+            cu.getMarkers().findFirst(JavaSourceSet.class).ifPresent(sourceSet -> {
+                for (JavaType.FullyQualified type : sourceSet.getClasspath()) {
+                    types.put(type.getFullyQualifiedName(), new DeclaredType(type));
+                }
+            });
+            types.putAll(sourceTypes.getOrDefault(sourceSetKey(cu), Collections.emptyMap()));
+            for (J.Import wildcard : cu.getImports()) {
+                if (wildcard.isStatic() && "*".equals(wildcard.getQualid().getSimpleName()) &&
+                    usedStaticWildcardImports.contains(wildcard.getTypeName())) {
+                    JavaType.FullyQualified owner = TypeUtils.asFullyQualified(wildcard.getQualid().getTarget().getType());
+                    if (owner != null && hasAccessibleStaticType(owner, direct.getClassName(), sourcePackage, types,
+                            new HashSet<>())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private boolean hasAccessibleStaticType(JavaType.FullyQualified owner, String simpleName, String sourcePackage,
+                                                Map<String, DeclaredType> types, Set<String> seen) {
+            if (!seen.add(owner.getFullyQualifiedName())) {
+                return false;
+            }
+            DeclaredType declared = types.get(owner.getFullyQualifiedName() + "$" + simpleName);
+            if (declared != null) {
+                // Even an inaccessible declaration hides a member type inherited from a supertype.
+                return declared.staticMember && !declared.privateType &&
+                       (declared.publicType || declared.packageName.equals(sourcePackage));
+            }
+            if (owner.getSupertype() != null &&
+                hasAccessibleStaticType(owner.getSupertype(), simpleName, sourcePackage, types, seen)) {
+                return true;
+            }
+            for (JavaType.FullyQualified anInterface : owner.getInterfaces()) {
+                if (hasAccessibleStaticType(anInterface, simpleName, sourcePackage, types, seen)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         @Override
@@ -321,7 +384,8 @@ public class RemoveUnusedImports extends ScanningRecipe<Map<String, Set<String>>
                     } else {
                         if (usedWildcardImports.size() == 1 && usedWildcardImports.contains(elem.getPackageName()) &&
                             !elem.getTypeName().contains("$") && !conflictsWithJavaLang(elem) &&
-                            !conflictsWithSourcePackage(cu, elem, sourcePackage)) {
+                            !conflictsWithSourcePackage(cu, elem, sourcePackage) &&
+                            !conflictsWithStaticWildcard(cu, elem, usedStaticWildcardImports, sourcePackage)) {
                             anImport.used = false;
                             changed = true;
                         }
