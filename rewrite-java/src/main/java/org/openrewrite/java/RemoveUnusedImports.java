@@ -21,6 +21,8 @@ import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.internal.ImportComments;
 import org.openrewrite.java.internal.PackageNameUtils;
+import org.openrewrite.java.marker.ImportTypeConflicts;
+import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.tree.*;
@@ -64,6 +66,40 @@ public class RemoveUnusedImports extends Recipe {
     }
 
     private static class RemoveUnusedImportsVisitor extends JavaIsoVisitor<ExecutionContext> {
+
+        private boolean conflictsWithTypeNames(J.CompilationUnit cu, J.Import direct, String sourcePackage,
+                                               Set<String> staticStars, ExecutionContext ctx) {
+            if (JavaSourceSet.isDirty(ctx, cu)) {
+                return true;
+            }
+            String name = direct.getTypeName().replace('$', '.');
+            String namesake = sourcePackage.isEmpty() ? direct.getClassName() :
+                    sourcePackage + "." + direct.getClassName();
+            Optional<JavaSourceSet> sourceSet = cu.getMarkers().findFirst(JavaSourceSet.class);
+            if (!fullyQualifiedNamesAreEqual(name, namesake) && sourceSet.isPresent() &&
+                sourceSet.get().getClasspath().stream().anyMatch(type ->
+                  fullyQualifiedNamesAreEqual(namesake, type.getFullyQualifiedName()))) {
+                return true;
+            }
+            Optional<ImportTypeConflicts> recorded = cu.getMarkers().findFirst(ImportTypeConflicts.class);
+            if (!recorded.isPresent()) {
+                // Classpath types alone need not include unreferenced sibling source declarations.
+                return true;
+            }
+            ImportTypeConflicts scope = recorded.get();
+            if (!sourcePackage.equals(scope.getPackageName()) || !scope.getCheckedImports().contains(name) ||
+                scope.getPackageConflicts().contains(name)) {
+                return true;
+            }
+            for (String star : staticStars) {
+                String owner = star.replace('$', '.');
+                if (!scope.getCheckedStaticImports().getOrDefault(owner, emptySet()).contains(name) ||
+                    scope.getStaticConflicts().getOrDefault(owner, emptySet()).contains(name)) {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         @Override
         public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
@@ -272,7 +308,8 @@ public class RemoveUnusedImports extends Recipe {
                             changed = true;
                         }
                     } else {
-                        if (usedWildcardImports.size() == 1 && usedWildcardImports.contains(elem.getPackageName()) && !elem.getTypeName().contains("$") && !conflictsWithJavaLang(elem)) {
+                        if (usedWildcardImports.size() == 1 && usedWildcardImports.contains(elem.getPackageName()) && !elem.getTypeName().contains("$") && !conflictsWithJavaLang(elem) &&
+                            !conflictsWithTypeNames(cu, elem, sourcePackage, usedStaticWildcardImports, ctx)) {
                             anImport.used = false;
                             changed = true;
                         }

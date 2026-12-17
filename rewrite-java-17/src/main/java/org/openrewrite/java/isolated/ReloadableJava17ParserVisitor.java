@@ -26,7 +26,9 @@ import com.sun.tools.javac.tree.DocCommentTable;
 import com.sun.tools.javac.tree.EndPosTable;
 import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.tree.JCTree.*;
+import com.sun.tools.javac.tree.TreeInfo;
 import com.sun.tools.javac.util.Context;
+import com.sun.tools.javac.util.Names;
 import com.sun.tools.javac.util.Position;
 import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.Nullable;
@@ -37,6 +39,7 @@ import org.openrewrite.internal.EncodingDetectingInputStream;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaParsingException;
 import org.openrewrite.java.JavaPrinter;
+import org.openrewrite.java.internal.ImportTypeConflictDetection;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.marker.CompactConstructor;
 import org.openrewrite.java.marker.OmitParentheses;
@@ -47,6 +50,7 @@ import org.openrewrite.style.NamedStyles;
 
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.Name;
+import javax.lang.model.element.TypeElement;
 import java.lang.reflect.Field;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
@@ -631,7 +635,7 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
             packageDecl = new J.Package(randomId(), packagePrefix, Markers.EMPTY,
                     convert(cu.getPackageName()), packageAnnotations);
         }
-        return new J.CompilationUnit(
+        J.CompilationUnit converted = new J.CompilationUnit(
                 randomId(),
                 fmt,
                 Markers.build(styles),
@@ -645,6 +649,22 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
                 convertAll(node.getTypeDecls().stream().filter(JCClassDecl.class::isInstance).collect(toList())),
                 format(source, cursor, source.length())
         );
+        Map<String, TypeElement> staticOwners = new HashMap<>();
+        for (ImportTree anImport : node.getImports()) {
+            if (anImport.isStatic() && anImport.getQualifiedIdentifier() instanceof MemberSelectTree) {
+                MemberSelectTree selected = (MemberSelectTree) anImport.getQualifiedIdentifier();
+                if (selected.getIdentifier().contentEquals("*")) {
+                    Symbol symbol = TreeInfo.symbol((JCTree) selected.getExpression());
+                    if (symbol instanceof TypeElement) {
+                        TypeElement owner = (TypeElement) symbol;
+                        staticOwners.put(owner.getQualifiedName().toString(), owner);
+                    }
+                }
+            }
+        }
+        return ImportTypeConflictDetection.add(converted, cu.packge, staticOwners,
+                name -> cu.packge.members().getSymbolsByName(Names.instance(context).fromString(name)),
+                (owner, name) -> ((Symbol.ClassSymbol) owner).members().getSymbolsByName(Names.instance(context).fromString(name)));
     }
 
     @Override
