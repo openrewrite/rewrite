@@ -24,6 +24,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.python.PythonIsoVisitor;
+import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.trait.PythonDependencyFile;
 import org.openrewrite.python.tree.Py;
@@ -140,10 +141,13 @@ public final class SetuptoolsRequirements {
         if (spec.isEmpty()) {
             return segment;
         }
-        String packageName = PyProjectHelper.extractPackageName(spec);
-        if (packageName == null) {
+        // Only a requirement setuptools would read as one, and never a direct reference, whose
+        // "@ url" has no version constraint to raise
+        Pep508Requirement requirement = Pep508Requirement.parse(spec);
+        if (requirement == null || requirement.getUrl() != null) {
             return segment;
         }
+        String packageName = requirement.getName();
         String newVersion = PythonDependencyFile.getByNormalizedName(upgrades, packageName);
         if (newVersion == null) {
             return segment;
@@ -364,12 +368,26 @@ public final class SetuptoolsRequirements {
             if (value.isEmpty() || start < 0) {
                 return literal;
             }
-            String newValue = rewrite.apply(value);
+            String newValue = rewriteLines(value);
             if (newValue.equals(value)) {
                 return literal;
             }
             return literal.withValue(newValue).withValueSource(
                     valueSource.substring(0, start) + newValue + valueSource.substring(start + value.length()));
+        }
+
+        /**
+         * A string setuptools reads as one requirement per line, as a triple-quoted string spans them.
+         */
+        private String rewriteLines(String value) {
+            if (!value.contains("\n")) {
+                return rewrite.apply(value);
+            }
+            String[] lines = value.split("\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+                lines[i] = rewrite.apply(lines[i]);
+            }
+            return String.join("\n", lines);
         }
 
         /**

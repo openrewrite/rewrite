@@ -301,6 +301,20 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
               )
             );
         }
+
+        @Test
+        void leavesDirectReferencesAlone() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              setupCfg(
+                """
+                  [options]
+                  install_requires =
+                      requests @ https://example.com/requests-2.25.1.tar.gz
+                  """
+              )
+            );
+        }
     }
 
     @Nested
@@ -658,6 +672,66 @@ class UpgradeDependencyVersionSetuptoolsTest implements RewriteTest {
                   setup(install_requires=["requests==2.25.1"])
                   """,
                 s -> s.path("tools/make_dist.py")
+              )
+            );
+        }
+
+        @Test
+        void raisesEachLineOfAMultiLineString() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  setup(
+                      install_requires=\"\"\"
+                          requests==2.25.1
+                          flask==2.0
+                      \"\"\",
+                  )
+                  """,
+                """
+                  from setuptools import setup
+
+                  setup(
+                      install_requires=\"\"\"
+                          requests>=2.32.0
+                          flask==2.0
+                      \"\"\",
+                  )
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void leavesDirectReferencesAlone() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  setup(install_requires=["requests @ git+https://github.com/psf/requests@v2.25.1"])
+                  """,
+                s -> s.path("setup.py")
+              )
+            );
+        }
+
+        @Test
+        void leavesConstraintAlreadyAtOrAboveTarget() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null)),
+              python(
+                """
+                  from setuptools import setup
+
+                  setup(install_requires=["requests>=2.32.1"], extras_require={"test": ["requests~=2.33"]})
+                  """,
+                s -> s.path("setup.py")
               )
             );
         }
