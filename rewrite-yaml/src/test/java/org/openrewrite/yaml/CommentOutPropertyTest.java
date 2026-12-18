@@ -644,4 +644,58 @@ class CommentOutPropertyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepCommentsAfterLastProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("server.shutdown", "Some comments", null)),
+          yaml(
+            """
+              server:
+                port: 8080
+                shutdown: graceful
+              # management:
+              #   enabled: true
+              """,
+            """
+              server:
+                port: 8080
+                # Some comments
+                # shutdown: graceful
+              # management:
+              #   enabled: true
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCommentsAfterLastPropertyOfFirstDocument() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("server.shutdown", "Some comments", null)),
+          yaml(
+            """
+              server:
+                port: 8080
+                shutdown: graceful
+              # management:
+              #   enabled: true
+              ---
+              server:
+                port: 9090
+              """,
+            """
+              server:
+                port: 8080
+                # Some comments
+                # shutdown: graceful
+              # management:
+              #   enabled: true
+              ---
+              server:
+                port: 9090
+              """
+          )
+        );
+    }
 }

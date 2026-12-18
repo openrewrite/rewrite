@@ -87,10 +87,10 @@ public class CommentOutProperty extends Recipe {
 
                 // Add any leftover comment to the end of document
                 if (!comment.isEmpty() && !Boolean.FALSE.equals(commentOutProperty)) {
-                    String newPrefix = comment;
-                    nextDocNeedsNewline = !newPrefix.endsWith("\n");
+                    String endPrefix = comment + doc.getEnd().getPrefix();
+                    nextDocNeedsNewline = !endPrefix.endsWith("\n");
                     comment = "";
-                    return document.withEnd(doc.getEnd().withPrefix(newPrefix));
+                    return document.withEnd(doc.getEnd().withPrefix(endPrefix));
                 }
                 return doc;
             }
