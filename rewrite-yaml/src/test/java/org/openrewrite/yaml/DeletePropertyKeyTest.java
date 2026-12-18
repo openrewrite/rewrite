@@ -941,6 +941,160 @@ class DeletePropertyKeyTest implements RewriteTest {
     }
 
     @Test
+    void deletesTheOnlyPropertyOfAConditionalBlockWithTheBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("spec.backend.serviceName", null, null, null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheEndOfAConditionalBlockBeforeADeletedProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("spec.extra", null, null, null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+                extra: 1
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAConditionalFirstProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("spec.a", null, null, null)),
+          yaml(
+            """
+              spec:
+                {{- if .Values.x }}
+                a: 1
+                {{- end }}
+                {{- if .Values.y }}
+                b: 2
+                {{- end }}
+              """,
+            """
+              spec:
+                {{- if .Values.y }}
+                b: 2
+                {{- end }}
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheEnclosingBlockOfADeletedLastProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("spec.backend", null, null, null)),
+          yaml(
+            """
+              {{- if .Values.enabled }}
+              spec:
+                items:
+                  {{- range .Values.items }}
+                  - {{ . }}
+                  {{- end }}
+                backend:
+                  serviceName: x
+              {{- end }}
+              """,
+            """
+              {{- if .Values.enabled }}
+              spec:
+                items:
+                  {{- range .Values.items }}
+                  - {{ . }}
+                  {{- end }}
+              {{- end }}
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheEndOfABlockAfterADeletedBlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("data.mid", null, null, null)),
+          yaml(
+            """
+              data:
+                {{- if .Values.s }}
+                first: 0
+                mid: |
+                  echo mid
+                {{- end }}
+                other: 1
+              """,
+            """
+              data:
+                {{- if .Values.s }}
+                first: 0
+                {{- end }}
+                other: 1
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsCrlfWhenMovingABlockAfterADeletedBlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("data.mid", null, null, null)),
+          yaml(
+            "data:\r\n" +
+            "  first: 0\r\n" +
+            "  {{- if .Values.s }}\r\n" +
+            "  mid: |\r\n" +
+            "    echo mid\r\n" +
+            "  {{- if .Values.t }}\r\n" +
+            "  other: 1\r\n" +
+            "  {{- end }}\r\n" +
+            "  {{- end }}\r\n",
+            "data:\r\n" +
+            "  first: 0\r\n" +
+            "  {{- if .Values.s }}\r\n" +
+            "  {{- if .Values.t }}\r\n" +
+            "  other: 1\r\n" +
+            "  {{- end }}\r\n" +
+            "  {{- end }}\r\n"
+          )
+        );
+    }
+
+    @Test
     void deletesTheFirstEntryOfAFlowMapping() {
         rewriteRun(
           spec -> spec.recipe(new DeleteProperty("a.x", null, null, null)),
