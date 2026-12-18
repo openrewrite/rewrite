@@ -1,0 +1,9 @@
+packages:
+  - q
+  - n
+  - consumer
+injectWorkspacePackages: true
+linkWorkspacePackages: deep
+preferWorkspacePackages: true
+dedupeInjectedDeps: true
+dedupePeerDependents: true

@@ -42,6 +42,8 @@ class GroovyAstTypeSignatureBuilder implements JavaTypeSignatureBuilder {
                     return arraySignature(clazz);
                 } else if (ClassHelper.isPrimitiveType(clazz)) {
                     return primitiveSignature(clazz);
+                } else if (GroovyTypeMapping.isTypeVariable(clazz)) {
+                    return genericSignature(clazz.getGenericsTypes()[0]);
                 } else if (clazz.isUsingGenerics()) {
                     return parameterizedSignature(clazz);
                 }
@@ -63,14 +65,7 @@ class GroovyAstTypeSignatureBuilder implements JavaTypeSignatureBuilder {
 
     @Override
     public String arraySignature(Object type) {
-        ClassNode clazz = (ClassNode) type;
-        String component;
-        if (clazz.getComponentType().isUsingGenerics()) {
-            component = genericSignature(clazz.getComponentType().getGenericsTypes()[0]);
-        } else {
-            component = signature(clazz.getComponentType());
-        }
-        return component + "[]";
+        return signature(((ClassNode) type).getComponentType()) + "[]";
     }
 
     @Override

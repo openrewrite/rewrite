@@ -1,0 +1,51 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      bar:
+        specifier: 1.0.0
+        version: 1.0.0
+      foo:
+        specifier: 1.0.0
+        version: 1.0.0(baz@1.0.0)
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  bar@1.0.0:
+    resolution: {integrity: sha512-AHtCgaiC5k66Qul6NmTqMfK/EzT/Kk8u+sFOMm0YbpKat701C3wCklTMnbmgGbLC2955O7tyEUKDejLJ6vNO8w==}
+
+  baz@1.0.0:
+    resolution: {integrity: sha512-HI1FfDN4isBcKpLqOIBB1/G5MxhsGvHisJNwW/NCXmz3pjt/S59+zi69+wHKpMI6HJDX1vGkEqdZZ/l1y9MzAA==}
+
+  foo@1.0.0:
+    resolution: {integrity: sha512-GgmA1u4y1lRYU6Bye8ugP1ByFITLAzAuPdePABzkzvr4dvQchbwW69IVlBb1ia+eKu7d0EgnslE0Y5vLmawjhg==}
+    peerDependencies:
+      baz: '*'
+    peerDependenciesMeta:
+      baz:
+        optional: true
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  bar@1.0.0: {}
+
+  baz@1.0.0:
+    optional: true
+
+  foo@1.0.0(baz@1.0.0):
+    optionalDependencies:
+      baz: 1.0.0
+
+  z@1.0.0: {}

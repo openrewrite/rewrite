@@ -23,6 +23,9 @@ import org.openrewrite.config.CompositeRecipe;
 import org.openrewrite.config.DeclarativeRecipe;
 
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.security.CodeSource;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -117,6 +120,19 @@ final class CompositeOrder {
     static boolean fromModuleUnderTest(@Nullable URI source) {
         return source != null && !"jar".equals(source.getScheme()) &&
                (source.getPath() == null || !source.getPath().endsWith(".jar"));
+    }
+
+    static boolean fromModuleUnderTest(Class<?> c) {
+        CodeSource source = c.getProtectionDomain().getCodeSource();
+        URL location = source == null ? null : source.getLocation();
+        if (location == null) {
+            return false;
+        }
+        try {
+            return fromModuleUnderTest(location.toURI());
+        } catch (URISyntaxException ignored) {
+            return !location.getPath().endsWith(".jar");
+        }
     }
 
     private static boolean same(String a, String b) {

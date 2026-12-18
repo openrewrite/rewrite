@@ -1,0 +1,8 @@
+packages:
+  - app
+  - lib
+  - app2
+catalog:
+  p: "*"
+dedupeInjectedDeps: false
+autoInstallPeers: false

@@ -1,0 +1,3 @@
+tasks:
+  build:
+    dependson: [a]

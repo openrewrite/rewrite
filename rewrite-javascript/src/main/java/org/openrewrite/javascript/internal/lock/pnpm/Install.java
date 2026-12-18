@@ -28,12 +28,14 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.openrewrite.javascript.semver.NodeSemver;
@@ -55,6 +57,11 @@ final class Install {
         LockfileObject wantedLockfile;
 
         /**
+         * The importers the lock listed as it was read (11.28.12).
+         */
+        Set<String> originalImporterIds;
+
+        /**
          * The lock's directory, which importer ids and {@code link:} and {@code file:} paths in it are relative to.
          */
         String lockfileDir;
@@ -65,6 +72,12 @@ final class Install {
         List<Verification.Project> projects;
 
         boolean lockfileHadConflicts;
+
+        /**
+         * {@code patchedDepPathsStatus} (11.28.1, {@link PnpmRelease#checksThePatchHashesOfTheLock}): whether the
+         * lock's {@code (patch_hash=...)} paths agree with its {@code patchedDependencies}.
+         */
+        String patchedDepPathsStatus;
     }
 
     /**
@@ -96,7 +109,44 @@ final class Install {
          * Each {@code patchedDependencies} key with its patch file's hash.
          */
         Map<String, String> patchedDependencies;
+
+        /**
+         * The aliases resolved as if the lock held no version of them ({@code getStaleOverrideTargets}).
+         */
+        Set<String> staleOverrideTargets;
+
+        /**
+         * {@code lockedPeersAreCurrent} (11.28.5): the lock is of the current version and pnpm resolves it with no
+         * force, no full resolution, no merge conflicts and no untracked readPackage hook.
+         */
+        boolean lockedPeersAreCurrent;
+
+        Result(@Nullable String written, @Nullable String resolution, PnpmContext ctx, StrictInstallOptions opts,
+               List<Verification.Project> allProjects, Map<String, String> patchedDependencies) {
+            this(written, resolution, ctx, opts, allProjects, patchedDependencies, Collections.emptySet());
+        }
+
+        Result(@Nullable String written, @Nullable String resolution, PnpmContext ctx, StrictInstallOptions opts,
+               List<Verification.Project> allProjects, Map<String, String> patchedDependencies,
+               Set<String> staleOverrideTargets) {
+            this(written, resolution, ctx, opts, allProjects, patchedDependencies, staleOverrideTargets, false);
+        }
+
+        Result(@Nullable String written, @Nullable String resolution, PnpmContext ctx, StrictInstallOptions opts,
+               List<Verification.Project> allProjects, Map<String, String> patchedDependencies,
+               Set<String> staleOverrideTargets, boolean lockedPeersAreCurrent) {
+            this.written = written;
+            this.resolution = resolution;
+            this.ctx = ctx;
+            this.opts = opts;
+            this.allProjects = allProjects;
+            this.patchedDependencies = patchedDependencies;
+            this.staleOverrideTargets = staleOverrideTargets;
+            this.lockedPeersAreCurrent = lockedPeersAreCurrent;
+        }
     }
+
+    private static final String UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK = "untrackedPnpmfileReadPackageHook";
 
     private final PnpmLockRegenerator.Inputs inputs;
     private final String lockDir;
@@ -131,12 +181,61 @@ final class Install {
     }
 
     /**
-     * Fails as the run does once it wrote the lock, where it does.
+     * What the run checks once the lock is written, given the lock it wrote.
      */
-    void throwFailureAfterWrite() {
+    private @Nullable Consumer<String> checkAfterWrite;
+
+    void checkAfterWrite(Consumer<String> check) {
+        checkAfterWrite = check;
+    }
+
+    /**
+     * Fails as the run does once it wrote {@code written}, where it does.
+     */
+    void throwFailureAfterWrite(String written) {
+        if (checkAfterWrite != null) {
+            try {
+                checkAfterWrite.accept(written);
+            } catch (PnpmError e) {
+                failAfterWrite(e);
+            }
+        }
         if (failureAfterWrite != null) {
             throw failureAfterWrite;
         }
+    }
+
+    /**
+     * What the run writes pnpm-workspace.yaml as once the lock is written, given that lock.
+     */
+    private @Nullable Function<String, @Nullable String> workspaceManifestAfterWrite;
+
+    void updateWorkspaceManifestAfterWrite(Function<String, @Nullable String> update) {
+        workspaceManifestAfterWrite = update;
+    }
+
+    /**
+     * The pnpm-workspace.yaml the run leaves beside {@code written}, the lock it wrote; null where it leaves the file
+     * as it was.
+     */
+    @Nullable
+    String updatedWorkspaceManifest(String written) {
+        return workspaceManifestAfterWrite == null ? null : workspaceManifestAfterWrite.apply(written);
+    }
+
+    /**
+     * The env document of the lock file in the lock's directory as it is once the run wrote it; null without one.
+     */
+    @Nullable
+    EnvLockfile rereadEnvLockfile(PnpmRelease release) {
+        return new EnvLockfile.OnDisk(lockFile.text(), release).readEnvLockfile();
+    }
+
+    // from 11.28.7 a project of a workspace whose projects install into their own locks leaves its unused patches to
+    // the check over every project's lock (PnpmRelease#verifiesThePatchesOfUnsharedProjectsTogether)
+    static boolean leavesUnusedPatchesToEveryProject(PnpmOptions options, @Nullable List<?> allProjects) {
+        return allProjects != null && !options.isTrue("sharedWorkspaceLockfile") &&
+               options.getRelease().verifiesThePatchesOfUnsharedProjectsTogether();
     }
 
     // the install command's dryRun of 11.8.0, which resolves without writing the lock
@@ -167,8 +266,9 @@ final class Install {
      * The lock as it stands, which pnpm writes when no project of the run installs into it.
      */
     Result unchanged(InstallOptions opts) {
-        return new Result(lockFile.text(), null, new PnpmContext(new LockfileObject(), lockDir,
-                Collections.emptyList(), false), new StrictInstallOptions(opts, Collections.emptyList(), null),
+        return new Result(lockFile.text(), null, new PnpmContext(new LockfileObject(),
+                Collections.emptySet(), lockDir, Collections.emptyList(), false, CheckPatchedDepPaths.UP_TO_DATE), new StrictInstallOptions(opts,
+                Collections.emptyList(), null),
                 Collections.emptyList(), Collections.emptyMap());
     }
 
@@ -205,20 +305,27 @@ final class Install {
         }
         LockfileObject wantedLockfile = read.getLockfile();
         boolean existsWantedLockfile = lockText != null;
+        Set<String> originalImporterIds = existsWantedLockfile ?
+                new LinkedHashSet<>(wantedLockfile.getImporters().keySet()) : Collections.emptySet();
         for (Verification.Project project : projects) {
             if (!wantedLockfile.getImporters().containsKey(project.getId())) {
                 wantedLockfile.getImporters().put(project.getId(), new ProjectSnapshot());
             }
         }
+        refuseAPrototypeNamedDependency(projects);
         boolean existsNonEmptyWantedLockfile = existsWantedLockfile && !LockfileWriter.isEmptyLockfile(wantedLockfile);
+        boolean trustsLockfile = options.isTrue("trustLockfile") && options.getRelease().readsTrustLockfile();
+        verifyLockfileLocalResolutions(wantedLockfile, opts, projects, workspacePackages(workspaceProjects),
+                trustsLockfile);
         // from 11.1.3 the lock's resolutions are verified, unless trustLockfile (from 11.3.0) trusts it
         PnpmRelease release = options.getRelease();
         RuntimeException verification = null;
         if (release.checksTheReleaseAgeAsAPolicy() &&
-            !(options.isTrue("trustLockfile") && release.readsTrustLockfile())) {
+            !trustsLockfile) {
             try {
                 VerifyLockfileResolutions.verifyLockfileResolutions(wantedLockfile,
-                        stores.resolutionVerifiers(options), release);
+                        stores.resolutionVerifiers(options), release,
+                        exoticSubdepsScope(options, projects, workspacePackages(workspaceProjects)));
             } catch (RuntimeException e) {
                 verification = e;
             }
@@ -232,18 +339,30 @@ final class Install {
             throw new JsError(JsError.ERROR,
                     "No package.json found in \"" + (missingManifest.isEmpty() ? "." : missingManifest) + "\"");
         }
-        PnpmContext ctx = new PnpmContext(wantedLockfile, lockDir, projects, read.isHadConflicts());
+        String patchedDepPathsStatus = !release.checksThePatchHashesOfTheLock() ? CheckPatchedDepPaths.UP_TO_DATE :
+                read.isHadConflicts() ? CheckPatchedDepPaths.INDETERMINATE :
+                        CheckPatchedDepPaths.checkPatchedDepPaths(wantedLockfile, release);
+        PnpmContext ctx = new PnpmContext(wantedLockfile, originalImporterIds, lockDir, projects,
+                read.isHadConflicts(), patchedDepPathsStatus);
 
         Object packageExtensions = options.get("packageExtensions");
         String packageExtensionsChecksum = release.hashesWithSha256() ?
                 ObjectHasher.hashObjectNullableWithPrefix(packageExtensions) :
-                ObjectHasher.createObjectChecksum(packageExtensions);
+                ObjectHasher.createObjectChecksum(packageExtensions, release.sortsPackageExtensionsBeforeHashing());
         Map<String, @Nullable Object> patchedDependencies = patchedDependencies(options);
         Map<String, @Nullable Object> overridesMap = ParseOverrides.createOverridesMapFromParsed(
                 opts.getParsedOverrides());
         List<@Nullable Object> ignoredOptionalDependencies = options.getIgnoredOptionalDependencies();
         if (ignoredOptionalDependencies != null) {
             ignoredOptionalDependencies.sort((a, b) -> Js.string(a).compareTo(Js.string(b)));
+        }
+        boolean pnpmfileChecksumIgnored = options.isTrue("ignorePnpmfile") &&
+                                          wantedLockfile.getPnpmfileChecksum() != null &&
+                                          release.keepsTheLockedPnpmfileChecksumUnderIgnorePnpmfile();
+        boolean untrackedReadPackageHookMayHaveChanged = wantedLockfile.get(UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK) !=
+                                                         null && release.tracksAnUntrackedPnpmfileReadPackageHook();
+        if (untrackedReadPackageHookMayHaveChanged) {
+            wantedLockfile.set(UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK, Js.UNDEFINED);
         }
         SettingsChecker.Settings lockfileSettings = SettingsChecker.Settings.builder()
                 .catalogs(options.getCatalogs())
@@ -256,23 +375,33 @@ final class Install {
                 .excludeLinksFromLockfile(options.get("excludeLinksFromLockfile"))
                 .peersSuffixMaxLength(options.get("peersSuffixMaxLength"))
                 .pnpmfileChecksum(null)
+                .ignorePnpmfileChecksum(pnpmfileChecksumIgnored)
                 .injectWorkspacePackages(options.get("injectWorkspacePackages"))
+                .neverBuiltDependencies(options.get("neverBuiltDependencies"))
+                .onlyBuiltDependencies(options.get("onlyBuiltDependencies"))
                 .build();
         String outdatedLockfileSettingName = SettingsChecker.getOutdatedLockfileSetting(wantedLockfile,
                 lockfileSettings, options.getRelease());
-        if (tryFastUpdateLockfile(outdatedLockfileSettingName, ctx, opts, installOptions, lockfileSettings,
-                workspace ? workspacePackages(workspaceProjects) : null)) {
+        if (!untrackedReadPackageHookMayHaveChanged && !pnpmfileChecksumIgnored &&
+            tryFastUpdateLockfile(outdatedLockfileSettingName, ctx, opts, installOptions, lockfileSettings,
+                    workspace ? workspacePackages(workspaceProjects) : null)) {
             outdatedLockfileSettingName = null;
         }
         boolean outdatedLockfileSettings = outdatedLockfileSettingName != null;
         boolean upToDateLockfileMajorVersion = Js.string(wantedLockfile.getLockfileVersion())
-                .startsWith(LockfileObject.LOCKFILE_MAJOR_VERSION + ".");
+                .startsWith(LockfileObject.lockfileMajorVersion(release) + ".");
         // from 11.4.0 updateChecksums resolves in full (PnpmRelease#resolvesInFullToUpdateChecksums)
         boolean updateChecksums = options.isTrue("updateChecksums") &&
                                   options.getRelease().resolvesInFullToUpdateChecksums();
-        boolean needsFullResolution = outdatedLockfileSettings || updateChecksums || !upToDateLockfileMajorVersion;
-        wantedLockfile.set("settings", options.getLockfileSettings());
+        boolean needsFullResolution = outdatedLockfileSettings ||
+                                      !CheckPatchedDepPaths.UP_TO_DATE.equals(ctx.getPatchedDepPathsStatus()) ||
+                                      updateChecksums || !upToDateLockfileMajorVersion;
+        if (release.writesTheLockfileSettings()) {
+            wantedLockfile.set("settings", options.getLockfileSettings());
+        }
         if (needsFullResolution) {
+            Set<String> staleOverrideTargets = getStaleOverrideTargets(wantedLockfile.getOverrides(), overridesMap,
+                    release);
             wantedLockfile.set("overrides", overridesMap);
             wantedLockfile.set("packageExtensionsChecksum",
                     packageExtensionsChecksum == null ? Js.UNDEFINED : packageExtensionsChecksum);
@@ -281,10 +410,16 @@ final class Install {
                             options.get("ignoredOptionalDependencies"));
             wantedLockfile.set("pnpmfileChecksum", Js.UNDEFINED);
             wantedLockfile.set("patchedDependencies", patchedDependencies);
+            if (release.writesBuiltDependencyListsToTheLock()) {
+                wantedLockfile.set("neverBuiltDependencies", undefinedIfNull(options.get("neverBuiltDependencies")));
+                wantedLockfile.set("onlyBuiltDependencies", undefinedIfNull(options.get("onlyBuiltDependencies")));
+            }
             return new Result(null, outdatedLockfileSettings ? outdatedLockfileSettingName :
+                    !CheckPatchedDepPaths.UP_TO_DATE.equals(ctx.getPatchedDepPathsStatus()) ?
+                            "patch hashes " + ctx.getPatchedDepPathsStatus() :
                     updateChecksums ? "updateChecksums" :
                             "lockfileVersion " + Js.string(wantedLockfile.getLockfileVersion()), ctx, opts,
-                    workspaceProjects, patchHashes(patchedDependencies));
+                    workspaceProjects, patchHashes(patchedDependencies), staleOverrideTargets);
         }
 
         boolean pruneLockfileImporters = installOptions.isPruneLockfileImporters();
@@ -298,21 +433,33 @@ final class Install {
             reason = "a dry run";
         } else if (!options.isTrue("preferFrozenLockfile")) {
             reason = "preferFrozenLockfile off";
+        } else if (untrackedReadPackageHookMayHaveChanged) {
+            reason = "a readPackage hook the lock records untracked";
         } else if (pruneLockfileImporters && wantedLockfile.getImporters().size() != projects.size()) {
             reason = "importers of projects the workspace no longer has";
         } else if (!existsNonEmptyWantedLockfile) {
             reason = "an empty lock";
-        } else if (!LockfileObject.LOCKFILE_VERSION.equals(wantedLockfile.getLockfileVersion())) {
+        } else if (!LockfileObject.isUpToDateLockfileVersion(wantedLockfile.getLockfileVersion(), release)) {
             reason = "lockfileVersion " + Js.string(wantedLockfile.getLockfileVersion());
+        } else if (RegistryKeys.of(options).findOutdatedRegistryKey(wantedLockfile) != null) {
+            reason = "a key that does not name the registry of its package";
         } else if (!Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                 options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
-                options.getLinkWorkspacePackagesDepth() >= 0, wantedLockfile, workspacePackages, inputs.getFiles(),
-                lockDir, options.getIgnoredOptionalDependencies(), options.getRelease())) {
+                options.getLinkWorkspacePackagesDepth() >= 0, wantedLockfile, workspacePackages, filesWithManifests(),
+                lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(),
+                RegistryKeys.of(options))) {
             reason = "projects not up to date with the lock";
         }
         Map<String, String> patches = patchHashes(patchedDependencies);
+        if (reason != null && pnpmfileChecksumIgnored) {
+            wantedLockfile.set("pnpmfileChecksum", Js.UNDEFINED);
+        }
         if (reason != null) {
-            return new Result(null, reason, ctx, opts, workspaceProjects, patches);
+            boolean lockedPeersAreCurrent = LockfileObject.LOCKFILE_VERSION.equals(
+                    Js.string(wantedLockfile.getLockfileVersion())) && !options.isTrue("force") &&
+                                            !read.isHadConflicts() && !untrackedReadPackageHookMayHaveChanged;
+            return new Result(null, reason, ctx, opts, workspaceProjects, patches, Collections.emptySet(),
+                    lockedPeersAreCurrent);
         }
         return new Result(lockFile.writeWantedLockfile(wantedLockfile, release), null, ctx, opts, workspaceProjects,
                 patches);
@@ -409,7 +556,9 @@ final class Install {
                                            !options.isTrue("updateChecksums") &&
                                            !options.isTrue("force") &&
                                            !ctx.isLockfileHadConflicts() &&
-                                           LockfileObject.LOCKFILE_VERSION.equals(target.getLockfileVersion()) &&
+                                           CheckPatchedDepPaths.UP_TO_DATE.equals(ctx.getPatchedDepPathsStatus()) &&
+                                           LockfileObject.lockfileVersion(options.getRelease())
+                                                   .equals(target.getLockfileVersion()) &&
                                            !LockfileWriter.isEmptyLockfile(target) &&
                                            (target.getTime() == null || target.getTime() == Js.UNDEFINED ||
                                             !hasAsyncDrift);
@@ -419,8 +568,9 @@ final class Install {
         Predicate<LockfileObject> isLockfileUpToDate = lockfile ->
                 Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                         options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
-                        options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, inputs.getFiles(),
-                        lockDir, options.getIgnoredOptionalDependencies(), release);
+                        options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, filesWithManifests(),
+                        lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(),
+                        RegistryKeys.of(options));
         TryFastUpdateOverrides.Options rewriteOptions = hasAsyncDrift ? new TryFastUpdateOverrides.Options(
                 options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
                 opts.getParsedOverrides(), isLockfileUpToDate, opts.getReadPackageHook(),
@@ -438,7 +588,8 @@ final class Install {
                         workspacePackages, !"highest".equals(Js.string(options.get("resolutionMode"))), release))
                 .ignoredOptionalDependencies(options.getIgnoredOptionalDependencies())
                 .patchedDependencies(new TryFastUpdatePatchedDependencies.Options(
-                        lockfileSettings.getPatchedDependencies(), options.isTrue("allowUnusedPatches")))
+                        lockfileSettings.getPatchedDependencies(), options.isTrue("allowUnusedPatches") ||
+                        leavesUnusedPatchesToEveryProject(options, installOptions.getAllProjects())))
                 .settings(new TryFastUpdateSettings.Options(changedSettingsFields, projects,
                         options.getLockfileSettings(), workspacePackages))
                 .catalogs(options.getCatalogs())
@@ -448,8 +599,34 @@ final class Install {
                 .build();
         return TryFastUpdateLockfile.tryFastUpdateLockfile(target,
                 candidate -> TryComposeFastUpdates.tryComposeFastUpdates(candidate, composeOptions),
-                isLockfileUpToDate, verified -> VerifyLockfileResolutions.verifyLockfileResolutions(verified,
-                        Collections.emptyList(), release));
+                isLockfileUpToDate, verified -> verifyUpdatedLockfile(verified, opts, projects, workspacePackages));
+    }
+
+    private void verifyUpdatedLockfile(LockfileObject lockfile, StrictInstallOptions opts,
+                                       List<Verification.Project> projects,
+                                       @Nullable Map<String, Map<String, Verification.Project>> workspacePackages) {
+        PnpmOptions options = opts.getConfig();
+        verifyLockfileLocalResolutions(lockfile, opts, projects,
+                workspacePackages == null ? Collections.emptyMap() : workspacePackages, false);
+        VerifyLockfileResolutions.verifyLockfileResolutions(lockfile, Collections.emptyList(), options.getRelease(),
+                exoticSubdepsScope(options, projects, workspacePackages));
+    }
+
+    private void verifyLockfileLocalResolutions(LockfileObject lockfile, StrictInstallOptions opts,
+                                                List<Verification.Project> projects,
+                                                Map<String, Map<String, Verification.Project>> workspacePackages,
+                                                boolean trusted) {
+        PnpmOptions options = opts.getConfig();
+        PackageRequester.RequestPackageOptions request = new PackageRequester.RequestPackageOptions();
+        request.lockfileDir = lockDir;
+        request.preferredVersions = PreferredVersions.ByName.of(new LinkedHashMap<>());
+        request.projectDir = lockDir;
+        VerifyLockfileResolutions.verifyLockfileLocalResolutions(lockfile,
+                VerifyLockfileLocalPolicy.of(lockDir, ExtendInstallOptions.overridesRootDir(options, lockDir),
+                        opts.getOpts().getOverrides(), options, projects, workspacePackages),
+                new VerifyLockfilePristineManifests(lockfile, options.getRelease(), (name, version) ->
+                        packageRequester(opts).requestPackage(new ResolveDependencies.WantedDependency(name, version,
+                                false, false), request)), trusted);
     }
 
     // COMPOSABLE_CHANGED_FIELDS (11.22.0)
@@ -478,7 +655,8 @@ final class Install {
                 !options.isTrue("updateChecksums") &&
                 !options.isTrue("force") &&
                 !ctx.isLockfileHadConflicts() &&
-                LockfileObject.LOCKFILE_VERSION.equals(wantedLockfile.getLockfileVersion()) &&
+                CheckPatchedDepPaths.UP_TO_DATE.equals(ctx.getPatchedDepPathsStatus()) &&
+                LockfileObject.lockfileVersion(release).equals(wantedLockfile.getLockfileVersion()) &&
                 !LockfileWriter.isEmptyLockfile(wantedLockfile) &&
                 (!installOptions.isPruneLockfileImporters() ||
                  wantedLockfile.getImporters().size() == projects.size()) &&
@@ -519,8 +697,9 @@ final class Install {
         Predicate<LockfileObject> isLockfileUpToDate = lockfile ->
                 Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                         options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
-                        options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, inputs.getFiles(),
-                        lockDir, options.getIgnoredOptionalDependencies(), release);
+                        options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, filesWithManifests(),
+                        lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(),
+                        RegistryKeys.of(options));
         TryFastUpdateOverrides.Options rewriteOptions = new TryFastUpdateOverrides.Options(
                 options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
                 opts.getParsedOverrides(), isLockfileUpToDate, opts.getReadPackageHook(),
@@ -541,8 +720,8 @@ final class Install {
             return TryFastUpdateOverrides.tryFastUpdateOverrides(candidate, rewriteOptions);
         };
         Predicate<LockfileObject> fastUpdate = lockfile -> TryFastUpdateLockfile.tryFastUpdateLockfile(lockfile,
-                update, isLockfileUpToDate, verified -> VerifyLockfileResolutions.verifyLockfileResolutions(verified,
-                        Collections.emptyList(), release));
+                update, isLockfileUpToDate, verified -> verifyUpdatedLockfile(verified, opts, projects,
+                        workspacePackages));
         boolean updates;
         try {
             updates = release.updatesTheLockWithoutResolvingWhereItCan();
@@ -554,6 +733,53 @@ final class Install {
             throw releases;
         }
         return updates && fastUpdate.test(wantedLockfile);
+    }
+
+    /**
+     * {@code getStaleOverrideTargets} (11.28.0): the aliases of an unscoped, unranged selector the lock records but
+     * {@code overrides} no longer has, whose locked versions no longer stand
+     * ({@link PnpmRelease#resolvesAgainTheTargetOfARemovedOverride}); a selector that does not parse is skipped.
+     */
+    static Set<String> getStaleOverrideTargets(@Nullable Object lockedOverrides, Map<String, @Nullable Object> overrides,
+                                               PnpmRelease release) {
+        Set<String> targets = new LinkedHashSet<>();
+        if (!(lockedOverrides instanceof Map)) {
+            return targets;
+        }
+        for (String selector : Js.keys(lockedOverrides)) {
+            if (overrides.get(selector) != null) {
+                continue;
+            }
+            ParseOverrides.PackageSelector[] parsed;
+            try {
+                parsed = ParseOverrides.parsePkgAndParentSelector(selector, release);
+            } catch (PnpmError e) {
+                if (!"ERR_PNPM_INVALID_SELECTOR".equals(e.getCode())) {
+                    throw e;
+                }
+                continue;
+            }
+            if (parsed[0] == null && parsed[1].getBareSpecifier() == null) {
+                targets.add(parsed[1].getName());
+            }
+        }
+        return targets.isEmpty() || !release.resolvesAgainTheTargetOfARemovedOverride() ?
+                Collections.emptySet() : targets;
+    }
+
+    private static @Nullable Map<String, PackageSnapshot> omitPackagesNamed(
+            @Nullable Map<String, PackageSnapshot> packages, Set<String> names, PnpmRelease release) {
+        if (packages == null || names.isEmpty()) {
+            return packages;
+        }
+        Map<String, PackageSnapshot> kept = new LinkedHashMap<>();
+        for (Map.Entry<String, PackageSnapshot> entry : packages.entrySet()) {
+            String[] nameVer = ResolveDependencies.nameVerFromPkgSnapshot(entry.getKey(), entry.getValue(), release);
+            if (!names.contains(nameVer[0])) {
+                kept.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return kept;
     }
 
     /**
@@ -590,7 +816,7 @@ final class Install {
         request.lockfileDir = lockDir;
         request.preferredVersions = PreferredVersions.ByName.of(new LinkedHashMap<>());
         request.projectDir = lockDir;
-        Double minimumReleaseAge = options.getNumber("minimumReleaseAge");
+        Double minimumReleaseAge = options.getMinimumReleaseAge();
         if (minimumReleaseAge != null && minimumReleaseAge != 0) {
             request.publishedBy = now.minusMillis((long) (minimumReleaseAge * 60 * 1000));
         }
@@ -611,14 +837,28 @@ final class Install {
                 new ResolveDependencies.WantedDependency(alias, bareSpecifier, false, false), request);
     }
 
-    private PackageRequester packageRequester(StrictInstallOptions opts) {
-        PnpmOptions options = opts.getConfig();
+    // what blockExoticSubdeps leaves alone in a lock, null where it is off or trustLockfile trusts the lock
+    private @Nullable VerifyLockfileExoticSubdepsScope exoticSubdepsScope(
+            PnpmOptions options, List<Verification.Project> projects,
+            @Nullable Map<String, Map<String, Verification.Project>> workspacePackages) {
+        return !options.isTrue("blockExoticSubdeps") || options.isTrue("trustLockfile") ? null :
+                VerifyLockfileExoticSubdepsScope.of(lockDir, projects,
+                        workspacePackages == null ? Collections.emptyMap() : workspacePackages, filesWithManifests(),
+                        options.getNodeDownloadMirrors());
+    }
+
+    private Map<String, String> filesWithManifests() {
         Map<String, String> files = new LinkedHashMap<>(inputs.getFiles());
         for (Map.Entry<String, String> manifest : inputs.getManifests().entrySet()) {
             files.put(manifest.getKey().isEmpty() ? "package.json" : manifest.getKey() + "/package.json",
                     manifest.getValue());
         }
-        return new PackageRequester(opts.getOpts().getStoreController(), files, inputs.getHost(),
+        return files;
+    }
+
+    private PackageRequester packageRequester(StrictInstallOptions opts) {
+        PnpmOptions options = opts.getConfig();
+        return new PackageRequester(opts.getOpts().getStoreController(), filesWithManifests(), inputs.getHost(),
                 options.isTrue("engineStrict"), options.isTrue("force"), options.getNodeVersion(),
                 options.getSupportedArchitectures(), registry.withOptions(options), options.getNodeDownloadMirrors());
     }
@@ -635,7 +875,7 @@ final class Install {
         for (Verification.Project project : projects) {
             List<ResolveDependencies.WantedDependency> wantedDependencies =
                     ResolveDependencyTree.getWantedDependencies(project.getManifest(), autoInstallPeers,
-                            options.getRelease());
+                            project.getId(), options.getRelease());
             for (ResolveDependencies.WantedDependency dep : wantedDependencies) {
                 dep.setUpdateSpec(true);
             }
@@ -662,28 +902,43 @@ final class Install {
             manifests.add(project.getManifest());
         }
         PreferredVersions.ByName preferredVersions = PreferredVersions.ByName.of(
-                PreferredVersions.getPreferredVersionsFromLockfileAndManifests(wantedLockfile.getPackages(),
-                        manifests, options.getRelease()));
+                PreferredVersions.getPreferredVersionsFromLockfileAndManifests(
+                        omitPackagesNamed(wantedLockfile.getPackages(), install.getStaleOverrideTargets(),
+                                options.getRelease()), manifests, options.getCatalogs(), options.getRelease()));
 
         Map<String, String> registries = options.getRegistries();
         PackageRequester requester = packageRequester(opts);
 
         ResolveDependencies.ResolutionContext ctx = new ResolveDependencies.ResolutionContext(wantedLockfile,
                 install.getCtx().getLockfileDir(), requester);
+        ctx.setOriginalImporterIds(install.getCtx().getOriginalImporterIds());
         ctx.setAutoInstallPeers(autoInstallPeers);
         ctx.setAutoInstallPeersFromHighestMatch(options.isTrue("autoInstallPeersFromHighestMatch"));
         ctx.setCatalogs(catalogs);
         ctx.setDefaultTag(options.getTag());
         ctx.setForceFullResolution(true);
+        ctx.setLockedPeersAreCurrent(install.isLockedPeersAreCurrent() &&
+                                     options.getRelease().keepsTheLockedPeersOfAReusedPackage());
+        ctx.setStaleOverrideTargets(install.getStaleOverrideTargets());
+        if (options.getRelease().writesRequiresBuild()) {
+            ctx.setAllowBuild(createAllowBuildFunction(options.get("onlyBuiltDependencies"),
+                    options.get("neverBuiltDependencies")));
+        }
         ctx.setInjectWorkspacePackages(options.isTrue("injectWorkspacePackages"));
         ctx.setLinkWorkspacePackagesDepth(options.getLinkWorkspacePackagesDepth());
         ctx.setPreferWorkspacePackages(options.isTrue("preferWorkspacePackages"));
         ctx.setReadPackageHook(opts.getReadPackageHook());
-        ctx.setOverrideBareSpecifier(ReadPackageHook.createDependencyOverrider(opts.getParsedOverrides(), lockDir,
-                options.getRelease()));
+        ctx.setParsedOverrides(opts.getParsedOverrides());
+        ctx.setOverrideBareSpecifier(ReadPackageHook.createDependencyOverrider(opts.getParsedOverrides(),
+                options.getCatalogs(), lockDir,
+                ExtendInstallOptions.overridesRootDir(options, lockDir), options.getRelease()));
         ctx.setPnpmVersion(options.getPackageManagerVersion());
         ctx.setRelease(options.getRelease());
+        ctx.setCheckEnginesAgainstRootRuntime(options.getRelease().checksEnginesAgainstTheRootRuntime() &&
+                                              (options.getNodeVersion() == null ||
+                                               options.isNodeVersionFromEnginesRuntime()));
         ctx.setRegistries(registries);
+        ctx.setRegistryKeys(RegistryKeys.of(options));
         ctx.setNamedRegistryPrefixes(options.getNamedRegistryPrefixes());
         ctx.setNamedRegistries(NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()));
         Object resolutionMode = options.get("resolutionMode");
@@ -691,12 +946,14 @@ final class Install {
         ctx.setWorkspacePackages(opts.getOpts().getAllProjects() != null ||
                                  options.getRelease().takesTheProjectOutsideAWorkspaceAsAWorkspacePackage() ?
                 workspacePackages(install.getAllProjects()) : new LinkedHashMap<>());
-        ctx.setHoistPeers(autoInstallPeers || options.isTrue("dedupePeerDependents"));
+        ctx.setHoistPeers(autoInstallPeers || options.isTrue("dedupePeerDependents") &&
+                                             options.getRelease().hoistsPeersUnderDedupePeerDependents());
+        ctx.setDedupePeerDependents(options.isTrue("dedupePeerDependents"));
         ctx.setResolvePeersFromWorkspaceRoot(options.isTrue("resolvePeersFromWorkspaceRoot"));
         ctx.setBlockExoticSubdeps(options.isTrue("blockExoticSubdeps"));
         ctx.setPatchedDependencies(PatchingConfig.groupPatchedDependencies(install.getPatchedDependencies(),
                 options.getRelease()));
-        Double minimumReleaseAge = options.getNumber("minimumReleaseAge");
+        Double minimumReleaseAge = options.getMinimumReleaseAge();
         List<String> minimumReleaseAgeExclude = options.getVersionPolicyPatterns("minimumReleaseAgeExclude");
         // from 10.16.0 (PnpmRelease#readsMinimumReleaseAge)
         if (minimumReleaseAge != null && minimumReleaseAge != 0 && options.getRelease().readsMinimumReleaseAge()) {
@@ -736,7 +993,8 @@ final class Install {
                 !options.getRelease().shortensAPeersSuffixLongerThanItsMaxLength() ? Integer.MAX_VALUE :
                         peersSuffixMaxLength instanceof Number ? ((Number) peersSuffixMaxLength).intValue() : 1000,
                 registries, NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()),
-                options.isTrue("allowUnusedPatches"), violations -> {
+                options.isTrue("allowUnusedPatches") ||
+                leavesUnusedPatchesToEveryProject(options, opts.getOpts().getAllProjects()), violations -> {
                     if (handler != null) {
                         handler.accept(violations);
                     }
@@ -745,7 +1003,21 @@ final class Install {
                 resolverOptions);
 
         LockfileObject newLockfile = result.getNewLockfile();
-        newLockfile.set("lockfileVersion", LockfileObject.LOCKFILE_VERSION);
+        newLockfile.set("lockfileVersion", LockfileObject.lockfileVersion(options.getRelease()));
+        VerifyLockfileExoticSubdepsScope exoticSubdepsScope = exoticSubdepsScope(options, projects,
+                workspacePackages(install.getAllProjects()));
+        if (exoticSubdepsScope != null) {
+            verifyLockfileLocalResolutions(newLockfile, opts, projects, workspacePackages(install.getAllProjects()),
+                    false);
+            try {
+                VerifyLockfileResolutions.verifyLockfileResolutions(newLockfile, Collections.emptyList(),
+                        options.getRelease(), exoticSubdepsScope);
+            } catch (PnpmError e) {
+                if (options.getRelease().blocksTheExoticSubdepsOfTheLock()) {
+                    throw e;
+                }
+            }
+        }
         String written;
         if (dryRun(options)) {
             // a dry run writes no lock: the file is as the run found it, its env document as main.ts wrote it
@@ -755,7 +1027,8 @@ final class Install {
                                      LockfileReader.WANTED_LOCKFILE);
             }
         } else {
-            written = lockFile.writeWantedLockfile(newLockfile, options.getRelease());
+            written = lockFile.writeWantedLockfile(newLockfile, options.getRelease(),
+                    opts.getOpts().getAllProjects() != null);
         }
         ReportPeerDependencyIssues.reportPeerDependencyIssues(result.getPeerDependencyIssuesByProjects(),
                 options.getPeerDependencyRules(), options.isTrue("strictPeerDependencies"), options.getRelease(),
@@ -818,6 +1091,40 @@ final class Install {
         return Js.strictEquals(prevSpec, nextSpec);
     }
 
+    // @pnpm/core's createAllowBuildFunction (pnpm 8.15.9), onlyBuiltDependenciesFile left out by the profile
+    private static @Nullable Function<String, Boolean> createAllowBuildFunction(
+            @Nullable Object onlyBuiltDependencies, @Nullable Object neverBuiltDependencies) {
+        if (onlyBuiltDependencies != null && onlyBuiltDependencies != Js.UNDEFINED) {
+            Set<String> onlyBuilt = builtDependencies(onlyBuiltDependencies, "onlyBuiltDependencies");
+            return onlyBuilt::contains;
+        }
+        if (neverBuiltDependencies != null && neverBuiltDependencies != Js.UNDEFINED &&
+            !builtDependencies(neverBuiltDependencies, "neverBuiltDependencies").isEmpty()) {
+            Set<String> neverBuilt = builtDependencies(neverBuiltDependencies, "neverBuiltDependencies");
+            return name -> !neverBuilt.contains(name);
+        }
+        return null;
+    }
+
+    private static Set<String> builtDependencies(Object list, String name) {
+        if (!(list instanceof List)) {
+            throw new CannotKnow("what pnpm makes of " + name + " (" + Js.typeOf(list) + ", where pnpm reads an " +
+                                 "array)");
+        }
+        Set<String> names = new HashSet<>();
+        for (Object item : (List<?>) list) {
+            if (!(item instanceof String)) {
+                throw new CannotKnow("what pnpm makes of " + name + " (an entry that is no string)");
+            }
+            names.add((String) item);
+        }
+        return names;
+    }
+
+    private static Object undefinedIfNull(@Nullable Object value) {
+        return value == null ? Js.UNDEFINED : value;
+    }
+
     // readLockfiles without a lock: lockfile.fs' createLockfileObject over the projects installed
     private static LockfileObject createLockfileObject(List<Verification.Project> projects, PnpmOptions options) {
         LockfileObject lockfile = new LockfileObject();
@@ -827,11 +1134,16 @@ final class Install {
             importer.setSpecifiers(new LinkedHashMap<>());
             lockfile.getImporters().put(project.getId(), importer);
         }
-        lockfile.set("lockfileVersion", LockfileObject.LOCKFILE_VERSION);
+        lockfile.set("lockfileVersion", LockfileObject.lockfileVersion(options.getRelease()));
+        if (!options.getRelease().writesTheLockfileSettings()) {
+            return lockfile;
+        }
         Map<String, @Nullable Object> settings = new LinkedHashMap<>();
         settings.put("autoInstallPeers", options.get("autoInstallPeers"));
         settings.put("excludeLinksFromLockfile", options.get("excludeLinksFromLockfile"));
-        settings.put("peersSuffixMaxLength", options.get("peersSuffixMaxLength"));
+        if (!options.getRelease().writesALockfileV6()) {
+            settings.put("peersSuffixMaxLength", options.get("peersSuffixMaxLength"));
+        }
         lockfile.set("settings", settings);
         return lockfile;
     }
@@ -900,6 +1212,26 @@ final class Install {
     }
 
     @SuppressWarnings("unchecked")
+    // the importer's specifiers are a plain object, so a dependency named after an Object.prototype member reads the
+    // member, on which pnpm fails as a TypeError through 11.28.6
+    private static void refuseAPrototypeNamedDependency(List<Verification.Project> projects) {
+        for (Verification.Project project : projects) {
+            for (String field : new String[]{"dependencies", "devDependencies", "optionalDependencies"}) {
+                Object deps = project.getManifest().get(field);
+                if (!(deps instanceof Map)) {
+                    continue;
+                }
+                for (Object name : ((Map<?, ?>) deps).keySet()) {
+                    if (KeySorting.OBJECT_PROTOTYPE.contains(String.valueOf(name))) {
+                        throw new CannotKnow("what pnpm makes of the dependency \"" + name + "\" of " +
+                                             (project.getId().equals(".") ? "the root" : project.getId()) +
+                                             ", which an Object.prototype member shadows");
+                    }
+                }
+            }
+        }
+    }
+
     private Map<String, @Nullable Object> patchedDependencies(PnpmOptions options) {
         Object patched = options.get("patchedDependencies");
         if (!Js.truthy(patched)) {

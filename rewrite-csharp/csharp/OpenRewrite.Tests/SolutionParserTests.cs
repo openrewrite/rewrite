@@ -333,6 +333,69 @@ public class SolutionParserTests : IDisposable
     }
 
     [Fact]
+    public async Task FilesAProjectListsThatAreNotOnDiskAreLeftOut()
+    {
+        // given
+        var csproj = WriteFile("Test.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="Generated.cs" />
+                <AdditionalFiles Include="missing.txt" />
+                <AdditionalFiles Include="present.txt" />
+                <EditorConfigFiles Include="$(MSBuildProjectDirectory)/missing/.editorconfig" />
+              </ItemGroup>
+            </Project>
+            """);
+        WriteFile("present.txt", "present");
+        WriteFile("HelloWorld.cs", "class HelloWorld { }\n");
+        var parser = new SolutionParser();
+
+        // when
+        var solution = await parser.LoadAsync(csproj);
+
+        // then
+        var project = Assert.Single(solution.Projects);
+        Assert.Contains(project.Documents, d => d.Name == "HelloWorld.cs");
+        Assert.Equal("present.txt", Assert.Single(project.AdditionalDocuments).Name);
+        Assert.All(project.Documents.Concat(project.AdditionalDocuments).Concat(project.AnalyzerConfigDocuments),
+            d => Assert.True(File.Exists(d.FilePath), d.FilePath));
+        Assert.Equal("HelloWorld.cs", Assert.Single(parser.ParseProject(solution, csproj, _tempDir)).SourcePath);
+    }
+
+    [Fact]
+    public void ReferencedProjectsAreCompiledOnceForTheSolution()
+    {
+        // given
+        const string library = "public class Shape { }";
+        const string app = "class User { Shape s; }";
+        using var workspace = new AdhocWorkspace();
+        var libraryId = ProjectId.CreateNewId();
+        var appId = ProjectId.CreateNewId();
+        var corlib = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        var solution = workspace.CurrentSolution
+            .AddProject(ProjectInfo.Create(libraryId, VersionStamp.Create(), "Library", "Library", LanguageNames.CSharp,
+                filePath: WriteFile("Library/Library.csproj", "<Project />"), metadataReferences: [corlib]))
+            .AddProject(ProjectInfo.Create(appId, VersionStamp.Create(), "App", "App", LanguageNames.CSharp,
+                filePath: WriteFile("App/App.csproj", "<Project />"), metadataReferences: [corlib],
+                projectReferences: [new Microsoft.CodeAnalysis.ProjectReference(libraryId)]))
+            .AddDocument(DocumentId.CreateNewId(libraryId), "Shape.cs", SourceText.From(library),
+                filePath: WriteFile("Library/Shape.cs", library))
+            .AddDocument(DocumentId.CreateNewId(appId), "User.cs", SourceText.From(app),
+                filePath: WriteFile("App/User.cs", app));
+        var parser = new SolutionParser();
+        var planned = parser.Plan(solution, _tempDir).Projects.Single(p => p.Variant == appId);
+
+        // when
+        Assert.Single(parser.Parse(solution, planned, _tempDir, true, []));
+
+        // then
+        Assert.True(solution.GetProject(libraryId)!.TryGetCompilation(out _));
+    }
+
+    [Fact]
     public async Task ParseMultipleFiles()
     {
         WriteFile("Multi.csproj", """
@@ -887,6 +950,26 @@ public class SolutionParserTests : IDisposable
         WriteFile("src/App/packages.config", "<packages />");
 
         Assert.Equal([Path.Combine(_tempDir, ".nuget", "packages.config")], SolutionParser.PackagesConfigsRead(_tempDir));
+    }
+
+    [Fact]
+    public void ThePackagesConfigsOfASolutionsProjectsAreReadWhereverTheyAre()
+    {
+        const string classicProject = """<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" />""";
+        WriteFile("build/packages.config", "<packages />");
+        WriteFile("src/App/App.csproj", classicProject);
+        WriteFile("src/App/packages.config", "<packages />");
+        WriteFile("src/Other/Other.csproj", classicProject);
+        WriteFile("src/Other/packages.config", "<packages />");
+        var solution = WriteFile("build/All.sln", """
+            Microsoft Visual Studio Solution File, Format Version 12.00
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "App", "..\src\App\App.csproj", "{00000000-0000-0000-0000-000000000001}"
+            EndProject
+            """);
+
+        Assert.Equal(
+            [Path.Combine(_tempDir, "build", "packages.config"), Path.Combine(_tempDir, "src", "App", "packages.config")],
+            SolutionParser.PackagesConfigsOf(solution));
     }
 
     [Fact]

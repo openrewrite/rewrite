@@ -326,6 +326,380 @@ class CommentOutPropertyTest implements RewriteTest {
     }
 
     @Test
+    void commentOutParentsLeftEmpty() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.store.type", "Some comments", null)),
+          yaml(
+            """
+              app:
+                cache:
+                  store:
+                    type: redis
+                server:
+                  port: 8080
+              """,
+            """
+              app:
+                # Some comments
+                # cache:
+                #   store:
+                #     type: redis
+                server:
+                  port: 8080
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentOutRootLeftEmpty() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.store.type", "Some comments", null)),
+          yaml(
+            """
+              server:
+                port: 8080
+
+              app:
+                cache:
+                  store:
+                    type: redis
+
+              management:
+                enabled: true
+              """,
+            """
+              server:
+                port: 8080
+
+              # Some comments
+              # app:
+              #   cache:
+              #     store:
+              #       type: redis
+
+              management:
+                enabled: true
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepParentsWithOtherEntries() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.store.type", "Some comments", null)),
+          yaml(
+            """
+              app:
+                cache:
+                  ttl: 10
+                  store:
+                    type: redis
+                  size: 100
+              """,
+            """
+              app:
+                cache:
+                  ttl: 10
+                  # Some comments
+                  # store:
+                  #   type: redis
+                  size: 100
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepPropertyKeepsParents() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.type", "Some comments", false)),
+          yaml(
+            """
+              app:
+                cache:
+                  type: redis
+              """,
+            """
+              app:
+                cache:
+                  # Some comments
+                  type: redis
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentOutFirstRootLeftEmpty() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.type", "Some comments", null)),
+          yaml(
+            """
+              app:
+                cache:
+                  type: redis
+              server:
+                port: 8080
+              """,
+            """
+              # Some comments
+              # app:
+              #   cache:
+              #     type: redis
+              server:
+                port: 8080
+              """
+          )
+        );
+    }
+
+    @Test
+    void indentCommentLikeLastPropertyOfMapping() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.type", "Some comments", null)),
+          yaml(
+            """
+              app:
+                cache:
+                  ttl: 10
+                  type: redis
+              server:
+                port: 8080
+              """,
+            """
+              app:
+                cache:
+                  ttl: 10
+                  # Some comments
+                  # type: redis
+              server:
+                port: 8080
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCommentsAboveProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.type", "Some comments", null)),
+          yaml(
+            """
+              app:
+                cache:
+                  ttl: 10
+
+                  # Redis because the cache is shared
+                  # between instances
+                  type: redis
+                  size: 100
+              """,
+            """
+              app:
+                cache:
+                  ttl: 10
+
+                  # Redis because the cache is shared
+                  # between instances
+                  # Some comments
+                  # type: redis
+                  size: 100
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCommentsAboveEmptiedRoot() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.type", "Some comments", null)),
+          yaml(
+            """
+              server:
+                port: 8080
+
+              # Redis because the cache is shared
+              app:
+                cache:
+                  type: redis
+              """,
+            """
+              server:
+                port: 8080
+
+              # Redis because the cache is shared
+              # Some comments
+              # app:
+              #   cache:
+              #     type: redis
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCommentsAboveFirstRoot() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.type", "Some comments", null)),
+          yaml(
+            """
+              # Redis because the cache is shared
+              app:
+                cache:
+                  type: redis
+              server:
+                port: 8080
+              """,
+            """
+              # Redis because the cache is shared
+              # Some comments
+              # app:
+              #   cache:
+              #     type: redis
+              server:
+                port: 8080
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCommentsAboveNextProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.type", "Some comments", null)),
+          yaml(
+            """
+              app:
+                cache:
+                  type: redis
+                  # Entries live for ten minutes
+                  ttl: 10
+              """,
+            """
+              app:
+                cache:
+                  # Some comments
+                  # type: redis
+                  # Entries live for ten minutes
+                  ttl: 10
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepInlineCommentOfLineBefore() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.type", "Some comments", null)),
+          yaml(
+            """
+              app:
+                cache:
+                  ttl: 10 # minutes
+                  type: redis
+                  size: 100
+              """,
+            """
+              app:
+                cache:
+                  ttl: 10 # minutes
+                  # Some comments
+                  # type: redis
+                  size: 100
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentOutFirstRootOfSecondDocument() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.type", "Some comments", null)),
+          yaml(
+            """
+              server:
+                port: 8080
+              ---
+              # Redis because the cache is shared
+              app:
+                cache:
+                  type: redis
+              server:
+                port: 9090
+              """,
+            """
+              server:
+                port: 8080
+              ---
+              # Redis because the cache is shared
+              # Some comments
+              # app:
+              #   cache:
+              #     type: redis
+              server:
+                port: 9090
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCommentsAfterLastProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("server.shutdown", "Some comments", null)),
+          yaml(
+            """
+              server:
+                port: 8080
+                shutdown: graceful
+              # management:
+              #   enabled: true
+              """,
+            """
+              server:
+                port: 8080
+                # Some comments
+                # shutdown: graceful
+              # management:
+              #   enabled: true
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCommentsAfterLastPropertyOfFirstDocument() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("server.shutdown", "Some comments", null)),
+          yaml(
+            """
+              server:
+                port: 8080
+                shutdown: graceful
+              # management:
+              #   enabled: true
+              ---
+              server:
+                port: 9090
+              """,
+            """
+              server:
+                port: 8080
+                # Some comments
+                # shutdown: graceful
+              # management:
+              #   enabled: true
+              ---
+              server:
+                port: 9090
+              """
+          )
+        );
+    }
+
+    @Test
     void commentsOutAConditionalKeyWithoutItsBlock() {
         rewriteRun(
           spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
@@ -342,7 +716,7 @@ class CommentOutPropertyTest implements RewriteTest {
             """
               spec:
                 rules: []
-              # no longer supported
+                # no longer supported
                 # backend:
                 #   serviceName: {{ .Values.svc }}
               status: ok
@@ -373,7 +747,7 @@ class CommentOutPropertyTest implements RewriteTest {
                 backend:
                   serviceName: {{ .Values.svc }}
                 {{- end }}
-              # no longer supported
+                # no longer supported
                 # extra: 1
               status: ok
               """
@@ -429,7 +803,7 @@ class CommentOutPropertyTest implements RewriteTest {
             """
               spec:
                 rules: []
-              # no longer supported
+                # no longer supported
                 # backend:
                 #   script: |
                 #     echo hi
@@ -493,8 +867,8 @@ class CommentOutPropertyTest implements RewriteTest {
               spec:
                 script: |
                   echo hi
-              # no longer supported
-                #  backend: 1
+                # no longer supported
+                # backend: 1
               status: ok
               """
           )

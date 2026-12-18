@@ -26,6 +26,7 @@ import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.test.RewriteTest.toRecipe;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
 class UsesTypeTest implements RewriteTest {
@@ -706,6 +707,37 @@ class UsesTypeTest implements RewriteTest {
               class Test {
                   List<String> l;
               }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"javax.servlet..*", "javax.servlet.http.*"})
+    void jspWildcardImport(String pattern) {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new UsesType<>(pattern, false))),
+          jsp(
+            """
+              <%@ page import="javax.servlet.http.*" %>
+              <html></html>
+              """,
+            """
+              <!--~~>--><%@ page import="javax.servlet.http.*" %>
+              <html></html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void jspWildcardImportOfAnotherPackage() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new UsesType<>("javax.servlet.*", false))),
+          jsp(
+            """
+              <%@ page import="javax.servlet.http.*, javax.servletx.*" %>
+              <html></html>
               """
           )
         );

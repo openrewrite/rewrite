@@ -26,6 +26,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -125,6 +126,18 @@ public final class PnpmRelease {
         }
         throw new CannotKnow("the pnpm release that installs the project, one of " + name + ", where the releases " +
                              "from " + major + "." + minor + "." + patch + " install it otherwise than those before");
+    }
+
+    /**
+     * Whether the release, or one it may be, answers {@code question} with yes: where none does, what the answer would
+     * choose between need not be worked out.
+     */
+    static boolean maybe(BooleanSupplier question) {
+        try {
+            return question.getAsBoolean();
+        } catch (CannotKnow releases) {
+            return true;
+        }
     }
 
     /**
@@ -254,6 +267,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * A named catalog that is null is {@code ERR_PNPM_INVALID_WORKSPACE_CONFIGURATION} from 11.0.1 (pnpm/pnpm#11231);
+     * before, reading its entries throws a TypeError.
+     */
+    boolean rejectsANullNamedCatalog() {
+        return atLeast(11, 0, 1);
+    }
+
+    /**
      * getContext takes the project installed outside a workspace as a workspace package from 9.5.0 (pnpm/pnpm#8248),
      * which its own {@code workspace:} specs and its linked dependencies resolve to; before, there are none.
      */
@@ -294,6 +315,15 @@ public final class PnpmRelease {
      */
     boolean installsThePeersOfHoistedOptionalPeers() {
         return atLeast(9, 7, 0);
+    }
+
+    /**
+     * checkPlatform's checkList accepts an os, cpu or libc list of negations alone that names none of the
+     * supportedArchitectures, from 11.0.2 (pnpm/pnpm#11375); before, it counts the negations once for every one of
+     * them and accepts the list where they are as many as its entries, so that two of them refuse {@code [!win32]}.
+     */
+    boolean acceptsNegationsForAnyNumberOfValues() {
+        return atLeast(11, 0, 2);
     }
 
     /**
@@ -655,13 +685,13 @@ public final class PnpmRelease {
     }
 
     /**
-     * getConfig takes the root alone ({@code ['.']}) for a pnpm-workspace.yaml without packages, but in 10.29.0 to
-     * 10.29.1 (1dbbffb6a, put back by 595cd414f) and 10.31.0 to 10.32.0 (pnpm/pnpm#10127, put back by
-     * pnpm/pnpm#10927) leaves the patterns unset, so that findPackages takes every package.json
-     * ({@code ['.', '**']}).
+     * getConfig takes the root alone ({@code ['.']}) for a pnpm-workspace.yaml without packages from 10.5.0
+     * (pnpm/pnpm#9121), but in 10.29.0 to 10.29.1 (1dbbffb6a, put back by 595cd414f) and 10.31.0 to 10.32.0
+     * (pnpm/pnpm#10127, put back by pnpm/pnpm#10927) leaves the patterns unset, as every release before 10.5.0 does,
+     * so that findPackages takes every package.json ({@code ['.', '**']}).
      */
     boolean takesEveryManifestOfAWorkspaceWithoutPackages() {
-        return !atLeast(11, 0, 0) && (atLeast(10, 29, 0) && !atLeast(10, 29, 2) ||
+        return !atLeast(11, 0, 0) && (!atLeast(10, 5, 0) || atLeast(10, 29, 0) && !atLeast(10, 29, 2) ||
                                      atLeast(10, 31, 0) && !atLeast(10, 32, 1));
     }
 
@@ -671,6 +701,14 @@ public final class PnpmRelease {
      */
     boolean usesCompatibilityDatabase207() {
         return atLeast(11, 19, 0);
+    }
+
+    /**
+     * The compatibility database extends only a dependency's manifest, never a project's, which the project's own
+     * packageExtensions still extend (pnpm/pnpm#13670), from 11.28.1; before, every manifest.
+     */
+    boolean extendsOnlyDependenciesByTheCompatibilityDatabase() {
+        return atLeast(11, 28, 1);
     }
 
     /**
@@ -696,6 +734,15 @@ public final class PnpmRelease {
         return atLeast(10, 0, 0);
     }
 
+    /**
+     * pnpm 9.0.0 bundles @yarnpkg/extensions 2.0.1 (pnpm/pnpm#7460), which narrows babel-preset-react-app's and
+     * connect-mongo's selectors and adds the peers of vite-plugin-vuetify and webpack-plugin-vuetify; pnpm 8 bundles
+     * 2.0.0-rc.22.
+     */
+    boolean usesCompatibilityDatabase201() {
+        return atLeast(9, 0, 0);
+    }
+
     // @pnpm/lockfile.utils src/toLockfileResolution.ts and pkgSnapshotToResolution.ts, @pnpm/lockfile.fs
     // src/lockfileFormatConverters.ts
 
@@ -707,6 +754,24 @@ public final class PnpmRelease {
      */
     boolean marksGitHostedTarballs() {
         return !atLeast(11, 0, 0) ? atLeast(10, 33, 4) : atLeast(11, 0, 7);
+    }
+
+    /**
+     * Under {@code lockfileIncludeTarballUrl: false}, the default, a {@code file:} or git-hosted tarball URL is kept in
+     * the lock, from 11.0.3 (pnpm/pnpm#11410); in 11.0.0 to 11.0.2 the resolution is the integrity alone. pnpm 10
+     * keeps them.
+     */
+    boolean keepsALocalOrGitHostedTarballUrl() {
+        return !atLeast(11, 0, 0) || atLeast(11, 0, 3);
+    }
+
+    /**
+     * A snapshot whose dep path is a {@code file:} tarball and whose resolution names no tarball resolves to the dep
+     * path's, from 11.0.3 (pkgSnapshotToResolution, pnpm/pnpm#11410); before, to the registry's tarball of its name
+     * and version.
+     */
+    boolean recoversALocalTarballFromItsDepPath() {
+        return atLeast(11, 0, 3);
     }
 
     /**
@@ -791,6 +856,18 @@ public final class PnpmRelease {
         return atLeast(11, 9, 0);
     }
 
+    // @pnpm/lockfile.merger src/index.ts
+
+    /**
+     * A lock with git merge conflicts merges into one keeping its settings, catalogs, overrides,
+     * packageExtensionsChecksum, untrackedPnpmfileReadPackageHook, patchedDependencies, neverBuiltDependencies,
+     * onlyBuiltDependencies, time and keys it does not know (pnpm/pnpm#15488), from 11.28.0; before, only its
+     * lockfileVersion, pnpmfileChecksum, ignoredOptionalDependencies, importers and packages.
+     */
+    boolean keepsTheConfigFieldsOfAMergedLock() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/lockfile.fs src/yamlDocuments.ts
 
     /**
@@ -813,6 +890,46 @@ public final class PnpmRelease {
 
     // @pnpm/lockfile.verification src/satisfiesPackageManifest.ts, allCatalogsAreUpToDate.ts,
     // gitSpecifiersAreEquivalent.ts
+
+    /**
+     * A local directory dependency is up to date only where every directory dependency beneath it, whose spec still
+     * names its recorded directory, is too (localDirectoryDepIsUpToDate, pnpm/pnpm#17141), from 11.28.7; before, only
+     * the directory the project depends on is checked.
+     */
+    boolean checksTheLocalDirectoriesBeneathALocalDirectory() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * A local directory dependency's dependencies are judged by the resolver's rules (localDirectoryDepIsUpToDate,
+     * pnpm/pnpm#17065), from 11.28.7: the children it walks in the manifest the read-package hook gives, its peers
+     * dropped where it skips them, its declared peers as the lock records them, catalog entries resolved, and a locked
+     * version by {@code lockedVersionSatisfies}, each directory once per peer scope. Before, the manifest's own
+     * {@code dependencies}, {@code optionalDependencies} and {@code peerDependencies} against the snapshot's.
+     */
+    boolean judgesALocalDirectoryByTheResolversRules() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * The up-to-date check reads the path of an aliased {@code file:} child recorded as {@code name@file:<path>}
+     * ({@code getLocalPath}, pnpm/pnpm#17136), from 11.28.7; before, such a child never matches its spec.
+     */
+    boolean readsThePathOfAnAliasedFileChild() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * The up-to-date check (checkLinkedPackagesAreUpToDate) holds a project out of date where a dependency of a local
+     * directory dependency is a {@code link:}, {@code file:} or {@code workspace:} edge that no longer matches the lock,
+     * or its optional peers changed (pnpm/pnpm#15356), and where a workspace range is locked to a directory without
+     * injection, injects a project of another name or version than it admits, links outside the projects of its name,
+     * or is left unlinked though a project admits it (pnpm/pnpm#15435), from 11.28.0; before, a local directory's
+     * local edges and a workspace range locked to a directory are up to date.
+     */
+    boolean rechecksLocalAndWorkspaceDependencies() {
+        return atLeast(11, 28, 0);
+    }
 
     /**
      * A git specifier the lock records is the manifest's where both name one repository and committish
@@ -907,6 +1024,15 @@ public final class PnpmRelease {
      */
     boolean skipsAnInvalidNodeRuntimeRange() {
         return atLeast(11, 4, 0);
+    }
+
+    /**
+     * {@code nodeVersion} comes from a node runtime's range only where it is downloaded ({@code onFail: download},
+     * runtimeOnFail applied first), its lower bound; otherwise from an exact version, a range leaving the host's
+     * Node.js (pnpm/pnpm#15256), from 11.28.0; before, from the lower bound of any range.
+     */
+    boolean takesTheNodeVersionOfARangeOnlyWhereItIsDownloaded() {
+        return atLeast(11, 28, 0);
     }
 
     /**
@@ -1063,6 +1189,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * An .npmrc's {@code ${VAR?}} is VAR's value, or empty where VAR is unset (pnpm/pnpm#15565), from 11.28.0;
+     * before, it names a variable {@code VAR?}, which no environment sets.
+     */
+    boolean expandsAnOptionalNpmrcPlaceholder() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
      * The environment's {@code npm_config_//…} and {@code pnpm_config_//…} variables set their {@code //…} key (a
      * registry's credentials, certificates) after the project's .npmrc, the pnpm one winning, from 11.6.0; before,
      * they set nothing.
@@ -1088,6 +1222,112 @@ public final class PnpmRelease {
      */
     boolean readsTheAuthSetting() {
         return atLeast(11, 10, 0);
+    }
+
+    /**
+     * Of pnpm_config__auth's {@code @} entries, one for a registry a config file routes a scope to is no default, and
+     * among several left the default a config file declares wins, else the last ({@code resolveJsonAuthRegistries},
+     * pnpm/pnpm#15579), from 11.28.0; before, the last {@code @} entry is the default.
+     */
+    boolean keepsTheDeclaredDefaultOverAuthEntriesOfScopeRegistries() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A pnpm_config__auth scope key that is neither {@code @} nor a package scope is skipped with a warning, unless its
+     * value is an object holding an {@code authToken}, which fails with a hint at the scope it means
+     * (pnpm/pnpm#16826), from 11.28.6; before, every such key is {@code ERR_PNPM_INVALID_AUTH_SETTING}.
+     */
+    boolean skipsAnAuthKeyThatIsNoScope() {
+        return atLeast(11, 28, 6);
+    }
+
+    // @pnpm/config.reader src/getOptionsFromRootManifest.ts, settingAssertions.ts
+
+    /**
+     * pnpm-workspace.yaml's {@code patchedDependencies} must be an object of strings, null included
+     * ({@code ERR_PNPM_INVALID_PATCHED_DEPENDENCY}, pnpm/pnpm#11379), from 11.28.1; before, a falsy one is no patch
+     * and a value that is no string fails as the path it is joined to.
+     */
+    boolean validatesThePatchedDependenciesSetting() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * {@code allowBuilds} must be an object of booleans and strings ({@code ERR_PNPM_INVALID_ALLOW_BUILDS},
+     * pnpm/pnpm#16398), from 11.28.3; before, it is not checked, which a lock-only install does not read.
+     */
+    boolean validatesTheAllowBuildsSetting() {
+        return atLeast(11, 28, 3);
+    }
+
+    /**
+     * {@code allowUnusedPatches} must be a boolean where set ({@code ERR_PNPM_INVALID_SETTING}, pnpm/pnpm#16395),
+     * from 11.28.4; before, it is read for its truthiness.
+     */
+    boolean validatesTheAllowUnusedPatchesSetting() {
+        return atLeast(11, 28, 4);
+    }
+
+    /**
+     * {@code ignoredOptionalDependencies} and {@code requiredScripts} must be arrays of strings where set
+     * ({@code ERR_PNPM_INVALID_SETTING}, pnpm/pnpm#16394), from 11.28.4; before, they are taken as they are.
+     */
+    boolean validatesTheStringArraySettings() {
+        return atLeast(11, 28, 4);
+    }
+
+    /**
+     * {@code autoInstallPeersFromHighestMatch} must be a boolean and {@code externalDependencies} an array of strings
+     * where set ({@code ERR_PNPM_INVALID_SETTING}, pnpm/pnpm#17153), from 11.28.7; before, they are read as they are.
+     */
+    boolean validatesTheHighestMatchAndExternalDependenciesSettings() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * {@code httpProxy} and {@code httpsProxy} must be strings where set, null included ({@code ERR_PNPM_INVALID_SETTING},
+     * pnpm/pnpm#16536), from 11.28.5; before, they reach the fetcher as they are.
+     */
+    boolean validatesTheProxySettings() {
+        return atLeast(11, 28, 5);
+    }
+
+    /**
+     * A null {@code httpProxy} or {@code httpsProxy} is left unset, so a lower config file's applies
+     * (pnpm/pnpm#16763), from 11.28.6; from 11.28.5 it is {@code ERR_PNPM_INVALID_SETTING}.
+     */
+    boolean leavesANullProxyUnset() {
+        return atLeast(11, 28, 6);
+    }
+
+    // @pnpm/config.env-replace src/env-replace.ts
+
+    /**
+     * Only a string the environment holds sets a {@code ${NAME}} placeholder, so one named after an
+     * {@code Object.prototype} member is unset (pnpm/pnpm#16225), from 11.28.1; before, it reads that member's text.
+     */
+    boolean readsOnlyStringEnvValues() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A placeholder's {@code NAME-fallback} splits at the first dash, and a name with a colon before it is a bare
+     * name (pnpm/pnpm#16225), from 11.28.1; before, {@code /([^:-]+)(:?)-(.+)/} splits at the first match, so
+     * {@code ${A:B-x}} reads B with the fallback x.
+     */
+    boolean splitsAnEnvFallbackAtTheFirstDash() {
+        return atLeast(11, 28, 1);
+    }
+
+    // @pnpm/config.matcher src/index.ts
+
+    /**
+     * A {@code ?} in a pattern matches one character (pnpm/pnpm#15269), from 11.28.4; before, it is the literal
+     * character.
+     */
+    boolean matchesASingleCharacterWildcard() {
+        return atLeast(11, 28, 4);
     }
 
     // @pnpm/store.connection-manager src/createNewStoreController.ts, @pnpm/store.index (ReadOnlyStoreIndex)
@@ -1125,6 +1365,50 @@ public final class PnpmRelease {
     // @pnpm/config.parse-overrides src/index.ts, @pnpm/hooks.read-package-hook src/createVersionsOverrider.ts
 
     /**
+     * An override value {@code workspace:./x} is anchored at the workspace root and rendered relative to each
+     * consumer, opening with {@code .} (pnpm/pnpm#17016), from 11.28.7; before, it is passed on as written.
+     */
+    boolean anchorsAWorkspacePathOverrideAtTheRoot() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * An override value {@code workspace:./x} is anchored at the workspace root for a package without a directory too,
+     * a registry one, and an absolute {@code workspace:} path is a directory (pnpm/pnpm#17947), from 11.28.12; before,
+     * the value is passed on as written, and an absolute path is read as a version range.
+     */
+    boolean anchorsAWorkspacePathOverrideOfADependency() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * An override selector with a range matches a {@code catalog:} dependency by the range of its catalog entry
+     * (pnpm/pnpm#17924), from 11.28.12; before, {@code catalog:} is no range, which only a selector without one
+     * matches.
+     */
+    boolean matchesAnOverrideByTheCatalogEntry() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * Of several matching override selectors, the first that no other one strictly narrows is taken, by the parent
+     * and target ranges ({@code pickMostSpecificVersionOverride}, pnpm/pnpm#18071), from 11.28.13; before, the first
+     * after a sort that calls any two intersecting target ranges the narrower of each other.
+     */
+    boolean takesTheNarrowestOverrideSelector() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * A removal override ({@code "-"}) of a name {@code peerDependenciesMeta} holds but {@code peerDependencies} does
+     * not, which the resolver reads as an optional {@code *} peer, removes its meta too (pnpm/pnpm#16682), from
+     * 11.28.6; before, the meta stays.
+     */
+    boolean removesAMetaOnlyPeerAnOverrideRemoves() {
+        return atLeast(11, 28, 6);
+    }
+
+    /**
      * An override of a package with an empty range ({@code foo@}) converges: its value must be an exact version, and
      * it replaces only a declared range (a peer's too) that version satisfies, where no other override matches; an
      * empty range in a parent>child selector, and a convergence value that is no version, are
@@ -1156,6 +1440,23 @@ public final class PnpmRelease {
     }
 
     /**
+     * A proxy setting of pnpm-workspace.yaml that names an environment variable is left out with a warning, from
+     * 11.11.0 and in pnpm 10 from 10.34.5; before, it is expanded as any other ({@code Failed to replace env in
+     * config} where the variable is unset).
+     */
+    boolean ignoresTheEnvironmentInAProxySetting() {
+        return !atLeast(11, 0, 0) ? atLeast(10, 34, 5) : atLeast(11, 11, 0);
+    }
+
+    /**
+     * A {@code userAgent} of pnpm-workspace.yaml that names an environment variable is left out with a warning, from
+     * 11.28.0; before, it is expanded as any other.
+     */
+    boolean ignoresTheEnvironmentInTheUserAgent() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
      * pnpm resolves and fetches itself (the package manager check and the switch) from {@code
      * packageManagerRegistries}, those of its built-in config, the user's .npmrc and the environment alone, from
      * 11.5.3 (getPackageManagerBootstrapConfig); before, from the install's registries, the project's among them.
@@ -1175,6 +1476,22 @@ public final class PnpmRelease {
      */
     boolean checksTheRuntimeVersion() {
         return atLeast(11, 4, 0);
+    }
+
+    /**
+     * The package manager check is followed by syncEnvLockfile, which refreshes an env document's pnpm entry the
+     * wanted range does not satisfy, from 11.0.1 (pnpm/pnpm#11392); before, the entry is left as it is.
+     */
+    boolean syncsTheEnvDocument() {
+        return atLeast(11, 0, 1);
+    }
+
+    /**
+     * main checks the package manager, and syncs the env document, under corepack too, from 11.0.2
+     * (pnpm/pnpm#11406); before, pnpm run by corepack leaves both out.
+     */
+    boolean checksThePackageManagerUnderCorepack() {
+        return atLeast(11, 0, 2);
     }
 
     /**
@@ -1210,6 +1527,15 @@ public final class PnpmRelease {
      */
     boolean resolvesAnEnvDocumentWithOtherPackageManagerEntries() {
         return atLeast(11, 20, 0);
+    }
+
+    /**
+     * The env document holds the release where it has pnpm and @pnpm/exe and every entry, another one too, pins the
+     * release and has its packages and snapshots records (pnpm/pnpm#14958), from 11.28.0; before, pnpm and
+     * @pnpm/exe pin it, records or not.
+     */
+    boolean resolvesAnEnvDocumentByTheRecordsOfEachEntry() {
+        return atLeast(11, 28, 0);
     }
 
     /**
@@ -1259,6 +1585,15 @@ public final class PnpmRelease {
      */
     boolean handlesRegistryRevisions() {
         return atLeast(11, 25, 0);
+    }
+
+    /**
+     * A {@code +rN} selector, a packument's {@code dist.revision} and a lock entry's {@code resolution.revision} fail
+     * with {@code ERR_PNPM_REGISTRY_REVISIONS_UNSUPPORTED}, and an integrity-addressed tarball URL is a plain tarball
+     * (pnpm/pnpm#17092), from 11.28.7; from 11.25.0, pnpm resolves registry revisions.
+     */
+    boolean rejectsRegistryRevisions() {
+        return atLeast(11, 28, 7);
     }
 
     /**
@@ -1315,6 +1650,119 @@ public final class PnpmRelease {
         return atLeast(11, 26, 0);
     }
 
+    /**
+     * A peer range that is a bare {@code workspace:} shorthand ({@code workspace:^}, {@code workspace:~} or
+     * {@code workspace:}) is any version ({@code getPeerVersionRange}, pnpm/pnpm#14774), from 11.27.0; before, the
+     * shorthand less its prefix, which no version satisfies but the empty one.
+     */
+    boolean takesAWorkspaceShorthandPeerAsAnyVersion() {
+        return atLeast(11, 27, 0);
+    }
+
+    /**
+     * Under autoInstallPeers an importer's missing peers take the required peers its graph leaves unprovided
+     * ({@code collectMissingRequiredPeers}, pnpm/pnpm#14841), from 11.27.0, so a child another importer's resolution
+     * shares gets the peers of each depth it is reached at; before, only those its own resolution reported.
+     */
+    boolean collectsTheRequiredPeersOfSharedChildren() {
+        return atLeast(11, 27, 0);
+    }
+
+    /**
+     * Peer-dependent dedupe takes a node as covering another where each child of the other's is its child of the same
+     * alias, the same dep path or a variant of the same package that covers it in turn ({@code
+     * isCompatibleAndHasMoreDeps}, pnpm/pnpm#14810), from 11.27.1; before, where each of the other's child dep paths
+     * is one of its children's.
+     */
+    boolean matchesAChildVariantInPeerDedupe() {
+        return atLeast(11, 27, 1);
+    }
+
+    /**
+     * An override's bare path ({@code ./x}, {@code ../x}, {@code /x}, {@code ~/x}) is anchored at the workspace root
+     * and rendered again for each package it rewrites, as a {@code file:} or {@code link:} one is; a {@code ~} path
+     * is not anchored, and a target that is the package's own directory renders {@code .} ({@code
+     * createVersionsOverrider}, pnpm/pnpm#15134), from 11.27.1; before, a bare path is written into each package as
+     * it is.
+     */
+    boolean measuresABarePathOverrideFromTheWorkspace() {
+        return atLeast(11, 27, 1);
+    }
+
+    /**
+     * A {@code .tar.bz2}, {@code .tbz2} or {@code .tbz} file is a local tarball, and a lock's {@code file:} ref names
+     * one in any case (pnpm/pnpm#15313), from 11.28.0; before, such a file is a directory, and a ref names a tarball
+     * only by a lower-case {@code .tgz}, {@code .tar.gz} or {@code .tar}, the update depth of a {@code file:} spec
+     * only by a {@code .tgz}.
+     */
+    boolean readsABzip2TarballAsALocalTarball() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A local tarball that is a directory fails {@code getTarballIntegrity} with {@code expected a file}
+     * (pnpm/pnpm#15266), from 11.28.0; before, reading it fails with {@code EISDIR}.
+     */
+    boolean expectsALocalTarballToBeAFile() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * The local resolver reads a tarball's {@code .tar.gz} suffix literally and admits a tarball name in any case
+     * (local-resolver's {@code isTarballFilename}, pnpm/pnpm#15134), from 11.27.1; before, the {@code .} in
+     * {@code tar.gz} matches any character and a path is admitted only by a lower-case suffix.
+     */
+    boolean readsATarballSuffixLiterallyInAnyCase() {
+        return atLeast(11, 27, 1);
+    }
+
+    /**
+     * Run in a directory below the workspace root that holds a manifest the {@code packages} patterns do not select,
+     * pnpm installs that project alone, into its own lock ({@code findWorkspaceDir}, pnpm/pnpm#15125), from 11.27.1;
+     * before, it installs the workspace into the workspace's lock and leaves the directory's alone.
+     */
+    boolean installsAProjectTheWorkspaceLeavesOutAlone() {
+        return atLeast(11, 27, 1);
+    }
+
+    /**
+     * Where the config fails to load, pnpm loads it again without what it cannot read (pnpm-workspace.yaml's
+     * settings, the .npmrc files, _auth) and, where the root's manifest pins pnpm with {@code onFail: download},
+     * switches to that release, which reads the config itself (pnpm/pnpm#16826), from 11.28.6; before, the failure
+     * stops pnpm.
+     */
+    boolean switchesPastAConfigItCannotRead() {
+        return atLeast(11, 28, 6);
+    }
+
+    /**
+     * Under minimumReleaseAge, a {@code devEngines.packageManager} range the running pnpm satisfies records it in the
+     * env document only where it is mature, else the newest mature release of the range, else the running one, and
+     * nothing where the lookup fails ({@code pnpmVersionToRecord}, pnpm/pnpm#16437), from 11.28.4; before, the
+     * running release.
+     */
+    boolean recordsAMaturePnpmForARangePin() {
+        return atLeast(11, 28, 4);
+    }
+
+    /**
+     * The pinned pnpm and @pnpm/exe resolve into the env document under the project's {@code trustPolicy},
+     * {@code trustPolicyExclude} and {@code trustPolicyIgnoreAfter} (resolvePackageManagerIntegrities,
+     * pnpm/pnpm#17038), from 11.28.7; before, under none.
+     */
+    boolean resolvesThePinnedPnpmUnderTheTrustPolicy() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * {@code PNPM_CONFIG_WORKSPACE_DIR}, {@code pnpm_config_workspace_dir}, {@code NPM_CONFIG_WORKSPACE_DIR} and
+     * {@code npm_config_workspace_dir} name the workspace, the first that is not empty (pnpm/pnpm#16281), from
+     * 11.28.1; before, {@code NPM_CONFIG_WORKSPACE_DIR} where set, else {@code npm_config_workspace_dir}.
+     */
+    boolean readsThePnpmWorkspaceDirVariable() {
+        return atLeast(11, 28, 1);
+    }
+
     // @pnpm/installing.commands src/installDeps.ts, verifyPacquetIdentity.ts
 
     /**
@@ -1355,6 +1803,124 @@ public final class PnpmRelease {
         return atLeast(11, 9, 0);
     }
 
+    /**
+     * Only a 404 from unofficial-builds.nodejs.org leaves the musl assets out, any other answer failing the resolve
+     * (pnpm/pnpm#14854), from 11.27.1; before, any failure to read them leaves them out.
+     */
+    boolean leavesOutMuslAssetsOnlyOnA404() {
+        return atLeast(11, 27, 1);
+    }
+
+    /**
+     * An x64 asset also targets arm64 where that Node.js has no arm64 build, darwin below 16 and win32 below 20, and
+     * a win32 arm64 asset below 20 is fetched as the x64 one (pnpm/pnpm#15386), from 11.28.0; before, each asset
+     * targets its own platform and cpu, and only a darwin arm64 one below 16 is fetched as x64.
+     */
+    boolean targetsArm64WithAnOlderX64NodeAsset() {
+        return atLeast(11, 28, 0);
+    }
+
+    // @pnpm/installing.deps-resolver src/resolveDependencyTree.ts (resolveRootRuntimeNodeVersion)
+
+    /**
+     * Where {@code nodeVersion} is not configured, or comes from engines.runtime, each package's engines are checked
+     * against the Node.js the root project's {@code node} runtime dependency resolves to, its locked version where
+     * its specifier is unchanged (pnpm/pnpm#15612), from 11.28.0; before, against {@code nodeVersion}.
+     */
+    boolean checksEnginesAgainstTheRootRuntime() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * Under autoInstallPeers, an importer's auto-installed peer whose locked version no workspace project's
+     * specifier of it accepts, where one of them meets the peer range, is resolved again without its lock pin and
+     * that pin's weight ({@code findStalePeerPins}, pnpm/pnpm#15629), from 11.28.0; before, it keeps its pin.
+     */
+    boolean releasesStaleAutoInstalledPeerPins() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * An auto-installed peer's pin is stale where any project's specifier of it that meets the peer range rejects
+     * it, and releasing it takes the lock's weight from the versions a project's specifier names exactly too
+     * ({@code findStalePeerPins}, {@code releaseStalePeerPins}, pnpm/pnpm#17077), from 11.28.7; before, where every
+     * such specifier rejects it, and only the pinned version loses the lock's weight.
+     */
+    boolean releasesAPeerPinAnyOverlappingSpecifierRejects() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * A dependency updated below an importer's own dependencies no longer marks its alias updated, which re-resolves
+     * every locked edge of that alias (pnpm/pnpm#11461), from 11.28.1; before, an update at any depth does.
+     */
+    boolean takesOnlyAnImportersUpdateAsUpdated() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * An optional peer is not hoisted at a version whose own peers the importer's direct dependencies, or the
+     * workspace root's, give out of their ranges, and the root importer hoists its optional peers before the others
+     * (pnpm/pnpm#15573), from 11.28.1; before, at the highest version known, every importer at once.
+     */
+    boolean checksTheOwnPeersOfAnOptionalPeerProvider() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * The peer diamond that makes a node's own child of a package win over the inherited one is closed by any
+     * descendant that inherits it, down to one with its own copy (pnpm/pnpm#15674), from 11.28.1; before, only by a
+     * direct child.
+     */
+    boolean findsAPeerDiamondClosedByAnyInheritingDescendant() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * Under engineStrict, a package a patch applies to has its engines checked once patched, which a lock-only
+     * install never does (pnpm/pnpm#15675, pnpm/pnpm#15735), from 11.28.1; before, its published engines are
+     * checked.
+     */
+    boolean defersTheEnginesOfAPatchedPackage() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A {@code workspace:} path such as {@code workspace:../b} is injected, a {@code file:} dependency, under
+     * injectWorkspacePackages (pnpm/pnpm#15655), from 11.28.1; before, it is a link.
+     */
+    boolean injectsAWorkspacePathUnderInjectWorkspacePackages() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A registry or tarball package's relative {@code file:} dependency inside it is a {@code link:<root>/<path>}
+     * edge the lock records (pnpm/pnpm#16296), from 11.28.1; before, it is resolved from the importer's directory,
+     * where pnpm finds no such directory.
+     */
+    boolean linksAFileDependencyInsideItsPackage() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * The lock's {@code (patch_hash=...)} paths are checked against its own {@code patchedDependencies}: a lock they
+     * disagree with, or one they cannot be checked against, is resolved in full and composes no fast update, and the
+     * importer fast path takes no patched locked version (checkPatchedDepPaths, pnpm/pnpm#15336), from 11.28.1;
+     * before, the patchedDependencies map alone is compared, and the fast path writes a patched version bare.
+     */
+    boolean checksThePatchHashesOfTheLock() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A peer segment without peers of its own, as a cycle collapses one to {@code name@version}, is no patched path
+     * the patch-hash check infers (pnpm/pnpm#16419), from 11.28.3; before, a bare segment naming a patched package
+     * is judged, and found stale for its missing hash.
+     */
+    boolean judgesOnlyAPeerWithItsOwnPeersAsPatched() {
+        return atLeast(11, 28, 3);
+    }
+
     // @pnpm/pkg-manifest.utils src/convertEnginesRuntimeToDependencies.ts
 
     /**
@@ -1380,12 +1946,30 @@ public final class PnpmRelease {
     // @pnpm/lockfile.preferred-versions src/index.ts
 
     /**
+     * The preferred versions weigh by tier, a digit each: a version the command line names (1e9) over a manifest's
+     * specifier (1e6) over a version resolved higher in the chain (1000) over a lock's pin (1), so a re-resolved edge
+     * lands where a fresh install lands (pnpm/pnpm#17090), from 11.28.7; before, a lock's pin (1e6) outweighs a
+     * manifest's specifier (1000) and a resolved version counts 1.
+     */
+    boolean ordersThePreferredVersionsByTier() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
      * The preferred versions are seeded without a prototype, so that a lock package named after an Object.prototype
      * member ({@code constructor}) is a package as any other, from 11.10.0; before, pnpm finds that member and throws
      * {@code TypeError: uniqueNameVersions[name].add is not a function}.
      */
     boolean seedsPreferredVersionsWithoutAPrototype() {
         return atLeast(11, 10, 0);
+    }
+
+    /**
+     * A manifest's {@code catalog:} specifier is preferred as its catalog entry, weighted as a direct dependency
+     * (pnpm/pnpm#15518), from 11.28.0; before, it is skipped.
+     */
+    boolean prefersTheEntryOfACatalogSpecifier() {
+        return atLeast(11, 28, 0);
     }
 
     // @pnpm/config.package-is-installable src/index.ts, inferPlatformFromPackageName.ts
@@ -1409,7 +1993,51 @@ public final class PnpmRelease {
         return atLeast(11, 13, 0);
     }
 
+    /**
+     * A {@code packages} that is set and falsy ({@code false}, {@code 0}, {@code ""}) is
+     * {@code ERR_PNPM_INVALID_WORKSPACE_CONFIGURATION} (pnpm/pnpm#11181), from 11.28.1; before, it passes the check and
+     * the projects reader fails on it.
+     */
+    boolean rejectsAFalsyPackagesThatIsNoArray() {
+        return atLeast(11, 28, 1);
+    }
+
+    // @pnpm/workspace.projects-reader src/index.ts, findPackages.ts, @pnpm/workspace.package-patterns src/index.ts
+
+    /**
+     * A negated {@code packages} pattern also excludes a project in a dot directory ({@code !**}{@code /tool} leaves
+     * out {@code packages/.dev/tool}), from 11.28.0 (pnpm/pnpm#15306); before, its wildcards skip dot directories.
+     */
+    boolean excludesDotDirectoriesByANegatedPattern() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A custom {@code modulesDir}, the workspace's or the one packageConfigs sets for a project, holds no project,
+     * from 11.28.0 (pnpm/pnpm#15412); before, a project in it is one of the workspace's.
+     */
+    boolean skipsTheModulesDirInDiscovery() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/workspace.project-manifest-reader src/index.ts
+
+    /**
+     * {@code pnpm add} keeps a dependency field the manifest held empty when read, dropping only one it emptied
+     * itself (pnpm/pnpm#15286), from 11.28.0; before, it drops every empty dependency field.
+     */
+    public boolean keepsTheEmptyDependencyFieldsAddReads() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * {@code pnpm add} drops a request the readPackage hooks remove from the manifest, such as an optional dependency
+     * ignoredOptionalDependencies names, and saves the specifier of one they rewrite ({@code getHookGovernedAdds},
+     * pnpm/pnpm#15169), from 11.28.0; before, it writes the request into package.json and the lock.
+     */
+    boolean skipsAnAddTheReadPackageHooksRemove() {
+        return atLeast(11, 28, 0);
+    }
 
     /**
      * A project's or {@code file:} directory's manifest whose dependency field is {@code null} is read as any other,
@@ -1429,7 +2057,26 @@ public final class PnpmRelease {
         return atLeast(11, 9, 0);
     }
 
+    // @pnpm/workspace.range-resolver src/index.ts
+
+    /**
+     * A workspace version that is no semver ({@code 1.0}) is taken by a range identical to it, and, the highest by
+     * string, by {@code *}, {@code ^}, {@code ~} and the empty range where no project's version is semver, from
+     * 11.28.0 (pnpm/pnpm#15365); before, no range takes it.
+     */
+    boolean matchesANonSemverWorkspaceVersion() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/workspace.projects-graph src/index.ts
+
+    /**
+     * A {@code link:} dependency is an edge of the projects graph, as a {@code file:} directory, so
+     * {@code disallowWorkspaceCycles} sees a cycle through it (pnpm/pnpm#17177), from 11.28.7; before, it is no edge.
+     */
+    boolean addsALinkDependencyToTheProjectsGraph() {
+        return atLeast(11, 28, 7);
+    }
 
     /**
      * A {@code workspace:} spec that is a relative path ({@code workspace:../b}) is an edge to the project in that
@@ -1438,6 +2085,22 @@ public final class PnpmRelease {
      */
     boolean resolvesARelativeWorkspaceSpecAsADirectory() {
         return atLeast(11, 19, 0);
+    }
+
+    /**
+     * A {@code catalog:} specifier is an edge where its catalog entry is one ({@code workspace:*}), from 11.28.0
+     * (pnpm/pnpm#15591); before, it is no edge.
+     */
+    boolean followsCatalogEntriesInTheProjectsGraph() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * An {@code npm:} alias of a workspace project ({@code npm:b@^1.0.0}) is an edge, and a {@code workspace:} spec
+     * no bare specifier parses is no edge, from 11.28.0 (pnpm/pnpm#15606); before, an alias is no edge.
+     */
+    boolean followsNpmAliasesInTheProjectsGraph() {
+        return atLeast(11, 28, 0);
     }
 
     // @pnpm/config.pick-registry-for-package src/index.ts
@@ -1461,6 +2124,34 @@ public final class PnpmRelease {
     }
 
     // @pnpm/resolving.npm-resolver src/pickPackage.ts, pickPackageFromMeta.ts
+
+    /**
+     * A packument whose {@code name} is not the requested package's fails with
+     * {@code ERR_PNPM_REGISTRY_NAME_MISMATCH}, and the picked manifest takes the requested name (pnpm/pnpm#16968),
+     * from 11.28.7; before, the manifest takes the packument's name.
+     */
+    boolean keepsTheRequestedNameOfAPackument() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * A tarball URL under the registry reads the package name after the registry's own path, its file name opening
+     * with the scopeless name, and a malformed escape is no registry spec (pnpm/pnpm#17086), from 11.28.7; before,
+     * the name is the whole path before {@code /-/}, and a malformed escape fails.
+     */
+    boolean readsATarballNameAfterTheRegistryPath() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * A dist tag whose target the release-age filter drops moves to the best kept version by tier first: one of the
+     * target's prerelease-ness and major, then a prerelease of a stable target's major below it, then (for
+     * {@code latest}) a lower major (pnpm/pnpm#16407), from 11.28.3; before, only a version of the target's
+     * prerelease-ness counts, the highest.
+     */
+    boolean ranksADistTagFallbackByTier() {
+        return atLeast(11, 28, 3);
+    }
 
     /**
      * A packument the run already holds, abbreviated and changed after the release-age cutoff, is fetched again in
@@ -1533,6 +2224,23 @@ public final class PnpmRelease {
     }
 
     /**
+     * Where the time-based cutoff, tighter than minimumReleaseAge's, admits no version, the lowest one minimumReleaseAge
+     * admits is picked before any version at all (pnpm/pnpm#16304), from 11.28.1; before, the lowest of any age.
+     */
+    boolean picksUnderTheReleaseAgeCutoffAfterTheTimeBasedOne() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A pick's minimumReleaseAge violation is checked again against minimumReleaseAge's own cutoff and exclusions, so
+     * that the tighter time-based cutoff it was picked under flags none (pnpm/pnpm#16207), from 11.28.1; before, the
+     * time-based cutoff's violation stands.
+     */
+    boolean rechecksAViolationAgainstTheReleaseAgeCutoff() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
      * A {@code catalog:} specifier pins nothing, its catalog entry's specifier deciding, from 11.8.0
      * (whichVersionIsPinned); before, a catalog name that reads as a version ({@code catalog:react18}) pins.
      */
@@ -1569,6 +2277,15 @@ public final class PnpmRelease {
         return atLeast(11, 1, 3);
     }
 
+    /**
+     * A deprecated pick is retried onto the newest non-deprecated version in range on every range pick: within the
+     * winning preferred-version group, and among all versions where the pick is a deprecated {@code latest}
+     * (pnpm/pnpm#15259), from 11.28.0; before, only the pick of the newest version in range is.
+     */
+    boolean skipsDeprecatedVersionsOnEveryRangePick() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/resolving.npm-resolver src/index.ts, parseBareSpecifier.ts
 
     /**
@@ -1600,6 +2317,31 @@ public final class PnpmRelease {
      */
     boolean picksAJsrPackageWithItsExclusionsAndOptionality() {
         return atLeast(11, 1, 0);
+    }
+
+    /**
+     * A selector whose first union member holds a protocol ({@code jsr:^1.0.0 || ^3.0.0}) is not a registry spec, so
+     * the resolver of that protocol takes it (pnpm/pnpm#15443), from 11.28.0; before, loose semver drops the member it
+     * cannot parse and the registry resolves the rest.
+     */
+    boolean leavesAProtocolUnionToItsResolver() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A workspace project whose version the registry's pick equals in precedence ({@code 1.0.0+build.1} against
+     * {@code 1.0.0}) is linked in its place, from 11.28.0 (pnpm/pnpm#15232); before, only a higher one is.
+     */
+    boolean takesAWorkspaceVersionAsHighAsTheRegistryPick() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * An exact version no workspace project has is matched as a range ({@code 1.0.0} takes {@code 1.0.0+build.1}),
+     * from 11.28.0 (pnpm/pnpm#15340); before, it takes no project.
+     */
+    boolean matchesAWorkspaceVersionByItsRange() {
+        return atLeast(11, 28, 0);
     }
 
     // @pnpm/resolving.npm-resolver src/index.ts, parseBareSpecifier.ts, @pnpm/resolving.jsr-specifier-parser
@@ -1664,6 +2406,15 @@ public final class PnpmRelease {
     // @pnpm/resolving.npm-resolver src/trustChecks.ts, createNpmResolutionVerifier.ts
 
     /**
+     * Under trustPolicy no-downgrade, a pick that is a trust downgrade is set aside and the pick made again from the
+     * other versions, the first downgrade failing only where none is left (pnpm/pnpm#15553), from 11.28.0; before,
+     * the pick fails with {@code ERR_PNPM_TRUST_DOWNGRADE}.
+     */
+    boolean fallsBackPastTrustDowngrades() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
      * A version's trusted publisher counts as trust evidence only with a provenance attestation, from 11.4.0;
      * before, alone.
      */
@@ -1687,6 +2438,15 @@ public final class PnpmRelease {
      */
     boolean bindsALockedTarballUrlToTheRegistry() {
         return atLeast(11, 5, 2);
+    }
+
+    /**
+     * A locked tarball URL is matched, longest first, against the scope registries beside the named ones, a scoped
+     * package's own scope registry alone where it has one (pnpm/pnpm#15579), from 11.28.0; before, against the named
+     * registries, else the package's registry.
+     */
+    boolean matchesALockedTarballAgainstTheScopeRegistries() {
+        return atLeast(11, 28, 0);
     }
 
     /**
@@ -1733,6 +2493,15 @@ public final class PnpmRelease {
     // @pnpm/installing.deps-installer src/install/verifyLockfileResolutions.ts
 
     /**
+     * A {@code variations} resolution is registry-shaped only with variants that each have a resolution, and the npm
+     * verifier verifies each variant's (pnpm/pnpm#16611), from 11.28.5; before, an empty list passes, a variant
+     * without a resolution is skipped and no variant is verified.
+     */
+    boolean verifiesTheVariantsOfAVariationsResolution() {
+        return atLeast(11, 28, 5);
+    }
+
+    /**
      * A lock entry whose dep path is a registry version ({@code name@version}) but whose resolution is no registry
      * tarball (typed, git-hosted, or a tarball URL neither http nor https) fails the lock's verification with
      * {@code ERR_PNPM_RESOLUTION_SHAPE_MISMATCH}, ahead of any verifier and with none active, from 11.5.3; before, it
@@ -1759,6 +2528,15 @@ public final class PnpmRelease {
      */
     boolean rejectsAnInvalidDependencyAliasInTheLock() {
         return atLeast(11, 7, 0);
+    }
+
+    /**
+     * The verification error's hint offers to relax a policy only where every violation is a policy's (release age,
+     * trust downgrade), and else says pnpm cannot verify the entries whatever the policies (pnpm/pnpm#14412), from
+     * 11.28.1; before, it offers to relax the policy whatever the violations.
+     */
+    boolean hintsAtAPolicyOnlyForPolicyViolations() {
+        return atLeast(11, 28, 1);
     }
 
     // @pnpm/installing.deps-installer src/install/index.ts (mutateModules)
@@ -1798,8 +2576,89 @@ public final class PnpmRelease {
         return atLeast(11, 8, 0);
     }
 
+    // @pnpm/installing.commands src/resolvedPackageVersionsForPrune.ts, @pnpm/workspace.workspace-manifest-writer
+    // src/pruneResolvedLists.ts
+
+    /**
+     * Under {@code minimumReleaseAgeExcludePrune} an install that resolves drops from pnpm-workspace.yaml's
+     * {@code minimumReleaseAgeExclude} what its lock no longer holds (pnpm/pnpm#13653), from 11.22.0; before, the
+     * setting is not read.
+     */
+    boolean prunesTheMinimumReleaseAgeExcludes() {
+        return atLeast(11, 22, 0);
+    }
+
+    /**
+     * An install that resolves drops the {@code allowBuilds} entries left undecided of packages its lock no longer
+     * holds (pnpm/pnpm#13917), from 11.23.0; before, they stay.
+     */
+    boolean prunesTheUndecidedBuilds() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * Under {@code trustPolicyExcludePrune} an install that resolves drops from {@code trustPolicyExclude} what its
+     * lock no longer holds (pnpm/pnpm#14068), from 11.27.0; before, the setting is not read.
+     */
+    boolean prunesTheTrustPolicyExcludes() {
+        return atLeast(11, 27, 0);
+    }
+
+    /**
+     * Those lists are pruned in a workspace whose projects install into their own locks too, by all of the locks
+     * together, resolved or not (pnpm/pnpm#15557), from 11.28.0; before, only by a lock the projects share.
+     */
+    boolean prunesTheListsByEveryProjectsLock() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * The packages of the env document's declared config dependencies and package manager count as resolved where the
+     * exclude lists are pruned (pnpm/pnpm#17144), from 11.28.7; before, those of the lock alone.
+     */
+    boolean countsTheEnvDocumentsPackagesAsResolved() {
+        return atLeast(11, 28, 7);
+    }
+
     // @pnpm/installing.env-installer src/resolveOptionalSubdeps.ts, resolveAndInstallConfigDeps.ts,
     // installConfigDeps.ts
+
+    /**
+     * An install reconciles the env document's config dependencies with the declared ones, none declared included:
+     * a root no longer declared is dropped and the document pruned (retainConfigDependencies, pnpm/pnpm#17149), from
+     * 11.28.7; before, only declared ones are resolved and none dropped.
+     */
+    boolean reconcilesTheConfigDependencies() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * The env document prunes its config and package manager dependencies as two importers, so a package both hold at
+     * different versions keeps both (pruneEnvLockfile, pnpm/pnpm#17149), from 11.28.7; before, as one, the package
+     * manager's pin winning.
+     */
+    boolean prunesTheConfigAndPackageManagerPinsApart() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * Before the env document is written, its config dependencies are checked: a {@code version+integrity} pin must
+     * be locked at that version and integrity, every other one (and its optional dependencies) must resolve from an
+     * npm registry and pass the npm verifier's tarball, release-age and trust checks ({@code ERR_PNPM_BAD_CONFIG_DEP},
+     * createConfigDepsVerifier, pnpm/pnpm#16613), from 11.28.5; before, only the env document's own checks run.
+     */
+    boolean verifiesTheConfigDependencies() {
+        return atLeast(11, 28, 5);
+    }
+
+    /**
+     * A config dependency that is no pin, and its optional dependencies, resolve under minimumReleaseAge and its
+     * exclusions, a violation being {@code ERR_PNPM_BAD_CONFIG_DEP} (createConfigDepResolvers, pnpm/pnpm#16670), from
+     * 11.28.6; before, with no release-age policy.
+     */
+    boolean resolvesConfigDependenciesUnderMinimumReleaseAge() {
+        return atLeast(11, 28, 6);
+    }
 
     /**
      * A config dependency's optionalDependencies are resolved into the env document and checked, from 11.2.0; before,
@@ -1827,6 +2686,51 @@ public final class PnpmRelease {
 
     // @pnpm/installing.deps-resolver src/resolveDependencies.ts, getWantedDependencies.ts,
     // getNonDevWantedDependencies.ts, updateLockfile.ts
+
+    /**
+     * A package's lock entry records every peer it declares, one that is also among its {@code dependencies} too,
+     * whichever scope wrote it (getDeclaredPeerDependencies, pnpm/pnpm#17067), from 11.28.7; before, only the peers it
+     * takes in the scope that wrote it.
+     */
+    boolean recordsEveryDeclaredPeer() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * The importer fast path adds no direct dependency under a name the lock records as a peer, which the resolver
+     * binds (tryFastUpdateImporters, pnpm/pnpm#17067), from 11.28.7; before, it adds it.
+     */
+    boolean leavesADirectDependencyUnderAPeerNameToTheResolver() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * The importer fast path leaves to the resolver a dependency whose locked subtree declares peers, and a removed
+     * one whose subtree provides a surviving package's peer or whose own peers another importer's copy shares
+     * ({@code droppedEdges.ts}, pnpm/pnpm#17982), from 11.28.12; before, it reuses any locked key without a peer
+     * suffix, and only a removed dependency that a suffix names goes to the resolver.
+     */
+    boolean resolvesThePeerContextsAFastUpdateChanges() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A registry or git package reused from a lock written under the current settings and hooks keeps the
+     * {@code peerDependencies} and {@code peerDependenciesMeta} its entry records (pnpm/pnpm#16622), from 11.28.5;
+     * before, those of the registry's manifest.
+     */
+    boolean keepsTheLockedPeersOfAReusedPackage() {
+        return atLeast(11, 28, 5);
+    }
+
+    /**
+     * Where an occurrence of a package takes over the resolution of its children, it also sets the package's peers,
+     * so a dependency that is also an optional peer stays one or the other (pnpm/pnpm#16903), from 11.28.6; before,
+     * the first occurrence's peers stand.
+     */
+    boolean setsThePeersAtTheChildrenOwner() {
+        return atLeast(11, 28, 6);
+    }
 
     /**
      * The children of one package are taken in the order they are wanted, from 11.3.0 (pnpm/pnpm#8155); before, in
@@ -1970,7 +2874,689 @@ public final class PnpmRelease {
         return atLeast(11, 5, 2);
     }
 
+    /**
+     * A package reached by an edge without a lock entry of its own, such as an auto-installed peer, that the lock
+     * holds prefers the versions the lock records for its children (pnpm/pnpm#15390), from 11.28.0; before, its
+     * children are resolved without them.
+     */
+    boolean keepsTheLockedChildrenOfAPackageReachedUnlocked() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * An {@code npm:} alias satisfies a locked reference of the package it names by the range after the name
+     * (pnpm/pnpm#15390), from 11.28.0; before, the alias's whole specifier is no range, so the locked reference is
+     * never reused.
+     */
+    boolean matchesALockedReferenceByTheRangeOfAnNpmAlias() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A plain range is satisfied only by a locked package of the alias's own name ({@code getRangeOfLockedPackage},
+     * pnpm/pnpm#16658), from 11.28.6; before, a locked npm alias of another package satisfies it by its version.
+     */
+    boolean rejectsALockedPackageOfAnotherNameForAPlainRange() {
+        return atLeast(11, 28, 6);
+    }
+
+    /**
+     * A named-registry specifier is satisfied only by a locked package of the name it gives, else of the alias
+     * ({@code getRangeOfNamedRegistrySpec}, pnpm/pnpm#17065), from 11.28.7; before, by the range after the name
+     * whatever package is locked.
+     */
+    boolean checksTheNameANamedRegistrySpecifierNames() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * The key of a registry package names the registry it resolves from: {@code name@prefix:version} where
+     * {@code namedRegistries} declares a prefix for that registry, the smallest of several, however the dependency is
+     * spelled; a locked package satisfies a specifier that resolves against the registry its key names, and a lock
+     * with a key the configuration writes otherwise is resolved again (pnpm/pnpm#17259), from 11.28.9. Before, the
+     * alias of a named-registry specifier qualifies the key, and no other specifier does.
+     */
+    boolean keysAPackageByTheRegistryItResolvesFrom() {
+        return atLeast(11, 28, 9);
+    }
+
+    /**
+     * The {@code publishConfig.directory} a project links from has the project's manifest in the check of a lock's
+     * linked packages (pnpm/pnpm#15702), from 11.28.1; before, the directory's own package.json, which a build may not
+     * have written.
+     */
+    boolean readsTheManifestOfALinkedPublishDirectory() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A {@code workspace:} path resolves like a workspace package (pnpm/pnpm#17297), from 11.28.9, so that the {@code
+     * catalog:} specifiers of its package are read from the catalogs; before, like a {@code file:} path, whose are
+     * left as they are written.
+     */
+    boolean resolvesAWorkspacePathAsAWorkspacePackage() {
+        return atLeast(11, 28, 9);
+    }
+
+    /**
+     * A relative {@code workspace:} path that an injected workspace package declares starts at that package
+     * (pnpm/pnpm#17289), from 11.28.9; before, at the project the install resolves.
+     */
+    boolean resolvesAWorkspacePathFromTheInjectedPackage() {
+        return atLeast(11, 28, 9);
+    }
+
+    /**
+     * A lock is resolved again where a local directory that a registry package depends on, such as an override's
+     * target, has changed (pnpm/pnpm#17493), from 11.28.10; before, only the directories that projects and other
+     * directories depend on are checked.
+     */
+    boolean checksTheDirectoriesBeneathARegistryPackage() {
+        return atLeast(11, 28, 10);
+    }
+
+    /**
+     * With {@code excludeLinksFromLockfile}, a range that links a workspace package and has no entry in the lock
+     * leaves the lock up to date (pnpm/pnpm#17463, pnpm/pnpm#17626), from 11.28.11; before, only a {@code link:}
+     * specifier does.
+     */
+    boolean acceptsALockWithoutItsWorkspaceLinks() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * A locked prerelease satisfies the {@code *} of an importer (pnpm/pnpm#17595), from 11.28.11; before, the lock is
+     * resolved again, as no prerelease is in that range.
+     */
+    boolean acceptsAnyVersionOfAStarRange() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * A relative {@code link:} or {@code file:} override starts at the workspace's directory where each project has
+     * its own lock (pnpm/pnpm#17703), from 11.28.11; before, at the project's.
+     */
+    boolean startsOverridePathsAtTheWorkspaceRoot() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * The directory of a project keeps that project's manifest where another project links it as its {@code
+     * publishConfig.directory} ({@code getWorkspacePackagesByDirectory}), from 11.28.12; before, the project listed
+     * last decides. See {@link #readsTheManifestOfALinkedPublishDirectory}.
+     */
+    boolean keepsAProjectsManifestInItsOwnDirectory() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A lock's link to a workspace package is up to date where the resolver picks the package's version for the range
+     * (pnpm/pnpm#17706), from 11.28.12: a bare {@code workspace:} takes a prerelease, a version that is no semver
+     * satisfies itself, and a link to a directory without a package.json satisfies nothing. Before, where the version
+     * is in the range, or the range is {@code *}, {@code ^} or {@code ~}.
+     */
+    boolean judgesAWorkspaceRangeAsTheResolverDoes() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The path of a local specifier is compared with the lock's as the resolver normalizes it (pnpm/pnpm#17720), from
+     * 11.28.12; before, as it is written, so that one with backslashes is resolved again each time.
+     */
+    boolean readsALocalPathAsTheResolverDoes() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A lock is resolved again where a package that a path declares has a {@code catalog:} dependency, which no
+     * resolver accepts (pnpm/pnpm#17722), from 11.28.12; before, the catalog's entry decides whether it is up to date.
+     */
+    boolean refusesTheCatalogChildrenOfAPathDependency() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A lock is resolved again where a package that a path declares has a {@code catalog:} peer no dependency in
+     * scope provides, and the catalog's entry no longer admits the package locked for it ({@code recordedPeersMatch},
+     * pnpm/pnpm#18129), from 11.28.13; before, the peer's {@code catalog:} text alone is compared.
+     */
+    boolean checksTheCatalogPeersOfAPathDependency() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * A path without a protocol that a local directory dependency declares is compared with the path the lock records
+     * ({@code localSpecIsUpToDate}, pnpm/pnpm#18052), from 11.28.13; before, it is read as a range, which no local
+     * reference satisfies.
+     */
+    boolean comparesTheBarePathOfALocalChild() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * With {@code excludeLinksFromLockfile}, a {@code catalog:} dependency that links a workspace package is recorded
+     * where its catalog's entry is a {@code workspace:} specifier, and a link that is left out no longer keeps the
+     * lock's former entry (pnpm/pnpm#17850), from 11.28.12; before, the {@code catalog:} specifier itself decides, and
+     * the former entry is copied.
+     */
+    boolean judgesAnExcludedLinkByItsCatalogEntry() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The dependencies of an injected workspace package prefer the versions the lock records for its project where the
+     * lock has none for the package itself (pnpm/pnpm#17896), from 11.28.12; before, they are resolved anew.
+     */
+    boolean keepsTheProjectPinsOfAnInjectedPackage() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The latest Node.js release of a mirror's index is its first that is no prerelease (pnpm/pnpm#17492), from
+     * 11.28.10; before, its first.
+     */
+    boolean takesTheFirstStableNodeReleaseAsTheLatest() {
+        return atLeast(11, 28, 10);
+    }
+
+    /**
+     * A range of Node.js releases takes its highest that is no prerelease, where the index has one
+     * (pnpm/pnpm#17518), from 11.28.11; before, its highest of any.
+     */
+    boolean prefersAStableNodeReleaseInARange() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * A Node.js version is read without its leading {@code v} before its release channel is picked
+     * (pnpm/pnpm#18127), from 11.28.13; before, {@code v24.0.0-rc.1} is looked up among the stable releases.
+     */
+    boolean stripsTheLeadingVOfANodeVersion() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * A package's locked Node.js runtime is kept where its version is in the range the package now asks for, and
+     * reused only for the release channel it was locked from (pnpm/pnpm#17986), from 11.28.12; before, a runtime
+     * whose range changed is resolved again, and a locked one is reused for any channel.
+     */
+    boolean keepsALockedRuntimeInItsRange() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * An optional package that declares no platform takes one from its name only where the name holds an operating
+     * system and a cpu or a libc (pnpm/pnpm#17776), from 11.28.12; before, an operating system is enough.
+     */
+    boolean infersAPlatformOnlyFromTheNameOfABinary() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A project's engines are checked apart from its platform (pnpm/pnpm#17789), from 11.28.12; before, a platform
+     * that does not match, which only warns, hides engines that do not either.
+     */
+    boolean checksAProjectsEnginesApartFromItsPlatform() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The engines of a workspace project are checked against the Node.js version it downloads for itself, where no
+     * setting names one (pnpm/pnpm#17849), from 11.28.12; before, against the one of the whole install.
+     */
+    boolean checksAProjectAgainstItsOwnRuntime() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The engines of a workspace project are checked against the Node.js version the lock records for it, else for
+     * the workspace's root (pnpm/pnpm#18141), from 11.28.13; before, against the lower bound of its own range.
+     */
+    boolean checksAProjectAgainstItsLockedRuntime() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * {@code nodeVersion} is that of the Node.js pnpm downloads, {@code engines.runtime}'s ahead of
+     * {@code devEngines.runtime}'s, else an exact version of either (pnpm/pnpm#18141), from 11.28.13; before, the first
+     * usable of {@code devEngines.runtime} and {@code engines.runtime} decides, even where it names no version.
+     */
+    boolean prefersTheNodeRuntimeOfEnginesOverDevEngines() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * A package manager pin pnpm does not switch to is recorded in the env document as it is written and resolved from
+     * there (pnpm/pnpm#17427), from 11.28.10; before, the running release is recorded as its own specifier.
+     */
+    boolean recordsThePinOfAPnpmItDoesNotSwitchTo() {
+        return atLeast(11, 28, 10);
+    }
+
+    /**
+     * An environment variable in a registry URL of the project's own files is an error (pnpm/pnpm#17764), from
+     * 11.28.12; before, such a registry is left out.
+     */
+    boolean rejectsTheEnvironmentInARepositoryRegistryUrl() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * An env document of lockfile format 13 is read (pnpm/pnpm#17886), from 11.28.12; before, it is as good as none.
+     */
+    boolean readsAnEnvDocumentOfTheNextFormat() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * An invalid dependency name is reported with the project that declares it (pnpm/pnpm#17488), from 11.28.10;
+     * before, with "The current package".
+     */
+    boolean namesTheProjectOfAnInvalidDependencyName() {
+        return atLeast(11, 28, 10);
+    }
+
+    /**
+     * A package of the default registry keeps a plain key whatever prefix names that registry, unless its own scope
+     * routes elsewhere (pnpm/pnpm#17581), from 11.28.11; before, a prefix of the default registry qualifies it.
+     */
+    boolean keepsPlainKeysForTheDefaultRegistry() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * Peer-dependent dedupe drops a variant only where each of its children is the other's, in rounds that go on while
+     * one is dropped, and takes the variants of a cycle of packages a pair at a time (pnpm/pnpm#17669), from 11.28.11;
+     * before, a variant may be dropped while its children are variants that end up apart.
+     */
+    boolean settlesChildVariantsBeforePeerDedupe() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * Without dedupePeerDependents, a missing optional peer is taken only at a version of the importer's own graph, and
+     * the lock's provider of a peer only where something in scope provides it (pnpm/pnpm#17726), from 11.28.12; before,
+     * from any importer's.
+     */
+    boolean takesOptionalPeersFromTheImportersOwnGraph() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A candidate for a missing optional peer is rejected where the required peers it brings in would leave a peer
+     * unmet ({@code acceptsOptionalPeerCandidate}, pnpm/pnpm#17770 and #17788), from 11.28.12; before, only where its
+     * own peers reject what the importer provides.
+     */
+    boolean checksTheRequiredPeersOfAnOptionalPeerCandidate() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * Dedupe does not give a project the optional peer whose candidate was rejected ({@code unboundOptionalPeers},
+     * pnpm/pnpm#17787), from 11.28.12; before, the variant that leaves it unbound may be dropped for one that takes it.
+     */
+    boolean keepsARejectedOptionalPeerUnbound() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * Ranges of a missing peer that do not intersect are joined under autoInstallPeersFromHighestMatch only where each
+     * is a semver range, and a range they all share is kept whatever it is ({@code mergePkgsDeps}, pnpm/pnpm#17753),
+     * from 11.28.12; before, any are joined, and one that is no semver range is dropped otherwise.
+     */
+    boolean joinsOnlySemverPeerRanges() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A missing peer whose range names a source, with a protocol or a path, is hoisted as written
+     * ({@code pickMissingPeerSpec}, pnpm/pnpm#17753), from 11.28.12; before, a preferred version of its name may
+     * replace it.
+     */
+    boolean hoistsAPeerOfASourceAsWritten() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The {@code catalog:} range of a package's peer is the catalog's ({@code getPeerSet}, pnpm/pnpm#17753), from
+     * 11.28.12; before, it is hoisted as it is, which no resolver supports.
+     */
+    boolean resolvesTheCatalogRangesOfPeers() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A missing required peer that no version the install resolved satisfies is hoisted at a version the importer's
+     * lock entries pin it at ({@code getRequiredPeerTiers}, pnpm/pnpm#18016), from 11.28.12; before, at the highest
+     * the lock holds anywhere.
+     */
+    boolean prefersAnImportersPinOfARequiredPeer() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * An auto-installed peer's pin that a project's range still records stays, unless a specifier that overlaps the
+     * peer range names another version exactly ({@code findStalePeerPins}, pnpm/pnpm#18044), from 11.28.12; before,
+     * any overlapping specifier that rejects it releases it.
+     */
+    boolean keepsAPeerPinAProjectsRangeRecords() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The peer versions the lock pins for an importer are read through the peers the install's packages take and the
+     * providers whose own suffix a dep path leaves out, an importer the lock did not list taking those of every
+     * package ({@code lockedPeerVersions.ts}, pnpm/pnpm#18045, pnpm/pnpm#18053), from 11.28.12; before, through the
+     * peers each snapshot declares and the suffixes alone, such an importer having none.
+     */
+    boolean readsLockedPeerVersionsByResolvedManifests() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A peer provider the lock records for a package is kept only below dependencies that resolved as before, where it
+     * has no dependencies or peers, its path being the one peer dedupe left it; and a direct dependency overrules it
+     * only where the install adds or changes it ({@code pinLockedPeerProviders}, pnpm/pnpm#18045), from 11.28.12;
+     * before, wherever the first occurrence of the provider kept its path, every direct dependency overruling it.
+     */
+    boolean retainsReachableLockedPeerContexts() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A package bound to a peer of its own name is its own peer only where the two are one package, with its patch
+     * ({@code removeSelfPeer}, pnpm/pnpm#18047), from 11.28.12; before, whatever version of the name it is bound to.
+     */
+    boolean tellsASelfPeerByItsPackage() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * Once every path has settled, the paths of packages whose peers form a cycle are derived again, each from the
+     * peers its cycle is bound to ({@code finalizePeerContexts}, pnpm/pnpm#18048), from 11.28.12; before, packages
+     * that differ only in what the cycle is bound to share one path.
+     */
+    boolean finalizesCyclicPeerContexts() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A peer provider the importer has only because another subtree's peer was hoisted binds an optional peer only
+     * inside its range (pnpm/pnpm#18163), from 11.28.13; before, whatever its version.
+     */
+    boolean bindsAnOptionalPeerToAHoistedProviderInItsRange() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * A {@code link:} or path dependency of a directory package is resolved from that package's directory
+     * ({@code isRelativeToDeclaringManifest}, pnpm/pnpm#18052), from 11.28.13; before, from the lock's, as that of a
+     * package of any other kind still is.
+     */
+    boolean resolvesTheLocalChildrenOfADirectoryPackageFromIt() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * YAML files are read by js-yaml, the lock by 5.5.0 and every other file by 4.3.2, and the lock is written by a
+     * serializer of pnpm's own (pnpm/pnpm#18247, pnpm/pnpm#18279), from 11.29.0; before, by the fork
+     * {@code @zkochan/js-yaml}, which takes {@code 1_000} for a number.
+     */
+    boolean readsYamlWithTheUpstreamLibrary() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * {@code remoteSideEffectsCache} and {@code sideEffectsCache} are validated ({@code ERR_PNPM_INVALID_SETTING}),
+     * the former and the latter's {@code remote} holding nothing but {@code org}, {@code organization} and
+     * {@code packages} ({@code ERR_PNPM_WORKSPACE_REMOTE_SIDE_EFFECTS_TRUST}), from 11.25.0; before, they are read as
+     * they are.
+     */
+    boolean validatesTheSideEffectsCacheSettings() {
+        return atLeast(11, 25, 0);
+    }
+
+    /**
+     * {@code nodeDownloadMirrors} must be an object of strings where set ({@code ERR_PNPM_INVALID_SETTING}), from
+     * 11.27.0; before, it is read as it is.
+     */
+    boolean validatesTheNodeDownloadMirrorsSetting() {
+        return atLeast(11, 27, 0);
+    }
+
+    /**
+     * A {@code pnpm_config_} variable of a URL that is none is ignored (pnpm/pnpm#16850), from 11.28.7; before, pnpm
+     * fails with {@code Invalid URL}.
+     */
+    boolean ignoresAConfigVariableThatIsNoUrl() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * A variable pnpm-workspace.yaml names that is not set fails as {@code ERR_PNPM_CONFIG_UNRESOLVED_ENV_VAR}
+     * (pnpm/pnpm#10963), from 11.29.0; before, as an error without a code.
+     */
+    boolean namesAnUnresolvedVariableOfASetting() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * pnpm-workspace.yaml's {@code otp} is left out before the environment is read into it (pnpm/pnpm#13626), from
+     * 11.29.0; before, a variable it names must be set.
+     */
+    boolean ignoresAnOtpSetting() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * An unscoped {@code tokenHelper} in an .npmrc is read and pinned to the registry like any other credential
+     * (pnpm/pnpm#18319), from 11.29.0; before, it is ignored.
+     */
+    boolean readsAnUnscopedTokenHelper() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A {@code cafile}, or a registry's {@code cafile}, {@code certfile} or {@code keyfile}, of the project's .npmrc
+     * takes nothing from the environment and is left out where it names a variable (pnpm/pnpm#18319), from 11.29.0.
+     */
+    boolean takesATlsFileKeyForACredential() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * {@code strictSsl} must be a boolean, {@code localAddress} a string (pnpm/pnpm#18083) and {@code noProxy} a
+     * boolean or a string (pnpm/pnpm#16535) where set, else {@code ERR_PNPM_INVALID_SETTING}, from 11.29.0; before,
+     * they reach the fetcher as they are.
+     */
+    boolean validatesTheNetworkSettings() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * {@code sideEffectsCache.exclude} is read, and must be an array of strings (pnpm/pnpm#18081), from 11.29.0.
+     */
+    boolean readsTheSideEffectsCacheExclude() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A {@code tasks} entry without a value fails as having none (pnpm/pnpm#16765), from 11.29.0; before, from
+     * 11.25.0, as one that is no object.
+     */
+    boolean namesATaskWithoutAValue() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A blank {@code pnpm_config_} variable of a number is ignored (pnpm/pnpm#18245), from 11.29.0; before, it is 0.
+     */
+    boolean ignoresABlankNumericConfigVariable() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * {@code minimumReleaseAge} is converted from a string and must be a finite, non-negative number
+     * ({@code ERR_PNPM_INVALID_MINIMUM_RELEASE_AGE}, pnpm/pnpm#11232), from 11.29.0; before, it is computed with as it
+     * is.
+     */
+    boolean validatesMinimumReleaseAge() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * The lock's catalogs hold the entry a directory package's {@code catalog:} peer is taken from too, which no fast
+     * update rewrites or drops ({@code directoryPeerCatalogs}, pnpm/pnpm#18324), from 11.29.0; before, the entries of
+     * the projects' dependencies alone.
+     */
+    boolean recordsTheCatalogEntriesOfDirectoryPeers() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A directory package's {@code workspace:} or bare-path child is out of date where the lock links one the
+     * settings inject, or the other way round ({@code usesInjectionSetting}, pnpm/pnpm#18119), from 11.29.0.
+     */
+    boolean checksWhetherALocalChildIsInjected() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A directory package's child of a plain or {@code npm:} range that the lock records as a directory is checked
+     * against the workspace project there, which need have no package.json in its {@code publishConfig.directory}
+     * ({@code linkedWorkspaceTargetSatisfies}, pnpm/pnpm#18203), from 11.29.0; before, it is always out of date.
+     */
+    boolean checksTheRangeOfALinkedWorkspaceChild() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A version no registry has that an override asks for fails naming the override
+     * ({@code toOverrideNoMatchingVersionError}, pnpm/pnpm#13493), from 11.29.0; before, naming the dependency.
+     */
+    boolean namesTheOverrideOfAMissingVersion() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * The projects graph follows the {@code overrides} ({@code createOverridesApplier}, pnpm/pnpm#14673), from 11.29.0;
+     * before, the dependencies as the projects declare them.
+     */
+    boolean appliesTheOverridesToTheProjectsGraph() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * {@code blockExoticSubdeps} is enforced on the lock an install reads, on the one it updates without resolving and
+     * on the one it resolves (verifyLockfileExoticSubdeps, pnpm/pnpm#18271), from 11.29.0; before, only on a package
+     * as it is resolved.
+     */
+    boolean blocksTheExoticSubdepsOfTheLock() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A package of a registry, a repository or a tarball URL may not depend on a place of the file system, nor have one
+     * hoisted as its peer, unless the project's own configuration makes it
+     * ({@code ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED}, pnpm/pnpm#18272), from 11.29.0; before, it resolves.
+     */
+    boolean rejectsALocalDependencyOfANonLocalPackage() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * The lock an install reads, the one it updates without resolving and, under {@code blockExoticSubdeps}, the one it
+     * resolves are rejected where a package that is not local depends on a place of the file system the project's
+     * configuration does not make it depend on ({@code ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED}), and where a dependency path
+     * and its resolution name different places ({@code ERR_PNPM_RESOLUTION_SHAPE_MISMATCH}), the former under
+     * {@code trustLockfile} too (verifyLockfileLocalResolutions, pnpm/pnpm#18272), from 11.29.0; before, it is read as
+     * it is.
+     */
+    boolean verifiesTheLocalResolutionsOfTheLock() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * The names of the lock's packages are checked as its dependency aliases are, both under {@code trustLockfile} too
+     * ({@code ERR_PNPM_INVALID_DEPENDENCY_NAME}, pnpm/pnpm#18256), from 11.29.0; before, only the aliases of a lock
+     * that is verified ({@link #rejectsAnInvalidDependencyAliasInTheLock}).
+     */
+    boolean rejectsAnInvalidPackageNameInTheLock() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * picomatch is patched to not repeat a wildcard in an extglob, {@code +(*)} (pnpm/pnpm#18195), from 11.29.0.
+     */
+    boolean patchesTheRepeatedWildcardsOfAnExtglob() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * The version of a registry-qualified importer dependency is checked against a plain range
+     * ({@code satisfiesPackageManifest}, pnpm/pnpm#17259), from 11.28.9; before, {@code prefix:version} is no version
+     * and is not checked.
+     */
+    boolean checksTheRegistryQualifiedVersionOfAnImporter() {
+        return atLeast(11, 28, 9);
+    }
+
+    /**
+     * A locked entry keeps a failing optional dependency from being skipped only where it is from the registry the
+     * specifier resolves against, a named-registry specifier's too ({@code wantedLockfileContainsSatisfyingEntry},
+     * pnpm/pnpm#17365), from 11.28.9; before, any entry of the name and range does, and none does for a
+     * named-registry specifier.
+     */
+    boolean keepsAFailingOptionalDependencyLockedFromItsRegistry() {
+        return atLeast(11, 28, 9);
+    }
+
+    /**
+     * A locked pin below a direct dependency's version in range moves up to the versions the importer's own direct
+     * dependencies resolved to, else to a preferred version weighted at least as a direct dependency's and below a
+     * locked one, never at the importer's depth; preferred weights add up (pnpm/pnpm#15382), from 11.28.0. Before,
+     * only to a preferred version weighted exactly as a direct dependency's, which a version the lock holds never is,
+     * and a preferred version keeps the first weight it is given.
+     */
+    boolean prefersTheImportersOwnDirectVersions() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * Under autoInstallPeers, a dependency that is also an optional peer of its package is kept as a dependency
+     * (pnpm/pnpm#15503), from 11.28.0; before, every dependency that is also a peer is left to the peer resolution.
+     */
+    boolean keepsADependencyThatIsAlsoAnOptionalPeer() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A package whose manifest pnpm does not have goes through the readPackage hooks without a version, a locked
+     * {@code 0.0.0} not taken for one, and any manifest still without a version afterwards is {@code 0.0.0}
+     * (pnpm/pnpm#15535), from 11.28.0; before, it is {@code 0.0.0} through the hooks, which a ranged selector matches.
+     */
+    boolean stampsAMissingVersionAfterTheHooks() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A linked dependency whose package.json has no version is {@code 0.0.0}, which a peer's range can admit, from
+     * 11.28.0 (pnpm/pnpm#15472); before, it has no version, so it satisfies no peer.
+     */
+    boolean versionsALinkedDependencyAs000() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/installing.package-requester src/packageRequester.ts
+
+    /**
+     * A path-shaped specifier opening with a scheme of two or more characters ({@code patch:}) whose directory is
+     * missing fails with {@code ERR_PNPM_UNSUPPORTED_PROTOCOL} (local-resolver, pnpm/pnpm#16592), from 11.28.5;
+     * before, it links the missing directory.
+     */
+    boolean rejectsAnUnsupportedProtocolOfAMissingDirectory() {
+        return atLeast(11, 28, 5);
+    }
 
     /**
      * A git-hosted tarball the install fetches for its manifest gives a resolution without an integrity the one it
@@ -2169,6 +3755,70 @@ public final class PnpmRelease {
     }
 
     /**
+     * The {@code tasks} setting is validated ({@code assertValidTasks}): each task an object of a positive integer
+     * {@code concurrency} and a {@code dependsOn} of task names, an unknown field {@code ERR_PNPM_INVALID_SETTING},
+     * from 11.25.0; before, it is not read.
+     */
+    boolean validatesTheTasksSetting() {
+        return atLeast(11, 25, 0);
+    }
+
+    /**
+     * A {@code tasks} entry's field the release does not read is left alone unless it differs from
+     * {@code concurrency} or {@code dependsOn} only in case (pnpm/pnpm#15075), from 11.27.1; before, from 11.25.0,
+     * any such field fails.
+     */
+    boolean toleratesATaskSettingItDoesNotRead() {
+        return atLeast(11, 27, 1);
+    }
+
+    /**
+     * An override selector, and each half of a {@code parent>child} one, is trimmed before it is parsed, and the lock's
+     * {@code overrides} key is the trimmed one (pnpm/pnpm#15338), from 11.28.0; before, a name with surrounding
+     * whitespace fails with ERR_PNPM_INVALID_SELECTOR and a range keeps it in the key.
+     */
+    boolean trimsAnOverrideSelector() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * An override that removes a peer ({@code "-"}) also drops its {@code peerDependenciesMeta} entry
+     * (pnpm/pnpm#15199), from 11.28.0; before, an optional peer declared only there stays one, which a sibling
+     * project's dependency can then provide.
+     */
+    boolean dropsTheMetaOfAPeerAnOverrideRemoves() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * On a full resolution, the target of an unscoped, unranged override the lock records but the settings no longer
+     * have is resolved as if the lock held no version of it: neither its locked pins nor its locked versions as
+     * preferred ones (pnpm/pnpm#15369), from 11.28.0; before, a locked version the range accepts stays.
+     */
+    boolean resolvesAgainTheTargetOfARemovedOverride() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * Under {@code ignorePnpmfile}, the {@code pnpmfileChecksum} the lock records is not compared, so an otherwise
+     * up-to-date lock is kept as it is, checksum and all, and only a resolution drops it (pnpm/pnpm#15603), from
+     * 11.28.0; before, the checksum makes the lock outdated, and the full resolution drops it.
+     */
+    boolean keepsTheLockedPnpmfileChecksumUnderIgnorePnpmfile() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * The lock's {@code untrackedPnpmfileReadPackageHook}, which records a global pnpmfile's readPackage hook, is read:
+     * without such a hook, a lock that records the key is resolved again, never updated fast or kept as up to date,
+     * and loses the key (pnpm/pnpm#15187), from 11.28.0; before, the key is one the release does not know, kept as it
+     * is.
+     */
+    boolean tracksAnUntrackedPnpmfileReadPackageHook() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
      * An override change composes with the other drift under an unchanged {@code catalog:} override, only catalog
      * drift going to the resolver (pnpm/pnpm#13979), from 11.23.0; before, any override or catalog drift under one
      * does.
@@ -2178,6 +3828,15 @@ public final class PnpmRelease {
     }
 
     // @pnpm/installing.deps-resolver src/index.ts
+
+    /**
+     * Every project records its manifest's {@code dependenciesMeta}, one whose dependencies are all workspace links
+     * too (updateLockfileImporters, pnpm/pnpm#16364), from 11.28.4; before, only a project with a dependency the
+     * graph resolved.
+     */
+    boolean recordsTheDependenciesMetaOfEveryProject() {
+        return atLeast(11, 28, 4);
+    }
 
     /**
      * A project's direct dependency locked as {@code link:} keeps that reference where it now resolves to a
@@ -2194,6 +3853,24 @@ public final class PnpmRelease {
      */
     boolean keepsTheLinkOfAnUntargetedWorkspaceDependencyOnlyWhenDedupingInjectedDeps() {
         return atLeast(11, 22, 0);
+    }
+
+    /**
+     * A project's direct dependency is recorded as it resolves, a {@code file:} injected copy even where the lock had
+     * it as {@code link:} (pnpm/pnpm#17075), from 11.28.7; before,
+     * {@link #keepsTheLinkOfAnUntargetedWorkspaceDependency}.
+     */
+    boolean recordsAWorkspaceDependencyAsItResolves() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * In a workspace whose projects install into their own locks, a project's install leaves its unused patches to
+     * one check over every project's lock once all of them installed ({@code verifyPatchesOfLockfiles},
+     * pnpm/pnpm#17155), from 11.28.7; before, each project's install fails on the patches its own lock does not use.
+     */
+    boolean verifiesThePatchesOfUnsharedProjectsTogether() {
+        return atLeast(11, 28, 7);
     }
 
     // @pnpm/installing.deps-resolver src/dedupeInjectedDeps.ts
@@ -2280,12 +3957,477 @@ public final class PnpmRelease {
     // @pnpm/installing.deps-resolver src/hoistPeers.ts (ResolveDependencies.LOCKED_OPTIONAL_PEER_CANDIDATES)
 
     /**
+     * A hoisted required peer takes a version only the lock holds only where no version this run resolved satisfies
+     * its range (getLockfileOnlyVersions, pnpm/pnpm#16474), from 11.28.5; before, the highest preferred version.
+     */
+    boolean demotesALockfileOnlyPeerVersion() {
+        return atLeast(11, 28, 5);
+    }
+
+    /**
+     * An optional peer picked at the version a root {@code workspace:} dependency resolved to keeps that specifier,
+     * so it links the workspace project (getOptionalPeerSpecifier, pnpm/pnpm#16707), from 11.28.6; before, the bare
+     * version, which resolves from the registry.
+     */
+    boolean hoistsAnOptionalPeerAsTheRootsWorkspaceDependency() {
+        return atLeast(11, 28, 6);
+    }
+
+    /**
+     * A hoisted optional peer takes the highest version of the first tier that holds a candidate: the versions the
+     * lock bound the importer's peers to that this run resolved too, then every version it resolved, then the locked
+     * ones (getOptionalPeerTiers, getImporterLockedPeerVersions, pnpm/pnpm#17114, pnpm/pnpm#17124), from 11.28.7;
+     * before, the highest of every version.
+     */
+    boolean picksAnOptionalPeerByLockfileTiers() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
      * A version only the lock holds is a candidate for a missing optional peer, from 11.5.1 (pnpm/pnpm#12075). The
      * resolver asks it of the release or range the install runs as through
      * {@link ResolveDependencies#LOCKED_OPTIONAL_PEER_CANDIDATES}, computing both sides of a range that straddles it.
      */
     boolean countsLockedVersionsAsOptionalPeerCandidates() {
         return atLeast(11, 5, 1);
+    }
+
+    // the lockfile v6 of pnpm 8 (@pnpm/lockfile-file, LockfileReader, LockfileWriter, LockfileFormatConverters)
+
+    /**
+     * pnpm 8 reads and writes the lockfile v6 (lockfileVersion {@code '6.0'}, one packages map keyed
+     * {@code /name@version(peers)}, alias refs {@code /name@version}), until 9.0.0, which writes the lockfile v9
+     * (pnpm/pnpm#7470, #7700, #7752, #7861).
+     */
+    boolean writesALockfileV6() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * LOCKFILE_VERSION_V6 of @pnpm/constants is {@code '6.1'} from 8.6.0 (pnpm/pnpm#6557) and {@code '6.0'} again from
+     * 8.6.2 (pnpm/pnpm#6664), so the releases between write lockfileVersion {@code '6.1'}.
+     */
+    boolean writesLockfileVersion61() {
+        return atLeast(8, 6, 0) && !atLeast(8, 6, 2);
+    }
+
+    /**
+     * The up-to-date check of @pnpm/core takes a {@code '6.1'} lock as up to date beside LOCKFILE_VERSION_V6 from
+     * 8.6.2 (pnpm/pnpm#6664); before, only LOCKFILE_VERSION_V6 (and 5.4) is, {@code '6.1'} from 8.6.0 and
+     * {@code '6.0'} before.
+     */
+    boolean takesALockfileV61AsUpToDate() {
+        return atLeast(8, 6, 2);
+    }
+
+    /**
+     * revertFromInlineSpecifiersFormat turns the dep paths of any {@code 6.x} lock to pnpm 8's own from 8.6.0
+     * (pnpm/pnpm#6557); before, only those of a lock whose version is the number 6, so a {@code '6.1'} lock keeps
+     * its lockfile v6 keys and refs and matches nothing of the resolution.
+     */
+    boolean revertsTheDepPathsOfALockfileV61() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * normalizeLockfile of @pnpm/lockfile-file writes the lock of a project outside a workspace with its importer's
+     * fields at the root and no importers, unless forceSharedFormat, until 9.0.0, which always writes importers
+     * (pnpm/pnpm#7696).
+     */
+    boolean writesASingleProjectLockWithoutImporters() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * pnpm writes the lock's settings (autoInstallPeers, excludeLinksFromLockfile) from 8.6.0, whose sortLockfileKeys
+     * sorts them second (pnpm/pnpm#6557); before, the lock has none, and sortLockfileKeys has no priority for them.
+     */
+    boolean writesTheLockfileSettings() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * writeWantedLockfile dumps the lock with js-yaml's {@code lineWidth: -1}, never folding a line, from 8.15.2
+     * (pnpm/pnpm 738d443d2, as 9.0.0); before, with {@code lineWidth: 1000}, so a block scalar wider than that less
+     * its indent is written folded ({@code >-}).
+     */
+    boolean neverWrapsLockfileLines() {
+        return atLeast(8, 15, 2);
+    }
+
+    /**
+     * updateLockfile and prune-lockfile write a package's {@code dev} ({@code true} for a package only dev
+     * dependencies reach, {@code false} for one only prod ones do) until 9.0.0 (pnpm/pnpm#7808).
+     */
+    boolean writesTheDevField() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * The lock records a package's {@code requiresBuild} (and a git-hosted package's {@code prepare}) until 9.0.0
+     * (pnpm/pnpm#7710).
+     */
+    boolean writesRequiresBuild() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * The lock records the neverBuiltDependencies and onlyBuiltDependencies settings at its root, sorted, and
+     * resolves in full when they change, until 9.0.0 (pnpm/pnpm#7710).
+     */
+    boolean writesBuiltDependencyListsToTheLock() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * pnpm reads a lockfile v9 from 9.0.0; before, its major is no wanted version ({@code 5.4} and
+     * LOCKFILE_VERSION_V6), so readWantedLockfile throws LockfileBreakingChangeError, which readLockfiles warns about
+     * as a broken lock and resolves without it.
+     */
+    boolean readsALockfileV9() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * @zkochan/js-yaml writes a blank line between the pairs of a mapping keyed {@code snapshots} from 0.0.7, which
+     * pnpm bundles from 9.0.0; 0.0.6 writes one only under {@code packages}, {@code importers} and the top level.
+     */
+    boolean dumpsBlankLinesUnderASnapshotsKey() {
+        return atLeast(9, 0, 0);
+    }
+
+    // pnpm 8's lock-level settings and package fields (@pnpm/core src/install/index.ts, @pnpm/resolve-dependencies
+    // src/updateLockfile.ts, @pnpm/prune-lockfile)
+
+    /**
+     * getOutdatedLockfileSetting compares the lock's settings.autoInstallPeers and settings.excludeLinksFromLockfile
+     * with the config from 8.6.0 (pnpm/pnpm#6557); before, only overrides, the built-dependency lists,
+     * packageExtensionsChecksum and patchedDependencies, so a changed setting resolves nothing anew.
+     */
+    boolean comparesTheLockfileSettings() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * createObjectChecksum hashes the JSON of packageExtensions with its keys sorted deeply from 8.6.10
+     * (pnpm/pnpm#6839); before, the JSON as the manifest orders it.
+     */
+    boolean sortsPackageExtensionsBeforeHashing() {
+        return atLeast(8, 6, 10);
+    }
+
+    /**
+     * cli-utils' packageIsInstallable checks the root's packageManager against the running pnpm from 9.0.0
+     * (pnpm/pnpm#7635, #7734, #7853); pnpm 8 never reads the field, so the release that runs installs whatever it
+     * names, with no ERR_PNPM_BAD_PM_VERSION or ERR_PNPM_OTHER_PM_EXPECTED.
+     */
+    boolean checksThePackageManagerField() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * pnpm reads pnpm.ignoredOptionalDependencies, leaving those optional dependencies out of every manifest and
+     * recording the list in the lock, from 9.0.0 (pnpm/pnpm#7714); pnpm 8 ignores the setting.
+     */
+    boolean readsIgnoredOptionalDependencies() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * A locked package the install does not update is resolved from the registry at its locked version, under
+     * --lockfile-only fetching no tarball, from 9.0.0 (pnpm/pnpm#7715); before, package-requester skips the resolution
+     * of such a package unless it is optional, keeping its locked id and resolution, and reads its manifest from the
+     * tarball it fetches: no deprecated, cpu or libc, and no installability check.
+     */
+    boolean resolvesALockedPackageFromTheRegistry() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * updateLockfile keeps the dependencies and optionalDependencies a package's previous snapshot records under its
+     * new ones (ramda's mergeRight) until 9.0.0 (pnpm/pnpm#7662), so an alias the package no longer resolves stays,
+     * with the package it names.
+     */
+    boolean keepsAPackagesPreviousDependencies() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * updateLockfile lists a package's resolved optional peer under its snapshot's optionalDependencies from 9.0.0
+     * (pnpm/pnpm#7918); before, only the children its manifest names as optionalDependencies go there, an optional
+     * peer under dependencies.
+     */
+    boolean listsAResolvedOptionalPeerUnderOptionalDependencies() {
+        return atLeast(9, 0, 0);
+    }
+
+    // pnpm 8's peers (@pnpm/resolve-dependencies src/resolvePeers.ts, src/resolveDependencies.ts)
+
+    /**
+     * resolvePeersOfNode suffixes a package's path with each peer's dependency path, the peers of a peer nested in it,
+     * from 9.0.0 (pnpm/pnpm#7606, #7648); before, createPeersFolderSuffix takes each peer's name and version, so a
+     * suffix is flat and no path waits on another's.
+     */
+    boolean nestsThePeersOfAPeerInTheSuffix() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * resolveDependencies tracks and hoists missing peers under dedupe-peer-dependents too (hoistPeers) from 9.0.0
+     * (pnpm/pnpm#7841); before, only under auto-install-peers.
+     */
+    boolean hoistsPeersUnderDedupePeerDependents() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * resolveRootDependencies hoists a missing required peer at the highest version the lock and the resolved manifests
+     * prefer (allPreferredVersions) from 9.0.0 (pnpm/pnpm#7812, #7841); before, at the peers' merged range.
+     */
+    boolean hoistsAMissingPeerAtAPreferredVersion() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * getMissingPeers returns a package's optional peers too, which resolveRootDependencies hoists as optional
+     * dependencies, from 9.0.0 (pnpm/pnpm#7830, #7837); before, it leaves out every peer peerDependenciesMeta marks
+     * optional, so none is hoisted.
+     */
+    boolean tracksMissingOptionalPeers() {
+        return atLeast(9, 0, 0);
+    }
+
+    // pnpm 8's config (@pnpm/config src/index.ts) and readPackage hook (@pnpm/hooks.read-package-hook)
+
+    /**
+     * link-workspace-packages defaults to true until 9.0.0, whose default is false (pnpm/pnpm#7485), so pnpm 8 links
+     * a workspace project an importer's range takes in place of resolving it from the registry.
+     */
+    boolean linksWorkspacePackagesByDefault() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * createReadPackageHook adds createPeerDependencyPatcher, which rewrites every manifest's peers by
+     * peerDependencyRules (ignoreMissing makes a peer optional, allowAny and allowedVersions widen its range), until
+     * 9.0.0 (pnpm/pnpm#7758), whose rules only filter the peer issues.
+     */
+    boolean patchesPeerDependenciesByTheRules() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * pkgs-graph's createNode takes a project's peerDependencies into its edges from 8.15.6 (pnpm/pnpm#7821, the
+     * backport of 9.0.0's), so a workspace project only named as a peer closes a cycle disallow-workspace-cycles
+     * fails on; before, its edges are the dev, optional and prod dependencies.
+     */
+    boolean takesPeerDependenciesIntoTheProjectsGraph() {
+        return atLeast(8, 15, 6);
+    }
+
+    /**
+     * getNonDevWantedDependencies leaves out the dependencies {@code bundledDependencies} or
+     * {@code bundleDependencies} names, all of them for {@code true}, and updateLockfile writes a boolean one, from
+     * 8.13.1 (pnpm/pnpm#7412); before, only a {@code bundleDependencies} array is left out, and only an array written.
+     */
+    boolean readsBothBundledDependenciesSpellings() {
+        return atLeast(8, 13, 1);
+    }
+
+    /**
+     * updateLockfile writes {@code bundledDependencies} for an array or {@code true}, {@code bundledDependencies}
+     * before {@code bundleDependencies}, from 8.15.1 (pnpm/pnpm#7580, the backport of 9.0.0's); before,
+     * {@code bundledDependencies ?? bundleDependencies}, {@code false} too
+     * ({@link #readsBothBundledDependenciesSpellings}).
+     */
+    boolean leavesOutAFalseBundledDependencies() {
+        return atLeast(8, 15, 1);
+    }
+
+    /**
+     * updateLockfile writes a package's {@code peerDependenciesMeta} from its peers, own dependencies left out, from
+     * 8.15.2 (pnpm/pnpm#7583, the backport of 9.0.0's); before, from the manifest's {@code peerDependenciesMeta}, each
+     * entry whose optional is truthy.
+     */
+    boolean derivesPeerDependenciesMetaFromThePeers() {
+        return atLeast(8, 15, 2);
+    }
+
+    /**
+     * readWorkspaceManifest validates pnpm-workspace.yaml ({@code ERR_PNPM_INVALID_WORKSPACE_CONFIGURATION}): an object
+     * whose packages, if it has other keys, is an array of patterns, from 8.10.3 (pnpm/pnpm#7278); before,
+     * find-packages takes its packages as they are, findPackages' own patterns for none.
+     */
+    boolean validatesTheWorkspaceManifest() {
+        return atLeast(8, 10, 3);
+    }
+
+    /**
+     * A pnpm-workspace.yaml that loads as null ({@code ---}) passes readWorkspaceManifest from 8.10.5 (pnpm/pnpm#7310);
+     * in 8.10.3 and 8.10.4 it is no object ({@link #validatesTheWorkspaceManifest}).
+     */
+    boolean acceptsANullWorkspaceManifest() {
+        return atLeast(8, 10, 5);
+    }
+
+    /**
+     * referenceSatisfiesWantedSpec takes a locked reference for a specifier that is no range (a dist-tag, an npm:
+     * alias) where an importer records that specifier, from 8.8.0 (pnpm/pnpm#7054); before, such a dependency is
+     * resolved again.
+     */
+    boolean keepsALockedReferenceOfANonRangeSpecifier() {
+        return atLeast(8, 8, 0);
+    }
+
+    /**
+     * The overrides are the root manifest's {@code resolutions} with {@code pnpm.overrides} over them, from 8.9.0
+     * (pnpm/pnpm#7174); before, {@code pnpm.overrides ?? resolutions}.
+     */
+    boolean mergesResolutionsWithOverrides() {
+        return atLeast(8, 9, 0);
+    }
+
+    /**
+     * disallow-workspace-cycles fails an install of cyclic workspace projects, from 8.9.0 (pnpm/pnpm#7144); before,
+     * the setting is unknown and a cycle only warns.
+     */
+    boolean readsDisallowWorkspaceCycles() {
+        return atLeast(8, 9, 0);
+    }
+
+    /**
+     * The root manifest's {@code pnpm.supportedArchitectures} decides installability, from 8.10.0 (pnpm/pnpm#7214);
+     * before, the host's platform alone.
+     */
+    boolean readsSupportedArchitectures() {
+        return atLeast(8, 10, 0);
+    }
+
+    /**
+     * npm-resolver's resolution and a locked one carry no {@code registry}, from 8.10.1 (pnpm/pnpm#7262); before, a
+     * resolution without integrity, which the lock records as it is, keeps the package's registry.
+     */
+    boolean dropsTheRegistryFromResolutions() {
+        return atLeast(8, 10, 1);
+    }
+
+    /**
+     * resolution-mode defaults to {@code highest} from 8.7.0 (pnpm/pnpm#6987); before, to {@code lowest-direct}.
+     */
+    boolean resolvesHighestByDefault() {
+        return atLeast(8, 7, 0);
+    }
+
+    /**
+     * A version override matches a dependency whose range intersects its own, and the most specific is picked by
+     * intersection, from 8.6.12 (pnpm/pnpm#6904); before, isSubRange: the dependency's range must be a subset of the
+     * override's.
+     */
+    boolean matchesAnOverrideByIntersectingRanges() {
+        return atLeast(8, 6, 12);
+    }
+
+    /**
+     * resolveDependencies gives each subtree its own copy of the preferred versions it inherits, from 8.6.6
+     * (pnpm/pnpm#6742); before, a shallow copy whose inner maps it shares, so a version one subtree picks is preferred
+     * in every other.
+     */
+    boolean keepsTheVersionsOfASubtreeToItself() {
+        return atLeast(8, 6, 6);
+    }
+
+    /**
+     * resolvePeers' updateParentRefs never replaces a provider not under an alias, and lets one replace an aliased
+     * provider, from 8.6.4 (pnpm/pnpm#6709); before, the provider of the higher version wins.
+     */
+    boolean prefersTheNonAliasedPeerProvider() {
+        return atLeast(8, 6, 4);
+    }
+
+    /**
+     * The auth header lookup tries a URL with a port again without it, from 8.6.4 (pnpm/pnpm#6708); before, a token
+     * keyed by the host alone is not sent to it.
+     */
+    boolean looksUpAuthWithoutThePort() {
+        return atLeast(8, 6, 4);
+    }
+
+    /**
+     * The auth header lookup takes a URL's host without the default port it spells out ({@code :80}, {@code :443}),
+     * from 8.6.11 (pnpm/pnpm#6864); before, url.parse keeps it, and the retry without the port is never made.
+     */
+    boolean looksUpAuthWithoutADefaultPort() {
+        return atLeast(8, 6, 11);
+    }
+
+    /**
+     * npm-resolver's package id is the package's registry host, so the lock keys a registry package relative to its
+     * registry, from 8.11.0 (pnpm/pnpm#7318); before, the host of its tarball URL, which keys a package whose tarball
+     * is on another host by that host.
+     */
+    boolean keysAPackageByItsRegistry() {
+        return atLeast(8, 11, 0);
+    }
+
+    /**
+     * The Basic credentials of a registry URL's userinfo win over the {@code .npmrc} token for that registry, from
+     * 8.12.0 (pnpm/pnpm#7376); before, node-fetch hands the URL's auth to http.request, which sends it only without
+     * an Authorization header.
+     */
+    boolean prefersTheRegistryUrlsCredentials() {
+        return atLeast(8, 12, 0);
+    }
+
+    /**
+     * The config reads exclude-links-from-lockfile from 8.6.0 (pnpm/pnpm#6570); before, the setting is no type of
+     * getConfig's, so it is dropped and a {@code link:} dependency stays in the lock.
+     */
+    boolean readsExcludeLinksFromLockfile() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * npm-resolver tells a workspace dependency on a name no workspace package has with WORKSPACE_PKG_NOT_FOUND from
+     * 8.6.0 (pnpm/pnpm#6598); before, with NO_MATCHING_VERSION_INSIDE_WORKSPACE and the converted pref.
+     */
+    boolean reportsAWorkspacePackageNotFound() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * resolvePeers misses the peers cache where a peer's provider is a {@code link:} node the dependencies tree does
+     * not hold, from 8.6.0 (pnpm/pnpm#6561); before, it reads that node's resolvedPackage and crashes with a
+     * TypeError.
+     */
+    boolean missesThePeersCacheForALinkedPeerProvider() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * revertFromInlineSpecifiersFormat finds the peer suffix of a lockfile v6 key after its version from 8.1.1
+     * (pnpm/pnpm#6349); before, at its first parenthesis, so a key whose scope has one keeps its v6 form, which
+     * dependency-path rejects as an invalid relative dependency path.
+     */
+    boolean readsAParenthesisInALockedPackageName() {
+        return atLeast(8, 1, 1);
+    }
+
+    /**
+     * dedupe-peer-dependents compares the dep paths of two variants' children, re-sorts what is left and runs again
+     * until nothing changes, from 8.6.1 (pnpm/pnpm#6606); before, it compares their children's aliases in one pass,
+     * so a variant whose aliases another's include is merged into it even where their children differ.
+     */
+    boolean dedupesPeerDependentsByChildDepPaths() {
+        return atLeast(8, 6, 1);
+    }
+
+    /**
+     * semver-range-intersect, which merges the ranges of a missing peer, runs on node-semver 7 from 8.6.4 (pnpm/pnpm
+     * 3c2c426d13, the root override {@code "semver@<7.5.2": ">=7.5.2"}); before, on 6.3.0, whose ranges take a
+     * prerelease at their bounds otherwise, so the peer may be installed at another version or not at all.
+     */
+    boolean intersectsPeerRangesUnderSemver7() {
+        return atLeast(8, 6, 4);
     }
 
     // yaml, whose document @pnpm/workspace.workspace-manifest-writer writes pnpm-workspace.yaml as
@@ -2319,7 +4461,10 @@ public final class PnpmRelease {
      * 7.8.1 from 11.3.0, which strips build metadata from a whole range; 7.8.0 from 11.2.0, and before, 7.7.4, which
      * answers as 7.8.0 does (7.8.0 adds only {@code truncate}). pnpm 10 bundles 7.7.3 from 10.29.0 and 7.7.4 from
      * 10.31.0, which answer as 7.8.0 does; before, 7.6.2, 7.7.0, 7.7.1 or 7.7.2, which answer as 7.7.2 does and keep
-     * a comparator's build metadata, so that {@code ^1+build} is no range.
+     * a comparator's build metadata, so that {@code ^1+build} is no range. pnpm 8.15.2 to 8.15.5 bundle 7.5.4 and
+     * 8.15.6 to 8.15.9 7.6.0, which answer as 7.7.2 does: 7.6.0 changes only coerce under includePrerelease, which
+     * pnpm never calls, and 7.7.2 only how a range is formatted and cached, inc, and the order of alternatives inside
+     * anchored patterns.
      */
     NodeSemver.Release semver() {
         return atLeast(11, 9, 0) ? NodeSemver.Release.V7_8_5 :

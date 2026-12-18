@@ -1,0 +1,3 @@
+packages:
+  - .
+dedupePeers: true

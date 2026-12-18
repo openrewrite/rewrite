@@ -19,10 +19,8 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.JavaIsoVisitor;
-import org.openrewrite.java.style.*;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
-import org.openrewrite.style.Style;
 
 public class Spaces extends Recipe {
 
@@ -44,13 +42,7 @@ public class Spaces extends Recipe {
             public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof JavaSourceFile) {
                     JavaSourceFile cu = (JavaSourceFile) tree;
-                    return new SpacesVisitor<>(
-                            Style.from(SpacesStyle.class, cu, IntelliJ::spaces),
-                            Style.from(EmptyForInitializerPadStyle.class, cu),
-                            Style.from(EmptyForIteratorPadStyle.class, cu),
-                            Style.from(WrappingAndBracesStyle.class, cu, IntelliJ::wrappingAndBraces),
-                            null)
-                            .visit(cu, ctx);
+                    return new SpacesVisitor<>(cu, null).visit(cu, ctx);
                 }
                 return super.visit(tree, ctx);
             }
@@ -60,11 +52,6 @@ public class Spaces extends Recipe {
     public static <J2 extends J> J2 formatSpaces(J j, Cursor cursor) {
         SourceFile cu = cursor.firstEnclosingOrThrow(SourceFile.class);
         //noinspection unchecked
-        return (J2) new SpacesVisitor<>(
-                Style.from(SpacesStyle.class, cu, IntelliJ::spaces),
-                Style.from(EmptyForInitializerPadStyle.class, cu),
-                Style.from(EmptyForIteratorPadStyle.class, cu),
-                Style.from(WrappingAndBracesStyle.class, cu, IntelliJ::wrappingAndBraces),
-                null).visitNonNull(j, 0, cursor);
+        return (J2) new SpacesVisitor<>(cu, null).visitNonNull(j, 0, cursor);
     }
 }

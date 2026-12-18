@@ -1,0 +1,4 @@
+[ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED] 1 lockfile entries failed verification:
+  a@1.0.0 a non-local package snapshot references an unauthorized local filesystem dependency
+
+The lockfile contains entries that pnpm cannot verify, whatever the configured policies. This can mean the lockfile is stale, or that it was tampered with — inspect recent changes to pnpm-lock.yaml before trusting it. If the changes look expected, run "pnpm clean --lockfile" and then "pnpm install" to rebuild from a fresh resolution.

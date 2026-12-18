@@ -2651,7 +2651,12 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
     public override J VisitConstructorConstraint(ConstructorConstraint cc, PrintOutputCapture<P> p)
     {
         BeforeSyntax(cc, p);
-        p.Append("new()");
+        var parentheses = cc.Markers.FindFirst<ConstraintParentheses>();
+        p.Append("new");
+        VisitSpace(parentheses?.Prefix ?? Space.Empty, p);
+        p.Append("(");
+        VisitSpace(parentheses?.Inside ?? Space.Empty, p);
+        p.Append(")");
         AfterSyntax(cc, p);
         return cc;
     }
@@ -3125,6 +3130,10 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             {
                 // Structured /// XML documentation comment — print via its own printer.
                 new CsDocCommentPrinter<P>().Visit(docComment, p);
+            }
+            else if (comment is DirectiveComment directiveComment)
+            {
+                Visit(directiveComment.Directive, p);
             }
             else
             {

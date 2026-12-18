@@ -2100,7 +2100,12 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
     @Override
     public J visitConstructorConstraint(Cs.ConstructorConstraint constructorConstraint, PrintOutputCapture<P> p) {
         beforeSyntax(constructorConstraint, p);
-        p.append("new()");
+        ConstraintParentheses parentheses = constructorConstraint.getMarkers().findFirst(ConstraintParentheses.class).orElse(null);
+        p.append("new");
+        visitSpace(parentheses == null ? Space.EMPTY : parentheses.getPrefix(), p);
+        p.append('(');
+        visitSpace(parentheses == null ? Space.EMPTY : parentheses.getInside(), p);
+        p.append(')');
         afterSyntax(constructorConstraint, p);
         return constructorConstraint;
     }

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -140,7 +141,7 @@ internal static class SolutionRestore
             {
                 packagesConfigStopwatch.Start();
                 // Materialize the solution-local packages/ folder for legacy HintPaths.
-                var packagesConfigs = SolutionParser.PackagesConfigsRead(rootDir);
+                var packagesConfigs = SolutionParser.PackagesConfigsOf(key);
                 Log.Debug(">> packages.config restore ({Count} configs)", packagesConfigs.Count);
                 await NuGetResolver.InstallPackagesConfigPackagesAsync(rootDir, packagesConfigs, ct);
                 Log.Debug("<< packages.config restore");
@@ -232,10 +233,12 @@ internal static class SolutionRestore
             if (!_vsToolsPathResolved)
             {
                 var vsToolsPath = Path.Combine(cacheDir, WebTargetsPackage, "tools", "VSToolsPath");
-                if (!Directory.Exists(vsToolsPath))
+                // macOS deletes a temporary file that goes three days unread, and leaves its folder.
+                var webTargets = Path.Combine(vsToolsPath, "WebApplications", "Microsoft.WebApplication.targets");
+                if (!File.Exists(webTargets))
                     await NuGetResolver.InstallPackageAsync(
                         WebTargetsPackage, WebTargetsVersion, cacheDir, excludeVersion: true, ct);
-                _vsToolsPath = Directory.Exists(vsToolsPath) ? vsToolsPath : null;
+                _vsToolsPath = File.Exists(webTargets) ? vsToolsPath : null;
                 _vsToolsPathResolved = true;
             }
 
@@ -412,10 +415,12 @@ public class SolutionParser
         // type attestation.
         var msbuildProperties = new Dictionary<string, string>();
         var frameworkVersions = DetectNetFrameworkVersions(path);
+        IReadOnlyList<string> referenceAssemblyRoots = [];
 
         if (hasPackagesConfig || frameworkVersions.Count > 0)
         {
             var buildAssets = await SolutionRestore.RestoreNetFrameworkBuildAssetsAsync(frameworkVersions, ct);
+            referenceAssemblyRoots = buildAssets.ReferenceAssemblyRoots;
             if (buildAssets.VSToolsPath != null)
                 msbuildProperties["VSToolsPath"] = buildAssets.VSToolsPath;
             if (buildAssets.ReferenceAssemblyRoots.Count > 0)
@@ -486,7 +491,8 @@ public class SolutionParser
                 path, ex.GetType().Name, ex.Message, declaredProjects.Count);
             foreach (var declared in declaredProjects)
                 _unevaluatedProjects[declared] = ex.Message;
-            return workspace.CurrentSolution;
+            return RemoveMissingFiles(WithClassicProjects(workspace.CurrentSolution, path, declaredProjects,
+                referenceAssemblyRoots, msbuildProperties));
         }
         Log.Debug("<< MSBuildWorkspace.Open ({FileName}) ({Elapsed})", Path.GetFileName(path), sw.Elapsed);
 
@@ -513,6 +519,8 @@ public class SolutionParser
 
         solution = RemoveOuterBuilds(solution);
         RecordUnevaluatedProjects(declaredProjects, solution, diags);
+        solution = WithClassicProjects(solution, path, declaredProjects, referenceAssemblyRoots, msbuildProperties);
+        solution = RemoveMissingFiles(solution);
 
         var projects = solution.Projects.ToList();
         var docCount = projects.Sum(p => p.Documents.Count());
@@ -520,7 +528,7 @@ public class SolutionParser
 
         ReportUnsupportedTargetFrameworks(path, projects, msbuildProperties);
         var unreferenced = projects
-            .Where(p => !p.MetadataReferences.Any() && !_unsupportedVariants.Contains(p.Id))
+            .Where(p => !HasReferences(p) && !_unsupportedVariants.Contains(p.Id))
             .ToList();
         if (unreferenced.Count > 0)
             Log.Warning("{UnreferencedCount} of {ProjectCount} projects in {FileName} resolved no reference " +
@@ -653,6 +661,119 @@ public class SolutionParser
             .ToList();
         foreach (var outerBuild in outerBuilds)
             solution = solution.RemoveProject(outerBuild);
+        return solution;
+    }
+
+    /// <summary>
+    /// Removes the files that projects list but that are not on disk, such as generated ones. Roslyn retries each for a
+    /// second before it takes it as empty, so a solution that lists many would spend minutes waiting for them.
+    /// </summary>
+    private static Solution RemoveMissingFiles(Solution solution)
+    {
+        var exists = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool IsMissing(TextDocument document)
+        {
+            if (document.FilePath == null)
+                return false;
+            if (!exists.TryGetValue(document.FilePath, out var found))
+                exists[document.FilePath] = found = File.Exists(document.FilePath);
+            return !found;
+        }
+
+        var projects = solution.Projects.ToList();
+        var documents = projects.SelectMany(p => p.Documents).Where(IsMissing).ToList();
+        var additional = projects.SelectMany(p => p.AdditionalDocuments).Where(IsMissing).ToList();
+        var analyzerConfigs = projects.SelectMany(p => p.AnalyzerConfigDocuments).Where(IsMissing).ToList();
+
+        var missing = documents.Concat(additional).Concat(analyzerConfigs)
+            .Select(d => d.FilePath!).Distinct(StringComparer.Ordinal).ToList();
+        if (missing.Count == 0)
+            return solution;
+
+        Log.Warning("{MissingCount} files that projects list are not on disk, so they are left out: {Files}",
+            missing.Count, Summarize(missing));
+        return solution
+            .RemoveDocuments([..documents.Select(d => d.Id)])
+            .RemoveAdditionalDocuments([..additional.Select(d => d.Id)])
+            .RemoveAnalyzerConfigDocuments([..analyzerConfigs.Select(d => d.Id)]);
+    }
+
+    /// <summary>
+    /// Whether MSBuild found what a project references. To one it can't compile, MSBuildWorkspace gives the mscorlib of
+    /// the .NET this runs on, which only forwards to an assembly the project then lacks.
+    /// </summary>
+    private static bool HasReferences(Project project) => project.MetadataReferences.Any(reference =>
+        !string.Equals((reference as PortableExecutableReference)?.FilePath, RuntimeMscorlib, StringComparison.OrdinalIgnoreCase));
+
+    private static readonly string RuntimeMscorlib = Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "mscorlib.dll");
+
+    /// <summary>
+    /// Gives each .NET Framework project that MSBuild found no references for what its project file says it compiles,
+    /// so that its names have types.
+    /// </summary>
+    private static Solution WithClassicProjects(
+        Solution solution,
+        string path,
+        IReadOnlyList<string> declaredProjects,
+        IReadOnlyList<string> referenceAssemblyRoots,
+        IDictionary<string, string> msbuildProperties)
+    {
+        if (referenceAssemblyRoots.Count == 0)
+            return solution;
+
+        var properties = new Dictionary<string, string>(msbuildProperties);
+        if (!path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            properties["SolutionDir"] = Path.GetDirectoryName(Path.GetFullPath(path)) + Path.DirectorySeparatorChar;
+
+        var loaded = solution.Projects
+            .Where(p => p.Language == LanguageNames.CSharp && p.FilePath != null)
+            .ToLookup(p => Path.GetFullPath(p.FilePath!), StringComparer.OrdinalIgnoreCase);
+        var classicProjects = new Dictionary<ProjectId, ClassicProject>();
+        foreach (var projectPath in declaredProjects.Union(loaded.Select(variants => variants.Key),
+                     StringComparer.OrdinalIgnoreCase))
+        {
+            if (loaded[projectPath].Any(HasReferences) ||
+                ClassicProject.Read(projectPath, referenceAssemblyRoots, properties) is not { } classic)
+                continue;
+
+            var project = loaded[projectPath].FirstOrDefault();
+            var id = project?.Id ?? ProjectId.CreateNewId();
+            if (project == null)
+                solution = solution.AddProject(ProjectInfo.Create(id, VersionStamp.Create(),
+                    Path.GetFileNameWithoutExtension(projectPath), classic.AssemblyName, LanguageNames.CSharp,
+                    projectPath));
+            if (project?.Documents.Any() != true)
+                solution = solution.AddDocuments([
+                    ..classic.Sources.Select(source => DocumentInfo.Create(DocumentId.CreateNewId(id),
+                        Path.GetFileName(source), loader: new FileTextLoader(source, null), filePath: source))
+                ]);
+            solution = solution
+                .WithProjectParseOptions(id, classic.ParseOptions)
+                .WithProjectCompilationOptions(id, classic.CompilationOptions)
+                .WithProjectMetadataReferences(id,
+                    classic.References.Select(reference => MetadataReference.CreateFromFile(reference)));
+            classicProjects[id] = classic;
+
+            Log.Information("MSBuild could not build {Project}, so its {ReferenceCount} references were read from its project file",
+                projectPath, classic.References.Count);
+            if (classic.MissingReferences.Count > 0)
+                Log.Warning("{Project} references assemblies that are not on this machine, so names from them have no types: {Assemblies}",
+                    projectPath, Summarize(classic.MissingReferences, limit: 20));
+        }
+
+        foreach (var (id, classic) in classicProjects)
+        foreach (var reference in classic.ProjectReferences)
+        {
+            var referenced = solution.Projects
+                .Where(p => string.Equals(p.FilePath, reference, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(HasReferences)
+                .FirstOrDefault();
+            if (referenced == null || referenced.Id == id ||
+                solution.GetProject(id)!.ProjectReferences.Any(r => r.ProjectId == referenced.Id) ||
+                solution.GetProjectDependencyGraph().GetProjectsThatThisProjectTransitivelyDependsOn(referenced.Id).Contains(id))
+                continue;
+            solution = solution.AddProjectReference(id, new Microsoft.CodeAnalysis.ProjectReference(referenced.Id));
+        }
         return solution;
     }
 
@@ -802,8 +923,8 @@ public class SolutionParser
 
     /// <summary>
     /// Parses one planned project a file at a time, as they are asked for, adding the paths of the files too large
-    /// to parse to <paramref name="oversizePaths"/>. It is compiled in a copy of <paramref name="solution"/>, so its
-    /// compilation goes with the copy rather than staying with <paramref name="solution"/> until it is let go.
+    /// to parse to <paramref name="oversizePaths"/>. It is compiled in <paramref name="solution"/> itself, so the
+    /// compilations of the projects it references are reused by every other project that references them.
     /// </summary>
     public IEnumerable<SourceFile> Parse(Solution solution, PlannedProject planned, string rootDir,
         bool requirePrintEqualsInput, List<string> oversizePaths)
@@ -818,11 +939,7 @@ public class SolutionParser
                 oversizePaths);
         }
 
-        var copyId = ProjectId.CreateNewId();
-        var copy = solution
-            .AddProject(ProjectInfo.Create(copyId, VersionStamp.Create(), "copy", "copy", LanguageNames.CSharp))
-            .RemoveProject(copyId);
-        var project = copy.GetProject(planned.Variant)!;
+        var project = solution.GetProject(planned.Variant)!;
         return ParseDocuments(project, planned.Documents.Select(id => project.GetDocument(id)!).ToList(),
             planned.ProjectPath, rootDir, requirePrintEqualsInput, oversizePaths);
     }
@@ -1070,8 +1187,7 @@ public class SolutionParser
                 }
 
                 // Attach formatting style marker from .editorconfig, and the file's own indentation where it sets none
-                var formatStyle = editorConfigResolver.Resolve(unit.FilePath, cu);
-                cu = cu.WithMarkers(cu.Markers.Add(formatStyle));
+                cu = editorConfigResolver.Mark(cu, unit.FilePath);
 
                 if (requirePrintEqualsInput)
                 {
@@ -1394,22 +1510,21 @@ public class SolutionParser
     }
 
     /// <summary>
-    /// The MSBuild <c>TargetFrameworkVersion</c> values (highest first) that projects in the
-    /// solution/project directory tree target — classic projects declaring
+    /// The MSBuild <c>TargetFrameworkVersion</c> values (highest first) that a solution's projects,
+    /// and those in the solution/project directory tree, target — classic projects declaring
     /// <c>TargetFrameworkVersion</c> and SDK-style ones declaring a .NET Framework
     /// <c>TargetFramework(s)</c> moniker alike. Empty when nothing targets .NET Framework.
     /// </summary>
     internal static IReadOnlyList<string> DetectNetFrameworkVersions(string path)
     {
-        const string ClassicProjectDefaultVersion = "v4.0";
-
         var versions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             var dir = Path.GetDirectoryName(Path.GetFullPath(path));
             if (dir == null)
                 return Array.Empty<string>();
-            foreach (var projectFile in Directory.EnumerateFiles(dir, "*.*proj", SearchOption.AllDirectories))
+            foreach (var projectFile in Directory.EnumerateFiles(dir, "*.*proj", SearchOption.AllDirectories)
+                         .Union(NuGetResolver.EnumerateProjects(path)))
             {
                 var frameworks = NuGetResolver.ReadTargetFrameworks(projectFile);
                 foreach (var framework in frameworks)
@@ -1419,7 +1534,7 @@ public class SolutionParser
                 }
 
                 if (frameworks.Count == 0 && IsClassicProject(projectFile))
-                    versions.Add(ClassicProjectDefaultVersion);
+                    versions.Add(ClassicProject.DefaultFrameworkVersion);
             }
         }
         catch (Exception ex)
@@ -1455,19 +1570,16 @@ public class SolutionParser
     }
 
     /// <summary>
-    /// Returns true if the solution/project directory tree contains a <c>packages.config</c> that
-    /// NuGet reads, which marks a legacy non-SDK-style project whose NuGet dependencies are
-    /// materialized into the solution-local packages folder and attested via a synthesized
-    /// restore graph.
+    /// Returns true if the solution or project has a <c>packages.config</c> that NuGet reads
+    /// (see <see cref="PackagesConfigsOf"/>), which marks a legacy non-SDK-style project whose NuGet
+    /// dependencies are materialized into the solution-local packages folder and attested via a
+    /// synthesized restore graph.
     /// </summary>
     private static bool HasPackagesConfig(string path)
     {
         try
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (dir == null)
-                return false;
-            return PackagesConfigsRead(dir).Count > 0;
+            return PackagesConfigsOf(path).Count > 0;
         }
         catch (Exception ex)
         {
@@ -1478,18 +1590,31 @@ public class SolutionParser
     }
 
     /// <summary>
+    /// The <c>packages.config</c> files NuGet reads for a solution or project: those in its directory tree, and those
+    /// beside the projects a solution has elsewhere.
+    /// </summary>
+    internal static List<string> PackagesConfigsOf(string path) =>
+        PackagesConfigsRead(Path.GetDirectoryName(Path.GetFullPath(path))!)
+            .Union(NuGetResolver.EnumerateProjects(path)
+                .Select(project => Path.Combine(Path.GetDirectoryName(project)!, "packages.config"))
+                .Where(config => File.Exists(config) && IsRead(config)))
+            .ToList();
+
+    /// <summary>
     /// The <c>packages.config</c> files under <paramref name="directory"/> that NuGet reads: each
     /// one but those beside only projects that restore their <c>PackageReference</c>s. One left
     /// from before a project moved to <c>PackageReference</c> is not read.
     /// </summary>
     internal static List<string> PackagesConfigsRead(string directory) =>
         Directory.EnumerateFiles(directory, "packages.config", SearchOption.AllDirectories)
-            .Where(config =>
-            {
-                var projects = Directory.EnumerateFiles(Path.GetDirectoryName(config)!, "*.*proj").ToList();
-                return projects.Count == 0 || projects.Any(RestoresFromPackagesConfig);
-            })
+            .Where(IsRead)
             .ToList();
+
+    private static bool IsRead(string packagesConfig)
+    {
+        var projects = Directory.EnumerateFiles(Path.GetDirectoryName(packagesConfig)!, "*.*proj").ToList();
+        return projects.Count == 0 || projects.Any(RestoresFromPackagesConfig);
+    }
 
     /// <summary>
     /// Whether NuGet restores a project from the <c>packages.config</c> beside it. NuGet takes the

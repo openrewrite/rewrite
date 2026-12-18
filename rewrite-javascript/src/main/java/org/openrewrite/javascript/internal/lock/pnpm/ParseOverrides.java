@@ -18,6 +18,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 import lombok.AllArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.EcmaScript;
 import org.openrewrite.javascript.internal.lock.ValidateNpmPackageName;
 import org.openrewrite.javascript.semver.NodeSemver;
 
@@ -102,7 +103,8 @@ final class ParseOverrides {
 
     /**
      * {@link #parseOverrides(Map, Map)} as {@code release} parses them: from 11.13.0 an override of an empty range
-     * converges ({@link PnpmRelease#convergesAnEmptyRangeOverride}); before, it is one as any other.
+     * converges ({@link PnpmRelease#convergesAnEmptyRangeOverride}); before, it is one as any other. From 11.28.0 a
+     * selector is trimmed ({@link PnpmRelease#trimsAnOverrideSelector}).
      */
     static List<VersionOverride> parseOverrides(Map<String, String> overrides,
                                                 Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
@@ -110,7 +112,8 @@ final class ParseOverrides {
         List<VersionOverride> parsed = new ArrayList<>();
         for (String selector : Js.keys(overrides)) {
             String newBareSpecifier = overrides.get(selector);
-            PackageSelector[] result = parsePkgAndParentSelector(selector);
+            String trimmedSelector = trimmed(selector, release);
+            PackageSelector[] result = parsePkgAndParentSelector(trimmedSelector, release);
             Catalogs.Resolution resolution = Catalogs.resolveFromCatalog(catalogs, result[1].getName(),
                     newBareSpecifier, release);
             String resolvedCatalog;
@@ -124,7 +127,7 @@ final class ParseOverrides {
                 default:
                     resolvedCatalog = null;
             }
-            parsed.add(markConvergeOverride(new VersionOverride(selector, result[0], result[1],
+            parsed.add(markConvergeOverride(new VersionOverride(trimmedSelector, result[0], result[1],
                     resolvedCatalog != null ? resolvedCatalog : newBareSpecifier), release));
         }
         return parsed;
@@ -160,22 +163,37 @@ final class ParseOverrides {
      * The parent selector (null without one) and the target.
      */
     static PackageSelector[] parsePkgAndParentSelector(String selector) {
-        Matcher m = DELIMITER_REGEX.matcher(selector);
-        if (m.find()) {
-            int delimiterIndex = m.start() + 1;
-            String parentSelector = selector.substring(0, delimiterIndex);
-            String childSelector = selector.substring(delimiterIndex + 1);
-            return new PackageSelector[]{parsePkgSelector(parentSelector), parsePkgSelector(childSelector)};
-        }
-        return new PackageSelector[]{null, parsePkgSelector(selector)};
+        return parsePkgAndParentSelector(selector, PnpmRelease.PORTED);
     }
 
-    private static PackageSelector parsePkgSelector(String selector) {
-        ParsedWantedDependency wantedDep = parseWantedDependency(selector);
+    /**
+     * {@link #parsePkgAndParentSelector(String)} as {@code release} reads it: from 11.28.0 the selector and each of its
+     * halves are trimmed ({@link PnpmRelease#trimsAnOverrideSelector}).
+     */
+    static PackageSelector[] parsePkgAndParentSelector(String selector, PnpmRelease release) {
+        String trimmedSelector = trimmed(selector, release);
+        Matcher m = DELIMITER_REGEX.matcher(trimmedSelector);
+        if (m.find()) {
+            int delimiterIndex = m.start() + 1;
+            String parentSelector = trimmedSelector.substring(0, delimiterIndex);
+            String childSelector = trimmedSelector.substring(delimiterIndex + 1);
+            return new PackageSelector[]{parsePkgSelector(parentSelector, release),
+                    parsePkgSelector(childSelector, release)};
+        }
+        return new PackageSelector[]{null, parsePkgSelector(trimmedSelector, release)};
+    }
+
+    private static PackageSelector parsePkgSelector(String selector, PnpmRelease release) {
+        ParsedWantedDependency wantedDep = parseWantedDependency(trimmed(selector, release));
         if (wantedDep.getAlias() == null || wantedDep.getAlias().isEmpty()) {
             throw new PnpmError("INVALID_SELECTOR", "Cannot parse the \"" + selector + "\" selector");
         }
         return new PackageSelector(wantedDep.getAlias(), wantedDep.getBareSpecifier());
+    }
+
+    private static String trimmed(String selector, PnpmRelease release) {
+        String trimmed = EcmaScript.trim(selector);
+        return trimmed.equals(selector) || !release.trimsAnOverrideSelector() ? selector : trimmed;
     }
 
     static ParsedWantedDependency parseWantedDependency(String rawWantedDependency) {

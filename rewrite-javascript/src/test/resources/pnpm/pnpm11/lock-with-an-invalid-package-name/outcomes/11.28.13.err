@@ -1,0 +1,7 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✗ Lockfile failed supply-chain policy check (1 entry in 16ms)
+[ERR_PNPM_FETCH_404] GET http://localhost:6136/.bad: Not Found - 404
+
+.bad is not in the npm registry, or you have no permission to fetch it.
+
+No authorization header was set for the request.

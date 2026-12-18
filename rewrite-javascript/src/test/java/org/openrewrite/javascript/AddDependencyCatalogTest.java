@@ -23,6 +23,8 @@ import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.table.NodeDependencyEditsDeclined;
 import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +37,12 @@ import static org.openrewrite.yaml.Assertions.yaml;
  * under each {@code catalogMode} and {@code saveCatalogName}, with and without {@code cleanupUnusedCatalogs}.
  */
 class AddDependencyCatalogTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+    }
 
     @ParameterizedTest(name = "{0}-{1}")
     @CsvSource(delimiter = '|', textBlock = """
@@ -215,6 +223,93 @@ class AddDependencyCatalogTest implements RewriteTest {
           yaml("""
             catalog:
               is-number: 6.0.0
+            """, s -> s.path("pnpm-workspace.yaml"))
+        );
+    }
+
+    // pnpm 11.28.0's add keeps the dependency fields the manifest held empty (pnpm/pnpm#15286, recorded with pnpm add)
+    @Test
+    void anEmptyDependencyFieldIsKeptFrom11280() {
+        rewriteRun(
+          spec -> spec.recipe(new AddDependency("is-number", "7.0.0", null)),
+          packageJson(
+            """
+              {
+                "name": "root",
+                "packageManager": "pnpm@11.28.0",
+                "devDependencies": {}
+              }
+              """,
+            """
+              {
+                "name": "root",
+                "packageManager": "pnpm@11.28.0",
+                "devDependencies": {},
+                "dependencies": {
+                  "is-number": "7.0.0"
+                }
+              }
+              """, nodeResolutionResult(PackageManager.Pnpm)),
+          yaml("""
+            catalog:
+              wrappy: 1.0.2
+            """, s -> s.path("pnpm-workspace.yaml"))
+        );
+    }
+
+    @Test
+    void anEmptyDependencyFieldIsDroppedBefore11280() {
+        rewriteRun(
+          spec -> spec.recipe(new AddDependency("is-number", "7.0.0", null)),
+          packageJson(
+            """
+              {
+                "name": "root",
+                "packageManager": "pnpm@11.27.1",
+                "devDependencies": {}
+              }
+              """,
+            """
+              {
+                "name": "root",
+                "packageManager": "pnpm@11.27.1",
+                "dependencies": {
+                  "is-number": "7.0.0"
+                }
+              }
+              """, nodeResolutionResult(PackageManager.Pnpm)),
+          yaml("""
+            catalog:
+              wrappy: 1.0.2
+            """, s -> s.path("pnpm-workspace.yaml"))
+        );
+    }
+
+    // pnpm 11.28.0's add skips an optional dependency ignoredOptionalDependencies names (pnpm/pnpm#15169); 11.27.1's
+    // writes it into package.json and the lock, where an install over the edited manifest leaves it out
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+      11.28.0 | pnpm skips "foo": a package extension, readPackage hook, or override removes it from the manifest, so it cannot be declared
+      11.27.1 | pnpm add writes foo into the lock, which ignoredOptionalDependencies leaves out of an install over the edited manifest
+      """)
+    void anIgnoredOptionalDependencyIsNotAdded(String release, String why) {
+        String manifest = """
+          {
+            "name": "root",
+            "packageManager": "pnpm@%s"
+          }
+          """.formatted(release);
+        rewriteRun(
+          spec -> spec.recipe(new AddDependency("foo", "1.0.0", "optionalDependencies"))
+            .dataTable(NodeDependencyEditsDeclined.Row.class, rows -> assertThat(rows).singleElement()
+              .extracting(NodeDependencyEditsDeclined.Row::getReason)
+              .isEqualTo("foo@1.0.0 was not added: " + why)),
+          packageJson(manifest, null, nodeResolutionResult(PackageManager.Pnpm), s -> s.noTrim().after(actual -> actual)
+            .afterRecipe(doc -> assertThat(doc.printAll(new PrintOutputCapture<>(0,
+              PrintOutputCapture.MarkerPrinter.SANITIZED))).isEqualTo(manifest))),
+          yaml("""
+            ignoredOptionalDependencies:
+              - foo
             """, s -> s.path("pnpm-workspace.yaml"))
         );
     }

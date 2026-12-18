@@ -66,6 +66,13 @@ final class LockfileUtils {
         refuseARevision(name + "@" + version, resolution, release);
         Object integrity = resolution.get("integrity");
         boolean typed = resolution.containsKey("type") && resolution.get("type") != Js.UNDEFINED;
+        if (!typed && !Js.truthy(integrity) && !release.dropsTheRegistryFromResolutions()) {
+            Map<String, @Nullable Object> withRegistry = new LinkedHashMap<>();
+            withRegistry.put("integrity", integrity == null ? Js.UNDEFINED : integrity);
+            withRegistry.put("registry", registry);
+            withRegistry.putAll(resolution);
+            return withRegistry;
+        }
         if (typed || !Js.truthy(integrity)) {
             // from 11.22.0 a git resolution's integrity is left out (PnpmRelease#dropsTheIntegrityOfAGitResolution)
             if ("git".equals(resolution.get("type")) && resolution.containsKey("integrity") &&
@@ -97,12 +104,17 @@ final class LockfileUtils {
                                                                       PnpmRelease release) {
         Object tarball = resolution.get("tarball");
         // the release is asked where its resolution differs from those of the releases around it
+        Outcome comparing = Outcome.of(() -> comparingATarballUrl(name, version, integrity, tarball, registry,
+                lockfileIncludeTarballUrl));
         Outcome current = Outcome.of(() -> keepingATarballUrl(name, version, resolution, integrity, tarball,
                 release, registry, lockfileIncludeTarballUrl));
         Outcome markingGitHosted = Outcome.of(() -> keepingNoTarballUrl(name, version, resolution, integrity,
                 tarball, release, registry, lockfileIncludeTarballUrl, true));
         Outcome first = Outcome.of(() -> keepingNoTarballUrl(name, version, resolution, integrity, tarball, release,
                 registry, lockfileIncludeTarballUrl, false));
+        if (!comparing.same(first) && !release.keepsALocalOrGitHostedTarballUrl()) {
+            return comparing.get();
+        }
         if (first.same(markingGitHosted) && markingGitHosted.same(current)) {
             return current.get();
         }
@@ -157,8 +169,8 @@ final class LockfileUtils {
         return out;
     }
 
-    // toLockfileResolution of 11.0.6 and 11.0.7: false keeps the integrity alone, and only a caller that passes no
-    // lockfileIncludeTarballUrl compares the tarball with the registry's URL; 11.0.7 marks a git-hosted one
+    // toLockfileResolution of 11.0.3 to 11.0.7: a file: or git-hosted tarball is kept, which 11.0.7 marks, and any
+    // other as before
     private static Map<String, @Nullable Object> keepingNoTarballUrl(String name, String version,
                                                                      Map<String, @Nullable Object> resolution,
                                                                      Object integrity, @Nullable Object tarball,
@@ -171,11 +183,21 @@ final class LockfileUtils {
         boolean gitHostedUrl = url != null && isGitHostedTarballUrlOnWrite(url, release);
         boolean gitHosted = marksGitHosted ? Boolean.TRUE.equals(resolution.get("gitHosted")) || gitHostedUrl :
                 gitHostedUrl;
-        if (Boolean.TRUE.equals(lockfileIncludeTarballUrl)) {
+        if (Boolean.TRUE.equals(lockfileIncludeTarballUrl) ||
+            url != null && (url.startsWith("file:") || gitHosted)) {
             return preservingGitHosted(integrity, url, marksGitHosted && gitHosted);
         }
-        if (url != null && (url.startsWith("file:") || gitHosted)) {
-            return preservingGitHosted(integrity, url, marksGitHosted && gitHosted);
+        return comparingATarballUrl(name, version, integrity, tarball, registry, lockfileIncludeTarballUrl);
+    }
+
+    // toLockfileResolution before 11.0.3: false keeps the integrity alone, and only a caller that passes no
+    // lockfileIncludeTarballUrl compares the tarball with the registry's URL
+    private static Map<String, @Nullable Object> comparingATarballUrl(String name, String version, Object integrity,
+                                                                      @Nullable Object tarball, String registry,
+                                                                      @Nullable Boolean lockfileIncludeTarballUrl) {
+        String url = tarball != null && tarball != Js.UNDEFINED ? tarballUrl(tarball) : null;
+        if (Boolean.TRUE.equals(lockfileIncludeTarballUrl)) {
+            return preservingGitHosted(integrity, url, false);
         }
         Map<String, @Nullable Object> out = new LinkedHashMap<>();
         out.put("integrity", integrity);
@@ -187,7 +209,7 @@ final class LockfileUtils {
         }
         String expectedTarball = getNpmTarballUrl(name, version, registry);
         if (!Objects.equals(removeProtocol(expectedTarball), removeProtocol(url.replace("%2f", "/")))) {
-            return preservingGitHosted(integrity, url, marksGitHosted && gitHosted);
+            return preservingGitHosted(integrity, url, false);
         }
         return out;
     }
@@ -243,6 +265,16 @@ final class LockfileUtils {
     private static void refuseARevision(String pkg, Map<String, @Nullable Object> resolution, PnpmRelease release) {
         Object tarball = resolution.get("tarball");
         boolean revision = !isNullish(resolution.get("revision"));
+        // from 11.28.7 a revision fails and an integrity-addressed URL is a plain tarball
+        // (PnpmRelease#rejectsRegistryRevisions)
+        if (release.rejectsRegistryRevisions()) {
+            if (revision) {
+                throw new PnpmError("REGISTRY_REVISIONS_UNSUPPORTED", "Cannot install package \"" + pkg + "\": its " +
+                                                                      "lockfile entry pins a registry revision.",
+                        PickPackageFromMeta.REGISTRY_REVISIONS_HINT);
+            }
+            return;
+        }
         if ((revision || tarball instanceof String && ((String) tarball).contains("/-/tarballs/sha512/")) &&
             release.handlesRegistryRevisions()) {
             throw new CannotKnow("what pnpm records for " + (revision ? "the revision resolution" :
@@ -315,7 +347,8 @@ final class LockfileUtils {
         }
         DepPath.DependencyPath parsed = DepPath.parse(depPath, release);
         String nonSemverVersion = parsed.getNonSemverVersion();
-        if (nonSemverVersion != null && nonSemverVersion.startsWith("file:")) {
+        if (nonSemverVersion != null && nonSemverVersion.startsWith("file:") &&
+            release.recoversALocalTarballFromItsDepPath()) {
             Map<String, @Nullable Object> out = new LinkedHashMap<>(resolution);
             out.put("tarball", nonSemverVersion);
             return out;

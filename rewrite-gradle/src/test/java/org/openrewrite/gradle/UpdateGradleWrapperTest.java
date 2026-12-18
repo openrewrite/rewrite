@@ -63,6 +63,8 @@ class UpdateGradleWrapperTest implements RewriteTest {
     private static final String GRADLEW_BAT_TEXT_7_4_2 = StringUtils.readFully(UpdateGradleWrapperTest.class.getResourceAsStream("gradlew-7.4.2.bat"));
     private static final String GRADLEW_TEXT_8_14 = StringUtils.readFully(UpdateGradleWrapperTest.class.getResourceAsStream("gradlew-8.14"));
     private static final String GRADLEW_BAT_TEXT_8_14 = StringUtils.readFully(UpdateGradleWrapperTest.class.getResourceAsStream("gradlew-8.14.bat"));
+    private static final String GRADLEW_TEXT_9_9_4 = StringUtils.readFully(UpdateGradleWrapperTest.class.getResourceAsStream("gradlew-9.9.4"));
+    private static final String GRADLEW_BAT_TEXT_9_9_4 = StringUtils.readFully(UpdateGradleWrapperTest.class.getResourceAsStream("gradlew-9.9.4.bat"));
 
     private final SourceSpecs gradlew = text("", spec -> spec.path(WRAPPER_SCRIPT_LOCATION).after(notEmpty));
     private final SourceSpecs gradlewBat = text("", spec -> spec.path(WRAPPER_BATCH_LOCATION).after(notEmpty));
@@ -1561,6 +1563,24 @@ class UpdateGradleWrapperTest implements RewriteTest {
                 assertThat(gradleWrapperJar.getSourcePath()).isEqualTo(WRAPPER_JAR_LOCATION);
                 assertThat(gradleWrapperJar.getUri()).isEqualTo(URI.create("https://services.gradle.org/distributions/gradle-8.14-bin.zip"));
                 assertThat(isValidWrapperJar(gradleWrapperJar)).as("Wrapper jar is not valid").isTrue();
+            }),
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void scriptsMatchWrapperTaskOutputFor9_9_4() {
+        rewriteRun(
+          spec -> spec.recipe(new UpdateGradleWrapper("9.9.4", null, null, null, null))
+            .expectedCyclesThatMakeChanges(1).afterRecipe(run -> {
+                assertThat(result(run, PlainText.class, "gradlew").getText()).isEqualTo(GRADLEW_TEXT_9_9_4);
+                assertThat(result(run, PlainText.class, "gradlew.bat").getText()).isEqualTo(GRADLEW_BAT_TEXT_9_9_4);
             }),
           buildGradle(
             """

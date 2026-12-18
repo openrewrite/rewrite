@@ -18,6 +18,7 @@ package org.openrewrite.yaml;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
@@ -28,6 +29,7 @@ import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Set;
 
 import static java.util.Spliterators.spliteratorUnknownSize;
@@ -68,6 +70,7 @@ public class CommentOutProperty extends Recipe {
         return new YamlIsoVisitor<ExecutionContext>() {
             private boolean nextDocNeedsNewline;
             private String comment = "";
+            private String documentStartComment = "";
             private String indentation = "";
             private boolean isBlockCommentExists;
             private final Set<Object> lineStarts = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -76,6 +79,11 @@ public class CommentOutProperty extends Recipe {
             public Yaml.Document visitDocument(Yaml.Document document, ExecutionContext ctx) {
                 Yaml.Document doc = super.visitDocument(document, ctx);
 
+                if (!documentStartComment.isEmpty()) {
+                    doc = doc.withPrefix(doc.getPrefix() + documentStartComment + "\n");
+                    documentStartComment = "";
+                }
+
                 if (nextDocNeedsNewline) {
                     nextDocNeedsNewline = false;
                     doc = doc.withPrefix("\n" + doc.getPrefix());
@@ -83,14 +91,10 @@ public class CommentOutProperty extends Recipe {
 
                 // Add any leftover comment to the end of document
                 if (!comment.isEmpty() && !Boolean.FALSE.equals(commentOutProperty)) {
-                    String newPrefix = String.format("%s# %s%s%s",
-                            indentation,
-                            commentText,
-                            indentation.contains("\n") ? "" : "\n",
-                            indentation.contains("\n") ? comment : comment.replace("#", "# "));
-                    nextDocNeedsNewline = !newPrefix.endsWith("\n");
+                    String endPrefix = comment + doc.getEnd().getPrefix();
+                    nextDocNeedsNewline = !endPrefix.endsWith("\n");
                     comment = "";
-                    return document.withEnd(doc.getEnd().withPrefix(newPrefix));
+                    return document.withEnd(doc.getEnd().withPrefix(endPrefix));
                 }
                 return doc;
             }
@@ -115,8 +119,7 @@ public class CommentOutProperty extends Recipe {
                 if (Boolean.FALSE.equals(commentOutProperty)) {
                     return addBockCommentIfNecessary(entry, ctx);
                 } else if (!comment.isEmpty()) {
-                    // add comment and return
-                    String newPrefix = indentation + "# " + commentText + comment + entry.getPrefix();
+                    String newPrefix = comment + entry.getPrefix();
                     comment = "";
                     return entry.withPrefix(newPrefix);
                 }
@@ -130,22 +133,19 @@ public class CommentOutProperty extends Recipe {
                         lineStarts.contains(entry));
 
                 if (!comment.isEmpty() && !Boolean.FALSE.equals(commentOutProperty)) {
-                    String newPrefix = indentation + "# " + commentText + comment + entry.getPrefix();
+                    String newPrefix = comment + entry.getPrefix();
                     comment = "";
                     return entry.withPrefix(newPrefix);
                 }
 
                 String prop = calculateCurrentKeyPath();
 
-                if (prop.equals(propertyKey)) {
-                    Yaml.Mapping.Entry commented = TemplateDirectives.withoutLines(entry,
-                            lineStarts.contains(entry));
-
-                    if (indentation.contains("\n")) {
-                        comment = commented.print(getCursor().getParentTreeCursor()).replace(indentation, indentation + "# ");
+                if (Boolean.FALSE.equals(commentOutProperty) ? prop.equals(propertyKey) : holdsOnlyProperty(entry, prop)) {
+                    if (startsDocumentWithMoreToFollow(entry) && !Boolean.FALSE.equals(commentOutProperty)) {
+                        // comments before the first entry of a document are in the prefix of the document
+                        documentStartComment = commentedOut(entry, "");
                     } else {
-                        // getCursor().getParent().getValue()
-                        comment = lastIndentation + "#" + commented.print(getCursor().getParentTreeCursor());
+                        comment = commentedOut(entry, lastIndentation);
                     }
 
                     if (Boolean.FALSE.equals(commentOutProperty)) {
@@ -159,6 +159,43 @@ public class CommentOutProperty extends Recipe {
                 }
 
                 return super.visitMappingEntry(entry, ctx);
+            }
+
+            /// Whether the entry at `path` is the property or holds nothing else, so that deleting the property also
+            /// deletes the entry, which is then commented out whole to keep the full key path readable.
+            private boolean holdsOnlyProperty(Yaml.Mapping.Entry entry, String path) {
+                if (path.equals(propertyKey)) {
+                    return true;
+                }
+                if (!propertyKey.startsWith(path + ".") || !(entry.getValue() instanceof Yaml.Mapping)) {
+                    return false;
+                }
+                List<Yaml.Mapping.Entry> entries = ((Yaml.Mapping) entry.getValue()).getEntries();
+                return entries.size() == 1 &&
+                       holdsOnlyProperty(entries.get(0), path + "." + entries.get(0).getKey().getValue());
+            }
+
+            private boolean startsDocumentWithMoreToFollow(Yaml.Mapping.Entry entry) {
+                Cursor mapping = getCursor().getParentTreeCursor();
+                return entry.getPrefix().isEmpty() &&
+                       mapping.getParentTreeCursor().getValue() instanceof Yaml.Document &&
+                       mapping.<Yaml.Mapping>getValue().getEntries().size() > 1;
+            }
+
+            /// The comment text and the commented out entry, which take the place of the entry, after the blank lines
+            /// and comments that came before it.
+            private String commentedOut(Yaml.Mapping.Entry entry, String enclosingIndentation) {
+                boolean atLineStart = lineStarts.contains(entry);
+                String entryPrefix = TemplateDirectives.withoutLines(entry.getPrefix(), atLineStart);
+                String prefix = entryPrefix.contains("\n") ? entryPrefix : enclosingIndentation;
+                String indent = prefix.substring(prefix.lastIndexOf('\n') + 1);
+                StringBuilder commented = new StringBuilder(prefix).append("# ").append(commentText);
+                Yaml.Mapping.Entry withoutActions = TemplateDirectives.withoutLines(entry, atLineStart).withPrefix("");
+                for (String line : withoutActions.print(getCursor().getParentTreeCursor()).split("\r?\n")) {
+                    commented.append('\n').append(indent).append("# ")
+                            .append(line.startsWith(indent) ? line.substring(indent.length()) : line);
+                }
+                return commented.toString();
             }
 
             private Yaml.Sequence.Entry addBockCommentIfNecessary(Yaml.Sequence.Entry entry, ExecutionContext ctx) {

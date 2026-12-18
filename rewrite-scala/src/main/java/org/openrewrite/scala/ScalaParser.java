@@ -29,6 +29,7 @@ import org.openrewrite.java.internal.JdkClassSharingTypeFactory;
 import org.openrewrite.scala.internal.ScalaCompilerCache;
 import org.openrewrite.scala.internal.ScalaCompilerContext;
 import org.openrewrite.scala.internal.ScalaWarning;
+import org.openrewrite.scala.marker.ScalaVersion;
 import org.openrewrite.scala.tree.S;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.tree.ParseError;
@@ -53,6 +54,8 @@ public class ScalaParser implements Parser {
     private final JavaTypeCache typeCache;
     private final JavaTypeFactory typeFactory;
     private final @Nullable ScalaCompilerCache compilers;
+    private final @Nullable String scalaVersion;
+    private final @Nullable String sourceDialect;
 
     private static final Pattern PACKAGE_PATTERN = Pattern.compile("\\bpackage\\s+([.\\w]+)");
     private static final Pattern CLASS_PATTERN = Pattern.compile("(class|object|trait|case\\s+class)\\s*(<[^>]*>)?\\s+(\\w+)");
@@ -158,6 +161,9 @@ public class ScalaParser implements Parser {
                         );
 
                         S.CompilationUnit cu = visitor.visitCompilationUnit(parseResult.getParseResult());
+                        if (scalaVersion != null) {
+                            cu = cu.withMarkers(cu.getMarkers().add(new ScalaVersion(Tree.randomId(), scalaVersion, sourceDialect)));
+                        }
 
                         // Add any parse warnings as markers
                         if (!parseResult.getWarnings().isEmpty()) {
@@ -231,6 +237,8 @@ public class ScalaParser implements Parser {
         private final List<NamedStyles> styles = new ArrayList<>();
 
         private @Nullable ScalaCompilerCache compilers;
+        private @Nullable String scalaVersion;
+        private @Nullable String sourceDialect;
 
         public Builder() {
             super(S.CompilationUnit.class);
@@ -246,6 +254,26 @@ public class ScalaParser implements Parser {
             this.logCompilationWarningsAndErrors = base.logCompilationWarningsAndErrors;
             this.styles.addAll(base.styles);
             this.compilers = base.compilers;
+            this.scalaVersion = base.scalaVersion;
+            this.sourceDialect = base.sourceDialect;
+        }
+
+        public Builder scalaVersion(@Nullable String scalaVersion) {
+            this.scalaVersion = trimToNull(scalaVersion);
+            return this;
+        }
+
+        public Builder sourceDialect(@Nullable String sourceDialect) {
+            this.sourceDialect = trimToNull(sourceDialect);
+            return this;
+        }
+
+        private static @Nullable String trimToNull(@Nullable String value) {
+            if (value == null) {
+                return null;
+            }
+            String trimmed = value.trim();
+            return trimmed.isEmpty() ? null : trimmed;
         }
 
         public Builder logCompilationWarningsAndErrors(boolean logCompilationWarningsAndErrors) {
@@ -330,6 +358,9 @@ public class ScalaParser implements Parser {
 
         @Override
         public ScalaParser build() {
+            if (sourceDialect != null && scalaVersion == null) {
+                throw new IllegalStateException("A Scala version is required when a source dialect is configured");
+            }
             Collection<Path> cp = resolvedClasspath();
             boolean configured = typeCacheConfigured || typeFactory != null;
             // The classpath decides which Scala library a parse maps, as the caller's jars come before the bridge's
@@ -344,7 +375,7 @@ public class ScalaParser implements Parser {
             if (factory == null) {
                 factory = new DefaultJavaTypeFactory(typeCache);
             }
-            return new ScalaParser(cp, logCompilationWarningsAndErrors, typeCache, factory, compilers);
+            return new ScalaParser(cp, logCompilationWarningsAndErrors, typeCache, factory, compilers, scalaVersion, sourceDialect);
         }
 
         @Override
