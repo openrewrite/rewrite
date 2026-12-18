@@ -116,16 +116,16 @@ public class CommentOutProperty extends Recipe {
 
                 String prop = calculateCurrentKeyPath();
 
-                if (Boolean.FALSE.equals(commentOutProperty) ? prop.equals(propertyKey) : holdsOnlyProperty(entry, prop)) {
-                    comment = commentedOut(entry, lastIndentation);
-
-                    if (Boolean.FALSE.equals(commentOutProperty)) {
+                if (Boolean.FALSE.equals(commentOutProperty)) {
+                    if (prop.equals(propertyKey)) {
                         if (!entry.getPrefix().contains(commentText) && !isBlockCommentExists) {
                             return entry.withPrefix(entry.getPrefix() + "# " + commentText + (entry.getPrefix().contains("\n") ? entry.getPrefix() : "\n" + entry.getPrefix()));
                         }
-                    } else {
-                        doAfterVisit(new DeleteProperty(propertyKey, null, null, null).getVisitor());
+                        return entry;
                     }
+                } else if (holdsOnlyProperty(entry, prop)) {
+                    comment = commentedOut(entry, lastIndentation);
+                    doAfterVisit(new DeleteProperty(propertyKey, null, null, null).getVisitor());
                     return entry;
                 }
 
