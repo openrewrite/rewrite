@@ -84,9 +84,10 @@ public class CommentOutProperty extends Recipe {
                             commentText,
                             indentation.contains("\n") ? "" : "\n",
                             indentation.contains("\n") ? comment : comment.replace("#", "# "));
-                    nextDocNeedsNewline = !newPrefix.endsWith("\n");
+                    String endPrefix = newPrefix + doc.getEnd().getPrefix();
+                    nextDocNeedsNewline = !endPrefix.endsWith("\n");
                     comment = "";
-                    return document.withEnd(doc.getEnd().withPrefix(newPrefix));
+                    return document.withEnd(doc.getEnd().withPrefix(endPrefix));
                 }
                 return doc;
             }
