@@ -24,12 +24,9 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.Parser.Input;
 import org.openrewrite.SourceFile;
-import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
-import org.openrewrite.marker.Markers;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.xml.tree.Content;
-import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
@@ -231,77 +228,6 @@ class JspParserTest implements RewriteTest {
             })
           )
         );
-    }
-
-    @Test
-    void jspInThePrologOfAnOlderLstMovesToRoots() {
-        rewriteRun(
-          jsp(
-            """
-              <%-- header --%>
-              <%@ page contentType="text/html" %>
-              <% String title = "Home"; %>
-              <html></html>
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Xml.Prolog prolog = doc.getProlog();
-                Xml.JspComment comment = (Xml.JspComment) doc.getRoots().get(0);
-                Xml.JspDirective directive = (Xml.JspDirective) doc.getRoots().get(1);
-                Xml.JspScriptlet scriptlet = (Xml.JspScriptlet) doc.getRoots().get(2);
-                Xml.Tag html = doc.getRoot();
-
-                Xml.Prolog before8131 = new Xml.Prolog(prolog.getId(), prolog.getPrefix(), prolog.getMarkers(),
-                  prolog.getXmlDecl(), List.of(comment), List.of(directive));
-                Xml.Document fromBefore8131 = olderDocument(doc, before8131, List.of(scriptlet, html));
-                assertThat(fromBefore8131.getProlog().getMisc()).isEmpty();
-                assertThat(fromBefore8131.getRoots()).containsExactly(comment, directive, scriptlet, html);
-                assertThat(fromBefore8131.printAll()).isEqualTo(doc.printAll());
-
-                Xml.Prolog from8131 = new Xml.Prolog(prolog.getId(), prolog.getPrefix(), prolog.getMarkers(),
-                  prolog.getXmlDecl(), deserializedAsMisc(comment, directive, scriptlet), null);
-                Xml.Document fromVersion8131 = olderDocument(doc, from8131, List.of(html));
-                assertThat(fromVersion8131.getProlog().getMisc()).isEmpty();
-                assertThat(fromVersion8131.getRoots()).containsExactly(comment, directive, scriptlet, html);
-                assertThat(fromVersion8131.printAll()).isEqualTo(doc.printAll());
-            })
-          )
-        );
-    }
-
-    @Test
-    void jspInThePrologOfAnOlderXmlLstMovesToRootsFromTheFirstJspElement() {
-        rewriteRun(
-          xml(
-            """
-              <!-- header -->
-              <root/>
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Xml.Prolog prolog = doc.getProlog();
-                Xml.Comment comment = (Xml.Comment) prolog.getMisc().get(0);
-                Xml.JspDirective directive = new Xml.JspDirective(Tree.randomId(), "\n", Markers.EMPTY, " ", "page",
-                  List.of(), " ");
-                Xml.Prolog from8131 = new Xml.Prolog(prolog.getId(), prolog.getPrefix(), prolog.getMarkers(),
-                  prolog.getXmlDecl(), deserializedAsMisc(comment, directive), null);
-
-                Xml.Document older = olderDocument(doc, from8131, List.of(doc.getRoot()));
-                assertThat(older.getProlog().getMisc()).containsExactly(comment);
-                assertThat(older.getRoots()).containsExactly(directive, doc.getRoot());
-                assertThat(older.printAll()).isEqualTo("<!-- header -->\n<%@ page %>\n<root/>");
-            })
-          )
-        );
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<Misc> deserializedAsMisc(Xml... misc) {
-        return (List<Misc>) (List<?>) List.of(misc);
-    }
-
-    private static Xml.Document olderDocument(Xml.Document doc, Xml.Prolog prolog, List<Content> roots) {
-        return new Xml.Document(doc.getId(), doc.getSourcePath(), doc.getPrefix(), doc.getMarkers(),
-          doc.getCharset().name(), doc.isCharsetBomMarked(), doc.getChecksum(), doc.getFileAttributes(), prolog, null,
-          roots, doc.getEof());
     }
 
     @Test

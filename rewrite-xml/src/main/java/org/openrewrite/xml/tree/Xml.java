@@ -45,7 +45,6 @@ import java.lang.ref.SoftReference;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -175,46 +174,10 @@ public interface Xml extends Tree {
             this.fileAttributes = fileAttributes;
             List<Content> topLevel = roots != null && !roots.isEmpty() ? roots :
                     root == null ? emptyList() : singletonList(root);
-            List<?> misc = prolog == null ? emptyList() : prolog.misc;
-            int liftFrom = firstLiftedFromProlog(sourcePath, misc);
-            if (prolog != null && (liftFrom < misc.size() || !prolog.jspDirectives.isEmpty())) {
-                List<Content> lifted = new ArrayList<>(misc.size() - liftFrom + prolog.jspDirectives.size() +
-                                                       topLevel.size());
-                for (Object m : misc.subList(liftFrom, misc.size())) {
-                    lifted.add((Content) m);
-                }
-                lifted.addAll(prolog.jspDirectives);
-                lifted.addAll(topLevel);
-                topLevel = lifted;
-                prolog = new Prolog(prolog.id, prolog.prefixUnsafe, prolog.markers, prolog.xmlDecl,
-                        new ArrayList<>(prolog.misc.subList(0, liftFrom)), emptyList());
-            }
             this.prolog = prolog;
             this.root = topLevel.size() == 1 && topLevel.get(0) instanceof Tag ? (Tag) topLevel.get(0) : null;
             this.roots = this.root == null ? topLevel : null;
             this.eof = eof;
-        }
-
-        /// An LST serialized by an earlier version may hold in its prolog what is now top-level content: before
-        /// 8.131, JSP directives in `Prolog.jspDirectives`, and from 8.131 to 8.137, JSP directives, scriptlets and
-        /// expressions in [Prolog#getMisc()]. These move to the front of [#roots]. In an HTML or JSP page the rest
-        /// of the prolog after its XML declaration moves with them, as the parser keeps it there too.
-        private static int firstLiftedFromProlog(@Nullable Path sourcePath, List<?> misc) {
-            if (misc.isEmpty() || sourcePath != null && XmlParser.isHtml(sourcePath)) {
-                return 0;
-            }
-            return firstJspElement(misc);
-        }
-
-        @ToBeRemoved(after = "2027-03-18", reason = "Only LSTs serialized by 8.131 to 8.137 hold JSP elements in " +
-                                                    "`Prolog.misc`; an XML document then lifts nothing from its prolog")
-        private static int firstJspElement(List<?> misc) {
-            for (int i = 0; i < misc.size(); i++) {
-                if (!(misc.get(i) instanceof Misc)) {
-                    return i;
-                }
-            }
-            return misc.size();
         }
 
         public Document(UUID id, Path sourcePath, String prefixUnsafe, Markers markers, @Nullable String charsetName,
@@ -348,8 +311,7 @@ public interface Xml extends Tree {
         /// declaration.
         List<Misc> misc;
 
-        /// Always empty in a [Document]. Directives in an LST serialized before 8.131 are kept here only until the
-        /// document they belong to moves them to its [Document#getRoots()].
+        /// Always empty. JSP directives are kept among [Document#getRoots()].
         @Getter(AccessLevel.NONE)
         @With(AccessLevel.NONE)
         @Deprecated
@@ -357,6 +319,7 @@ public interface Xml extends Tree {
                                                     "formats must retire the field's id when it goes")
         List<JspDirective> jspDirectives;
 
+        @JsonCreator
         public Prolog(UUID id, String prefixUnsafe, Markers markers, @Nullable XmlDecl xmlDecl, List<Misc> misc,
                       @Nullable List<JspDirective> jspDirectives) {
             this.id = id;
@@ -364,18 +327,7 @@ public interface Xml extends Tree {
             this.markers = markers;
             this.xmlDecl = xmlDecl;
             this.misc = misc;
-            this.jspDirectives = jspDirectives == null ? emptyList() : jspDirectives;
-        }
-
-        /// Reads `misc` loosely, as an LST serialized by 8.131 to 8.137 holds JSP elements there, which its
-        /// [Document] moves to its [Document#getRoots()].
-        @JsonCreator
-        @ToBeRemoved(after = "2027-03-18", reason = "Only LSTs serialized by 8.131 to 8.137 hold JSP elements in " +
-                                                    "`misc`; the constructor becomes the `@JsonCreator` again")
-        @SuppressWarnings("unchecked")
-        private static Prolog fromLst(UUID id, String prefixUnsafe, Markers markers, @Nullable XmlDecl xmlDecl,
-                                      List<? extends Xml> misc, @Nullable List<JspDirective> jspDirectives) {
-            return new Prolog(id, prefixUnsafe, markers, xmlDecl, (List<Misc>) misc, jspDirectives);
+            this.jspDirectives = emptyList();
         }
 
         /// Always empty, as an HTML or JSP page keeps its JSP directives among [Document#getRoots()]. Filter those
