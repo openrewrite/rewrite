@@ -296,7 +296,8 @@ public class AnnotationMatcher {
         }
 
         J.Assignment assignment = (J.Assignment) arg;
-        if (!assignment.getVariable().printTrimmed(new JavaPrinter<>()).equals(matchOnArgumentName)) {
+        if (!(assignment.getVariable() instanceof J.Identifier) ||
+            !((J.Identifier) assignment.getVariable()).getSimpleName().equals(matchOnArgumentName)) {
             return false;
         }
 

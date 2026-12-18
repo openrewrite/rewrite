@@ -316,7 +316,7 @@ public class Substitutions {
                 return "/*__p" + index + "__*/{}";
             } else if (parameter instanceof J.Literal || parameter instanceof J.VariableDeclarations) {
                 //noinspection deprecation
-                return ((J) parameter).printTrimmed();
+                return ((J) parameter).printTrimmed(new JavaPrinter<>());
             } else {
                 throw new IllegalArgumentException("Template parameter " + index + " cannot be used in an untyped template substitution. " +
                                                    "Instead of \"#{}\", indicate the template parameter's type with \"#{any(" + typeHintFor(parameter) + ")}\".");
