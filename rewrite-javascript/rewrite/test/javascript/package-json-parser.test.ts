@@ -553,6 +553,44 @@ empty-value=
         }, {unsafeCleanup: true});
     });
 
+    test("pnpm packages whose names contain an underscore are read from the .pnpm directory", async () => {
+        await withDir(async (dir) => {
+            fs.writeFileSync(path.join(dir.path, 'package.json'), JSON.stringify({
+                name: "pnpm-project",
+                version: "1.0.0",
+                dependencies: {
+                    "string_decoder": "^1.1.1",
+                    "@types/babel__core": "^7.20.5"
+                }
+            }, null, 2));
+            const pnpmDir = path.join(dir.path, 'node_modules', '.pnpm');
+            const installed: [string, string, string][] = [
+                ['string_decoder@1.1.1', 'string_decoder', '1.1.1'],
+                ['@types+babel__core@7.20.5', '@types/babel__core', '7.20.5'],
+                ['lodash._reinterpolate@3.0.0_lodash@4.17.21', 'lodash._reinterpolate', '3.0.0']
+            ];
+            for (const [dirName, name, version] of installed) {
+                const pkgDir = path.join(pnpmDir, dirName, 'node_modules', ...name.split('/'));
+                fs.mkdirSync(pkgDir, {recursive: true});
+                fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({name, version}, null, 2));
+            }
+            fs.writeFileSync(path.join(dir.path, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+
+            const parser = new PackageJsonParser({relativeTo: dir.path});
+            const results: Json.Document[] = [];
+            for await (const result of parser.parse(path.join(dir.path, 'package.json'))) {
+                results.push(result as Json.Document);
+            }
+
+            const marker = findNodeResolutionResult(results[0]);
+            expect(marker!.resolvedDependencies.map(r => `${r.name}@${r.version}`).sort()).toEqual([
+                "@types/babel__core@7.20.5",
+                "lodash._reinterpolate@3.0.0",
+                "string_decoder@1.1.1"
+            ]);
+        }, {unsafeCleanup: true});
+    });
+
     test("should find lock file in subdirectory when relativeTo is parent directory", async () => {
         // This tests the scenario where relativeTo is the Git root but package.json
         // and its lock file are in a subdirectory (e.g., a workspace member)
