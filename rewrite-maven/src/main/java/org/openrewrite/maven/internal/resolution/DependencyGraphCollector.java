@@ -45,7 +45,12 @@ import org.eclipse.aether.repository.RepositoryPolicy;
 import org.eclipse.aether.resolution.ResolutionErrorPolicy;
 import org.eclipse.aether.supplier.SessionBuilderSupplier;
 import org.eclipse.aether.util.graph.manager.DependencyManagerUtils;
+import org.eclipse.aether.util.graph.transformer.ChainedDependencyGraphTransformer;
 import org.eclipse.aether.util.graph.transformer.ConflictResolver;
+import org.eclipse.aether.util.graph.transformer.JavaDependencyContextRefiner;
+import org.eclipse.aether.util.graph.transformer.JavaScopeDeriver;
+import org.eclipse.aether.util.graph.transformer.JavaScopeSelector;
+import org.eclipse.aether.util.graph.transformer.SimpleOptionalitySelector;
 import org.eclipse.aether.util.graph.traverser.StaticDependencyTraverser;
 import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.eclipse.aether.util.repository.SimpleArtifactDescriptorPolicy;
@@ -265,6 +270,10 @@ public class DependencyGraphCollector implements Closeable {
                 // Keep conflict losers with a link to their winner. Record each dependency's values from before
                 // dependency management, which the mapper reads.
                 .setConfigProperty(ConflictResolver.CONFIG_PROP_VERBOSE, ConflictResolver.Verbosity.STANDARD)
+                .setDependencyGraphTransformer(new ChainedDependencyGraphTransformer(
+                        new ConflictResolver(new LenientVersionSelector(), new JavaScopeSelector(),
+                                new SimpleOptionalitySelector(), new JavaScopeDeriver()),
+                        new JavaDependencyContextRefiner()))
                 .setConfigProperty(DependencyManagerUtils.CONFIG_PROP_VERBOSE, Boolean.TRUE)
                 .setConfigProperty(CollectContext.SESSION_KEY, cc)
                 .build();
