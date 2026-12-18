@@ -70,7 +70,7 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
         Set<String> visited = new LinkedHashSet<>();
         Artifact artifact = request.getArtifact();
         while (true) {
-            // Put the concrete version in the graph, because a jar is downloaded by the version its node names.
+            // Put the concrete version in the graph, because the jar is downloaded using the version in the graph.
             if (RepositoryPomReader.isMetaVersion(artifact.getVersion())) {
                 artifact = concreteVersion(pomReader, artifact, repositories);
                 result.setArtifact(artifact);
