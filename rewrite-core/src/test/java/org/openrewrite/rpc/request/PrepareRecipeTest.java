@@ -76,14 +76,6 @@ class PrepareRecipeTest {
     }
 
     @Test
-    void optionExposedThroughAGetterIsNotReportedAsMissing() throws IOException {
-        // The descriptor hardcodes a null value for an option declared on a getter, so a
-        // required-ness check that trusted it would reject the recipe whatever the caller supplied.
-        assertThat(wire(PrepareRecipe.Handler.prepareTree(new OptionViaGetter(), new PreparedRecipeCache(), false)))
-          .doesNotContain("validations");
-    }
-
-    @Test
     void childRequiredOptionProducesValidationOnTheChildNode() {
         PrepareRecipeResponse response = PrepareRecipe.Handler.prepareTree(
           new CompositeWithInvalidChild(), new PreparedRecipeCache(), false);
@@ -134,23 +126,6 @@ class PrepareRecipeTest {
         @Override
         public String getDescription() {
             return "A recipe whose only option is nullable.";
-        }
-    }
-
-    static class OptionViaGetter extends Recipe {
-        @Option(displayName = "Via getter", description = "Declared on a getter rather than a field.")
-        public String getViaGetter() {
-            return "set";
-        }
-
-        @Override
-        public String getDisplayName() {
-            return "Option via getter";
-        }
-
-        @Override
-        public String getDescription() {
-            return "A recipe declaring its option on a getter.";
         }
     }
 

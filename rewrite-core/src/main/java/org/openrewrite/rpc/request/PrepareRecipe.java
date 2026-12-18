@@ -76,8 +76,6 @@ public class PrepareRecipe implements RpcRequest {
             // Names come from the descriptor, required-ness from where Recipe#validate() gets it.
             // The two disagree: `@Option.required()` defaults to true and the descriptor copies it
             // verbatim, while NullUtils skips a @Nullable field before looking at @Option at all.
-            // The descriptor alone would also reject an option declared on a getter or constructor
-            // parameter outright, since it hardcodes a null value for those.
             Set<String> requiredFields = new HashSet<>();
             for (Field field : NullUtils.findNonNullFields(recipe.getClass())) {
                 requiredFields.add(field.getName());

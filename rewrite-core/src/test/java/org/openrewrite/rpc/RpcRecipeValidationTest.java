@@ -192,6 +192,17 @@ class RpcRecipeValidationTest {
     }
 
     @Test
+    void aSecretOptionDoesNotRenderItsValue() {
+        Validated<Object> v = RpcRecipe.toValidated(descriptor(option("token", true, "hunter2", true)),
+                List.of(new OptionValidation("token", "must be a valid token")));
+
+        assertThat(new ValidationException(v).getMessage()).doesNotContain("hunter2");
+        assertThat(v.failures()).singleElement()
+          .extracting(Validated.Invalid::getInvalidValue)
+          .isEqualTo(OptionDescriptor.REDACTED);
+    }
+
+    @Test
     void twoEntriesBothReportAsFailures() {
         Validated<Object> v = RpcRecipe.toValidated(
                 descriptor(option("first", true, null), option("second", true, null)),
@@ -216,8 +227,13 @@ class RpcRecipeValidationTest {
     }
 
     private static OptionDescriptor option(String name, boolean required, @Nullable Object value) {
+        return option(name, required, value, false);
+    }
+
+    private static OptionDescriptor option(String name, boolean required, @Nullable Object value,
+                                           boolean secret) {
         return new OptionDescriptor(name, "String", name, name + " option",
-                null, null, required, value);
+                null, null, required, value, secret);
     }
 
     /**

@@ -108,10 +108,14 @@ public class RpcRecipe extends ScanningRecipe<Integer> {
             // Qualified the way Recipe#validate() qualifies its own reflective findings, so one
             // failure in a tree of recipes still says which recipe is misconfigured.
             String property = descriptor.getName() + '.' + validation.getOption();
-            Object value = option == null ? null : option.getValue();
-            validated = validated.and(option != null && option.isRequired() && value == null ?
-                    Validated.missing(property, null, validation.getMessage()) :
-                    Validated.invalid(property, value, validation.getMessage()));
+            if (option != null && option.isRequired() && option.getValue() == null) {
+                validated = validated.and(Validated.missing(property, null, validation.getMessage()));
+            } else {
+                // The display value, so a rejected secret is not rendered into the failure message
+                // and from there into whatever a host logs.
+                validated = validated.and(Validated.invalid(property,
+                        option == null ? null : option.getDisplayValue(), validation.getMessage()));
+            }
         }
         return validated;
     }
