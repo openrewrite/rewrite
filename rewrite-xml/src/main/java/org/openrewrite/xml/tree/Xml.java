@@ -45,6 +45,7 @@ import java.lang.ref.SoftReference;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -308,10 +309,12 @@ public interface Xml extends Tree {
 
         /// The comments, processing instructions and DOCTYPE before the root element, in source order. An HTML or
         /// JSP page keeps these among [Document#getRoots()] instead, with the rest of what follows its XML
-        /// declaration.
+        /// declaration. A JSP page read from an LST serialized by 8.131 through 8.137 has its JSP elements before
+        /// the root here, as those versions kept them.
+        @Getter(AccessLevel.NONE)
         List<Misc> misc;
 
-        /// Always empty. JSP directives are kept among [Document#getRoots()].
+        /// Always empty, unless read from an LST serialized before 8.131, which kept JSP directives here.
         @Getter(AccessLevel.NONE)
         @With(AccessLevel.NONE)
         @Deprecated
@@ -327,7 +330,37 @@ public interface Xml extends Tree {
             this.markers = markers;
             this.xmlDecl = xmlDecl;
             this.misc = misc;
-            this.jspDirectives = emptyList();
+            this.jspDirectives = jspDirectives == null ? emptyList() : jspDirectives;
+        }
+
+        /// Also returns the JSP directives of an LST serialized before 8.131, after the rest, where those versions
+        /// printed them. This reads the fields as they are, as some LST readers set fields without calling the
+        /// constructor.
+        public List<Misc> getMisc() {
+            if (jspDirectives == null || jspDirectives.isEmpty()) {
+                return misc;
+            }
+            List<Misc> all = new ArrayList<>(misc.size() + jspDirectives.size());
+            all.addAll(misc);
+            all.addAll(jspDirectives);
+            return all;
+        }
+
+        public Prolog withMisc(List<Misc> misc) {
+            List<Misc> current = getMisc();
+            if (current == misc) {
+                return this;
+            }
+            if (current != null && current.size() == misc.size()) {
+                boolean same = true;
+                for (int i = 0; same && i < misc.size(); i++) {
+                    same = current.get(i) == misc.get(i);
+                }
+                if (same) {
+                    return this;
+                }
+            }
+            return new Prolog(id, prefixUnsafe, markers, xmlDecl, misc, emptyList());
         }
 
         /// Always empty, as an HTML or JSP page keeps its JSP directives among [Document#getRoots()]. Filter those
@@ -999,7 +1032,7 @@ public interface Xml extends Tree {
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspDirective implements Xml, Content {
+    class JspDirective implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         @With
         UUID id;
@@ -1056,7 +1089,7 @@ public interface Xml extends Tree {
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspScriptlet implements Xml, Content {
+    class JspScriptlet implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         @With
         UUID id;
@@ -1093,7 +1126,7 @@ public interface Xml extends Tree {
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspExpression implements Xml, Content {
+    class JspExpression implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         @With
         UUID id;

@@ -27,9 +27,11 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.xml.tree.Content;
+import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -228,6 +230,80 @@ class JspParserTest implements RewriteTest {
             })
           )
         );
+    }
+
+    @Test
+    void jspDirectivesInThePrologOfAnLstFromBefore8131AreReadAsTheyWerePrinted() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+              <html></html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                Xml.JspDirective page = (Xml.JspDirective) doc.getRoots().get(0);
+                Xml.JspDirective taglib = (Xml.JspDirective) doc.getRoots().get(1);
+                Xml.Prolog prolog = doc.getProlog();
+                Xml.Prolog before8131 = new Xml.Prolog(prolog.getId(), prolog.getPrefix(), prolog.getMarkers(),
+                  prolog.getXmlDecl(), List.of(), List.of(page, taglib));
+
+                assertReadAsPrinted(olderDocument(doc, before8131, doc.getRoot()), doc.printAll(), 2);
+            })
+          )
+        );
+    }
+
+    @Test
+    void jspElementsInThePrologOfAnLstFrom8131Through8137AreReadAsTheyWerePrinted() {
+        rewriteRun(
+          jsp(
+            """
+              <%-- header --%>
+              <%@ page contentType="text/html" %>
+              <% String title = "Home"; %>
+              <html></html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                List<Misc> beforeRoot = doc.getRoots().subList(0, 3).stream().map(Misc.class::cast).toList();
+                Xml.Prolog prolog = doc.getProlog();
+                Xml.Prolog from8131 = new Xml.Prolog(prolog.getId(), prolog.getPrefix(), prolog.getMarkers(),
+                  prolog.getXmlDecl(), beforeRoot, null);
+
+                assertReadAsPrinted(olderDocument(doc, from8131, doc.getRoot()), doc.printAll(), 1);
+            })
+          )
+        );
+    }
+
+    private static void assertReadAsPrinted(Xml.Document older, String printed, int directives) {
+        assertThat(older.printAll()).isEqualTo(printed);
+        assertThat(older.getRoots()).containsExactly(older.getRoot());
+
+        List<Xml.JspDirective> visited = new ArrayList<>();
+        Xml.Document unchanged = (Xml.Document) new XmlVisitor<Integer>() {
+            @Override
+            public Xml visitJspDirective(Xml.JspDirective directive, Integer p) {
+                visited.add(directive);
+                return super.visitJspDirective(directive, p);
+            }
+        }.visitNonNull(older, 0);
+        assertThat(visited).hasSize(directives);
+        assertThat(unchanged).isSameAs(older);
+
+        Xml.Document edited = (Xml.Document) new XmlVisitor<Integer>() {
+            @Override
+            public Xml visitJspDirective(Xml.JspDirective directive, Integer p) {
+                return "page".equals(directive.getType()) ? directive.withType("include") : directive;
+            }
+        }.visitNonNull(older, 0);
+        assertThat(edited.printAll()).isEqualTo(printed.replace("<%@ page", "<%@ include"));
+    }
+
+    private static Xml.Document olderDocument(Xml.Document doc, Xml.Prolog prolog, Xml.Tag root) {
+        return new Xml.Document(doc.getId(), doc.getSourcePath(), doc.getPrefix(), doc.getMarkers(),
+          doc.getCharset().name(), doc.isCharsetBomMarked(), doc.getChecksum(), doc.getFileAttributes(), prolog, root,
+          doc.getEof());
     }
 
     @Test
