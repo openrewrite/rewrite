@@ -23,6 +23,7 @@ import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.SpringDependencyManagementPlugin;
 import org.openrewrite.gradle.trait.ExtraProperty;
+import org.openrewrite.gradle.trait.PropertyPath;
 import org.openrewrite.gradle.trait.SpringDependencyManagementPluginEntry;
 import org.openrewrite.groovy.GroovyTemplate;
 import org.openrewrite.groovy.tree.G;
@@ -72,19 +73,16 @@ public class SpringBomProperty {
      * order. A version given as a script property is resolved; one that cannot be determined is skipped.
      */
     public static List<GroupArtifactVersion> importedBoms(JavaSourceFile cu) {
-        Map<String, String> properties = new HashMap<>();
-        new ExtraProperty.Matcher().qualifiedNames(true).<Integer>asVisitor((property, p) -> {
-            properties.put(property.getName(), property.getValue());
+        Map<PropertyPath, String> properties = new HashMap<>();
+        new ExtraProperty.Matcher().<Integer>asVisitor((property, p) -> {
+            properties.put(property.getPath(), property.getValue());
             return property.getTree();
         }).visit(cu, 0);
         List<GroupArtifactVersion> boms = new ArrayList<>();
         new SpringDependencyManagementPluginEntry.Matcher().<Integer>asVisitor((entry, p) -> {
             if ("mavenBom".equals(entry.getTree().getSimpleName())) {
-                String version = entry.getVersion();
-                String property = ExtraProperty.Matcher.referenceName(placeholder(version));
-                if (property != null) {
-                    version = properties.get(property);
-                }
+                PropertyPath property = entry.getVersionProperty();
+                String version = property == null ? entry.getVersion() : properties.get(property);
                 if (version != null) {
                     for (String artifact : entry.getArtifacts()) {
                         boms.add(new GroupArtifactVersion(entry.getGroup(), artifact, version));

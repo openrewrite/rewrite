@@ -27,6 +27,7 @@ import org.openrewrite.gradle.search.FindGradleProject;
 import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
+import org.openrewrite.gradle.trait.PropertyPath;
 import org.openrewrite.gradle.trait.VersionCatalog;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.StringUtils;
@@ -193,15 +194,15 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
     }
 
     public static class Accumulator {
-        Map<String, Object> versionVariableUpdates = new HashMap<>();
-        Map<String, Set<GroupArtifact>> versionVariableUsages = new HashMap<>();
+        Map<PropertyPath, Object> versionVariableUpdates = new HashMap<>();
+        Map<PropertyPath, Set<GroupArtifact>> versionVariableUsages = new HashMap<>();
         Set<GroupArtifact> failedResolutions = new HashSet<>();
 
         /**
          * Version variables of an existing new-coordinate dependency that survives deduplication, in whichever
          * build file they are used, so a definition in another file is updated along with it.
          */
-        Set<String> survivorVersionVariables = new HashSet<>();
+        Set<PropertyPath> survivorVersionVariables = new HashSet<>();
 
         /**
          * The root project's repositories if it was scanned, otherwise the first one's, which a catalog resolves
@@ -258,7 +259,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
 
                 GradleMultiDependency.matcher().get(getCursor()).ifPresent(multi -> multi.forEach(dep -> {
-                    String varName = dep.getVersionVariable();
+                    PropertyPath varName = dep.getVersionProperty();
                     if (varName == null) {
                         return;
                     }
@@ -292,7 +293,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 return m;
             }
 
-            private void resolveAndRecordVersion(String varName, J.MethodInvocation m, GradleDependency dep, ExecutionContext ctx) {
+            private void resolveAndRecordVersion(PropertyPath varName, J.MethodInvocation m, GradleDependency dep, ExecutionContext ctx) {
                 String resolvedGroupId = !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId();
                 String resolvedArtifactId = !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId();
                 try {
@@ -411,7 +412,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
             private J.MethodInvocation upgradeSurvivorVersion(J.MethodInvocation m, GradleDependency dep, ExecutionContext ctx) {
                 String declaredVersion = dep.getDeclaredVersion();
-                String varName = dep.getVersionVariable();
+                PropertyPath varName = dep.getVersionProperty();
                 if (varName != null) {
                     // Variable-backed: if the variable is safe to update (used only by OLD or NEW/survivor coords),
                     // let postVisit rewrite its definition, whether a local variable or an extra property. Otherwise
@@ -484,7 +485,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                         Semver.compare(candidateVersion, currentVersion, Semver.Ecosystem.MAVEN) < 0;
             }
 
-            private @Nullable DependencyMatcher survivorAlsoAllowed(String varName) {
+            private @Nullable DependencyMatcher survivorAlsoAllowed(PropertyPath varName) {
                 return acc.survivorVersionVariables.contains(varName) ? existingMatcher : null;
             }
 
@@ -495,8 +496,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     return t;
                 }
                 ExtraProperty property = extraPropertyMatcher.get(new Cursor(getCursor().getParent(), t)).orElse(null);
-                String name = property != null ? property.getName() :
-                        t instanceof J.VariableDeclarations.NamedVariable ? ((J.VariableDeclarations.NamedVariable) t).getSimpleName() : null;
+                PropertyPath name = property != null ? property.getPath() :
+                        t instanceof J.VariableDeclarations.NamedVariable ? PropertyPath.of(((J.VariableDeclarations.NamedVariable) t).getSimpleName()) : null;
                 if (name == null || !canSafelyUpdateVariable(name, depMatcher, survivorAlsoAllowed(name), acc)) {
                     return t;
                 }
@@ -524,7 +525,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     updated = updated.withDeclaredArtifactId(newArtifactId);
                 }
 
-                String varName = dep.getVersionVariable();
+                PropertyPath varName = dep.getVersionProperty();
                 if (varName != null && !canSafelyUpdateVariable(varName, depMatcher, survivorAlsoAllowed(varName), acc)) {
                     Object scanResult = acc.versionVariableUpdates.get(varName);
                     if (scanResult instanceof MavenDownloadingException) {
@@ -634,10 +635,11 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                         return new PropertiesVisitor<ExecutionContext>() {
                             @Override
                             public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
-                                if (!canSafelyUpdateVariable(entry.getKey(), propsMatcher, acc)) {
+                                PropertyPath property = PropertyPath.of(entry.getKey());
+                                if (property.isProjectCoordinate() || !canSafelyUpdateVariable(property, propsMatcher, acc)) {
                                     return entry;
                                 }
-                                Object scanResult = acc.versionVariableUpdates.get(entry.getKey());
+                                Object scanResult = acc.versionVariableUpdates.get(property);
                                 if (scanResult instanceof MavenDownloadingException) {
                                     return Markup.warn(entry, (MavenDownloadingException) scanResult);
                                 }
@@ -731,11 +733,11 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 (currentVersion != null || Boolean.TRUE.equals(overrideManagedVersion));
     }
 
-    private boolean canSafelyUpdateVariable(String varName, DependencyMatcher depMatcher, Accumulator acc) {
+    private boolean canSafelyUpdateVariable(PropertyPath varName, DependencyMatcher depMatcher, Accumulator acc) {
         return canSafelyUpdateVariable(varName, depMatcher, null, acc);
     }
 
-    private boolean canSafelyUpdateVariable(String varName, DependencyMatcher depMatcher,
+    private boolean canSafelyUpdateVariable(PropertyPath varName, DependencyMatcher depMatcher,
                                             @Nullable DependencyMatcher alsoAllowed, Accumulator acc) {
         Set<GroupArtifact> usages = acc.versionVariableUsages.get(varName);
         if (usages == null) {

@@ -45,9 +45,12 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toCollection;
+import static org.openrewrite.gradle.trait.GradleDependency.interpolated;
+import static org.openrewrite.gradle.trait.GradleDependency.precedesVersion;
+import static org.openrewrite.gradle.trait.GradleDependency.templateStrings;
+import static org.openrewrite.gradle.trait.GradleDependency.unwrapTemplate;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
 
 @Value
@@ -83,50 +86,43 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
     }
 
     /**
-     * Gets the version variable name if the dependency's version is specified via a variable reference
-     * in a GString, a Kotlin StringTemplate, or the version of a Groovy map notation.
+     * Gets the version variable name if the dependency's version is specified via a variable reference.
      *
-     * @return The variable name used for the version, or null if the version is a literal or cannot be determined
+     * @return {@link #getVersionProperty()} joined by dots, or null if the version is a literal or cannot be determined
      */
     public @Nullable String getVersionVariable() {
+        PropertyPath property = getVersionProperty();
+        return property == null ? null : property.toString();
+    }
+
+    /**
+     * Gets the property the dependency's version is read from, if it is specified via a reference
+     * in a GString, a Kotlin StringTemplate, or the version of a Groovy map notation.
+     *
+     * @return The property read for the version, or null if the version is a literal or cannot be determined
+     */
+    public @Nullable PropertyPath getVersionProperty() {
         J.MethodInvocation m = cursor.getValue();
         if (m.getArguments().isEmpty()) {
             return null;
         }
-        return extractVersionVariable(m, cursor);
+        return extractVersionProperty(m, cursor);
     }
 
-    private static @Nullable String extractVersionVariable(J.MethodInvocation m, Cursor cursor) {
+    private static @Nullable PropertyPath extractVersionProperty(J.MethodInvocation m, Cursor cursor) {
         List<Expression> arguments = m.getArguments();
         boolean entry = !"mavenBom".equals(m.getSimpleName());
         Expression arg = arguments.get(0);
-        // Handle Groovy GString: "group:artifact:$version" or "group:artifact:${...}"
-        if (arg instanceof G.GString) {
-            List<J> strings = ((G.GString) arg).getStrings();
-            if (strings.size() == 2 && precedesVersion(strings.get(0)) && strings.get(1) instanceof G.GString.Value) {
-                return variableName(((G.GString.Value) strings.get(1)).getTree(), entry, cursor);
-            }
-        }
-
-        // Handle Kotlin StringTemplate: "group:artifact:$version" or "group:artifact:${property("version")}"
-        if (arg instanceof K.StringTemplate) {
-            List<J> strings = ((K.StringTemplate) arg).getStrings();
-            if (strings.size() == 2 && precedesVersion(strings.get(0)) && strings.get(1) instanceof K.StringTemplate.Expression) {
-                return variableName(((K.StringTemplate.Expression) strings.get(1)).getTree(), entry, cursor);
-            }
+        // "group:artifact:$version" or "group:artifact:${property("version")}"
+        if (wholeVersionVariable(arg)) {
+            return versionProperty(interpolated(templateStrings(arg).get(1)), entry, cursor);
         }
 
         List<? extends Expression> mapEntries = arg instanceof G.MapLiteral ?
                 ((G.MapLiteral) arg).getElements() : arguments;
         for (Expression mapEntry : mapEntries) {
             if (mapEntry instanceof G.MapEntry && J.Literal.isLiteralValue(((G.MapEntry) mapEntry).getKey(), VERSION)) {
-                Expression version = ((G.MapEntry) mapEntry).getValue();
-                if (version instanceof G.GString) {
-                    List<J> strings = ((G.GString) version).getStrings();
-                    return strings.size() == 1 && strings.get(0) instanceof G.GString.Value ?
-                            variableName(((G.GString.Value) strings.get(0)).getTree(), entry, cursor) : null;
-                }
-                return variableName(version, entry, cursor);
+                return versionProperty(unwrapTemplate(((G.MapEntry) mapEntry).getValue()), entry, cursor);
             }
         }
 
@@ -134,70 +130,17 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
     }
 
     private static boolean wholeVersionVariable(Expression argument) {
-        List<J> strings = argument instanceof G.GString ? ((G.GString) argument).getStrings() :
-                argument instanceof K.StringTemplate ? ((K.StringTemplate) argument).getStrings() : emptyList();
+        List<J> strings = templateStrings(argument);
         return strings.size() == 2 && precedesVersion(strings.get(0));
     }
 
-    private static boolean precedesVersion(J leading) {
-        return leading instanceof J.Literal && ((J.Literal) leading).getValue() instanceof String &&
-               ((String) ((J.Literal) leading).getValue()).endsWith(":");
-    }
-
-    private static @Nullable String variableName(J versionTree, boolean entry, Cursor cursor) {
-        if (versionTree instanceof J.Identifier) {
-            return entryVariable(((J.Identifier) versionTree).getSimpleName(), entry);
-        } else if (versionTree instanceof J.FieldAccess) {
-            J.FieldAccess fieldAccess = (J.FieldAccess) versionTree;
-            if (VERSION.equals(fieldAccess.getSimpleName()) && fieldAccess.getTarget() instanceof J.Identifier &&
-                ("project".equals(((J.Identifier) fieldAccess.getTarget()).getSimpleName()) ||
-                 "rootProject".equals(((J.Identifier) fieldAccess.getTarget()).getSimpleName()))) {
-                return null;
-            }
-            return fieldAccess.printTrimmed(cursor);
-        } else if (versionTree instanceof J.MethodInvocation) {
-            // Handle property('version') or findProperty('version')
-            return entryVariable(extractPropertyNameFromMethodInvocation((J.MethodInvocation) versionTree), entry);
-        } else if (versionTree instanceof G.Binary) {
-            // Handle project.properties['version']
-            return entryVariable(extractPropertyNameFromGBinary((G.Binary) versionTree), entry);
+    // `project.version` is the project's own version, and so is a bare `version` in a dependency or dependencySet
+    private static @Nullable PropertyPath versionProperty(@Nullable J versionTree, boolean entry, Cursor cursor) {
+        PropertyPath property = PropertyPath.read(versionTree, cursor);
+        if (property == null || property.isProjectVersion() || (entry && PropertyPath.of(VERSION).equals(property))) {
+            return null;
         }
-        return null;
-    }
-
-    private static @Nullable String entryVariable(@Nullable String name, boolean entry) {
-        return entry && VERSION.equals(name) ? null : name;
-    }
-
-    /**
-     * Extract property name from method invocation patterns like property('name')
-     * or findProperty('name'), including project.property('name') and project.findProperty('name').
-     */
-    private static @Nullable String extractPropertyNameFromMethodInvocation(J.MethodInvocation mi) {
-        String methodName = mi.getSimpleName();
-        if ("property".equals(methodName) || "findProperty".equals(methodName)) {
-            if (!mi.getArguments().isEmpty() && mi.getArguments().get(0) instanceof J.Literal) {
-                J.Literal literal = (J.Literal) mi.getArguments().get(0);
-                if (literal.getValue() instanceof String) {
-                    return (String) literal.getValue();
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Handle Groovy binary access like project.properties['name']
-     * where the binary operator is Access (bracket notation).
-     */
-    private static @Nullable String extractPropertyNameFromGBinary(G.Binary binary) {
-        if (binary.getOperator() == G.Binary.Type.Access && binary.getRight() instanceof J.Literal) {
-            J.Literal right = (J.Literal) binary.getRight();
-            if (right.getValue() instanceof String) {
-                return (String) right.getValue();
-            }
-        }
-        return null;
+        return property;
     }
 
     public static class Matcher extends GradleTraitMatcher<SpringDependencyManagementPluginEntry> {
@@ -284,7 +227,7 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                 // If version is blank, check if there's a version variable in the method invocation
                 if (StringUtils.isBlank(version)) {
                     if (!methodInvocation.getArguments().isEmpty()) {
-                        String versionVar = extractVersionVariable(methodInvocation, cursor);
+                        PropertyPath versionVar = extractVersionProperty(methodInvocation, cursor);
                         if (versionVar != null) {
                             // Use the variable name as a placeholder for the version
                             return new SpringDependencyManagementPluginEntry(cursor, group, artifacts, "${" + versionVar + "}");

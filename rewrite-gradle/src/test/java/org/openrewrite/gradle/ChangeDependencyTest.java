@@ -2229,6 +2229,33 @@ class ChangeDependencyTest implements RewriteTest {
         }
 
         @Test
+        void mapEntry() {
+            rewriteRun(
+              spec -> spec.recipe(commonsLangToLang3),
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  ext.versions = [commonsLang: '2.6']
+                  dependencies {
+                      implementation "commons-lang:commons-lang:${versions.commonsLang}"
+                      testImplementation 'commons-lang:commons-lang:' + versions.commonsLang
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .containsPattern("ext.versions = \\[commonsLang: '" + COMMONS_LANG_3_VERSION + "']")
+                  .contains("implementation \"org.apache.commons:commons-lang3:${versions.commonsLang}\"")
+                  .contains("testImplementation 'org.apache.commons:commons-lang3:' + versions.commonsLang")
+                  .actual())
+              )
+            );
+        }
+
+        @Test
         void gradleProperties() {
             rewriteRun(
               spec -> spec.recipe(commonsLangToLang3),

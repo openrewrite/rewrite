@@ -22,10 +22,10 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.search.FindJVMTestSuites;
-import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.trait.JvmTestSuite;
+import org.openrewrite.gradle.trait.PropertyPath;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.marker.JavaProject;
@@ -174,7 +174,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
         String configuration;
 
         @Nullable
-        String versionVariable;
+        PropertyPath versionVariable;
 
         boolean versionless;
         boolean inProjectsBlock;
@@ -382,11 +382,11 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
      */
     private UpgradeDependencyVersion.UpgradeScope upgradeScope(Scanned acc) {
         Map<String, Boolean> cache = new HashMap<>();
-        Set<String> variables = new HashSet<>();
+        Set<PropertyPath> variables = new HashSet<>();
         boolean catalog = false;
         for (Declaration declaration : acc.declarations) {
             if (inScope(declaration.getProjectPath(), declaration.getConfiguration(), declaration.isInProjectsBlock(), acc, cache)) {
-                String variable = ExtraProperty.Matcher.referenceName(declaration.getVersionVariable());
+                PropertyPath variable = declaration.getVersionVariable();
                 if (variable != null) {
                     variables.add(variable);
                 }
@@ -429,8 +429,8 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             }
 
             @Override
-            public boolean includesVersionVariable(String name) {
-                return variables.contains(name);
+            public boolean includesVersionVariable(PropertyPath property) {
+                return variables.contains(property);
             }
 
             @Override
@@ -529,7 +529,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                     multiDependency.forEach(dep -> {
                         if (groupId.equals(dep.getGroupId()) && artifactId.equals(dep.getArtifactId())) {
                             acc.declarations.add(new Declaration(projectPath, dep.getConfigurationName(),
-                                    dep.getVersionVariable(), dep.getDeclaredVersion() == null, inProjectsBlock(dep.getCursor())));
+                                    dep.getVersionProperty(), dep.getDeclaredVersion() == null, inProjectsBlock(dep.getCursor())));
                         }
                     });
                     return multiDependency.getTree();
