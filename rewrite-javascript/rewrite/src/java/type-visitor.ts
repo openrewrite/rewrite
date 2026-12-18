@@ -99,6 +99,9 @@ export class TypeVisitor<P> {
             case Type.Kind.ShallowClass:
                 result = await this.visitClass(result as Type.ShallowClass, p);
                 break;
+            case Type.Kind.Package:
+                result = await this.visitPackage(result as Type.Package, p);
+                break;
             case Type.Kind.Unknown:
                 result = await this.visitUnknown(result, p);
                 break;
@@ -166,6 +169,13 @@ export class TypeVisitor<P> {
             members: await mapAsync(aClass.members || [], m => this.visit(m, p)),
             methods: await mapAsync(aClass.methods || [], m => this.visit(m, p)),
             typeParameters: await this.visitList(aClass.typeParameters, p) || [],
+            package: await this.visit(aClass.package, p),
+        });
+    }
+
+    protected async visitPackage(pkg: Type.Package, p: P): Promise<Type | undefined> {
+        return updateIfChanged(pkg, {
+            annotations: await mapAsync(pkg.annotations || [], a => this.visit(a, p)),
         });
     }
 

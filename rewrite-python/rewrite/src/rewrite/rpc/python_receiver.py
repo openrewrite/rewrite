@@ -1349,7 +1349,7 @@ def _receive_java_type_class_fields(cls, q: RpcReceiveQueue, result):
 
     # Receive fields in the same order as JavaTypeSender.visitClass:
     # flagsBitMap, kind, fullyQualifiedName, typeParameters, supertype,
-    # owningClass, annotations, interfaces, members, methods
+    # owningClass, annotations, interfaces, members, methods, package
     return _unsafe_set(
         result,
         _flags_bit_map=q.receive_defined(getattr(cls, '_flags_bit_map', 0) if cls else 0),
@@ -1362,6 +1362,18 @@ def _receive_java_type_class_fields(cls, q: RpcReceiveQueue, result):
         _interfaces=q.receive_list(getattr(cls, '_interfaces', None) if cls else None),
         _members=q.receive_list(getattr(cls, '_members', None) if cls else None),
         _methods=q.receive_list(getattr(cls, '_methods', None) if cls else None),
+        _package=q.receive(getattr(cls, '_package', None) if cls else None),
+    )
+
+
+def _receive_java_type_package(pkg, q: RpcReceiveQueue):
+    """Codec for receiving JavaType.Package - consumes fullyQualifiedName and annotations."""
+    from rewrite.java.support_types import JavaType as JT
+
+    return _unsafe_set(
+        pkg if isinstance(pkg, JT.Package) else JT.Package(),
+        _fully_qualified_name=q.receive_defined(getattr(pkg, '_fully_qualified_name', '') if pkg else ''),
+        _annotations=q.receive_list(getattr(pkg, '_annotations', None) if pkg else None),
     )
 
 
@@ -1529,6 +1541,14 @@ def _register_java_type_codecs():
         JT.ShallowClass,
         _receive_java_type_shallow_class,
         lambda: JT.ShallowClass()
+    )
+
+    # JavaType.Package - name and the annotations of its package-info
+    register_codec_with_both_names(
+        'org.openrewrite.java.tree.JavaType$Package',
+        JT.Package,
+        _receive_java_type_package,
+        lambda: JT.Package()
     )
 
     # JavaType.Variable - full serialization of variable type info

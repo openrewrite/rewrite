@@ -96,6 +96,11 @@ public abstract class JavaType
         public IList<Variable>? Members { get; set; }
         public IList<Method>? Methods { get; set; }
 
+        /// <summary>
+        /// Set only when the package declares annotations, such as JSpecify's @NullMarked.
+        /// </summary>
+        public Package? Package { get; set; }
+
         public Class() { }
 
         public Class(long flagsBitMap, FullyQualifiedKind classKind, string fullyQualifiedName,
@@ -420,6 +425,24 @@ public abstract class JavaType
                 ConstantValues = constantValues;
                 ReferenceValues = referenceValues;
             }
+        }
+    }
+
+    /// <summary>
+    /// A package and the annotations its package-info declares.
+    /// Matches Java's JavaType.Package.
+    /// </summary>
+    public class Package : JavaType
+    {
+        public string FullyQualifiedName { get; set; } = "";
+        public IList<FullyQualified>? Annotations { get; set; }
+
+        public Package() { }
+
+        public Package(string fullyQualifiedName, IList<FullyQualified>? annotations)
+        {
+            FullyQualifiedName = fullyQualifiedName;
+            Annotations = annotations;
         }
     }
 

@@ -80,8 +80,16 @@ public class JavaTypeReceiver extends JavaTypeVisitor<RpcReceiveQueue> {
         List<JavaType.FullyQualified> interfaces = q.receiveList(aClass.getInterfaces(), v -> (JavaType.FullyQualified) visit(v, q));
         List<JavaType.Variable> members = q.receiveList(aClass.getMembers(), v -> (JavaType.Variable) visit(v, q));
         List<JavaType.Method> methods = q.receiveList(aClass.getMethods(), v -> (JavaType.Method) visit(v, q));
+        JavaType.Package pkg = q.receive(aClass.getPackage(), v -> (JavaType.Package) visit(v, q));
         return aClass.unsafeSet(flags, kind, fqn, typeParameters, supertype, owningClass, annotations,
-                interfaces, members, methods);
+                interfaces, members, methods).unsafeSetPackage(pkg);
+    }
+
+    @Override
+    public JavaType visitPackage(JavaType.Package aPackage, RpcReceiveQueue q) {
+        String fqn = q.receive(aPackage.getFullyQualifiedName());
+        List<JavaType.FullyQualified> annotations = q.receiveList(aPackage.getAnnotations(), v -> (JavaType.FullyQualified) visit(v, q));
+        return aPackage.unsafeSet(fqn, annotations);
     }
 
     @Override

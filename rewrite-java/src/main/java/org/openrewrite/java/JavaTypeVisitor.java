@@ -87,6 +87,8 @@ public class JavaTypeVisitor<P> {
                 javaType = visitMethod((JavaType.Method) javaType, p);
             } else if (javaType instanceof JavaType.Variable) {
                 javaType = visitVariable((JavaType.Variable) javaType, p);
+            } else if (javaType instanceof JavaType.Package) {
+                javaType = visitPackage((JavaType.Package) javaType, p);
             } else if (javaType instanceof JavaType.Unknown) {
                 javaType = visitUnknown((JavaType.Unknown) javaType, p);
             }
@@ -173,6 +175,7 @@ public class JavaTypeVisitor<P> {
     }
 
     public JavaType visitClass(JavaType.Class aClass, P p) {
+        aClass.unsafeSetPackage((JavaType.Package) visit(aClass.getPackage(), p));
         return aClass.unsafeSet(
                 visit(aClass.getTypeParameters(), p),
                 (JavaType.FullyQualified) visit(aClass.getSupertype(), p),
@@ -224,6 +227,12 @@ public class JavaTypeVisitor<P> {
 
     public JavaType visitPrimitive(JavaType.Primitive primitive, P p) {
         return primitive;
+    }
+
+    public JavaType visitPackage(JavaType.Package aPackage, P p) {
+        return aPackage.unsafeSet(
+                arrayOrNullIfEmpty(visit(aPackage.getAnnotations(), p), JavaType.EMPTY_FULLY_QUALIFIED_ARRAY)
+        );
     }
 
     public JavaType visitUnknown(JavaType.Unknown unknown, P p) {
