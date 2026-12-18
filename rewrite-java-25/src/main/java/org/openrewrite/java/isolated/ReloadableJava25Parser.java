@@ -15,7 +15,11 @@
  */
 package org.openrewrite.java.isolated;
 
+import com.sun.tools.javac.code.Symbol;
+import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.comp.Annotate;
+import com.sun.tools.javac.comp.Env;
+import com.sun.tools.javac.comp.AttrContext;
 import com.sun.tools.javac.comp.Check;
 import com.sun.tools.javac.comp.Enter;
 import com.sun.tools.javac.comp.Modules;
@@ -42,6 +46,7 @@ import org.openrewrite.java.internal.DefaultJavaTypeFactory;
 import org.openrewrite.java.internal.JavaTypeCache;
 import org.openrewrite.java.internal.parser.ClasspathJarIndex;
 import org.openrewrite.java.internal.JavaTypeFactory;
+import org.openrewrite.java.internal.SourcepathLombok;
 import org.openrewrite.java.lombok.LombokSupport;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Space;
@@ -61,6 +66,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.FileSystem;
 import java.util.concurrent.ConcurrentHashMap;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -92,24 +98,51 @@ public class ReloadableJava25Parser implements JavaParser {
     private final List<Processor> annotationProcessors;
     private final boolean typeAttribution;
 
+    /**
+     * Builds a parser like this one, with a javac context of its own, for an attempt at a parse whose sourcepath may
+     * hold classes that use Lombok.
+     */
+    private final java.util.function.@Nullable Supplier<ReloadableJava25Parser> attempts;
+
     private ReloadableJava25Parser(
             boolean logCompilationWarningsAndErrors,
             boolean typeAttribution,
             @Nullable Collection<Path> classpath,
             Collection<byte[]> classBytesClasspath,
             @Nullable Collection<Input> dependsOn,
+            @Nullable Collection<Path> sourcepath,
             Charset charset,
             Collection<NamedStyles> styles,
             JavaTypeCache typeCache,
             @Nullable JavaTypeFactory typeFactory,
             @Nullable Path javaPlatform,
             @Nullable Integer sourceCompatibility) {
+        this(logCompilationWarningsAndErrors, typeAttribution, classpath, classBytesClasspath, dependsOn, sourcepath, charset, styles, typeCache, typeFactory, javaPlatform, sourceCompatibility, false);
+    }
+
+    private ReloadableJava25Parser(
+            boolean logCompilationWarningsAndErrors,
+            boolean typeAttribution,
+            @Nullable Collection<Path> classpath,
+            Collection<byte[]> classBytesClasspath,
+            @Nullable Collection<Input> dependsOn,
+            @Nullable Collection<Path> sourcepath,
+            Charset charset,
+            Collection<NamedStyles> styles,
+            JavaTypeCache typeCache,
+            @Nullable JavaTypeFactory typeFactory,
+            @Nullable Path javaPlatform,
+            @Nullable Integer sourceCompatibility,
+            boolean attempt) {
         this.classpath = classpath;
         this.dependsOn = dependsOn;
         this.styles = styles;
         this.typeAttribution = typeAttribution;
         this.typeCache = typeCache;
         this.typeFactory = typeFactory != null ? typeFactory : new DefaultJavaTypeFactory(typeCache);
+        JavaTypeFactory sharedFactory = this.typeFactory;
+        this.attempts = attempt || sourcepath == null || sourcepath.isEmpty() || !SourcepathLombok.anyUsesLombok(sourcepath) ? null :
+                () -> new ReloadableJava25Parser(logCompilationWarningsAndErrors, typeAttribution, classpath, classBytesClasspath, dependsOn, sourcepath, charset, styles, typeCache, sharedFactory, javaPlatform, sourceCompatibility, true);
 
         this.context = new Context();
         this.compilerLog = new ResettableLog(context);
@@ -125,8 +158,8 @@ public class ReloadableJava25Parser implements JavaParser {
         compilerLog.enforcedSource = source;
         this.pfm = new ByteArrayCapableJavacFileManager(context, true, charset, classBytesClasspath);
         try {
-            // Dependency jars supply bytecode; source dependencies arrive through dependsOn.
-            pfm.setLocationFromPaths(StandardLocation.SOURCE_PATH, emptyList());
+            // Dependency jars supply bytecode; source dependencies arrive through dependsOn or the sourcepath.
+            pfm.setLocationFromPaths(StandardLocation.SOURCE_PATH, sourcepath == null ? emptyList() : sourcepath);
             if (javaPlatform != null) {
                 if (source != null && source <= 8) {
                     pfm.setLocationFromPaths(StandardLocation.PLATFORM_CLASS_PATH, platformClasspath(javaPlatform));
@@ -145,6 +178,10 @@ public class ReloadableJava25Parser implements JavaParser {
 
         // JavaCompiler line 452 (call to ImplicitSourcePolicy.decode(..))
         Options.instance(context).put("-implicit", "none");
+        if (sourcepath != null && !sourcepath.isEmpty()) {
+            // A class the classpath also holds, such as the source set's own output, is read as its source says.
+            Options.instance(context).put("-Xprefer", "source");
+        }
 
         // https://docs.oracle.com/en/java/javacard/3.1/guide/setting-java-compiler-options.html
         Options.instance(context).put("-g", "-g");
@@ -256,15 +293,92 @@ public class ReloadableJava25Parser implements JavaParser {
 
     @Override
     public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
-        ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
+        if (attempts == null || !typeAttribution || annotationProcessors.isEmpty()) {
+            return map(compile(sourceFiles, ctx, emptyList()), relativeTo, ctx);
+        }
+        // Lombok processes only inputs, so the sourcepath files that use it and that this parse reaches become inputs
+        // too. Each attempt is a javac context of its own, since one that read such a file from the sourcepath has
+        // entered its classes without what Lombok generates. An attempt maps its trees into a type factory of its own
+        // first, which reaches what mapping reaches, so that the caller's factory never holds such a class's type.
+        List<Input> inputs = acceptedInputs(sourceFiles).collect(toList());
+        SourcepathLombok.Reach reach = new SourcepathLombok.Reach(inputs);
+        while (true) {
+            ReloadableJava25Parser attempt = attempts.get();
+            List<Input> all = new ArrayList<>(inputs);
+            all.addAll(reach.context());
+            List<Throwable> failures = new ArrayList<>();
+            InMemoryExecutionContext attemptCtx = new InMemoryExecutionContext(failures::add);
+            Collection<Diagnostic<? extends JavaFileObject>> errors = ctx.getMessage(JavaParser.COMPILATION_ERRORS);
+            List<Diagnostic<? extends JavaFileObject>> attemptErrors = new ArrayList<>();
+            if (errors != null) {
+                attemptCtx.putMessage(JavaParser.COMPILATION_ERRORS, attemptErrors);
+            }
+            Boolean shareJarIndex = ctx.getMessage(JavaParser.SHARE_CLASSPATH_JAR_INDEX);
+            if (shareJarIndex != null) {
+                attemptCtx.putMessage(JavaParser.SHARE_CLASSPATH_JAR_INDEX, shareJarIndex);
+            }
+            LinkedHashMap<Input, JCTree.JCCompilationUnit> cus = attempt.compile(all, attemptCtx, reach.context());
+            attempt.mapIntoScratch(cus, attemptCtx);
+            if (reach.grew(attempt.readFromSourcepath())) {
+                continue;
+            }
+            if (errors != null) {
+                errors.addAll(attemptErrors);
+            }
+            failures.forEach(ctx.getOnError());
+            return attempt.map(cus, relativeTo, ctx);
+        }
+    }
+
+    /**
+     * Maps every compilation unit into a type factory of its own, for what mapping reaches, and discards the trees.
+     */
+    private void mapIntoScratch(LinkedHashMap<Input, JCTree.JCCompilationUnit> cus, ExecutionContext ctx) {
+        JavaTypeFactory scratch = new DefaultJavaTypeFactory(new JavaTypeCache());
+        for (Map.Entry<Input, JCTree.JCCompilationUnit> cu : cus.entrySet()) {
+            try {
+                new ReloadableJava25ParserVisitor(cu.getKey().getRelativePath(null), cu.getKey().getFileAttributes(),
+                        cu.getKey().getSource(ctx), styles, scratch, ctx, context).scan(cu.getValue(), Space.EMPTY);
+            } catch (Throwable ignored) {
+                // the mapping that counts reports it
+            }
+        }
+    }
+
+    /**
+     * The source files javac entered a class from that were not inputs.
+     */
+    private Set<Path> readFromSourcepath() {
+        Set<Path> read = new HashSet<>();
+        for (Symbol.ClassSymbol c : Symtab.instance(context).getAllClasses()) {
+            if (c.sourcefile != null && c.sourcefile.getKind() == JavaFileObject.Kind.SOURCE &&
+                !(c.sourcefile instanceof ReloadableJava25ParserInputFileObject) &&
+                c.completer == Symbol.Completer.NULL_COMPLETER &&
+                "file".equals(c.sourcefile.toUri().getScheme())) {
+                read.add(Paths.get(c.sourcefile.toUri()));
+            }
+        }
+        return read;
+    }
+
+    /**
+     * @param processOnly inputs that are entered and annotation processed, for the classes the others refer to, but
+     *                    neither attributed nor returned
+     */
+    private LinkedHashMap<Input, JCTree.JCCompilationUnit> compile(Iterable<Input> sourceFiles, ExecutionContext ctx,
+                                                                   List<Input> processOnly) {
         compilerLog.incompatibleSources.clear();
         compilerLog.compilationErrors = ctx.getMessage(JavaParser.COMPILATION_ERRORS);
-        LinkedHashMap<Input, JCTree.JCCompilationUnit> cus;
         try {
-            cus = parseInputsToCompilerAst(sourceFiles, ctx);
+            return parseInputsToCompilerAst(sourceFiles, ctx, processOnly);
         } finally {
             compilerLog.compilationErrors = null;
         }
+    }
+
+    private Stream<SourceFile> map(LinkedHashMap<Input, JCTree.JCCompilationUnit> cus, @Nullable Path relativeTo,
+                                   ExecutionContext ctx) {
+        ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
         return cus.entrySet().stream().map(cuByPath -> {
             Input input = cuByPath.getKey();
             parsingListener.startedParsing(input);
@@ -297,6 +411,11 @@ public class ReloadableJava25Parser implements JavaParser {
     }
 
     LinkedHashMap<Input, JCTree.JCCompilationUnit> parseInputsToCompilerAst(Iterable<Input> sourceFiles, ExecutionContext ctx) {
+        return parseInputsToCompilerAst(sourceFiles, ctx, emptyList());
+    }
+
+    private LinkedHashMap<Input, JCTree.JCCompilationUnit> parseInputsToCompilerAst(Iterable<Input> sourceFiles, ExecutionContext ctx,
+                                                                                    List<Input> processOnly) {
         if (classpath != null) { // override classpath
             // Lombok is expected to replace the file manager with its own, so we need to check for that
             if (context.get(JavaFileManager.class) != pfm && (annotationProcessors.isEmpty() || !(context.get(JavaFileManager.class) instanceof ForwardingJavaFileManager))) {
@@ -343,6 +462,20 @@ public class ReloadableJava25Parser implements JavaParser {
 
             if (!typeAttribution) {
                 compiler.todo.clear();
+            }
+            if (!processOnly.isEmpty()) {
+                Set<Input> contextInputs = Collections.newSetFromMap(new IdentityHashMap<>());
+                contextInputs.addAll(processOnly);
+                List<Env<AttrContext>> attribute = new ArrayList<>();
+                while (!compiler.todo.isEmpty()) {
+                    Env<AttrContext> env = compiler.todo.remove();
+                    if (!(env.toplevel.sourcefile instanceof ReloadableJava25ParserInputFileObject &&
+                          contextInputs.contains(((ReloadableJava25ParserInputFileObject) env.toplevel.sourcefile).getInput()))) {
+                        attribute.add(env);
+                    }
+                }
+                attribute.forEach(compiler.todo::offer);
+                cus.keySet().removeIf(contextInputs::contains);
             }
             while (!compiler.todo.isEmpty()) {
                 try {
@@ -479,7 +612,7 @@ public class ReloadableJava25Parser implements JavaParser {
 
         @Override
         public ReloadableJava25Parser build() {
-            return new ReloadableJava25Parser(logCompilationWarningsAndErrors, typeAttribution, resolvedClasspath(), classBytesClasspath, dependsOn, charset, styles, resolvedTypeCache(), javaTypeFactory, javaPlatform, sourceCompatibility);
+            return new ReloadableJava25Parser(logCompilationWarningsAndErrors, typeAttribution, resolvedClasspath(), classBytesClasspath, dependsOn, sourcepath, charset, styles, resolvedTypeCache(), javaTypeFactory, javaPlatform, sourceCompatibility);
         }
     }
 
