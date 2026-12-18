@@ -50,6 +50,7 @@ import org.openrewrite.json.AddKeyValue;
 import org.openrewrite.json.ChangeValue;
 import org.openrewrite.json.JsonParser;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpecs;
@@ -93,6 +94,12 @@ import static org.openrewrite.yaml.Assertions.yaml;
  * {@code lock/upgrade-transitive/<family>/<scenario>}: the files the recording installed, and the lock it wrote.
  */
 class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+    }
 
     private static final String RESOURCES = "lock/upgrade-transitive/";
     private static final String MEMBER = "packages/a/package.json";
