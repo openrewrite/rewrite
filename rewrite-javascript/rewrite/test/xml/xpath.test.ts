@@ -15,7 +15,7 @@
  */
 import {Cursor, ExecutionContext, rootCursor} from "../../src";
 import {fromVisitor, RecipeSpec} from "../../src/test";
-import {withAttributeValue, xml, Xml, XmlParser, XmlVisitor, XPathMatcher} from "../../src/xml";
+import {getAttributeValue, getRoot, withAttributeValue, xml, Xml, XmlParser, XmlVisitor, XPathMatcher} from "../../src/xml";
 
 const documents = {
     xmlDoc: `<?xml version="1.0" encoding="UTF-8"?>
@@ -172,7 +172,7 @@ async function matchCount(xpath: string, document: Xml.Document): Promise<number
 
 async function rootTagCursor(text: string): Promise<Cursor> {
     const document = await parse(text);
-    return new Cursor(document.root, new Cursor(document, rootCursor()));
+    return new Cursor(getRoot(document), new Cursor(document, rootCursor()));
 }
 
 async function evaluate(expectations: Expectation[]): Promise<Expectation[]> {
@@ -1163,6 +1163,48 @@ describe("XPathMatcher", () => {
 
         // then
         expect(count).toBe(1);
+    });
+
+    test("an absolute path considers every top-level element of a page with several", async () => {
+        // given
+        const wrapped = await parse(`<page><div id="a"/>\n<p id="p">b</p>\ntext<div id="b"><x/></div></page>`);
+        const document: Xml.Document = {...wrapped, roots: getRoot(wrapped)!.content!};
+        const matched = async (xpath: string) => {
+            const matcher = new XPathMatcher(xpath);
+            const ids: string[] = [];
+            await new class extends XmlVisitor<ExecutionContext> {
+                protected async visitTag(tag: Xml.Tag, ctx: ExecutionContext): Promise<Xml | undefined> {
+                    if (matcher.matches(this.cursor)) {
+                        ids.push(getAttributeValue(tag, "id") ?? tag.name);
+                    }
+                    return super.visitTag(tag, ctx);
+                }
+            }().visit(document, new ExecutionContext());
+            return ids;
+        };
+
+        // when
+        const actual = Object.fromEntries(await Promise.all([
+            "/div", "/div[2]", "/div[3]", "/p[1]", "/div[last()]", "/div/x", "//div", "/page",
+            "/p[count(/div) = 2]", "/div[@id = /p]", "(/div)[last()]", "(/div)[1]/x", "(/div)[2]/x"
+        ].map(async xpath => [xpath, await matched(xpath)])));
+
+        // then
+        expect(actual).toEqual({
+            "/div": ["a", "b"],
+            "/div[2]": ["b"],
+            "/div[3]": [],
+            "/p[1]": ["p"],
+            "/div[last()]": ["b"],
+            "/div/x": ["x"],
+            "//div": ["a", "b"],
+            "/page": [],
+            "/p[count(/div) = 2]": ["p"],
+            "/div[@id = /p]": ["b"],
+            "(/div)[last()]": ["b"],
+            "(/div)[1]/x": [],
+            "(/div)[2]/x": ["x"],
+        });
     });
 
     test("reject a parenthesized expression that is not a location path", async () => {

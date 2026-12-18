@@ -33,6 +33,16 @@ public interface XMLParserListener extends ParseTreeListener {
 	 */
 	void exitDocument(XMLParser.DocumentContext ctx);
 	/**
+	 * Enter a parse tree produced by {@link XMLParser#htmlDocument}.
+	 * @param ctx the parse tree
+	 */
+	void enterHtmlDocument(XMLParser.HtmlDocumentContext ctx);
+	/**
+	 * Exit a parse tree produced by {@link XMLParser#htmlDocument}.
+	 * @param ctx the parse tree
+	 */
+	void exitHtmlDocument(XMLParser.HtmlDocumentContext ctx);
+	/**
 	 * Enter a parse tree produced by {@link XMLParser#prolog}.
 	 * @param ctx the parse tree
 	 */

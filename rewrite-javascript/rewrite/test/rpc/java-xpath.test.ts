@@ -297,4 +297,30 @@ describeJavaRpc("XPathMatcher against the Java XPathMatcher", () => {
         expect(typeScript).toEqual(java);
         expect(java.filter(f => !f.endsWith(": 0 ")).length).toBeGreaterThan(expressions.length / 2);
     }, 300_000);
+
+    testJavaRpc("both find the same tags among the top-level elements of a page with several", async ({javaRpc}) => {
+        // given
+        const text = `<%@ page contentType="text/html" %>\n<jsp:useBean id="a" class="x.A"/>\n<div id="1"><p>x</p></div>\n` +
+            `text\n<div id="2"><p>y</p></div>\n<jsp:useBean id="b" class="x.B"/>\n`;
+        const [document] = await javaRpc.rpc.parse([{text, sourcePath: "page.jsp"}], Xml.Kind.Document) as Xml.Document[];
+        const pageExpressions = [
+            "/div", "/div[2]", "/div[last()]", "/jsp:useBean[1]", "/div/p", "//p", "/*", "/*[3]",
+            "/div[count(/div) = 2]", "/div[p = /div/p]", "(/div)[last()]", "(/div)[2]/p", "(//p)[1]"
+        ];
+
+        // when
+        const java: string[] = [];
+        const typeScript: string[] = [];
+        for (const xpath of pageExpressions) {
+            const fromJava = await foundByJava(document, xpath, (id, options) => javaRpc.rpc.prepareRecipe(id, options));
+            const fromTypeScript = await foundByTypeScript(document, xpath);
+            java.push(`${xpath}: ${fromJava.length} ${fromJava.join(",")}`);
+            typeScript.push(`${xpath}: ${fromTypeScript.length} ${fromTypeScript.join(",")}`);
+        }
+
+        // then
+        expect(document.roots.filter(r => r.kind === Xml.Kind.Tag)).toHaveLength(4);
+        expect(typeScript).toEqual(java);
+        expect(java.filter(f => f.includes(": 0 "))).toEqual([]);
+    }, 300_000);
 });
