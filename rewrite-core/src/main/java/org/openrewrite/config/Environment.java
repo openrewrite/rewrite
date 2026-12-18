@@ -30,7 +30,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
@@ -172,9 +171,9 @@ public class Environment {
 
         if (recipe instanceof DeclarativeRecipe) {
             Map<String, Recipe> nameToRecipe = new HashMap<>();
-            BiFunction<String, Map<String, Object>, @Nullable Recipe> loadFunction = new BiFunction<String, Map<String, Object>, Recipe>() {
+            DeclarativeRecipe.RecipeLookup loadFunction = new DeclarativeRecipe.RecipeLookup() {
                 @Override
-                public @Nullable Recipe apply(String key, Map<String, Object> options) {
+                public @Nullable Recipe lookup(String key, Map<String, Object> options) {
                     if (!options.isEmpty()) {
                         Recipe r = loadRecipeWithOptions(key, options);
                         if (r instanceof DeclarativeRecipe) {
