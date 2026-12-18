@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -242,5 +243,14 @@ public class RpcRecipe extends ScanningRecipe<Integer> {
     @Override
     protected RecipeDescriptor createRecipeDescriptor() {
         return this.descriptor != null ? this.descriptor : super.createRecipeDescriptor();
+    }
+
+    /**
+     * The options of a recipe of a remote peer live on that peer, so the peer prepares the recipe
+     * again with them.
+     */
+    @Override
+    public Recipe withOptions(@Nullable Map<String, Object> options) {
+        return options == null ? super.withOptions(null) : rpc.prepareRecipe(getName(), options);
     }
 }

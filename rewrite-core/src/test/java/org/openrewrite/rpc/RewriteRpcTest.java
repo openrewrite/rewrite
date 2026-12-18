@@ -1732,4 +1732,17 @@ class RewriteRpcTest implements RewriteTest {
               assertThat(failure.getMessage()).startsWith("is not an option of this recipe; valid options are: find, replace");
           });
     }
+
+    @Test
+    void withOptionsPreparesTheRecipeAgainOnThePeer() {
+        Recipe prepared = client.prepareRecipe("org.openrewrite.text.FindAndReplace", Map.of("find", "hello", "replace", "unused"));
+
+        Recipe configured = prepared.withOptions(Map.of("find", "hello", "replace", "bye"));
+
+        assertThat(configured).isInstanceOf(RpcRecipe.class).isNotSameAs(prepared);
+        rewriteRun(
+          spec -> spec.recipe(configured).validateRecipeSerialization(false),
+          text("hello", "bye")
+        );
+    }
 }

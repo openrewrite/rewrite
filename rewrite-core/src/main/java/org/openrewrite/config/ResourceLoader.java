@@ -52,17 +52,17 @@ public interface ResourceLoader {
      * Load a recipe by name, configured with the options that a declarative recipe's {@code recipeList}
      * or {@code preconditions} gives it.
      * <p>
-     * The default finds the recipe with {@link #loadRecipe(String, RecipeDetail...)} and constructs its class
-     * again with the options. A resource loader whose recipes are not classes, such as one that prepares them
-     * through a recipe marketplace, should override this to pass the options along.
+     * The default finds the recipe with {@link #loadRecipe(String, RecipeDetail...)} and configures it with
+     * {@link Recipe#withOptions(Map)}. A declarative recipe takes no options, so it is returned as it is and
+     * option name validation reports each one. A resource loader that prepares its recipes with their options,
+     * such as one backed by a recipe marketplace, can override this to do so directly.
      *
      * @param recipeName the recipe's name
      * @param options    the options to configure it with, empty for none
      * @return the configured recipe, or {@code null} when this loader does not hold a recipe of that name
-     * @throws IllegalArgumentException when the recipe is held here but cannot take the options
      */
     default @Nullable Recipe loadRecipe(String recipeName, Map<String, Object> options) {
-        return RecipeOptions.configure(loadRecipe(recipeName), options);
+        return DeclarativeRecipe.configure(loadRecipe(recipeName), options);
     }
 
     Collection<Recipe> listRecipes();

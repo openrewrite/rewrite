@@ -394,7 +394,7 @@ public class YamlResourceLoader implements ResourceLoader {
                     try {
                         Recipe recipe = recipeLoader.apply(recipeName, options);
                         addRecipe.accept(recipe);
-                        addValidation.accept(RecipeOptions.validateNames(recipeName, recipe, options, mapper));
+                        addValidation.accept(DeclarativeRecipe.validateOptionNames(recipeName, recipe, options, mapper));
                     } catch (IllegalArgumentException e) {
                         if (e.getCause() instanceof InvalidTypeIdException) {
                             // Not a class this loader holds. Another resource loader may hold it, such as one
