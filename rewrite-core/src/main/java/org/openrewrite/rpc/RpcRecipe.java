@@ -248,6 +248,11 @@ public class RpcRecipe extends ScanningRecipe<Integer> {
     /**
      * The options of a recipe of a remote peer live on that peer, so the peer prepares the recipe
      * again with them.
+     * <p>
+     * Unlike {@link Recipe#withOptions(Map)}, which sets the given options over the recipe's current ones,
+     * this replaces them: an option this recipe was prepared with but that {@code options} leaves out takes
+     * its default, and an empty map prepares the recipe with defaults only. {@code null} returns a copy of
+     * this recipe, prepared as it is, without asking the peer.
      */
     @Override
     public Recipe withOptions(@Nullable Map<String, Object> options) {
