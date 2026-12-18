@@ -147,8 +147,9 @@ final class RecipeFields {
                  "they keep for each source file adds up over a large repository. Keep what one source file needs " +
                  "in the fields of the visitor that getVisitor() creates for it, and what is needed across source " +
                  "files in a ScanningRecipe's accumulator, as values such as paths and ids. Moving a static field " +
-                 "to another class, such as a visitor's, keeps the same objects in memory and is not a fix. When " +
-                 "what the recipe keeps doesn't grow with the number of source files, opt out with " +
+                 "to another class, such as a visitor's, keeps the same objects in memory and is not a fix, and " +
+                 "neither is a soft or weak reference, which makes what the recipe does depend on the heap size. " +
+                 "When what the recipe keeps doesn't grow with the number of source files, opt out with " +
                  "RecipeQualityValidation.builder().lightweightRecipeFields(false).");
         }
     }

@@ -68,8 +68,11 @@ final class AccumulatorContents {
                  "An accumulator stays in memory from the first source file scanned until the cycle ends, so what " +
                  "it keeps for each source file adds up over a large repository. A MavenResolutionResult or " +
                  "GradleProject can reach the model of a whole build, and a JavaSourceSet a whole classpath, while " +
-                 "small markers such as JavaProject are fine to keep. A recipe that must keep a Heavyweight object " +
-                 "opts out with RecipeQualityValidation.builder().lightweightAccumulators(false).");
+                 "small markers such as JavaProject are fine to keep. A soft or weak reference is no way around " +
+                 "this: a soft reference keeps what it refers to until memory runs low, a weak one keeps it only " +
+                 "while something else does, and either way what the recipe does with it then depends on the heap " +
+                 "size. A recipe that must keep a Heavyweight object opts out with " +
+                 "RecipeQualityValidation.builder().lightweightAccumulators(false).");
         }
     }
 }
