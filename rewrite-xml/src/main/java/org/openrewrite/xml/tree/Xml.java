@@ -177,11 +177,48 @@ public interface Xml extends Tree {
             this.charsetBomMarked = charsetBomMarked;
             this.checksum = checksum;
             this.fileAttributes = fileAttributes;
+            List<Content> topLevel = roots != null && !roots.isEmpty() ? roots :
+                    root == null ? emptyList() : singletonList(root);
+            List<?> misc = prolog == null ? emptyList() : prolog.misc;
+            int liftFrom = firstLiftedFromProlog(sourcePath, misc);
+            if (prolog != null && (liftFrom < misc.size() || !prolog.jspDirectives.isEmpty())) {
+                List<Content> lifted = new ArrayList<>(misc.size() - liftFrom + prolog.jspDirectives.size() +
+                                                       topLevel.size());
+                for (Object m : misc.subList(liftFrom, misc.size())) {
+                    lifted.add((Content) m);
+                }
+                lifted.addAll(prolog.jspDirectives);
+                lifted.addAll(topLevel);
+                topLevel = lifted;
+                prolog = new Prolog(prolog.id, prolog.prefixUnsafe, prolog.markers, prolog.xmlDecl,
+                        new ArrayList<>(prolog.misc.subList(0, liftFrom)), emptyList());
+            }
             this.prolog = prolog;
             this.root = null;
-            this.roots = roots != null && !roots.isEmpty() ? roots :
-                    root == null ? emptyList() : singletonList(root);
+            this.roots = topLevel;
             this.eof = eof;
+        }
+
+        /// An LST serialized by an earlier version may hold in its prolog what is now top-level content: before
+        /// 8.131, JSP directives in `Prolog.jspDirectives`, and in 8.131 and 8.132, JSP directives, scriptlets and
+        /// expressions in [Prolog#getMisc()]. These move to the front of [#roots]. In an HTML or JSP page the rest
+        /// of the prolog after its XML declaration moves with them, as the parser keeps it there too.
+        private static int firstLiftedFromProlog(@Nullable Path sourcePath, List<?> misc) {
+            if (misc.isEmpty() || sourcePath != null && XmlParser.isHtml(sourcePath)) {
+                return 0;
+            }
+            return firstJspElement(misc);
+        }
+
+        @ToBeRemoved(after = "2027-03-18", reason = "Only LSTs serialized in 8.131 and 8.132 hold JSP elements in " +
+                                                    "`Prolog.misc`; an XML document then lifts nothing from its prolog")
+        private static int firstJspElement(List<?> misc) {
+            for (int i = 0; i < misc.size(); i++) {
+                if (!(misc.get(i) instanceof Misc)) {
+                    return i;
+                }
+            }
+            return misc.size();
         }
 
         public Document(UUID id, Path sourcePath, String prefixUnsafe, Markers markers, @Nullable String charsetName,
@@ -287,35 +324,34 @@ public interface Xml extends Tree {
         /// declaration.
         List<Misc> misc;
 
-        /// Always empty. JSP directives are kept in order with the rest of [#misc], and directives in an LST
-        /// serialized before that are appended to [#misc] on construction, which is where they printed.
+        /// Always empty in a [Document]. Directives in an LST serialized before 8.131 are kept here only until the
+        /// document they belong to moves them to its [Document#getRoots()].
         @Getter(AccessLevel.NONE)
         @With(AccessLevel.NONE)
         @Deprecated
-        @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `misc`; LST serialization formats " +
-                                                    "must retire the field's id when it goes")
+        @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `Document.roots`; LST serialization " +
+                                                    "formats must retire the field's id when it goes")
         List<JspDirective> jspDirectives;
 
-        @JsonCreator
         public Prolog(UUID id, String prefixUnsafe, Markers markers, @Nullable XmlDecl xmlDecl, List<Misc> misc,
                       @Nullable List<JspDirective> jspDirectives) {
             this.id = id;
             this.prefixUnsafe = prefixUnsafe;
             this.markers = markers;
             this.xmlDecl = xmlDecl;
-            this.misc = misc == null || jspDirectives == null || jspDirectives.isEmpty() ? misc :
-                    withLegacyJspDirectives(misc, jspDirectives);
-            this.jspDirectives = emptyList();
+            this.misc = misc;
+            this.jspDirectives = jspDirectives == null ? emptyList() : jspDirectives;
         }
 
-        private static List<Misc> withLegacyJspDirectives(List<Misc> misc, List<JspDirective> jspDirectives) {
-            List<Misc> folded = new ArrayList<>(misc);
-            for (JspDirective directive : jspDirectives) {
-                if (misc.stream().noneMatch(m -> m.getId().equals(directive.getId()))) {
-                    folded.add(directive);
-                }
-            }
-            return folded.size() == misc.size() ? misc : folded;
+        /// Reads `misc` loosely, as an LST serialized in 8.131 or 8.132 holds JSP elements there, which its
+        /// [Document] moves to its [Document#getRoots()].
+        @JsonCreator
+        @ToBeRemoved(after = "2027-03-18", reason = "Only LSTs serialized in 8.131 and 8.132 hold JSP elements in " +
+                                                    "`misc`; the constructor becomes the `@JsonCreator` again")
+        @SuppressWarnings("unchecked")
+        private static Prolog fromLst(UUID id, String prefixUnsafe, Markers markers, @Nullable XmlDecl xmlDecl,
+                                      List<? extends Xml> misc, @Nullable List<JspDirective> jspDirectives) {
+            return new Prolog(id, prefixUnsafe, markers, xmlDecl, (List<Misc>) misc, jspDirectives);
         }
 
         /// Always empty, as an HTML or JSP page keeps its JSP directives among [Document#getRoots()]. Filter those
@@ -987,7 +1023,7 @@ public interface Xml extends Tree {
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspDirective implements Xml, Content, Misc {
+    class JspDirective implements Xml, Content {
         @EqualsAndHashCode.Include
         @With
         UUID id;
@@ -1044,7 +1080,7 @@ public interface Xml extends Tree {
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspScriptlet implements Xml, Content, Misc {
+    class JspScriptlet implements Xml, Content {
         @EqualsAndHashCode.Include
         @With
         UUID id;
@@ -1081,7 +1117,7 @@ public interface Xml extends Tree {
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspExpression implements Xml, Content, Misc {
+    class JspExpression implements Xml, Content {
         @EqualsAndHashCode.Include
         @With
         UUID id;

@@ -193,8 +193,10 @@ class XmlParserReader {
                 misc.push(this.parseDocTypeDecl(prefix));
             } else if (this.startsWith("<?") && !this.startsWithXmlDecl()) {
                 misc.push(this.parseProcessingInstruction(prefix));
-            } else if (this.startsWithJsp()) {
-                misc.push(this.parseJsp(prefix));
+            } else if (this.startsWith("<%--")) {
+                misc.push(this.parseJspComment(prefix));
+            } else if (this.startsWith("<%!")) {
+                misc.push(this.parseDelimited(prefix, Xml.Kind.JspDeclaration, "<%!", "%>"));
             } else {
                 this.cursor = start;
                 break;

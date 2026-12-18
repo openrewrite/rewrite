@@ -74,8 +74,7 @@ export namespace Xml {
     /**
      * What may appear in the prolog, mirroring `org.openrewrite.xml.tree.Misc`.
      */
-    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl |
-        JspDirective | JspScriptlet | JspExpression | JspDeclaration | JspComment;
+    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl | JspDeclaration | JspComment;
 
     export interface Document extends SourceFile, Xml {
         readonly kind: typeof Kind.Document

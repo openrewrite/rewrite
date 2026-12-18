@@ -55,7 +55,7 @@ xmldecl
     ;
 
 misc
-    :   (COMMENT | doctypedecl | processinginstruction | jsp)
+    :   (COMMENT | doctypedecl | processinginstruction | jspdeclaration | jspcomment)
     ;
 
 doctypedecl
