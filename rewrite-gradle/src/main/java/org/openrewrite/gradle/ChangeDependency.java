@@ -43,6 +43,7 @@ import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.utilities.RequestedVersion;
 import org.openrewrite.properties.PropertiesVisitor;
 import org.openrewrite.properties.tree.Properties;
 import org.openrewrite.semver.DependencyMatcher;
@@ -433,6 +434,10 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     // BOM-managed: don't add a version tag unless the caller opted in via overrideManagedVersion
                     return m;
                 }
+                if (newVersion != null && RequestedVersion.keepsExisting(declaredVersion, newVersion, versionPattern)) {
+                    // The version already declared is one the new version selects
+                    return m;
+                }
                 try {
                     String resolvedVersion = versionSelector(dep.getCursor())
                             .select(new GroupArtifact(dep.getGroupId(), dep.getArtifactId()),
@@ -535,6 +540,19 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     }
                 } else if (varName == null) {
                     String declaredVersion = dep.getDeclaredVersion();
+                    if (!StringUtils.isBlank(declaredVersion) && !Boolean.TRUE.equals(overrideManagedVersion) && !dep.isPlatform()) {
+                        String managedVersion = PlatformManagement.managedVersion(gradleProject, dep.getConfigurationName(),
+                                new GroupArtifact(
+                                        !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId(),
+                                        !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId()), ctx);
+                        // A platform supplies the new coordinates at a version the new version selects or, with no new
+                        // version, at least the version declared, so that leaving it out downgrades nothing
+                        if (StringUtils.isBlank(newVersion) ?
+                                RequestedVersion.isAtLeast(managedVersion, declaredVersion) :
+                                RequestedVersion.accepts(managedVersion, newVersion, versionPattern)) {
+                            return updated.withDeclaredVersion(null).getTree();
+                        }
+                    }
                     if (!StringUtils.isBlank(newVersion) && (!StringUtils.isBlank(declaredVersion) || Boolean.TRUE.equals(overrideManagedVersion))) {
                         String resolvedVersion;
                         try {

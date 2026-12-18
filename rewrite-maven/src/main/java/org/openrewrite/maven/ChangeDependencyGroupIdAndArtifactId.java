@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
+import org.openrewrite.maven.utilities.RequestedVersion;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.AddToTagVisitor;
@@ -222,7 +223,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 Set<String> relevantProperties = requestedPom.getDependencies().stream()
                         .filter(d -> isProperty(d.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(d.getGroupId()), groupId) &&
-                                matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId))
+                                matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId) &&
+                                ChangeManagedDependencyGroupIdAndArtifactId.isDefinedInProject(result, d.getVersion(), true))
                         .map(Dependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, configuredToChangeManagedDependency);
@@ -370,7 +372,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     return t;
                 }
                 Scope survivingScope = isNewDependencyTag ? scopeOfSurvivorOfRemovedOldDependency(t) : null;
-                boolean isSurvivingNewDependencyTag = survivingScope != null && newVersion != null;
+                // An existing declaration that already satisfies the new version keeps its version or property
+                boolean isSurvivingNewDependencyTag = survivingScope != null && newVersion != null && !satisfiesNewVersion(t);
                 if (survivingScope != null && survivingScope != scopeOf(t)) {
                     Xml.Tag scopeTag = t.getChild("scope").orElseThrow(NoSuchElementException::new);
                     t = (Xml.Tag) (survivingScope == Scope.Compile ?
@@ -450,6 +453,11 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
 
                 //noinspection ConstantConditions
                 return t;
+            }
+
+            private boolean satisfiesNewVersion(Xml.Tag tag) {
+                return newVersion != null && RequestedVersion.keepsExisting(
+                        getResolutionResult().getPom().getValue(tag.getChildValue("version").orElse(null)), newVersion, versionPattern);
             }
 
             // A direct dependency goes by the coordinates the pom declares. A relocation resolves it to others.
@@ -584,7 +592,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 Set<String> relevantProperties = requestedPom.getDependencies().stream()
                         .filter(d -> isProperty(d.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(d.getGroupId()), groupId) &&
-                                matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId))
+                                matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId) &&
+                                ChangeManagedDependencyGroupIdAndArtifactId.isDefinedInProject(result, d.getVersion(), true))
                         .map(Dependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, configuredToChangeManagedDependency);
