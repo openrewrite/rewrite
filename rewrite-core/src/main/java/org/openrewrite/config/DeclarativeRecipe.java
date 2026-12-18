@@ -26,9 +26,11 @@ import org.openrewrite.internal.ListUtils;
 import java.net.URI;
 import java.time.Duration;
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.unmodifiableList;
 import static org.openrewrite.Validated.invalid;
 
@@ -100,11 +102,29 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         initialize(recipeMap::get);
     }
 
+    /**
+     * Resolve the recipes named in {@code recipeList} and {@code preconditions}. A recipe named with options
+     * is configured with them by {@link ResourceLoader#loadRecipe(String, Map)}'s default way; use
+     * {@link #initialize(BiFunction)} to look recipes up with their options.
+     *
+     * @param availableRecipes finds a recipe by name, or returns {@code null}
+     */
     public void initialize(Function<String, @Nullable Recipe> availableRecipes) {
+        initialize((recipeName, options) -> RecipeOptions.configure(availableRecipes.apply(recipeName), options));
+    }
+
+    /**
+     * Resolve the recipes named in {@code recipeList} and {@code preconditions}, each with the options it is
+     * given there.
+     *
+     * @param availableRecipes finds a recipe by name and configures it with the options, empty for none,
+     *                         or returns {@code null} when no recipe has that name
+     */
+    public void initialize(BiFunction<String, Map<String, Object>, @Nullable Recipe> availableRecipes) {
         initialize(availableRecipes, new LinkedHashSet<>());
     }
 
-    private void initialize(Function<String, @Nullable Recipe> availableRecipes, Set<String> initializingRecipes) {
+    private void initialize(BiFunction<String, Map<String, Object>, @Nullable Recipe> availableRecipes, Set<String> initializingRecipes) {
         if (initialized) {
             return;
         }
@@ -119,20 +139,33 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
     }
 
     private List<Recipe> resolve(List<Recipe> uninitialized, String property,
-                                 Function<String, @Nullable Recipe> availableRecipes, Set<String> initializingRecipes) {
+                                 BiFunction<String, Map<String, Object>, @Nullable Recipe> availableRecipes,
+                                 Set<String> initializingRecipes) {
         List<Recipe> result = new ArrayList<>();
         for (int i = 0; i < uninitialized.size(); i++) {
             Recipe recipe = uninitialized.get(i);
             if (recipe instanceof LazyLoadedRecipe) {
                 String recipeFqn = ((LazyLoadedRecipe) recipe).getRecipeFqn();
-                recipe = availableRecipes.apply(recipeFqn);
+                Map<String, Object> options = ((LazyLoadedRecipe) recipe).getOptions();
+                String key = name + "." + property + "[" + i + "] (in " + source + ")";
+                try {
+                    recipe = availableRecipes.apply(recipeFqn, options);
+                } catch (RuntimeException | LinkageError e) {
+                    initValidation = initValidation.and(
+                            invalid(key, recipeFqn, "refers to a recipe that could not be configured with options " +
+                                                    options.keySet() + ": " + e.getMessage(), e));
+                    continue;
+                }
                 if (recipe == null) {
                     initValidation = initValidation.and(
-                            invalid(name + "." + property + "[" + i + "] (in " + source + ")",
+                            invalid(key,
                                     recipeFqn,
                                     "refers to a recipe that doesn't exist.",
                                     null));
                     continue;
+                }
+                if (!options.isEmpty()) {
+                    initValidation = initValidation.and(RecipeOptions.validateNames(recipeFqn, recipe, options, null));
                 }
             }
             if (recipe instanceof DeclarativeRecipe) {
@@ -631,7 +664,14 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
     }
 
     public void addUninitialized(String recipeName) {
-        uninitializedRecipes.add(new DeclarativeRecipe.LazyLoadedRecipe(recipeName));
+        addUninitialized(recipeName, emptyMap());
+    }
+
+    /**
+     * Name a recipe to resolve on {@link #initialize(BiFunction) initialization}, with the options to configure it with.
+     */
+    public void addUninitialized(String recipeName, Map<String, Object> options) {
+        uninitializedRecipes.add(new DeclarativeRecipe.LazyLoadedRecipe(recipeName, options));
     }
 
     public void addUninitializedPrecondition(Recipe recipe) {
@@ -639,7 +679,14 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
     }
 
     public void addUninitializedPrecondition(String recipeName) {
-        uninitializedPreconditions.add(new DeclarativeRecipe.LazyLoadedRecipe(recipeName));
+        addUninitializedPrecondition(recipeName, emptyMap());
+    }
+
+    /**
+     * Name a precondition to resolve on {@link #initialize(BiFunction) initialization}, with the options to configure it with.
+     */
+    public void addUninitializedPrecondition(String recipeName, Map<String, Object> options) {
+        uninitializedPreconditions.add(new DeclarativeRecipe.LazyLoadedRecipe(recipeName, options));
     }
 
     public void addValidation(Validated<Object> validated) {
@@ -682,6 +729,8 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
     @EqualsAndHashCode(callSuper = false)
     private static class LazyLoadedRecipe extends Recipe {
         String recipeFqn;
+
+        Map<String, Object> options;
 
         String displayName = "Lazy loaded recipe";
 

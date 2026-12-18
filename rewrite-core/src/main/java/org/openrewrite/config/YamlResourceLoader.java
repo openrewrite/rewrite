@@ -15,12 +15,8 @@
  */
 package org.openrewrite.config;
 
-import com.fasterxml.jackson.databind.BeanDescription;
-import com.fasterxml.jackson.databind.DeserializationConfig;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.PropertyName;
 import com.fasterxml.jackson.databind.exc.InvalidTypeIdException;
-import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import lombok.Getter;
 import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
@@ -32,7 +28,6 @@ import org.openrewrite.marketplace.RecipeBundle;
 import org.openrewrite.marketplace.RecipeBundleResolver;
 import org.openrewrite.marketplace.RecipeListing;
 import org.openrewrite.marketplace.RecipeMarketplace;
-import org.openrewrite.rpc.RpcRecipe;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.style.Style;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -43,13 +38,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Parameter;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -241,6 +234,31 @@ public class YamlResourceLoader implements ResourceLoader {
     }
 
     @Override
+    public @Nullable Recipe loadRecipe(String recipeName, Map<String, Object> options) {
+        if (options.isEmpty()) {
+            return loadRecipe(recipeName);
+        }
+        for (Map<String, Object> recipeResource : loadResources(ResourceType.Recipe)) {
+            if (recipeName.equals(recipeResource.get("name"))) {
+                // A declarative recipe takes no options; validation of the option names says so
+                return mapToRecipe(recipeResource);
+            }
+        }
+        try {
+            return recipeLoader.apply(recipeName, options);
+        } catch (IllegalArgumentException e) {
+            if (e.getCause() instanceof InvalidTypeIdException) {
+                return null;
+            }
+            throw e;
+        } catch (RecipeNotFoundException | NoClassDefFoundError ignored) {
+            // A recipe this loader cannot supply is reported as absent so that the caller can
+            // consult the remaining resource loaders.
+        }
+        return null;
+    }
+
+    @Override
     public Collection<Recipe> listRecipes() {
         Collection<Map<String, Object>> resources = loadResources(ResourceType.Recipe);
         List<Recipe> recipes = new ArrayList<>(resources.size());
@@ -342,7 +360,7 @@ public class YamlResourceLoader implements ResourceLoader {
     void loadRecipe(@Language("markdown") String name,
                     int i,
                     Object recipeData,
-                    Consumer<String> addLazyLoadRecipe,
+                    BiConsumer<String, Map<String, Object>> addLazyLoadRecipe,
                     Consumer<Recipe> addRecipe,
                     Consumer<Validated<Object>> addValidation) {
         if (recipeData instanceof String) {
@@ -351,7 +369,7 @@ public class YamlResourceLoader implements ResourceLoader {
                 addRecipe.accept(recipeLoader.apply(recipeName, null));
             } catch (IllegalArgumentException ignored) {
                 // it's probably declarative
-                addLazyLoadRecipe.accept(recipeName);
+                addLazyLoadRecipe.accept(recipeName, emptyMap());
             } catch (RecipeNotFoundException e) {
                 addInvalidRecipeValidation(
                         addValidation,
@@ -376,15 +394,12 @@ public class YamlResourceLoader implements ResourceLoader {
                     try {
                         Recipe recipe = recipeLoader.apply(recipeName, options);
                         addRecipe.accept(recipe);
-                        validateOptionNames(recipeName, recipe, options, addValidation);
+                        addValidation.accept(RecipeOptions.validateNames(recipeName, recipe, options, mapper));
                     } catch (IllegalArgumentException e) {
                         if (e.getCause() instanceof InvalidTypeIdException) {
-                            addInvalidRecipeValidation(
-                                    addValidation,
-                                    recipeName,
-                                    recipeArgs,
-                                    "Recipe class " + recipeName + " cannot be found",
-                                    e);
+                            // Not a class this loader holds. Another resource loader may hold it, such as one
+                            // of a recipe marketplace, so it is looked up by name, with its options, on initialization.
+                            addLazyLoadRecipe.accept(recipeName, options);
                         } else {
                             addInvalidRecipeValidation(
                                     addValidation,
@@ -427,68 +442,6 @@ public class YamlResourceLoader implements ResourceLoader {
                     "is an object type that isn't recognized as a recipe.",
                     null));
         }
-    }
-
-    private void validateOptionNames(String recipeName, Recipe recipe, Map<String, Object> options,
-                                     Consumer<Validated<Object>> addValidation) {
-        if (recipe instanceof RpcRecipe) {
-            return;
-        }
-        Set<String> optionNames = emptySet();
-        Set<String> ignoredNames = emptySet();
-        if (!(recipe instanceof DeclarativeRecipe)) {
-            try {
-                DeserializationConfig config = mapper.getDeserializationConfig();
-                BeanDescription description = config.introspect(mapper.constructType(recipe.getClass()));
-                if (config.getDefaultPropertyIgnorals(recipe.getClass(), description.getClassInfo()).getIgnoreUnknown() ||
-                    description.findAnySetterAccessor() != null) {
-                    return;
-                }
-                optionNames = optionNames(recipe.getClass(), description);
-                ignoredNames = description.getIgnoredPropertyNames();
-            } catch (RuntimeException | LinkageError e) {
-                // Introspection resolves member signatures that construction never touched, so failing
-                // here must not invalidate a recipe that loaded fine
-                return;
-            }
-        }
-        for (Map.Entry<String, Object> option : options.entrySet()) {
-            if (!optionNames.contains(option.getKey()) && !ignoredNames.contains(option.getKey())) {
-                addValidation.accept(invalid(
-                        recipeName + "." + option.getKey(),
-                        option.getValue(),
-                        optionNames.isEmpty() ?
-                                "is not an option of this recipe, which takes no options" :
-                                "is not an option of this recipe; valid options are: " + String.join(", ", optionNames)));
-            }
-        }
-    }
-
-    private static Set<String> optionNames(Class<?> recipeClass, BeanDescription description) {
-        Set<String> names = new LinkedHashSet<>();
-        for (Constructor<?> constructor : recipeClass.getConstructors()) {
-            for (Parameter parameter : constructor.getParameters()) {
-                if (parameter.isNamePresent()) {
-                    names.add(parameter.getName());
-                }
-            }
-        }
-        for (Class<?> c = recipeClass; c != null && c != Recipe.class; c = c.getSuperclass()) {
-            for (Field field : c.getDeclaredFields()) {
-                if (field.isAnnotationPresent(Option.class)) {
-                    names.add(field.getName());
-                }
-            }
-        }
-        for (BeanPropertyDefinition property : description.findProperties()) {
-            if (property.couldDeserialize() && property.getPrimaryMember().getDeclaringClass() != Recipe.class) {
-                names.add(property.getName());
-                for (PropertyName alias : property.findAliases()) {
-                    names.add(alias.getSimpleName());
-                }
-            }
-        }
-        return names;
     }
 
     private void addInvalidRecipeValidation(Consumer<Validated<Object>> addValidation, String recipeName,
