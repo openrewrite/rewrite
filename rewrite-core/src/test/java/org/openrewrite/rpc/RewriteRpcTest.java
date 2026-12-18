@@ -39,11 +39,16 @@ import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.marker.SearchResult;
+import org.openrewrite.config.CategoryDescriptor;
 import org.openrewrite.config.CompositeRecipe;
 import org.openrewrite.config.DeclarativeRecipe;
 import org.openrewrite.config.Environment;
 import org.openrewrite.config.OptionDescriptor;
 import org.openrewrite.config.RecipeDescriptor;
+import org.openrewrite.config.RecipeExample;
+import org.openrewrite.config.ResourceLoader;
+import org.openrewrite.config.YamlResourceLoader;
+import org.openrewrite.style.NamedStyles;
 import org.openrewrite.internal.RecipeLoader;
 import org.openrewrite.marketplace.*;
 import org.openrewrite.table.SourcesFileResults;
@@ -65,11 +70,13 @@ import org.openrewrite.text.FindAndReplace;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.text.PlainTextVisitor;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -1640,5 +1647,102 @@ class RewriteRpcTest implements RewriteTest {
                 }
             };
         }
+    }
+
+    @Test
+    void declarativeRecipeOfAJarPassesOptionsToARecipeOfAnRpcPeer() {
+        // A recipe of a peer, such as one of Python or JavaScript, has an id that is no class on a JAR's
+        // class loader, so the JAR's YAML reaches it only through the peer, with its options.
+        Environment env = Environment.builder()
+          .load(new YamlResourceLoader(new ByteArrayInputStream(
+            //language=yml
+            """
+              type: specs.openrewrite.org/v1beta/recipe
+              name: test.UsesPeer
+              displayName: Uses a recipe of a peer
+              description: Test.
+              recipeList:
+                - peer.FindAndReplace:
+                    find: hello
+                    replace: bye
+              ---
+              type: specs.openrewrite.org/v1beta/recipe
+              name: test.MisspellsPeerOption
+              displayName: Misspells an option of a recipe of a peer
+              description: Test.
+              recipeList:
+                - peer.FindAndReplace:
+                    find: hello
+                    replac: bye
+              """.getBytes()), URI.create("jar.yml"), null, getClass().getClassLoader(), emptyList()))
+          .load(new ResourceLoader() {
+              @Override
+              public @Nullable Recipe loadRecipe(String recipeName, RecipeDetail... details) {
+                  return loadRecipe(recipeName, Map.of());
+              }
+
+              @Override
+              public @Nullable Recipe loadRecipe(String recipeName, Map<String, Object> options) {
+                  return "peer.FindAndReplace".equals(recipeName) ?
+                    client.prepareRecipe("org.openrewrite.text.FindAndReplace", options) : null;
+              }
+
+              @Override
+              public Collection<Recipe> listRecipes() {
+                  return emptyList();
+              }
+
+              @Override
+              public Collection<RecipeDescriptor> listRecipeDescriptors() {
+                  return emptyList();
+              }
+
+              @Override
+              public Collection<NamedStyles> listStyles() {
+                  return emptyList();
+              }
+
+              @Override
+              public Collection<CategoryDescriptor> listCategoryDescriptors() {
+                  return emptyList();
+              }
+
+              @Override
+              @SuppressWarnings("deprecation")
+              public Map<String, List<RecipeExample>> listRecipeExamples() {
+                  return Map.of();
+              }
+          })
+          .build();
+
+        Recipe usesPeer = env.activateRecipes("test.UsesPeer");
+        assertThat(usesPeer.getRecipeList()).singleElement().isInstanceOf(RpcRecipe.class);
+        assertThat(usesPeer.validateAll()).flatMap(Validated::failures).isEmpty();
+        rewriteRun(
+          // A recipe prepared by a peer is not serialized
+          spec -> spec.recipe(usesPeer).validateRecipeSerialization(false),
+          text("hello", "bye")
+        );
+
+        assertThat(env.activateRecipes("test.MisspellsPeerOption").validateAll())
+          .flatMap(Validated::failures)
+          .singleElement()
+          .satisfies(failure -> {
+              assertThat(failure.getProperty()).isEqualTo("peer.FindAndReplace.replac");
+              assertThat(failure.getMessage()).startsWith("is not an option of this recipe; valid options are: find, replace");
+          });
+    }
+
+    @Test
+    void withOptionsPreparesTheRecipeAgainOnThePeer() {
+        Recipe prepared = client.prepareRecipe("org.openrewrite.text.FindAndReplace", Map.of("find", "hello", "replace", "unused"));
+
+        Recipe configured = prepared.withOptions(Map.of("find", "hello", "replace", "bye"));
+
+        assertThat(configured).isInstanceOf(RpcRecipe.class).isNotSameAs(prepared);
+        rewriteRun(
+          spec -> spec.recipe(configured).validateRecipeSerialization(false),
+          text("hello", "bye")
+        );
     }
 }
