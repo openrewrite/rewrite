@@ -15,7 +15,6 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
-import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -56,7 +55,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class BomGavAttributor {
 
-    private static final String KEYS_CACHE_KEY = "org.openrewrite.maven.internal.resolution.bomManagementKeys";
+    private static final String KEYS_CACHE_KEY =
+            "org.openrewrite.maven.internal.resolution.bomManagementKeys" + DefaultMavenResolution.LOADER;
 
     private final EffectiveModelBuilder modelBuilder;
     private final EffectiveSettings settings;
@@ -172,18 +172,19 @@ public class BomGavAttributor {
                 reactor.isReactorMember(bomKey.getGroupId(), bomKey.getArtifactId(), bomKey.getVersion())) {
             return computeEffectiveManagementKeys(bomKey, reactorPomBytes, reactorPoms);
         }
-        Cache<ManagementKeysCacheKey, Optional<Set<GroupArtifactClassifierType>>> cache = ctx.computeMessageIfAbsent(
-                KEYS_CACHE_KEY,
-                k -> Caffeine.newBuilder().maximumSize(2048).<ManagementKeysCacheKey, Optional<Set<GroupArtifactClassifierType>>>build());
+        EpochCache<ManagementKeysCacheKey, Optional<Set<GroupArtifactClassifierType>>> cache =
+                ctx.computeMessageIfAbsent(KEYS_CACHE_KEY, k ->
+                        new EpochCache<>(Caffeine.newBuilder().maximumSize(2048).build()));
+        int epoch = reactor.getEpoch();
         ManagementKeysCacheKey key = new ManagementKeysCacheKey(
-                reactor.getEpoch(), bomKey, settings.cacheKey(MavenExecutionContextView.view(ctx).getActivationSystemProperties()));
-        Optional<Set<GroupArtifactClassifierType>> cached = cache.getIfPresent(key);
+                epoch, bomKey, settings.cacheKey(MavenExecutionContextView.view(ctx).getActivationSystemProperties()));
+        Optional<Set<GroupArtifactClassifierType>> cached = cache.at(epoch).getIfPresent(key);
         //noinspection OptionalAssignedToNull
         if (cached != null) {
             return cached.orElse(null);
         }
         Set<GroupArtifactClassifierType> computed = computeEffectiveManagementKeys(bomKey, reactorPomBytes, reactorPoms);
-        cache.put(key, Optional.ofNullable(computed));
+        cache.put(epoch, key, Optional.ofNullable(computed));
         return computed;
     }
 

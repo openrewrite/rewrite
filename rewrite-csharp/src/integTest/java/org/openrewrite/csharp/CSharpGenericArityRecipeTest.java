@@ -153,6 +153,54 @@ class CSharpGenericArityRecipeTest implements RewriteTest {
     }
 
     @Test
+    void changeTypeWithoutArityLeavesQualifiedGenericNamesakeAlone() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("Old.Box", "New.Crate", true)),
+          csproj(PROJECT),
+          csharp(
+            """
+              namespace New {
+                  class Crate {
+                  }
+              }
+              namespace Old {
+                  class Box {
+                  }
+                  class Box<T> {
+                      public static int Count;
+                  }
+              }
+              class Foo {
+                  Old.Box plain;
+                  Old.Box<int> generic;
+                  Old.Box<Old.Box> nested;
+                  int count = Old.Box<int>.Count;
+              }
+              """,
+            """
+              namespace New {
+                  class Crate {
+                  }
+              }
+              namespace Old {
+                  class Box {
+                  }
+                  class Box<T> {
+                      public static int Count;
+                  }
+              }
+              class Foo {
+                  New.Crate plain;
+                  Old.Box<int> generic;
+                  Old.Box<New.Crate> nested;
+                  int count = Old.Box<int>.Count;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void changeTypeTargetWithoutArityTakesTheArityOfTheTypeItReplaces() {
         rewriteRun(
           spec -> spec.recipe(new ChangeType("N.Box`1", "N.Crate", false)),

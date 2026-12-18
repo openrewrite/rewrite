@@ -1,0 +1,4 @@
+packages:
+  - .
+  - b
+linkWorkspacePackages: deep

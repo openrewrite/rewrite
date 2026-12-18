@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Kind;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
 import org.openrewrite.javascript.internal.lock.Host;
+import org.openrewrite.javascript.internal.lock.RootRelativePath;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -43,7 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * A project real pnpm installed with {@code install --lockfile-only} against a stub registry, in
  * {@code src/test/resources/pnpm/pnpm<major>/<name>/}: the files it ran over, the packuments the registry served in
  * full ({@code packuments-full.json}) and abbreviated ({@code packuments-abbreviated.json}), and in {@code outcomes/}
- * what each release wrote ({@code <release>.yaml}) or failed with ({@code <release>.err}). Each {@code package.json}
+ * what each release wrote ({@code <release>.yaml}, beside it the pnpm-workspace.yaml it changed in {@code
+ * <release>.workspace.yaml}) or failed with ({@code <release>.err}). Each {@code package.json}
  * is stored as {@code package.json.fixture}, so that tools building the repository don't install the recordings.
  * The stub registry the project's {@code .npmrc} names is the user's too, as the recorder's HOME {@code .npmrc} names
  * it, and {@code .recording-env} holds the environment variables the recorder set, if any. Where the outcome depends
@@ -82,7 +84,7 @@ final class PnpmRecording {
     }
 
     /**
-     * The recording at {@code path} regenerated as {@code version}: the lock it wrote, or a failure of pnpm's own
+     * The recording at {@code path} regenerated as {@code version}: the files it wrote, or a failure of pnpm's own
      * where it failed, its error code or message where it printed one.
      */
     static void assertRecorded(String path, String version) {
@@ -92,6 +94,7 @@ final class PnpmRecording {
         if (lock != null) {
             assertThat(result.isSuccess()).as(result.getErrorMessage()).isTrue();
             assertThat(result.getLockFileContent()).isEqualTo(lock);
+            assertThat(result.getFiles()).isEqualTo(recording.files(version));
             return;
         }
         assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
@@ -110,7 +113,7 @@ final class PnpmRecording {
     Result regenerate(String version) {
         Map<String, String> manifests = new LinkedHashMap<>();
         Map<String, String> files = new LinkedHashMap<>();
-        String lockDir = Files.isRegularFile(dir.resolve(RECORDING_DIR)) ? read(dir.resolve(RECORDING_DIR)).trim() : "";
+        String lockDir = lockDir();
         String lockFile = lockDir.isEmpty() ? "pnpm-lock.yaml" : lockDir + "/pnpm-lock.yaml";
         try (Stream<Path> walk = Files.walk(dir)) {
             for (Path path : walk.filter(Files::isRegularFile).sorted().collect(Collectors.toList())) {
@@ -170,6 +173,19 @@ final class PnpmRecording {
     String lock(String version) {
         Path lock = dir.resolve("outcomes/" + version + ".yaml");
         return Files.isRegularFile(lock) ? read(lock) : null;
+    }
+
+    /**
+     * The files {@code version} wrote beside the lock, by path from the lock's directory.
+     */
+    Map<String, String> files(String version) {
+        Path workspace = dir.resolve("outcomes/" + version + ".workspace.yaml");
+        return Files.isRegularFile(workspace) ? Collections.singletonMap(RootRelativePath.relative(lockDir(),
+          "pnpm-workspace.yaml"), read(workspace)) : Collections.emptyMap();
+    }
+
+    private String lockDir() {
+        return Files.isRegularFile(dir.resolve(RECORDING_DIR)) ? read(dir.resolve(RECORDING_DIR)).trim() : "";
     }
 
     /**

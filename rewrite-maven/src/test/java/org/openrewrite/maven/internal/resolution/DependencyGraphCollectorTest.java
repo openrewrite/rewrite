@@ -265,6 +265,33 @@ class DependencyGraphCollectorTest {
         }
     }
 
+    // AndroidX poms pin their siblings to exact versions, so two paths can ask for c:[2.0] and c:[1.0].
+    @Test
+    void conflictingExactVersionRangesFallBackToNearest(@TempDir Path tmp) throws Exception {
+        String metaXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<metadata><groupId>test</groupId><artifactId>c</artifactId><versioning>" +
+                "<latest>2.0</latest><release>2.0</release><versions><version>1.0</version><version>2.0</version></versions>" +
+                "<lastUpdated>20260101000000</lastUpdated></versioning></metadata>";
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.metadata(G, "c", metaXml)
+                    .pom(G, "a", "1", project("a", "jar", deps(dep("c", "[2.0]"))))
+                    .pom(G, "b", "1", project("b", "jar", deps(dep("d", "1"))))
+                    .pom(G, "d", "1", project("d", "jar", deps(dep("c", "[1.0]"))))
+                    .pom(G, "c", "1.0", project("c", "jar", ""))
+                    .pom(G, "c", "2.0", project("c", "jar", ""));
+            String rootXml = project("root", "jar", deps(dep("a", "1"), dep("b", "1")));
+
+            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+
+            assertTrue(outcome.getDirectFailures().isEmpty(), () -> "the conflict is not a failure: " + outcome.getDirectFailures());
+            NodeInfo winner = withArtifactId(walk(outcome.getRoot()), "c").stream()
+                    .filter(n -> winnerOf(n.node) == null)
+                    .findFirst().orElseThrow(AssertionError::new);
+            assertEquals("2.0", winner.node.getArtifact().getVersion(), "the nearest c wins");
+            assertEquals("a", winner.parentId);
+        }
+    }
+
     @Test
     void repositoryThatCanNeverBeRequestedLeavesAMissingPomNotFound(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {

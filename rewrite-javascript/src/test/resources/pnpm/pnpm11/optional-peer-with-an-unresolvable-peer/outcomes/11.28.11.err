@@ -1,0 +1,12 @@
+Scope: all 3 workspace projects
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 13ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+/project/p1:
+[ERR_PNPM_NO_MATCHING_VERSION] No matching version found for user@>=3.0.0 <4.0.0-0 while fetching it from http://localhost:5712/
+
+This error happened while installing a direct dependency of /project/p1
+
+The latest release of user is "2.0.0".
+
+If you need the full list of all 2 published versions run "pnpm view user versions".

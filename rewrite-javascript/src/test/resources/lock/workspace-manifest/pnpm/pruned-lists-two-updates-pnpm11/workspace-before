@@ -1,0 +1,7 @@
+packages:
+  - packages/*
+minimumReleaseAgeExcludePrune: true
+minimumReleaseAgeExclude:
+  - ms@2.1.2
+  - wrappy@1.0.1
+  - wrappy@1.0.2

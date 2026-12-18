@@ -414,7 +414,8 @@ public final class Main {
         new ProjectsReader(options, inputs.getHost(), inputs.getLockDir(), this::lockFileOf)
                 .projectsAreInstallable(projects);
         return new FilterResults(projects, ProjectsGraph.createProjectsGraph(projects, false,
-                Js.truthy(options.get("linkWorkspacePackages")), options.getCatalogs(), options.getRelease()));
+                Js.truthy(options.get("linkWorkspacePackages")), options.getCatalogs(), options.getOverrides(),
+                options.getRelease()));
     }
 
     // project-manifest-reader over the one manifest findPackages lists in dir, which release, the one that installs,
@@ -554,6 +555,9 @@ public final class Main {
                 throw new PnpmError("OTHER_PM_EXPECTED", "This project is configured to use " +
                                                          Js.string(pm.getName()));
             }
+            return current;
+        }
+        if (underCorepack && !running().checksThePackageManagerUnderCorepack()) {
             return current;
         }
         EnvLockfile.OnDisk rootLockFile = lockFileOf(WORKSPACE_DIR);

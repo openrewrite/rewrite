@@ -1,0 +1,36 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+overrides:
+  t: file:./packages/t
+
+importers:
+
+  .: {}
+
+  packages/deep/c:
+    dependencies:
+      r:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  packages/t: {}
+
+packages:
+
+  r@1.0.0:
+    resolution: {integrity: sha512-hRAu5wX5QZZOygp0iva+l00fQQIXrhCACQCo81ek0/h9iUxWtu621+tOtkU0M9JOLSA+5hnm2MfU1o1Af2D+Yg==}
+
+  t@file:packages/t:
+    resolution: {directory: packages/t, type: directory}
+
+snapshots:
+
+  r@1.0.0:
+    dependencies:
+      t: file:packages/t
+
+  t@file:packages/t: {}

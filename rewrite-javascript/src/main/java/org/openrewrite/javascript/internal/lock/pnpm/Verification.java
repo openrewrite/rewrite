@@ -1145,6 +1145,7 @@ final class Verification {
                 PackageSnapshot pkgSnapshot = depPath == null || lockfilePackages == null ? null :
                         lockfilePackages.get(depPath);
                 if (pkgSnapshot == null || !(release.judgesALocalDirectoryByTheResolversRules() ?
+                        isDeployDirectoryRef(lockfileRef, pkgSnapshot) ||
                         localDirectoryDepIsUpToDate(pkgSnapshot, dependencyAliases(project.getManifest()),
                                 PackageRequester.isLocalFilesystemSpecifier(currentSpec, release)) :
                         isLocalFileDepUpdated(pkgSnapshot))) {
@@ -1360,12 +1361,15 @@ final class Verification {
             if (!markVisited(walk, pkgSnapshot, manifest)) {
                 return true;
             }
-            if (!recordedPeersMatch(manifest, pkgSnapshot)) {
+            Map<String, @Nullable Object> preparedManifest = ResolveDependencies.prepareDependencyManifest(
+                    ReadPackageHook.deepCopy(manifest), autoInstallPeers, walk.parentPkgAliases, release);
+            if (!recordedPeersMatch(manifest, pkgSnapshot) ||
+                walk.declaredByPath && !autoInstalledPeersMatchCatalog(preparedManifest, pkgSnapshot, walk) &&
+                release.checksTheCatalogPeersOfAPathDependency()) {
                 return false;
             }
             List<ResolveDependencies.WantedDependency> children = ResolveDependencies.getNonDevWantedDependencies(
-                    ResolveDependencies.prepareDependencyManifest(ReadPackageHook.deepCopy(manifest),
-                            autoInstallPeers, walk.parentPkgAliases, release), release);
+                    preparedManifest, release);
             if (!recordedChildrenAreExpected(manifest, children, pkgSnapshot)) {
                 return false;
             }
@@ -1469,6 +1473,42 @@ final class Verification {
                     Js.strictEquals(recordedRange, resolveCatalogSpec(alias, bareSpecifier)));
         }
 
+        // a peer the prepared manifest takes and no dependency in scope provides is installed from its catalog entry
+        private boolean autoInstalledPeersMatchCatalog(Map<String, @Nullable Object> preparedManifest,
+                                                       PackageSnapshot pkgSnapshot, DirectoryWalk walk) {
+            for (Map.Entry<String, ResolveDependencies.PeerDependency> peer :
+                    ResolveDependencies.peerDependenciesExcept(preparedManifest, true, release).entrySet()) {
+                String alias = peer.getKey();
+                String bareSpecifier = peer.getValue().getVersion();
+                if (!bareSpecifier.startsWith("catalog:") || walk.parentPkgAliases.containsKey(alias)) {
+                    continue;
+                }
+                String catalogSpec = resolveCatalogSpec(alias, bareSpecifier);
+                String range = catalogSpec == null ? null : ReadPackageHook.getPeerVersionRange(catalogSpec, release);
+                DepPath.DependencyPath provider = lockedPeer(pkgSnapshot, alias);
+                String version = provider == null ? null : provider.getVersion();
+                if (range == null || version == null || release.underSemver(semver -> NodeSemver.validRange(range,
+                        NodeSemver.Options.LOOSE.release(semver))) == null) {
+                    continue;
+                }
+                if (!getTargetPkgName(catalogSpec, alias).equals(provider.getName()) ||
+                    !release.underSemver(semver -> NodeSemver.satisfies(version, range,
+                            NodeSemver.Options.LOOSE_INCLUDE_PRERELEASE.release(semver)))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private DepPath.@Nullable DependencyPath lockedPeer(PackageSnapshot pkgSnapshot, String alias) {
+            String ref = pkgSnapshot.getDependencies() == null ? null : pkgSnapshot.getDependencies().get(alias);
+            if (ref == null && pkgSnapshot.getOptionalDependencies() != null) {
+                ref = pkgSnapshot.getOptionalDependencies().get(alias);
+            }
+            String depPath = ref == null ? null : DepPath.refToRelative(ref, alias);
+            return depPath == null ? null : DepPath.parse(depPath, release);
+        }
+
         // every child the snapshot records is one the resolver walks, or a peer, whose resolution it records too
         private boolean recordedChildrenAreExpected(Map<String, @Nullable Object> manifest,
                                                     List<ResolveDependencies.WantedDependency> children,
@@ -1508,28 +1548,109 @@ final class Verification {
             }
             if (currentSpec.startsWith("link:") || currentSpec.startsWith("file:") ||
                 currentSpec.startsWith("workspace:")) {
-                if (!localSubdependencyIsUpdated(localDepDir, child.getAlias(), currentSpec, lockfileDep)) {
-                    return false;
-                }
-                String depPath = DepPath.refToRelative(lockfileDep, child.getAlias());
-                if (depPath == null) {
-                    return true;
-                }
-                PackageSnapshot childSnapshot = lockfilePackages == null ? null : lockfilePackages.get(depPath);
-                if (childSnapshot == null) {
-                    return currentSpec.startsWith("workspace:");
-                }
-                return localDirectoryDepIsUpToDate(childSnapshot, walk);
+                return localSubdependencyIsUpdated(localDepDir, child.getAlias(), currentSpec, lockfileDep) &&
+                       localChildSnapshotIsUpToDate(child.getAlias(), currentSpec, lockfileDep, walk) &&
+                       (!currentSpec.startsWith("workspace:") || isLinkedAsInjected(child, currentSpec, lockfileDep) ||
+                        !release.checksWhetherALocalChildIsInjected());
             }
-            String depPath = DepPath.refToRelative(lockfileDep, child.getAlias());
+            if (PackageRequester.barePathIsUnambiguous(currentSpec)) {
+                return barePathChildIsUpToDate(localDepDir, currentSpec, lockfileDep, child.getAlias(), walk) &&
+                       release.comparesTheBarePathOfALocalChild() &&
+                       (PackageRequester.isTarballFilename(currentSpec, true, release) ||
+                        isLinkedAsInjected(child, currentSpec, lockfileDep) ||
+                        !release.checksWhetherALocalChildIsInjected());
+            }
+            boolean locked = lockedChildIsUpToDate(child.getAlias(), currentSpec, lockfileDep);
+            if (getLocalPath(DepPath.removeSuffix(lockfileDep)) == null) {
+                return locked;
+            }
+            boolean linked = isLinkedAsInjected(child, currentSpec, lockfileDep) &&
+                             linkedWorkspaceChildIsUpToDate(child.getAlias(), currentSpec, lockfileDep) &&
+                             localChildSnapshotIsUpToDate(child.getAlias(), currentSpec, lockfileDep, walk);
+            return locked == linked || !release.checksTheRangeOfALinkedWorkspaceChild() ? locked : linked;
+        }
+
+        private boolean lockedChildIsUpToDate(String alias, String currentSpec, String lockfileDep) {
+            String depPath = DepPath.refToRelative(lockfileDep, alias);
             PackageSnapshot locked = depPath == null || lockfilePackages == null ? null :
                     lockfilePackages.get(depPath);
             if (depPath == null || locked == null) {
                 return false;
             }
             String[] nameVer = ResolveDependencies.nameVerFromPkgSnapshot(depPath, locked, release);
-            return Boolean.TRUE.equals(ResolveDependencies.lockedVersionSatisfies(child.getAlias(), currentSpec,
+            return Boolean.TRUE.equals(ResolveDependencies.lockedVersionSatisfies(alias, currentSpec,
                     Js.string(nameVer[0]), nameVer[1], nameVer[3], registryKeys));
+        }
+
+        // a workspace child recorded through a file: parent has no snapshot of its own
+        private boolean localChildSnapshotIsUpToDate(String alias, String currentSpec, String lockfileDep,
+                                                     DirectoryWalk walk) {
+            String depPath = DepPath.refToRelative(lockfileDep, alias);
+            if (depPath == null) {
+                return true;
+            }
+            PackageSnapshot childSnapshot = lockfilePackages == null ? null : lockfilePackages.get(depPath);
+            return childSnapshot == null ? currentSpec.startsWith("workspace:") :
+                    localDirectoryDepIsUpToDate(childSnapshot, walk);
+        }
+
+        private boolean isLinkedAsInjected(ResolveDependencies.WantedDependency child, String currentSpec,
+                                           String lockfileDep) {
+            boolean injected = Boolean.TRUE.equals(child.getInjected()) ||
+                               injectWorkspacePackages && !PackageRequester.barePathIsUnambiguous(currentSpec);
+            return lockfileDep.startsWith("link:") != injected;
+        }
+
+        private boolean linkedWorkspaceChildIsUpToDate(String alias, String currentSpec, String lockfileDep) {
+            PickPackageFromMeta.RegistryPackageSpec parsed = PickPackageFromMeta.parseBareSpecifier(currentSpec, alias,
+                    "latest", "", release);
+            String lockfilePath = getLocalPath(DepPath.removeSuffix(lockfileDep));
+            return parsed != null && lockfilePath != null && linkedWorkspaceTargetSatisfies(lockfilePath,
+                    getTargetPkgName(currentSpec, alias), "tag".equals(parsed.getType()) ? "*" : parsed.getFetchSpec());
+        }
+
+        private boolean linkedWorkspaceTargetSatisfies(String lockfilePath, String expectedName, String range) {
+            if (lockfilePath.startsWith("/")) {
+                return false;
+            }
+            String targetDir = RootRelativePath.join(lockfileDir, lockfilePath);
+            if (!isSubdirectory(lockfileDir, targetDir)) {
+                return false;
+            }
+            Predicate<@Nullable Map<String, @Nullable Object>> satisfies = targetPkg ->
+                    targetPkg != null && expectedName.equals(targetPkg.get("name")) &&
+                    versionSatisfies(targetPkg.get("version"), range, isAnyVersion(range) || range.isEmpty() ||
+                                                                      satisfiesLoose(targetPkg.get("version"), range));
+            if (files.containsKey(targetDir.isEmpty() ? "package.json" : targetDir + "/package.json")) {
+                return manifestsByDir.judge(targetDir, satisfies);
+            }
+            // a publishConfig.directory without a package.json of its own
+            return manifestsByDir.byLastLinkedDir.containsKey(targetDir) && holdsAFile(targetDir) &&
+                   manifestsByDir.judge(targetDir, satisfies) && release.checksTheRangeOfALinkedWorkspaceChild();
+        }
+
+        private boolean holdsAFile(String dir) {
+            for (String file : files.keySet()) {
+                if (file.startsWith(dir + "/")) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // a bare tarball path is a file, never a link
+        private boolean barePathChildIsUpToDate(String localDepDir, String currentSpec, String lockfileDep,
+                                                String alias, DirectoryWalk walk) {
+            String lockfilePath = getLocalPath(DepPath.removeSuffix(lockfileDep));
+            if (lockfilePath == null ||
+                lockfileDep.startsWith("link:") && PackageRequester.isTarballFilename(currentSpec, true, release) ||
+                !localPathMatches(currentSpec, localDepDir, lockfilePath, lockfileDir)) {
+                return false;
+            }
+            String depPath = DepPath.refToRelative(lockfileDep, alias);
+            PackageSnapshot childSnapshot = depPath == null || lockfilePackages == null ? null :
+                    lockfilePackages.get(depPath);
+            return depPath == null || childSnapshot != null && localDirectoryDepIsUpToDate(childSnapshot, walk);
         }
 
         // the spec with a catalog: reference replaced by the catalog's entry; null where the catalog has none
@@ -1575,19 +1696,7 @@ final class Verification {
                 }
                 String range = versionRange(currentSpec);
                 if (lockfilePath != null) {
-                    if (lockfilePath.startsWith("/")) {
-                        return false;
-                    }
-                    String targetDir = RootRelativePath.join(lockfileDir, lockfilePath);
-                    if (!isSubdirectory(lockfileDir, targetDir) ||
-                        !files.containsKey(targetDir.isEmpty() ? "package.json" : targetDir + "/package.json")) {
-                        return false;
-                    }
-                    return manifestsByDir.judge(targetDir, targetPkg ->
-                            targetPkg != null && expectedName.equals(targetPkg.get("name")) &&
-                            versionSatisfies(targetPkg.get("version"), range, isAnyVersion(range) || range.isEmpty() ||
-                                                                              satisfiesLoose(targetPkg.get("version"),
-                                                                                      range)));
+                    return linkedWorkspaceTargetSatisfies(lockfilePath, expectedName, range);
                 }
                 if (!getDepActualName(cleanLockfileDep, depName).equals(expectedName)) {
                     return false;
@@ -1680,6 +1789,9 @@ final class Verification {
         }
 
         private static String resolveSpecPath(String baseDir, String rawPath) {
+            if (rawPath.startsWith(PackageRequester.WORKSPACE_ANCHOR)) {
+                return RootRelativePath.normalize(rawPath.substring(PackageRequester.WORKSPACE_ANCHOR.length()));
+            }
             String clean = rawPath.startsWith("./") ? rawPath.substring(2) : rawPath;
             if (clean.startsWith("~/") || clean.startsWith("~\\") || clean.startsWith("/")) {
                 throw new CannotKnow("the directory of " + rawPath + " (outside the project)");

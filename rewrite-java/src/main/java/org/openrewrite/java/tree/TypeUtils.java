@@ -479,22 +479,45 @@ public class TypeUtils {
     /**
      * Whether a variable is a field (or constant, or enum value) declared by the class {@code fqn}.
      * Local variables and parameters, whose owner is a method, are never fields of a class.
+     * <p>
+     * The answer is the same however the code reaches the field. With {@code INHERITED} declared by {@code Parent},
+     * and {@code Child extends Parent}, a read of {@code INHERITED} is declared by {@code Parent} and not by
+     * {@code Child}, whether it is written {@code Parent.INHERITED}, {@code Child.INHERITED} or reached through
+     * {@code import static Child.INHERITED}, which records {@code Child} as the field's owner.
      *
      * @param variable The variable, as {@link J.Identifier#getFieldType()} holds it.
      * @param fqn      The fully qualified name of the declaring class.
      */
-    public static boolean isFieldOf(JavaType.@Nullable Variable variable, String fqn) {
-        return variable != null &&
-               variable.getOwner() instanceof JavaType.FullyQualified &&
-               isOfClassType(variable.getOwner(), fqn);
+    public static boolean isFieldDeclaredBy(JavaType.@Nullable Variable variable, String fqn) {
+        if (variable == null || !(variable.getOwner() instanceof JavaType.FullyQualified)) {
+            return false;
+        }
+        JavaType.FullyQualified owner = (JavaType.FullyQualified) variable.getOwner();
+        // Only a static import records another type than the declaring one as a field's owner: the subtype it names.
+        // Where no type up from the owner holds the field, as a shallow one holds none, the owner is all there is.
+        if (variable.hasFlags(Flag.Static) && !declaresField(owner, variable.getName())) {
+            owner = findDeclaredField(owner, variable.getName())
+                    .map(field -> asFullyQualified(field.getOwner()))
+                    .orElse(owner);
+        }
+        return isOfClassType(owner, fqn);
+    }
+
+    private static boolean declaresField(JavaType.FullyQualified type, String name) {
+        for (JavaType.Variable member : type.getMembers()) {
+            if (name.equals(member.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
      * Whether a variable is the field (or constant, or enum value) {@code fieldName} declared by the class {@code fqn},
-     * such as {@code isFieldOf(variable, "java.nio.charset.StandardCharsets", "UTF_8")}.
+     * such as {@code isFieldDeclaredBy(variable, "java.nio.charset.StandardCharsets", "UTF_8")}.
      */
-    public static boolean isFieldOf(JavaType.@Nullable Variable variable, String fqn, String fieldName) {
-        return variable != null && fieldName.equals(variable.getName()) && isFieldOf(variable, fqn);
+    public static boolean isFieldDeclaredBy(JavaType.@Nullable Variable variable, String fqn, String fieldName) {
+        return variable != null && fieldName.equals(variable.getName()) && isFieldDeclaredBy(variable, fqn);
     }
 
     /**
@@ -504,16 +527,16 @@ public class TypeUtils {
      * @param expression A {@link J.Identifier} or {@link J.FieldAccess}. Any other expression is not a field.
      * @param fqn        The fully qualified name of the declaring class.
      */
-    public static boolean isFieldOf(@Nullable Expression expression, String fqn) {
-        return isFieldOf(fieldType(expression), fqn);
+    public static boolean isFieldDeclaredBy(@Nullable Expression expression, String fqn) {
+        return isFieldDeclaredBy(fieldType(expression), fqn);
     }
 
     /**
      * Whether an expression refers to the field (or constant, or enum value) {@code fieldName} declared by the class
-     * {@code fqn}, such as {@code isFieldOf(arg, "java.nio.charset.StandardCharsets", "UTF_8")}.
+     * {@code fqn}, such as {@code isFieldDeclaredBy(arg, "java.nio.charset.StandardCharsets", "UTF_8")}.
      */
-    public static boolean isFieldOf(@Nullable Expression expression, String fqn, String fieldName) {
-        return isFieldOf(fieldType(expression), fqn, fieldName);
+    public static boolean isFieldDeclaredBy(@Nullable Expression expression, String fqn, String fieldName) {
+        return isFieldDeclaredBy(fieldType(expression), fqn, fieldName);
     }
 
     private static JavaType.@Nullable Variable fieldType(@Nullable Expression expression) {
@@ -1306,6 +1329,47 @@ public class TypeUtils {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * The field {@code name} as {@code clazz} declares it, or else inherits it.
+     */
+    public static Optional<JavaType.Variable> findDeclaredField(JavaType.@Nullable FullyQualified clazz, String name) {
+        if (clazz == null) {
+            return Optional.empty();
+        }
+        return findDeclaredField(clazz, name, clazz, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static Optional<JavaType.Variable> findDeclaredField(JavaType.@Nullable FullyQualified clazz, String name,
+                                                                 JavaType.FullyQualified inheritor,
+                                                                 Set<JavaType.FullyQualified> seen) {
+        if (clazz == null || !seen.add(clazz)) {
+            return Optional.empty();
+        }
+        for (JavaType.Variable field : clazz.getMembers()) {
+            if (name.equals(field.getName())) {
+                // A field the inheritor does not inherit still hides the ones of that name above it
+                return clazz == inheritor || isInheritedBy(field, clazz, inheritor) ? Optional.of(field) : Optional.empty();
+            }
+        }
+        Optional<JavaType.Variable> field = findDeclaredField(clazz.getSupertype(), name, inheritor, seen);
+        if (field.isPresent()) {
+            return field;
+        }
+        for (JavaType.FullyQualified i : clazz.getInterfaces()) {
+            field = findDeclaredField(i, name, inheritor, seen);
+            if (field.isPresent()) {
+                return field;
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean isInheritedBy(JavaType.Variable field, JavaType.FullyQualified declaring, JavaType.FullyQualified inheritor) {
+        return !field.hasFlags(Flag.Private) &&
+               (field.hasFlags(Flag.Public) || field.hasFlags(Flag.Protected) ||
+                declaring.getPackageName().equals(inheritor.getPackageName()));
     }
 
     /**

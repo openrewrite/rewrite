@@ -103,8 +103,8 @@ final class ExtendInstallOptions {
         }
         ReadPackageHook readPackageHook = ReadPackageHook.createReadPackageHook(
                 config.isTrue("ignoreCompatibilityDb"), lockfileDir, overridesRootDir(config, lockfileDir),
-                parsedOverrides, config.get("ignoredOptionalDependencies"), config.get("packageExtensions"),
-                config.getRelease());
+                parsedOverrides, config.getCatalogs(), config.get("ignoredOptionalDependencies"),
+                config.get("packageExtensions"), config.getRelease());
         if (config.getRelease().patchesPeerDependenciesByTheRules()) {
             readPackageHook = PeerDependencyPatcher.appendTo(readPackageHook, config.getPeerDependencyRules(),
                     config.getRelease());

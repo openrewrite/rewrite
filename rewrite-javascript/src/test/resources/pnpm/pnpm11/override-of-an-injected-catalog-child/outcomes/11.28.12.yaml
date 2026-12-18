@@ -1,0 +1,41 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+  injectWorkspacePackages: true
+
+overrides:
+  ms@^2.0.0: 2.1.1
+
+importers:
+
+  .: {}
+
+  a:
+    dependencies:
+      ld:
+        specifier: workspace:*
+        version: file:ld
+
+  ld:
+    dependencies:
+      ms:
+        specifier: 2.1.1
+        version: 2.1.1
+
+packages:
+
+  ld@file:ld:
+    resolution: {directory: ld, type: directory}
+
+  ms@2.1.1:
+    resolution: {integrity: sha512-lyH/9nNIYGSpBJyOK8xziOKonzwLOYq0qxyunjaorYYN6uR4s4wyMgcxoJZiX5fwKuse4sURYJGDySgHhHYmsA==}
+
+snapshots:
+
+  ld@file:ld:
+    dependencies:
+      ms: 2.1.1
+
+  ms@2.1.1: {}
