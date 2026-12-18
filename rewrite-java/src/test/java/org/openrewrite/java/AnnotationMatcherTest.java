@@ -18,6 +18,7 @@ package org.openrewrite.java;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,5 +80,15 @@ class AnnotationMatcherTest implements RewriteTest {
     void failsToParse() {
         assertThatThrownBy(() -> new AnnotationMatcher("@foo|bar"))
           .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void dotNetGenericAttributeIsNamedWithItsArity() {
+        var matcher = new AnnotationMatcher("@N.GenAttribute`1");
+        assertThat(matcher.getAnnotationName()).isEqualTo("N.GenAttribute`1");
+        assertThat(matcher.matchesAnnotationOrMetaAnnotation(JavaType.ShallowClass.build("N.GenAttribute`1"))).isTrue();
+        assertThat(matcher.matchesAnnotationOrMetaAnnotation(JavaType.ShallowClass.build("N.GenAttribute"))).isFalse();
+        assertThat(new AnnotationMatcher("@N.GenAttribute")
+          .matchesAnnotationOrMetaAnnotation(JavaType.ShallowClass.build("N.GenAttribute`1"))).isFalse();
     }
 }

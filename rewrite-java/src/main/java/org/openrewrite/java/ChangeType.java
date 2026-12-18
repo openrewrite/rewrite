@@ -30,12 +30,12 @@ import org.openrewrite.marker.Markers;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.trait.Reference;
 
-import java.lang.reflect.Method;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.newSetFromMap;
 import static java.util.Objects.requireNonNull;
 
 @Value
@@ -80,13 +80,42 @@ public class ChangeType extends Recipe implements RenamingRecipe {
     public String rename(String name) {
         // the types nested in the old type move with it
         String oldName = oldFullyQualifiedTypeName.replace('$', '.');
+        String newName = withArityOf(oldFullyQualifiedTypeName, newFullyQualifiedTypeName);
         String dotted = name.replace('$', '.');
         if (dotted.equals(oldName)) {
-            return newFullyQualifiedTypeName;
+            return newName;
         } else if (dotted.startsWith(oldName + ".")) {
-            return newFullyQualifiedTypeName.replace('$', '.') + dotted.substring(oldName.length());
+            return newName.replace('$', '.') + dotted.substring(oldName.length());
         }
         return name;
+    }
+
+    /**
+     * The new name, with the arity of a .NET generic old type where the new name leaves its arity out, so that
+     * {@code N.Box`1} changed to {@code N.Crate} becomes {@code N.Crate`1}. JVM names have no arity.
+     */
+    static String withArityOf(String oldFullyQualifiedTypeName, String newFullyQualifiedTypeName) {
+        String arity = arity(oldFullyQualifiedTypeName);
+        return arity.isEmpty() || !arity(newFullyQualifiedTypeName).isEmpty() ||
+               JavaType.Primitive.fromKeyword(newFullyQualifiedTypeName) != null ?
+                newFullyQualifiedTypeName : newFullyQualifiedTypeName + arity;
+    }
+
+    /**
+     * The arity that ends a .NET generic type's name, such as {@code `1} in {@code System.Collections.Generic.List`1},
+     * or an empty string.
+     */
+    private static String arity(String fullyQualifiedName) {
+        int tick = fullyQualifiedName.lastIndexOf('`');
+        if (tick < 0 || tick == fullyQualifiedName.length() - 1) {
+            return "";
+        }
+        for (int i = tick + 1; i < fullyQualifiedName.length(); i++) {
+            if (!Character.isDigit(fullyQualifiedName.charAt(i))) {
+                return "";
+            }
+        }
+        return fullyQualifiedName.substring(tick);
     }
 
     @Override
@@ -141,6 +170,7 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                     }
                     if (!Boolean.TRUE.equals(ignoreDefinition) &&
                             mayContainDefinition(cu, normalizedOldName) &&
+                            mayDeclareType(cu.getTypesInUse(), oldFullyQualifiedTypeName) &&
                             containsClassDefinition(cu, oldFullyQualifiedTypeName) &&
                             !declaresNestedTypeThatStays(cu, oldFullyQualifiedTypeName, newFullyQualifiedTypeName)) {
                         return SearchResult.found(cu);
@@ -173,11 +203,32 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                     for (Reference ref : references.findMatches(matcher)) {
                         matches.computeIfAbsent(ref.getTree(), k -> new java.util.ArrayList<>()).add(ref);
                     }
-                    return new ReferenceChangeTypeVisitor(matches, matcher.createRenamer(newFullyQualifiedTypeName)).visit(tree, ctx, requireNonNull(getCursor().getParent()));
+                    return new ReferenceChangeTypeVisitor(matches, matcher.createRenamer(
+                            withArityOf(oldFullyQualifiedTypeName, newFullyQualifiedTypeName))).visit(tree, ctx, requireNonNull(getCursor().getParent()));
                 }
                 return tree;
             }
         });
+    }
+
+    /**
+     * A visitor that changes the old type to {@code newType} in a source file, or in a part of one visited with its
+     * cursor. Visiting a part leaves the imports to the caller. The new type goes into the tree as given, so one
+     * with members and supertypes, such as {@link JavaParser#findType(String)} returns, keeps them.
+     *
+     * @param newType a class, which may be nested, or a primitive
+     */
+    public static JavaVisitor<ExecutionContext> visitor(String oldFullyQualifiedTypeName, JavaType newType, boolean ignoreDefinition) {
+        String newName;
+        if (newType instanceof JavaType.Primitive && newType != JavaType.Primitive.None && newType != JavaType.Primitive.Null) {
+            newName = ((JavaType.Primitive) newType).getKeyword();
+        } else if (newType instanceof JavaType.FullyQualified && !(newType instanceof JavaType.Parameterized) &&
+                   !(newType instanceof JavaType.Unknown)) {
+            newName = ((JavaType.FullyQualified) newType).getFullyQualifiedName();
+        } else {
+            throw new IllegalArgumentException("The new type must be a class or a primitive: " + newType);
+        }
+        return new JavaChangeTypeVisitor(oldFullyQualifiedTypeName, newType, newName, ignoreDefinition, false);
     }
 
     private static class JavaChangeTypeVisitor extends JavaVisitor<ExecutionContext> {
@@ -191,20 +242,36 @@ public class ChangeType extends Recipe implements RenamingRecipe {
         private final boolean ignoreDefinition;
 
         /**
+         * Whether the target is built from its name, so that a file whose parser knows the target better can supply it.
+         */
+        private final boolean targetFromName;
+
+        /**
          * Whether the visited file's definition of the original type stays as it is, where asked to or where renaming
          * it in place can't make it the target type.
          */
         private boolean keepsDefinition;
 
-        private final TypeReplacer types = new TypeReplacer(this::replacement);
+        private TypeReplacer types = new TypeReplacer(this::replacement, this::isTargetOrItsSupertype);
+        private @Nullable Set<String> targetAndItsSupertypes;
         private final Set<String> declaredClassNames = new HashSet<>();
         private @Nullable Set<String> otherTypeNames;
+        private @Nullable UUID otherTypeNamesOf;
 
         private JavaChangeTypeVisitor(String oldFullyQualifiedTypeName, String newFullyQualifiedTypeName, @Nullable Boolean ignoreDefinition) {
+            this(oldFullyQualifiedTypeName, JavaType.buildType(withArityOf(oldFullyQualifiedTypeName, newFullyQualifiedTypeName)),
+                    withArityOf(oldFullyQualifiedTypeName, newFullyQualifiedTypeName), Boolean.TRUE.equals(ignoreDefinition), true);
+        }
+
+        private JavaChangeTypeVisitor(String oldFullyQualifiedTypeName, JavaType targetType, String newFullyQualifiedTypeName,
+                                      boolean ignoreDefinition, boolean targetFromName) {
             this.originalType = JavaType.ShallowClass.build(oldFullyQualifiedTypeName);
-            this.targetType = JavaType.buildType(newFullyQualifiedTypeName);
+            this.targetType = targetType;
             this.newFullyQualifiedTypeName = newFullyQualifiedTypeName;
-            this.ignoreDefinition = Boolean.TRUE.equals(ignoreDefinition);
+            this.ignoreDefinition = ignoreDefinition;
+            this.targetFromName = targetFromName;
+            // a part visited without its source file keeps the definition only where asked to
+            this.keepsDefinition = ignoreDefinition;
             importAlias = null;
         }
 
@@ -212,7 +279,13 @@ public class ChangeType extends Recipe implements RenamingRecipe {
         public J visit(@Nullable Tree tree, ExecutionContext ctx) {
             if (tree instanceof JavaSourceFile) {
                 JavaSourceFile cu = (JavaSourceFile) tree;
-                if (!(cu instanceof J.CompilationUnit) && targetType instanceof JavaType.FullyQualified) {
+                // what the last file declared, imported and knew of the target's supertypes says nothing about this
+                // one, as the visitor may be reused
+                importAlias = null;
+                declaredClassNames.clear();
+                targetAndItsSupertypes = null;
+                types = new TypeReplacer(this::replacement, this::isTargetOrItsSupertype);
+                if (targetFromName && !(cu instanceof J.CompilationUnit) && targetType instanceof JavaType.FullyQualified) {
                     targetType = targetType(cu);
                 }
                 keepsDefinition = ignoreDefinition ||
@@ -413,6 +486,9 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                 // a field can share the name of its type, so the text of a read can look like a type reference
                 return super.visitFieldAccess(fieldAccess, ctx);
             }
+            if (differsOnlyInArity(fieldAccess.getName().getType())) {
+                return super.visitFieldAccess(fieldAccess, ctx);
+            }
             if (fieldAccess.isFullyQualifiedClassReference(originalType.getFullyQualifiedName())) {
                 if (targetType instanceof JavaType.FullyQualified) {
                     JavaType.FullyQualified fqTarget = (JavaType.FullyQualified) targetType;
@@ -473,6 +549,17 @@ public class ChangeType extends Recipe implements RenamingRecipe {
             return super.visitFieldAccess(fieldAccess, ctx);
         }
 
+        private boolean differsOnlyInArity(@Nullable JavaType type) {
+            JavaType.FullyQualified fq = TypeUtils.asFullyQualified(type);
+            if (fq == null) {
+                return false;
+            }
+            String name = fq.getFullyQualifiedName();
+            String originalName = originalType.getFullyQualifiedName();
+            return !TypeUtils.fullyQualifiedNamesAreEqual(name, originalName) &&
+                   TypeUtils.fullyQualifiedNamesAreEqual(TypeUtils.withoutArity(name), TypeUtils.withoutArity(originalName));
+        }
+
         @Override
         public J visitIdentifier(J.Identifier ident, ExecutionContext ctx) {
             // if the ident's type is equal to the type we're looking for, and the classname of the type we're looking for is equal to the ident's string representation
@@ -481,7 +568,8 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                 String className = originalType.getClassName();
                 JavaType.FullyQualified iType = TypeUtils.asFullyQualified(ident.getType());
                 if (iType != null && iType.getOwningClass() != null) {
-                    className = originalType.getFullyQualifiedName().substring(iType.getOwningClass().getFullyQualifiedName().length() + 1);
+                    className = TypeUtils.withoutArity(originalType.getFullyQualifiedName()
+                            .substring(iType.getOwningClass().getFullyQualifiedName().length() + 1));
                 }
 
                 JavaSourceFile sf = getCursor().firstEnclosing(JavaSourceFile.class);
@@ -501,6 +589,10 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                             ident = ident.withSimpleName(((JavaType.Primitive) targetType).getKeyword());
                         }
                     } else if (targetType instanceof JavaType.FullyQualified) {
+                        if (sf != null && originalType.getPackageName().isEmpty() &&
+                                service(ImportService.class).ignoresImports(getCursor())) {
+                            return qualifiedName((JavaType.FullyQualified) targetType, ident.getPrefix());
+                        }
                         if (((JavaType.FullyQualified) targetType).getOwningClass() != null) {
                             JavaType.FullyQualified target = (JavaType.FullyQualified) targetType;
                             return hasNoConflictingName(sf) || annotated ?
@@ -510,7 +602,7 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                             if (hasNoConflictingName(sf)) {
                                 ident = ident.withSimpleName(((JavaType.FullyQualified) targetType).getClassName());
                             } else if (annotated) {
-                                ident = ident.withSimpleName(((JavaType.FullyQualified) targetType).getFullyQualifiedName());
+                                ident = ident.withSimpleName(TypeUtils.withoutArity(((JavaType.FullyQualified) targetType).getFullyQualifiedName()));
                             } else {
                                 return FullyQualifyTypeReference.qualifiedName((JavaType.FullyQualified) targetType,
                                         ident.getPrefix(), emptyList());
@@ -593,7 +685,7 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                 types.replaceWith(fieldAccess.getType(), updatedFieldAccessType);
             }
 
-            String newSimpleName = targetFq.getFullyQualifiedName().substring(targetOwner.getFullyQualifiedName().length() + 1);
+            String newSimpleName = TypeUtils.withoutArity(targetFq.getFullyQualifiedName().substring(targetOwner.getFullyQualifiedName().length() + 1));
             return fieldAccess
                     .withTarget(target)
                     .withName(fieldAccess.getName().withSimpleName(newSimpleName).withType(targetFq))
@@ -601,11 +693,11 @@ public class ChangeType extends Recipe implements RenamingRecipe {
         }
 
         /**
-         * The fully qualified name of a class. In an import or Javadoc its names have no types. AddImport takes a
-         * typed name in Javadoc for a use of the class that needs an import.
+         * The fully qualified name of a class, as source writes it. In an import or Javadoc its names have no types.
+         * AddImport takes a typed name in Javadoc for a use of the class that needs an import.
          */
         private Expression qualifiedName(JavaType.FullyQualified type, Space prefix) {
-            Expression qualified = name(type.getFullyQualifiedName().replace('$', '.'), type, prefix);
+            Expression qualified = name(TypeUtils.withoutArity(type.getFullyQualifiedName()).replace('$', '.'), type, prefix);
             if (qualified instanceof J.FieldAccess && (getCursor().firstEnclosing(J.Import.class) != null ||
                     getCursor().firstEnclosing(Javadoc.class) != null)) {
                 return withoutNameTypes((J.FieldAccess) qualified);
@@ -659,6 +751,77 @@ public class ChangeType extends Recipe implements RenamingRecipe {
 
         private boolean isTargetFullyQualifiedType(JavaType.@Nullable FullyQualified fq) {
             return fq != null && TypeUtils.isOfClassType(fq, originalType.getFullyQualifiedName()) && targetType instanceof JavaType.FullyQualified;
+        }
+
+        /**
+         * Where the target is a subtype of the original type, giving the target, or a class between the two, the target
+         * as its supertype would make it a supertype of itself.
+         */
+        private boolean isTargetOrItsSupertype(JavaType.Class type) {
+            if (targetAndItsSupertypes == null) {
+                targetAndItsSupertypes = new HashSet<>();
+                targetAndItsSupertypes.add(newFullyQualifiedTypeName.replace('$', '.'));
+                Set<JavaType> visited = newSetFromMap(new IdentityHashMap<>());
+                findTarget(targetType, visited);
+                // the target is often built from its name alone, so its supertypes are those the file knows it by
+                JavaSourceFile cu = getCursor().firstEnclosing(JavaSourceFile.class);
+                if (cu != null) {
+                    // not its types in use, which leave out the classes it declares
+                    new JavaIsoVisitor<Set<JavaType>>() {
+                        @Override
+                        public @Nullable JavaType visitType(@Nullable JavaType type, Set<JavaType> visited) {
+                            findTarget(type, visited);
+                            return type;
+                        }
+                    }.visit(cu, visited);
+                }
+            }
+            return targetAndItsSupertypes.contains(type.getFullyQualifiedName().replace('$', '.'));
+        }
+
+        private void findTarget(@Nullable JavaType type, Set<JavaType> visited) {
+            if (type == null || !visited.add(type)) {
+                return;
+            }
+            if (type instanceof JavaType.Array) {
+                findTarget(((JavaType.Array) type).getElemType(), visited);
+            } else if (type instanceof JavaType.Variable) {
+                findTarget(((JavaType.Variable) type).getOwner(), visited);
+                findTarget(((JavaType.Variable) type).getType(), visited);
+            } else if (type instanceof JavaType.Method) {
+                JavaType.Method method = (JavaType.Method) type;
+                findTarget(method.getDeclaringType(), visited);
+                findTarget(method.getReturnType(), visited);
+                for (JavaType parameterType : method.getParameterTypes()) {
+                    findTarget(parameterType, visited);
+                }
+            } else if (type instanceof JavaType.GenericTypeVariable) {
+                for (JavaType bound : ((JavaType.GenericTypeVariable) type).getBounds()) {
+                    findTarget(bound, visited);
+                }
+            } else if (type instanceof JavaType.FullyQualified) {
+                JavaType.FullyQualified fq = (JavaType.FullyQualified) type;
+                if (TypeUtils.isOfClassType(fq, newFullyQualifiedTypeName)) {
+                    addSupertypes(fq, newSetFromMap(new IdentityHashMap<>()));
+                }
+                for (JavaType typeParameter : fq.getTypeParameters()) {
+                    findTarget(typeParameter, visited);
+                }
+                findTarget(fq.getSupertype(), visited);
+                for (JavaType.FullyQualified anInterface : fq.getInterfaces()) {
+                    findTarget(anInterface, visited);
+                }
+            }
+        }
+
+        private void addSupertypes(JavaType.@Nullable FullyQualified type, Set<JavaType> visited) {
+            if (type != null && visited.add(type)) {
+                requireNonNull(targetAndItsSupertypes).add(type.getFullyQualifiedName().replace('$', '.'));
+                addSupertypes(type.getSupertype(), visited);
+                for (JavaType.FullyQualified anInterface : type.getInterfaces()) {
+                    addSupertypes(anInterface, visited);
+                }
+            }
         }
 
         private boolean isNestedTypeOfOriginal(JavaType.@Nullable FullyQualified fq) {
@@ -806,7 +969,9 @@ public class ChangeType extends Recipe implements RenamingRecipe {
          * declaration of it stays. Shortening the target to one of these names would bind that name to two types.
          */
         private Set<String> otherTypeNames(JavaSourceFile sf, JavaType.FullyQualified newType) {
-            if (otherTypeNames == null) {
+            // the names are those of the file as it was first seen, before this visit edits it
+            if (otherTypeNames == null || !sf.getId().equals(otherTypeNamesOf)) {
+                otherTypeNamesOf = sf.getId();
                 JavaType.FullyQualified outermost = getTopLevelClassName(newType);
                 Map<String, String> importedTypeNames = new HashMap<>();
                 for (J.Import anImport : sf.getImports()) {
@@ -948,7 +1113,8 @@ public class ChangeType extends Recipe implements RenamingRecipe {
         private String fqnToPath(String fullyQualifiedName) {
             int index = fullyQualifiedName.indexOf("$");
             String topLevelClassName = index == -1 ? fullyQualifiedName : fullyQualifiedName.substring(0, index);
-            return topLevelClassName.replace('.', '/');
+            // a file is named for its type as source writes it
+            return TypeUtils.withoutArity(topLevelClassName).replace('.', '/');
         }
 
         /**
@@ -1039,7 +1205,7 @@ public class ChangeType extends Recipe implements RenamingRecipe {
 
         private String getNewClassName(JavaType.FullyQualified fq) {
             return fq.getOwningClass() == null ? fq.getClassName() :
-                    fq.getFullyQualifiedName().substring(fq.getOwningClass().getFullyQualifiedName().length() + 1);
+                    TypeUtils.withoutArity(fq.getFullyQualifiedName().substring(fq.getOwningClass().getFullyQualifiedName().length() + 1));
         }
 
         private JavaType.@Nullable FullyQualified replacement(JavaType.FullyQualified fq) {
@@ -1058,36 +1224,45 @@ public class ChangeType extends Recipe implements RenamingRecipe {
     }
 
     /**
-     * Cheap pre-filter for {@link #containsClassDefinition}: a Java file can only declare a type
-     * whose package equals the file's package declaration, so a file whose package is not a prefix
-     * of the old type's name can skip the (potentially full-tree) definition scan entirely. This
-     * invariant is Java-specific, so it is only applied to {@link J.CompilationUnit}; other
-     * {@link JavaSourceFile} dialects (e.g. {@code K.CompilationUnit}, {@code G.CompilationUnit})
-     * always fall through to the scan.
-     *
-     * @param normalizedOldName the old fully qualified type name with {@code $} normalized to {@code .}
+     * Whether {@link TypesInUse} on the runtime classpath exposes {@link TypesInUse#hasDocReference}. Probed once at class
+     * load so an older parent-loaded {@code rewrite-java} doesn't trigger {@link NoSuchMethodError}.
      */
-    // Looked up reflectively because recipe modules built against this ChangeType may run alongside an
-    // older TypesInUse that predates the method, which would otherwise fail with NoSuchMethodError.
-    private static final @Nullable Method HAS_DOC_REFERENCE = findHasDocReference();
+    private static final boolean TYPES_IN_USE_HAS_DOC_REFERENCE = probeTypesInUseHasDocReference();
 
-    private static @Nullable Method findHasDocReference() {
+    private static boolean probeTypesInUseHasDocReference() {
         try {
-            return TypesInUse.class.getMethod("hasDocReference", String.class);
+            TypesInUse.class.getMethod("hasDocReference", String.class);
+            return true;
         } catch (NoSuchMethodException e) {
-            return null;
+            return false;
         }
     }
 
     private static boolean hasDocReference(TypesInUse typesInUse, String fullyQualifiedTypeName) {
-        if (HAS_DOC_REFERENCE == null) {
-            return false;
-        }
+        return TYPES_IN_USE_HAS_DOC_REFERENCE && typesInUse.hasDocReference(fullyQualifiedTypeName);
+    }
+
+    /**
+     * Whether {@link TypesInUse} on the runtime classpath exposes {@link TypesInUse#mayDeclareType}. Probed once at class
+     * load so an older parent-loaded {@code rewrite-java} doesn't trigger {@link NoSuchMethodError}.
+     */
+    private static final boolean TYPES_IN_USE_HAS_MAY_DECLARE_TYPE = probeTypesInUseHasMayDeclareType();
+
+    private static boolean probeTypesInUseHasMayDeclareType() {
         try {
-            return (Boolean) HAS_DOC_REFERENCE.invoke(typesInUse, fullyQualifiedTypeName);
-        } catch (ReflectiveOperationException e) {
+            TypesInUse.class.getMethod("mayDeclareType", String.class);
+            return true;
+        } catch (NoSuchMethodException e) {
             return false;
         }
+    }
+
+    /**
+     * Unlike {@link #mayContainDefinition}, holds for every language, so a Scala or Python file isn't walked again for
+     * each type that is changed.
+     */
+    private static boolean mayDeclareType(TypesInUse typesInUse, String fullyQualifiedTypeName) {
+        return !TYPES_IN_USE_HAS_MAY_DECLARE_TYPE || typesInUse.mayDeclareType(fullyQualifiedTypeName);
     }
 
     /**
@@ -1106,6 +1281,16 @@ public class ChangeType extends Recipe implements RenamingRecipe {
         return false;
     }
 
+    /**
+     * Cheap pre-filter for {@link #containsClassDefinition}: a Java file can only declare a type
+     * whose package equals the file's package declaration, so a file whose package is not a prefix
+     * of the old type's name can skip the (potentially full-tree) definition scan entirely. The same
+     * holds for Kotlin and Groovy, but rewrite-java can't name their compilation units, so only
+     * {@link J.CompilationUnit} is checked here. It doesn't hold for every dialect: a Scala file can
+     * declare types in several braced packages.
+     *
+     * @param normalizedOldName the old fully qualified type name with {@code $} normalized to {@code .}
+     */
     private static boolean mayContainDefinition(JavaSourceFile sourceFile, String normalizedOldName) {
         if (!(sourceFile instanceof J.CompilationUnit)) {
             return true;

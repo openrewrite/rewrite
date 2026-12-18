@@ -157,7 +157,7 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
             return null;
         }
         @SuppressWarnings("unchecked") List<JRightPadded<J2>> js = ListUtils.map(nameTrees.getPadding().getElements(), (index, t) ->
-                t.getElement() instanceof NameTree ? (JRightPadded<J2>) visitTypeName((JRightPadded<NameTree>) t, newNameTrees == null ? null : newNameTrees.getPadding().getElements().get(index)) : t);
+                t.getElement() instanceof NameTree && !(t.getElement() instanceof J.TypeBound) ? (JRightPadded<J2>) visitTypeName((JRightPadded<NameTree>) t, newNameTrees == null ? null : newNameTrees.getPadding().getElements().get(index)) : t);
         return js == nameTrees.getPadding().getElements() ? nameTrees : JContainer.build(nameTrees.getBefore(), js, Markers.EMPTY);
     }
 
@@ -1366,6 +1366,19 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
             t = t.getPadding().withBounds(visitContainer(t.getPadding().getBounds(), JContainer.Location.TYPE_BOUNDS, newTypeParam.getPadding().getBounds()));
         }
         return t.getPadding().withBounds(visitTypeNames(t.getPadding().getBounds(), newTypeParam.getPadding().getBounds()));
+    }
+
+    @Override
+    public J visitTypeBound(J.TypeBound typeBound, @Nullable Object ctx) {
+        if (typeBound == ctx || !(ctx instanceof J.TypeBound)) {
+            return typeBound;
+        }
+        J.TypeBound newTypeBound = (J.TypeBound) ctx;
+        J.TypeBound t = typeBound;
+        t = t.withPrefix(visitSpace(t.getPrefix(), Space.Location.TYPE_BOUND_PREFIX, newTypeBound.getPrefix()));
+        t = t.withMarkers(visitMarkers(t.getMarkers(), newTypeBound.getMarkers()));
+        t = t.withBoundedType(visitAndCast(t.getBoundedType(), newTypeBound.getBoundedType()));
+        return t.withBoundedType(visitTypeName(t.getBoundedType(), newTypeBound.getBoundedType()));
     }
 
     @Override

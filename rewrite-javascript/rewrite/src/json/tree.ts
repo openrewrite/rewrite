@@ -28,6 +28,7 @@ export namespace Json {
         Empty: "org.openrewrite.json.tree.Json$Empty",
         Identifier: "org.openrewrite.json.tree.Json$Identifier",
         Literal: "org.openrewrite.json.tree.Json$Literal",
+        Lines: "org.openrewrite.json.tree.Json$Lines",
         Member: "org.openrewrite.json.tree.Json$Member",
         Object: "org.openrewrite.json.tree.Json$JsonObject",
         Space: "org.openrewrite.json.tree.Space",
@@ -37,7 +38,7 @@ export namespace Json {
 
     export type Key = Identifier | Literal
 
-    export type Value = Array | Empty | Json.Object | Literal
+    export type Value = Array | Empty | Json.Object | Literal | Lines
 
     export interface Comment {
         readonly kind: typeof Kind.Comment
@@ -56,6 +57,15 @@ export namespace Json {
         readonly kind: typeof Kind.Document
         readonly value: Value
         readonly eof: Space
+    }
+
+    /**
+     * The records of a JSON Lines (NDJSON) file, held as the value of its {@link Document}.
+     * See `org.openrewrite.json.tree.Json.Lines` for where line terminators, blank lines and comments go.
+     */
+    export interface Lines extends Json {
+        readonly kind: typeof Kind.Lines
+        readonly records: RightPadded<Value>[]
     }
 
     export interface Empty extends Json {

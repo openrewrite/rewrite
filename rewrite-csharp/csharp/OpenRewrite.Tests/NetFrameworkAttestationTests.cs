@@ -61,6 +61,153 @@ public class NetFrameworkAttestationTests : IDisposable
         await AssertFrameworkTypesResolve("Legacy.csproj");
     }
 
+    /// <summary>
+    /// NuGet writes this check into a project with a package that takes part in its build. It failed the build before
+    /// MSBuild looked for any reference.
+    /// </summary>
+    [Fact]
+    public async Task ClassicProjectThatFailsItsOwnCheckResolvesFrameworkReferenceAssemblies()
+    {
+        WriteFile("Legacy.csproj", ClassicProject("v4.8", "Legacy.cs", more: FailingCheck));
+        WriteFile("Legacy.cs", SourceUsingFrameworkTypes("Legacy"));
+
+        await AssertFrameworkTypesResolve("Legacy.csproj");
+    }
+
+    /// <summary>Windows finds these targets, and Linux doesn't.</summary>
+    [Fact]
+    public async Task ClassicProjectImportingItsTargetsInOtherCapitalsResolvesFrameworkReferenceAssemblies()
+    {
+        WriteFile("Legacy.csproj", ClassicProject("v4.8", "Legacy.cs", @"$(MSBuildBinPath)\Microsoft.CSHARP.Targets"));
+        WriteFile("Legacy.cs", SourceUsingFrameworkTypes("Legacy"));
+
+        await AssertFrameworkTypesResolve("Legacy.csproj");
+    }
+
+    /// <summary>A portable class library names none of the assemblies it uses, and its targets come with Visual Studio.</summary>
+    [Fact]
+    public async Task PortableClassLibraryResolvesFrameworkReferenceAssemblies()
+    {
+        WriteFile("Portable.csproj", """
+            <Project ToolsVersion="12.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <PropertyGroup>
+                <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+                <TargetFrameworkProfile>Profile7</TargetFrameworkProfile>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="Portable.cs" />
+              </ItemGroup>
+              <Import Project="$(MSBuildExtensionsPath32)\Microsoft\Portable\$(TargetFrameworkVersion)\Microsoft.Portable.CSharp.targets" />
+            </Project>
+            """);
+        WriteFile("Portable.cs", SourceUsingFrameworkTypes("Portable"));
+
+        await AssertFrameworkTypesResolve("Portable.csproj");
+    }
+
+    [Fact]
+    public async Task ClassicProjectsThatFailTheirOwnChecksResolveEachOther()
+    {
+        WriteFile("Lib/Lib.csproj", ClassicProject("v4.8", "Lib.cs", more: FailingCheck));
+        WriteFile("Lib/Lib.cs", "namespace Lib { public class Named { public string Name; } }");
+        WriteFile("App/App.csproj", ClassicProject("v4.8", "App.cs", more: FailingCheck + """
+            <ItemGroup>
+              <ProjectReference Include="..\Lib\Lib.csproj" />
+            </ItemGroup>
+            """));
+        WriteFile("App/App.cs", "namespace App { public class Named : Lib.Named { public int Length => Name.Length; } }");
+        WriteFile("All.sln", """
+            Microsoft Visual Studio Solution File, Format Version 12.00
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "App", "App\App.csproj", "{00000000-0000-0000-0000-000000000001}"
+            EndProject
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Lib", "Lib\Lib.csproj", "{00000000-0000-0000-0000-000000000002}"
+            EndProject
+            """);
+
+        var solution = await new SolutionParser().LoadAsync(Path.Combine(_tempDir, "All.sln"));
+
+        Assert.Equal(["App", "Lib"], solution.Projects.Select(p => p.Name).Order());
+        foreach (var project in solution.Projects)
+            Assert.Empty(await UnresolvedNames(project));
+    }
+
+    [Fact]
+    public async Task SolutionInAFolderBesideItsProjectsResolvesFrameworkReferenceAssemblies()
+    {
+        WriteFile("src/Legacy.csproj", ClassicProject("v4.8", "Legacy.cs"));
+        WriteFile("src/Legacy.cs", SourceUsingFrameworkTypes("Legacy"));
+        WriteFile("build/All.sln", """
+            Microsoft Visual Studio Solution File, Format Version 12.00
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Legacy", "..\src\Legacy.csproj", "{00000000-0000-0000-0000-000000000001}"
+            EndProject
+            """);
+
+        await AssertFrameworkTypesResolve("build/All.sln");
+    }
+
+    /// <summary>A path in a project file is written on Windows, where capitals don't count.</summary>
+    [Fact]
+    public async Task ClassicProjectThatFailsItsOwnCheckResolvesItsPackages()
+    {
+        var package = Path.Combine(_tempDir, "packages", "xunit.assert.2.9.3", "lib");
+        Directory.CreateDirectory(package);
+        File.Copy(typeof(Assert).Assembly.Location, Path.Combine(package, "xunit.assert.dll"));
+        WriteFile("Legacy.csproj", ClassicProject("v4.8", "Legacy.cs", more: FailingCheck + """
+            <ItemGroup>
+              <Reference Include="xunit.assert, Version=2.9.3.0, Culture=neutral">
+                <HintPath>$(MSBuildProjectDirectory)\Packages\XUnit.Assert.2.9.3\Lib\xunit.assert.dll</HintPath>
+              </Reference>
+            </ItemGroup>
+            """));
+        WriteFile("Legacy.cs", SourceUsingFrameworkTypes("Legacy"));
+
+        var solution = await new SolutionParser().LoadAsync(Path.Combine(_tempDir, "Legacy.csproj"));
+
+        var compilation = await Assert.Single(solution.Projects).GetCompilationAsync();
+        Assert.NotNull(compilation!.GetTypeByMetadataName("Xunit.Assert"));
+    }
+
+    /// <summary>
+    /// What is read off a project file MSBuild can't build is what MSBuild finds for one it can, and the assemblies
+    /// packages built for .NET Standard need, which MSBuild adds only where there is such a package.
+    /// </summary>
+    [Fact]
+    public async Task ClassicProjectFileSaysWhatMSBuildFinds()
+    {
+        WriteFile("Legacy.csproj", ClassicProject("v4.8", "Legacy.cs"));
+        WriteFile("Legacy.cs", SourceUsingFrameworkTypes("Legacy"));
+        var projectPath = Path.Combine(_tempDir, "Legacy.csproj");
+
+        var built = Assert.Single((await new SolutionParser().LoadAsync(projectPath)).Projects);
+        var assets = await SolutionRestore.RestoreNetFrameworkBuildAssetsAsync(["v4.8"], CancellationToken.None);
+        var read = OpenRewrite.CSharp.ClassicProject.Read(projectPath, assets.ReferenceAssemblyRoots,
+            new Dictionary<string, string>());
+
+        Assert.NotNull(read);
+        Assert.Equal(
+            built.MetadataReferences.Select(r => Path.GetFileName(r.Display)).Order(),
+            read.References.Where(r => !r.Contains("Facades")).Select(Path.GetFileName).Order());
+        Assert.Empty(read.MissingReferences);
+        Assert.Equal(["Legacy.cs"], read.Sources.Select(Path.GetFileName));
+        Assert.Equal(built.AssemblyName, read.AssemblyName);
+        var options = Assert.IsType<Microsoft.CodeAnalysis.CSharp.CSharpParseOptions>(built.ParseOptions);
+        Assert.Equal(options.LanguageVersion, read.ParseOptions.LanguageVersion);
+        Assert.Equal(options.PreprocessorSymbolNames, read.ParseOptions.PreprocessorSymbolNames);
+    }
+
+    /// <summary>.NET Framework's assemblies aren't those of the platforms whose projects import other targets.</summary>
+    [Theory]
+    [InlineData(@"$(MSBuildExtensionsPath32)\Microsoft\Silverlight\$(SilverlightVersion)\Microsoft.Silverlight.CSharp.targets")]
+    [InlineData(@"$(MSBuildExtensionsPath)\Xamarin\Android\Xamarin.Android.CSharp.targets")]
+    public async Task ClassicProjectsOfOtherPlatformsAreNotReadAsNetFrameworks(string targets)
+    {
+        WriteFile("Other.csproj", ClassicProject("v4.8", "Other.cs", targets));
+        var assets = await SolutionRestore.RestoreNetFrameworkBuildAssetsAsync(["v4.8"], CancellationToken.None);
+
+        Assert.Null(OpenRewrite.CSharp.ClassicProject.Read(Path.Combine(_tempDir, "Other.csproj"),
+            assets.ReferenceAssemblyRoots, new Dictionary<string, string>()));
+    }
+
     [Fact]
     public async Task SdkStyleProjectResolvesFrameworkReferenceAssemblies()
     {
@@ -216,14 +363,15 @@ public class NetFrameworkAttestationTests : IDisposable
 
         Assert.NotNull(compilation.GetTypeByMetadataName("System.String"));
         Assert.NotNull(compilation.GetTypeByMetadataName("System.Xml.XmlDocument"));
+        Assert.Empty(await UnresolvedNames(project));
+    }
 
-        var unresolved = compilation.GetDiagnostics()
+    private static async Task<IReadOnlyList<string>> UnresolvedNames(Microsoft.CodeAnalysis.Project project) =>
+        (await project.GetCompilationAsync())!.GetDiagnostics()
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error &&
                         (d.Id == "CS0246" || d.Id == "CS0234" || d.Id == "CS0518" || d.Id == "CS0012"))
             .Select(d => d.ToString())
             .ToList();
-        Assert.Empty(unresolved);
-    }
 
     /// <summary>
     /// A reference assembly root offering <paramref name="version"/>, backed by the restored
@@ -258,7 +406,14 @@ public class NetFrameworkAttestationTests : IDisposable
         return linked;
     }
 
-    private static string ClassicProject(string targetFrameworkVersion, string sourceFile) => $$"""
+    private const string FailingCheck = """
+        <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
+          <Error Condition="!Exists('$(SolutionDir)\.nuget\NuGet.targets')" Text="NuGet.targets is missing." />
+        </Target>
+        """;
+
+    private static string ClassicProject(string targetFrameworkVersion, string sourceFile,
+        string targets = @"$(MSBuildToolsPath)\Microsoft.CSharp.targets", string more = "") => $$"""
         <?xml version="1.0" encoding="utf-8"?>
         <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
           <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
@@ -276,7 +431,8 @@ public class NetFrameworkAttestationTests : IDisposable
           <ItemGroup>
             <Compile Include="{{sourceFile}}" />
           </ItemGroup>
-          <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+          <Import Project="{{targets}}" />
+          {{more}}
         </Project>
         """;
 

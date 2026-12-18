@@ -53,6 +53,16 @@ export namespace Xml {
          * An HTML void element such as `<br>`, which prints with a bare `>` and has neither content nor a closing tag.
          */
         HtmlVoidElement: "org.openrewrite.xml.marker.HtmlVoidElement",
+        /**
+         * An HTML element whose end tag was left off, such as the first `<li>` in `<li>one<li>two`, which prints
+         * its content but no closing tag.
+         */
+        HtmlImpliedClose: "org.openrewrite.xml.marker.HtmlImpliedClose",
+        /**
+         * An HTML attribute written without a value, such as `disabled`. Its value reads as `"true"`, but neither
+         * that value nor the `=` before it is printed.
+         */
+        ImplicitTrue: "org.openrewrite.xml.marker.ImplicitTrue",
     } as const;
 
     /**
@@ -64,7 +74,8 @@ export namespace Xml {
     /**
      * What may appear in the prolog, mirroring `org.openrewrite.xml.tree.Misc`.
      */
-    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl | JspDeclaration | JspComment;
+    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl |
+        JspDirective | JspScriptlet | JspExpression | JspDeclaration | JspComment;
 
     export interface Document extends SourceFile, Xml {
         readonly kind: typeof Kind.Document
@@ -80,7 +91,15 @@ export namespace Xml {
     export interface Prolog extends Xml {
         readonly kind: typeof Kind.Prolog
         readonly xmlDecl?: XmlDecl
+        /**
+         * Everything before the root element, in source order, JSP directives and scriptlets included.
+         */
         readonly misc: Misc[]
+        /**
+         * Always empty: JSP directives are kept in order with the rest of `misc`.
+         *
+         * @deprecated Kept for the RPC wire format, to be removed together with `Xml.Prolog.jspDirectives` in Java.
+         */
         readonly jspDirectives: JspDirective[]
     }
 
@@ -141,7 +160,10 @@ export namespace Xml {
         readonly value: AttributeValue
     }
 
-    export type Quote = "Double" | "Single";
+    /**
+     * `None` is an HTML attribute value written without quotes, such as the `main` in `class=main`.
+     */
+    export type Quote = "Double" | "Single" | "None";
 
     export interface AttributeValue extends Xml {
         readonly kind: typeof Kind.AttributeValue
@@ -310,6 +332,23 @@ export function withName(tag: Xml.Tag, name: string): Xml.Tag {
     if (tag.name === name) {
         return tag;
     }
+    if (!tag.closing && tag.content && tag.name.toLowerCase() !== name.toLowerCase() &&
+        tag.markers.markers.some(m => m.kind === Xml.MarkersKind.HtmlImpliedClose)) {
+        // HTML lets the end tag be left off for the old element, which need not hold for the new one
+        return {
+            ...tag,
+            name,
+            markers: {...tag.markers, markers: tag.markers.markers.filter(m => m.kind !== Xml.MarkersKind.HtmlImpliedClose)},
+            closing: {
+                kind: Xml.Kind.TagClosing,
+                id: randomId(),
+                prefix: "",
+                markers: emptyMarkers,
+                name,
+                beforeTagDelimiterPrefix: ""
+            }
+        };
+    }
     return {
         ...tag,
         name,
@@ -332,8 +371,30 @@ export function withAttributeValue(tag: Xml.Tag, key: string, value: string): Xm
         return tag;
     }
     const attributes = [...tag.attributes];
-    attributes[index] = {...attribute, value: {...attribute.value, value: escaped}};
+    attributes[index] = {
+        ...attribute,
+        markers: escaped !== "true" && hasMarker(attribute, Xml.MarkersKind.ImplicitTrue) ?
+            withoutMarker(attribute.markers, Xml.MarkersKind.ImplicitTrue) : attribute.markers,
+        value: {
+            ...attribute.value,
+            quote: attribute.value.quote === "None" && !UNQUOTABLE.test(escaped) ? "Double" : attribute.value.quote,
+            value: escaped
+        }
+    };
     return {...tag, attributes};
+}
+
+/**
+ * What the Java HTML lexer reads back as an unquoted attribute value, mirroring `Xml.Attribute.Value.withValue`.
+ */
+const UNQUOTABLE = /^[^"'=< \t\n\r\f>][^ \t\n\r\f>]*$/;
+
+function hasMarker(x: Xml, kind: string): boolean {
+    return x.markers.markers.some(m => m.kind === kind);
+}
+
+function withoutMarker(markers: Markers, kind: string): Markers {
+    return {...markers, markers: markers.markers.filter(m => m.kind !== kind)};
 }
 
 /**
@@ -397,14 +458,14 @@ export function withValue(tag: Xml.Tag, value: string): Xml.Tag {
             markers: tag.markers.markers.filter(m => m.kind !== Xml.MarkersKind.HtmlVoidElement)
         } : tag.markers,
         content: [charData],
-        closing: tag.closing ?? {
+        closing: tag.closing ?? (tag.markers.markers.some(m => m.kind === Xml.MarkersKind.HtmlImpliedClose) ? undefined : {
             kind: Xml.Kind.TagClosing,
             id: randomId(),
             prefix: "",
             markers: emptyMarkers,
             name: tag.name,
             beforeTagDelimiterPrefix: ""
-        }
+        })
     };
 }
 
@@ -422,7 +483,7 @@ const XML_ENTITIES: { [name: string]: string } = {
  * escaped, and a `>` is left as it is, as in a UI5 expression binding such as `{= ${a} > 1 }`.
  */
 export function escapeXml(text: string, quote?: Xml.Quote): string {
-    const pattern = quote === "Double" ? /[&<"]/g : quote === "Single" ? /[&<']/g : /[&<>]/g;
+    const pattern = quote === "Double" || quote === "None" ? /[&<"]/g : quote === "Single" ? /[&<']/g : /[&<>]/g;
     return text.replace(pattern, c => {
         switch (c) {
             case "&":

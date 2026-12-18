@@ -194,7 +194,7 @@ class LiteralTest implements RewriteTest {
     void integerLiteralArithmeticInUnresolvedCall() {
         AtomicInteger asserted = new AtomicInteger();
         rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.all().variableDeclarations(false)),
+          spec -> spec.typeValidationOptions(TypeValidation.all().variableDeclarations(false).identifiers(false)),
           kotlin(
             //language=none
             """
@@ -221,6 +221,35 @@ class LiteralTest implements RewriteTest {
             })
           )
         );
+    }
+
+    @Test
+    void byteAndShortLiteralsHoldTheirOwnBoxClass() {
+        rewriteRun(
+          kotlin("val b: Byte = 1", spec -> spec.afterRecipe(cu ->
+            assertThat(initializerOf(cu).getValue()).isEqualTo((byte) 1))),
+          kotlin("val s: Short = 0xA0", spec -> spec.afterRecipe(cu ->
+            assertThat(initializerOf(cu).getValue()).isEqualTo((short) 0xA0)))
+        );
+    }
+
+    @Test
+    void unsignedLiteralTakesTheNextWiderSignedType() {
+        rewriteRun(
+          kotlin("val b: UByte = 0xBFu", spec -> spec.afterRecipe(cu ->
+            assertValueAndType(initializerOf(cu), (short) 191, JavaType.Primitive.Short))),
+          kotlin("val s: UShort = 0xFFFFu", spec -> spec.afterRecipe(cu ->
+            assertValueAndType(initializerOf(cu), 65535, JavaType.Primitive.Int))),
+          kotlin("val i: UInt = 3_000_000_000u", spec -> spec.afterRecipe(cu ->
+            assertValueAndType(initializerOf(cu), 3_000_000_000L, JavaType.Primitive.Long))),
+          kotlin("val l: ULong = 0xFFFF_FFFF_FFFF_FFFFuL", spec -> spec.afterRecipe(cu ->
+            assertValueAndType(initializerOf(cu), -1L, JavaType.Primitive.Long)))
+        );
+    }
+
+    private static void assertValueAndType(J.Literal literal, Object value, JavaType.Primitive type) {
+        assertThat(literal.getValue()).isEqualTo(value);
+        assertThat(literal.getType()).isEqualTo(type);
     }
 
     private static J.Literal initializerOf(K.CompilationUnit cu) {

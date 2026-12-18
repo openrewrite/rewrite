@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.search.UsesMethod;
+import org.openrewrite.java.trait.Scope;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 
@@ -38,7 +39,7 @@ public class ChangeMethodTargetToStatic extends Recipe {
      * See {@link  MethodMatcher} for details on the expression's syntax.
      */
     @Option(displayName = "Method pattern",
-            description = "The original method call may or may not be a static method invocation. " + MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = "The original method call may or may not be a static method invocation. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "com.google.common.collect.ImmutableSet of(..)")
     String methodPattern;
 
@@ -83,6 +84,12 @@ public class ChangeMethodTargetToStatic extends Recipe {
     }
 
     String displayName = "Change method target to static";
+
+    @Override
+    public String getInstanceNameSuffix() {
+        String targetType = fullyQualifiedTargetTypeName.substring(fullyQualifiedTargetTypeName.lastIndexOf('.') + 1);
+        return String.format("`%s` to `%s`", methodPattern, targetType);
+    }
 
     String description = "Change method invocations to static method calls.";
 
@@ -177,36 +184,9 @@ public class ChangeMethodTargetToStatic extends Recipe {
          * shadows a static import of the name.
          */
         private boolean enclosingClassHasMethodNamed(String name) {
-            for (Cursor c = getCursor(); c != null; c = c.getParent()) {
-                Object value = c.getValue();
-                if (value instanceof J.ClassDeclaration &&
-                    hasMethodNamed(((J.ClassDeclaration) value).getType(), name) ||
-                    value instanceof J.NewClass && ((J.NewClass) value).getBody() != null &&
-                    hasMethodNamed(TypeUtils.asFullyQualified(((J.NewClass) value).getType()), name)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private boolean hasMethodNamed(JavaType.@Nullable FullyQualified type, String name) {
-            if (type == null) {
-                return false;
-            }
-            for (JavaType.Method method : type.getMethods()) {
-                if (method.getName().equals(name)) {
-                    return true;
-                }
-            }
-            if (hasMethodNamed(type.getSupertype(), name)) {
-                return true;
-            }
-            for (JavaType.FullyQualified anInterface : type.getInterfaces()) {
-                if (hasMethodNamed(anInterface, name)) {
-                    return true;
-                }
-            }
-            return false;
+            return Scope.at(getCursor()).lookup(name, Scope.Namespace.METHOD)
+                    .filter(binding -> binding.getKind() != Scope.Kind.IMPORTED)
+                    .isPresent();
         }
 
         @Override

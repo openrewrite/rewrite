@@ -242,13 +242,15 @@ var (
 // literalKeywordNames are the Go type names a literal's JavaType.Primitive
 // keyword stands for — several each, since Java has fewer keywords than Go has
 // types. See doc/recipe-authoring.md: The names types carry.
+// A keyword also names the narrower types the parser widens a literal from when
+// their own keyword cannot hold its value, as `0xBF` passed as a byte is a short.
 var literalKeywordNames = map[string][]string{
 	"String":  {"string", "untyped string"},
 	"boolean": {"bool", "untyped bool"},
-	"byte":    {"byte", "int8"},
-	"short":   {"int16"},
-	"int":     {"int", "int32", "untyped int"},
-	"long":    {"int64"},
+	"byte":    {"byte", "int8", "uint8"},
+	"short":   {"int16", "uint16", "byte", "uint8"},
+	"int":     {"int", "int32", "uint32", "untyped int", "uint16", "rune", "untyped rune"},
+	"long":    {"int64", "uint64", "uint", "uintptr", "uint32"},
 	"char":    {"rune", "untyped rune"},
 	"float":   {"float32"},
 	"double":  {"float64", "untyped float"},

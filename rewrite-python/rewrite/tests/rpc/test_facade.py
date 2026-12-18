@@ -12,6 +12,9 @@ class _FakeChildren:
     def set_data_table_store(self, params):
         self.data_table_store = params
 
+    def evict(self, bundles, params):
+        pass
+
     def install(self, bundle, spec, force=False, attribution_name=None):
         self.calls.append(("install", bundle, spec, force, attribution_name))
         return [{"descriptor": {"name": "pkg.R"}}]
@@ -223,6 +226,7 @@ def test_handle_request_answers_print_from_the_facades_own_tree(monkeypatch, tmp
         def visit(self, params): ...
         def batch_visit(self, params): ...
         def generate(self, params): ...
+        def pull_generated(self, obj_id, source_file_type): ...
 
     monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
     monkeypatch.setattr(server, "_child_bundle", None)
@@ -253,6 +257,7 @@ def test_handle_request_does_not_acquire_non_tree_objects(monkeypatch, tmp_path)
         def visit(self, params): ...
         def batch_visit(self, params): ...
         def generate(self, params): ...
+        def pull_generated(self, obj_id, source_file_type): ...
 
     monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
     monkeypatch.setattr(server, "_child_bundle", None)
@@ -736,7 +741,7 @@ def test_facade_visit_checkpoints_its_own_ref_tables_so_evict_rolls_them_back(mo
         def batch_visit(self, params): ...
         def generate(self, params): ...
 
-        def evict(self, params):
+        def evict(self, bundles, params):
             return True
 
         def visit(self, params):
@@ -768,6 +773,155 @@ def test_facade_visit_checkpoints_its_own_ref_tables_so_evict_rolls_them_back(mo
     assert server.local_refs.get(kept) == 1
     assert server.local_refs.snapshot() == 1
     assert sorted(server.remote_refs) == [1]
+
+
+def test_a_tree_printed_outside_a_visit_keeps_its_refs_through_evict(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+    from rewrite.rpc.reference import ReferenceMap
+
+    class _EvictingFacade:
+        def routes_to_children(self): return True
+
+        def evict(self, bundles, params): return True
+
+        prepare_recipe = visit = batch_visit = generate = None
+
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", _EvictingFacade())
+    _isolated_hub(monkeypatch, server)
+    monkeypatch.setattr(server, "local_refs", ReferenceMap())
+    monkeypatch.setattr(server, "remote_refs", {})
+
+    def _fake_get_object_from_java(obj_id, source_file_type):
+        server.remote_refs[1] = object()
+        return object()
+
+    monkeypatch.setattr(server, "get_object_from_java", _fake_get_object_from_java)
+    monkeypatch.setattr(server, "handle_print", lambda params: "printed")
+
+    server.handle_request("Print", {"treeId": "T", "sourceFileType": "py"})
+    server.handle_request("Evict", {"id": "T"})
+
+    assert sorted(server.remote_refs) == [1]
+
+
+def test_evict_reaches_only_the_children_served_the_file(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+
+    evicted = []
+
+    class _EvictRecordingChildren(_FakeChildren):
+        def evict(self, bundles, params):
+            evicted.extend((bundle, params["id"]) for bundle in bundles)
+
+    cu = _parse_python("x = 1\n")
+    tree_id, sft = str(cu.id), "org.openrewrite.python.tree.Py$CompilationUnit"
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", Facade(_EvictRecordingChildren()))
+    _isolated_hub(monkeypatch, server)
+    server._hub_tree[tree_id] = cu
+    server._hub_serve_child("pkg", tree_id, sft)
+
+    server.handle_request("Evict", {"id": "never-served"})
+    server.handle_request("Evict", {"id": tree_id})
+
+    assert evicted == [("pkg", tree_id)]
+
+
+def test_evict_reaches_a_child_that_asked_for_a_tree_the_facade_did_not_hold(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+
+    evicted = []
+
+    class _EvictRecordingChildren(_FakeChildren):
+        def evict(self, bundles, params):
+            evicted.extend((bundle, params["id"]) for bundle in bundles)
+
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", Facade(_EvictRecordingChildren()))
+    _isolated_hub(monkeypatch, server)
+    sft = "org.openrewrite.python.tree.Py$CompilationUnit"
+    server._checkpoint_refs("T")  # what a routed Visit of T records before the child runs
+    # The child checkpoints its own refs for the file it visits before asking, so its Evict must still come.
+    server._hub_serve_child("pkg", "T", sft)
+    # A cursor is fetched with the file's type too, but no Evict ever names it.
+    server._hub_serve_child("pkg", "cursor", sft)
+
+    server.handle_request("Evict", {"id": "T"})
+
+    assert evicted == [("pkg", "T")]
+    assert ("pkg", "cursor") not in server._hub_send_checkpoint
+
+
+class _GeneratingChild(_FakeChildren):
+    """A child whose scanning recipe generates one file per Generate. Like a real child it keeps the
+    generated tree until that file's Evict, and serves it over one send ref map whose refs the Evict
+    leaves alone, as nothing checkpointed them."""
+
+    def __init__(self, sources):
+        from rewrite.rpc.reference import ReferenceMap
+        super().__init__()
+        self._sources = list(sources)
+        self.held = {}
+        self.refs = ReferenceMap()
+        self.evicted = []
+
+    def request(self, bundle, method, params):
+        from rewrite.rpc.send_queue import RpcSendQueue
+        if method == "Generate":
+            cu = _parse_python(self._sources.pop(0))
+            self.held[str(cu.id)] = cu
+            return {"ids": [str(cu.id)], "sourceFileTypes": [_PY_CU]}
+        if method == "GetObject":
+            cu = self.held.get(params["id"])
+            if cu is None:
+                return [{"state": "DELETE"}, {"state": "END_OF_OBJECT"}]
+            return RpcSendQueue(params["sourceFileType"], self.refs).generate(cu, None)
+        return super().request(bundle, method, params)
+
+    def evict(self, bundles, params):
+        if "pkg" in bundles:
+            self.evicted.append(params["id"])
+            self.held.pop(params["id"], None)
+
+
+_PY_CU = "org.openrewrite.python.tree.Py$CompilationUnit"
+
+
+def _receive_as_java(data, java_refs):
+    from rewrite.rpc.receive_queue import RpcReceiveQueue
+    batches = [[d for d in data if d.get("state") != "END_OF_OBJECT"]]
+    return RpcReceiveQueue(java_refs, _PY_CU, lambda: batches.pop(0) if batches else []).receive(None, None)
+
+
+def test_java_receives_a_file_a_child_generated_and_its_evict_reaches_that_child(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+    from rewrite.rpc.reference import ReferenceMap
+
+    # Both literals carry the same primitive type, which the child sends once and cites thereafter.
+    sources = ["x = 1\n", "y = 2\n"]
+    child = _GeneratingChild(sources)
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", Facade(child, hub_pull=server._hub_pull_child_edit))
+    _isolated_hub(monkeypatch, server)
+    monkeypatch.setattr(server, "remote_objects", {})
+    monkeypatch.setattr(server, "local_refs", ReferenceMap())
+    # Java holds no file a recipe has only just generated.
+    monkeypatch.setattr(server, "get_object_from_java", lambda obj_id, source_file_type=None: None)
+
+    server.handle_request("PrepareRecipe", {"id": "pkg.R"})
+    java_refs = {}
+    for source in sources:
+        [file_id] = server.handle_request("Generate", {"id": "prep-1", "p": "ctx"})["ids"]
+        received = _receive_as_java(
+            server.handle_request("GetObject", {"id": file_id, "sourceFileType": _PY_CU}), java_refs)
+        assert received is not None and _print_python(received) == source
+        server.handle_request("Evict", {"id": file_id})
+        assert child.evicted[-1] == file_id
 
 
 def test_reset_clears_the_hub_tables_too(monkeypatch):
@@ -1060,8 +1214,6 @@ class _DeletingVisitChild(_FakeChildren):
         if method == "GetObject":
             return [{"state": "DELETE"}, {"state": "END_OF_OBJECT"}]
         return super().request(bundle, method, params)
-
-    def broadcast_evict(self, params): ...
 
 
 @pytest.mark.parametrize("visitor", ["edit:delete", "Delete"], ids=["child", "built-in"])

@@ -168,7 +168,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                                             .forEach(managedVersion -> springPluginManagedDependencies.put(managedVersion.getGav().asGroupArtifact(), managedVersion.getVersion()));
                                                 } catch (MavenDownloadingException ignored) {
                                                 }
-                                            } else {
+                                            } else if (entry.getVersionVariable() == null) {
                                                 springPluginManagedDependencies.put(new GroupArtifact(entry.getGroup(), artifact), entry.getVersion());
                                             }
                                         }));

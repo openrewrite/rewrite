@@ -22,6 +22,7 @@ import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 class ReplaceConstantTest implements RewriteTest {
@@ -74,6 +75,38 @@ class ReplaceConstantTest implements RewriteTest {
                   void foo() {
                       System.out.println("UTF_8");
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void replaceConstantStaticallyImportedThroughSubtype() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("example.Settings", "KEY", "\"key\""))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package example;
+                public interface Settings {
+                    String KEY = "key";
+                }
+                """,
+              """
+                package example;
+                public class Environment implements Settings {}
+                """
+            )),
+          java(
+            """
+              import static example.Environment.KEY;
+              class Test {
+                  Object o = KEY;
+              }
+              """,
+            """
+              class Test {
+                  Object o = "key";
               }
               """
           )
@@ -152,5 +185,14 @@ class ReplaceConstantTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new ReplaceConstant(
+          "org.testcontainers.containers.localstack.LocalStackContainer$Service", "EC2", "\"ec2\"").getInstanceName())
+          .isEqualTo("Replace `LocalStackContainer.Service.EC2` with `\"ec2\"`");
+        assertThat(new ReplaceConstant(null, null, null).getInstanceName())
+          .isEqualTo("Replace constant with literal value");
     }
 }

@@ -149,28 +149,28 @@ export class InstallRecipes {
                         throw new Error(`Failed to load recipe module from ${resolvedPath}: ${e.stack}`);
                     }
 
-                    if (typeof recipeModule.activate === "function") {
-                        // noinspection JSVoidFunctionReturnValueUsed
-                        const activatePromise = recipeModule.activate(marketplace);
-                        // noinspection SuspiciousTypeOfGuard
-                        if (activatePromise instanceof Promise) {
-                            await activatePromise;
-                        }
-                    } else {
+                    if (typeof recipeModule.activate !== "function") {
                         throw new Error(`${recipesName} does not export an 'activate' function`);
                     }
+                    const staged = new RecipeMarketplace();
+                    // noinspection JSVoidFunctionReturnValueUsed
+                    const activatePromise = recipeModule.activate(staged);
+                    // noinspection SuspiciousTypeOfGuard
+                    if (activatePromise instanceof Promise) {
+                        await activatePromise;
+                    }
 
+                    marketplace.merge(staged);
                     const origin = typeof request.recipes === "object"
                         ? request.recipes.packageName
                         : request.recipes;
-                    for (const recipe of marketplace.allRecipes()) {
-                        if (!beforeNames.has(recipe.name)) {
-                            recipeOrigin.set(recipe.name, origin);
-                        }
+                    const installedNames = new Set(staged.allRecipes().map(r => r.name));
+                    for (const name of installedNames) {
+                        recipeOrigin.set(name, origin);
                     }
 
                     return {
-                        recipesInstalled: marketplace.allRecipes().length - beforeNames.size,
+                        recipesInstalled: [...installedNames].filter(name => !beforeNames.has(name)).length,
                         version: installedVersion
                     };
                 }

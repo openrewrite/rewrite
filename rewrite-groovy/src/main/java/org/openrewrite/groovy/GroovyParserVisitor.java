@@ -57,6 +57,7 @@ import org.openrewrite.marker.Markers;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.*;
@@ -89,6 +90,7 @@ public class GroovyParserVisitor {
 
     private final String source;
     private final int[] sourceLineNumberOffsets;
+    private final boolean columnsCountCodePoints;
     private final Charset charset;
     private final boolean charsetBomMarked;
     private final GroovyTypeMapping typeMapping;
@@ -136,11 +138,20 @@ public class GroovyParserVisitor {
 
     @SuppressWarnings("unused")
     public GroovyParserVisitor(Path sourcePath, @Nullable FileAttributes fileAttributes, EncodingDetectingInputStream source, JavaTypeCache typeCache, @Nullable JavaTypeFactory typeFactory, ExecutionContext ctx) {
+        this(sourcePath, fileAttributes, source, typeCache, typeFactory, ctx, null);
+    }
+
+    /**
+     * @param inputPath the path of the {@link org.openrewrite.Parser.Input} being mapped, which the type factory is
+     *                  given for each class the compiler read from its source
+     */
+    public GroovyParserVisitor(Path sourcePath, @Nullable FileAttributes fileAttributes, EncodingDetectingInputStream source, JavaTypeCache typeCache, @Nullable JavaTypeFactory typeFactory, ExecutionContext ctx, @Nullable Path inputPath) {
         this.sourcePath = sourcePath;
         this.fileAttributes = fileAttributes;
         this.source = source.readFully();
         AtomicInteger counter = new AtomicInteger(1);
         AtomicInteger offsetCursor = new AtomicInteger(0);
+        this.columnsCountCodePoints = !isOlderThanGroovy3() && this.source.chars().anyMatch(c -> Character.isHighSurrogate((char) c));
         this.sourceLineNumberOffsets = Arrays.stream(this.source.split("\n")).mapToInt(it -> {
             int saveCursor = offsetCursor.get();
             offsetCursor.set(saveCursor + it.length() + 1); // + 1 for the `\n` char
@@ -149,7 +160,7 @@ public class GroovyParserVisitor {
         this.charset = source.getCharset();
         this.charsetBomMarked = source.isCharsetBomMarked();
         JavaTypeFactory factory = typeFactory != null ? typeFactory : new org.openrewrite.java.internal.DefaultJavaTypeFactory(typeCache);
-        this.typeMapping = new GroovyTypeMapping(factory);
+        this.typeMapping = new GroovyTypeMapping(factory, inputPath);
     }
 
     private static int groovyMajorVersion() {
@@ -494,8 +505,8 @@ public class GroovyParserVisitor {
          * field-printing path picks it up.
          */
         private void recoverTraitFields(ClassNode clazz, ClassNode fieldHelper, NavigableMap<LineColumn, ASTNode> sortedByPosition, int blockBodyStart) {
-            String traitName = clazz.getNameWithoutPackage();
-            String accessorPrefix = traitName + "__";
+            // Field accessors use the fully qualified trait name with `_` for `.` (a.b.T's field p is a_b_T__p)
+            String accessorPrefix = clazz.getName().replace('.', '_') + "__";
             // fieldName -> getter (carries return type + modifiers)
             Map<String, MethodNode> getters = new LinkedHashMap<>();
             for (MethodNode m : fieldHelper.getMethods()) {
@@ -524,7 +535,24 @@ public class GroovyParserVisitor {
             Map<String, org.codehaus.groovy.ast.expr.Expression> initialExpressions = new HashMap<>();
             ClassNode traitHelperClass = traitHelpers.get(clazz.getName());
             if (traitHelperClass != null) {
+                // A final field has no setter; its value comes from $static$init$T__field or $init$T__field
+                String[] initPrefixes = {"$static$init$" + accessorPrefix, "$init$" + accessorPrefix};
                 for (MethodNode m : traitHelperClass.getMethods()) {
+                    for (String initPrefix : initPrefixes) {
+                        if (m.getName().startsWith(initPrefix) && m.getName().length() > initPrefix.length()) {
+                            org.codehaus.groovy.ast.stmt.Statement body = m.getCode();
+                            if (body instanceof BlockStatement && ((BlockStatement) body).getStatements().size() == 1) {
+                                body = ((BlockStatement) body).getStatements().get(0);
+                            }
+                            if (body instanceof org.codehaus.groovy.ast.stmt.ReturnStatement) {
+                                org.codehaus.groovy.ast.expr.Expression value = ((org.codehaus.groovy.ast.stmt.ReturnStatement) body).getExpression();
+                                if (value instanceof CastExpression) {
+                                    value = ((CastExpression) value).getExpression();
+                                }
+                                initialExpressions.putIfAbsent(m.getName().substring(initPrefix.length()), value);
+                            }
+                        }
+                    }
                     if (("$init$".equals(m.getName()) || "$static$init$".equals(m.getName())) && m.getCode() instanceof BlockStatement) {
                         for (org.codehaus.groovy.ast.stmt.Statement s : ((BlockStatement) m.getCode()).getStatements()) {
                             if (!(s instanceof org.codehaus.groovy.ast.stmt.ExpressionStatement)) {
@@ -598,8 +626,18 @@ public class GroovyParserVisitor {
                         clazz,
                         initExpr
                 );
+                // The field's annotations (@Shared, @Autowired) go with it, or they are read as whitespace.
+                for (AnnotatedNode annotated : new AnnotatedNode[]{backing, getter}) {
+                    if (annotated != null && synth.getAnnotations().isEmpty()) {
+                        for (AnnotationNode a : annotated.getAnnotations()) {
+                            if (a.getLineNumber() > 0) {
+                                synth.addAnnotation(a);
+                            }
+                        }
+                    }
+                }
                 int line = lineOf(declStart);
-                int column = declStart - sourceLineNumberOffsets[line - 1] + 1;
+                int column = columnOf(line, declStart);
                 synth.setLineNumber(line);
                 synth.setColumnNumber(column);
                 synth.setLastLineNumber(line);
@@ -691,11 +729,6 @@ public class GroovyParserVisitor {
             return result;
         }
 
-        private int lineOf(int position) {
-            int line = Arrays.binarySearch(sourceLineNumberOffsets, position);
-            return line >= 0 ? line + 1 : -line - 1;
-        }
-
         J.Block visitClassBlock(ClassNode clazz) {
             // Field initializers and initializer blocks are not part of the method the class is declared in
             Deque<MethodNode> outerMethods = new ArrayDeque<>(enclosingMethods);
@@ -743,10 +776,30 @@ public class GroovyParserVisitor {
                         continue;
                     }
                     Parameter[] params = helperMethod.getParameters();
-                    if (params.length == 0 || !"$static$self".equals(params[0].getName())) {
+                    // Private instance methods also move to the helper, with a $self first parameter
+                    if (params.length == 0 || !("$static$self".equals(params[0].getName()) ||
+                        "$self".equals(params[0].getName()) && helperMethod.isPrivate())) {
                         continue;
                     }
-                    sortedByPosition.put(pos(helperMethod), helperMethod);
+                    sortedByPosition.putIfAbsent(pos(helperMethod), helperMethod);
+                }
+                // Initializer blocks move into the helper's $static$init$ / $init$ methods, keeping their positions;
+                // the positionless field setter calls beside them are recovered with the fields
+                for (MethodNode init : helperForTrait.getMethods()) {
+                    if (!("$static$init$".equals(init.getName()) || "$init$".equals(init.getName())) ||
+                        !(init.getCode() instanceof BlockStatement)) {
+                        continue;
+                    }
+                    for (org.codehaus.groovy.ast.stmt.Statement statement : ((BlockStatement) init.getCode()).getStatements()) {
+                        if (statement instanceof BlockStatement && statement.getLineNumber() > 0) {
+                            BlockStatement block = (BlockStatement) statement;
+                            if (block.getStatements().size() == 1 && block.getStatements().get(0) instanceof BlockStatement &&
+                                pos(block).equals(pos(block.getStatements().get(0)))) {
+                                block = (BlockStatement) block.getStatements().get(0);
+                            }
+                            sortedByPosition.put(pos(block), block);
+                        }
+                    }
                 }
             }
             for (org.codehaus.groovy.ast.stmt.Statement objectInitializer : clazz.getObjectInitializerStatements()) {
@@ -1158,7 +1211,8 @@ public class GroovyParserVisitor {
                 skip(param.getName());
 
                 org.codehaus.groovy.ast.expr.Expression defaultValue = param.getInitialExpression();
-                if (defaultValue == null && isTraitHelperMethod) {
+                // A forwarding overload looks like Groovy's generated default, so require `= value` in source
+                if (defaultValue == null && isTraitHelperMethod && sourceStartsWith("=")) {
                     // Default values are stripped from parameters by the trait transform: instead of a
                     // parameter initial expression, Groovy generates an overload with one fewer parameter
                     // whose body invokes this method with the default value substituted in. Recover the
@@ -1360,8 +1414,23 @@ public class GroovyParserVisitor {
             return ts;
         }
 
+        /**
+         * The argument whose outermost parentheses the enclosing argument list has already consumed,
+         * see {@link #sharesParenthesesWithOnlyArgument(ArgumentListExpression)}. Only
+         * {@link #insideParentheses(ASTNode, Function)} needs to know: the other readers of the parentheses level
+         * look at the operand of a prefix operator or the key of a map entry, which is never an argument itself,
+         * or run on Groovy 2 only, where no argument is recorded here.
+         */
+        private @Nullable ASTNode argumentSharingArgumentListParentheses;
+
         private Expression insideParentheses(ASTNode node, Function<Space, Expression> parenthesizedTree) {
             Integer insideParenthesesLevel = getInsideParenthesesLevel(node);
+            if (node == argumentSharingArgumentListParentheses) {
+                argumentSharingArgumentListParentheses = null;
+                if (insideParenthesesLevel != null) {
+                    insideParenthesesLevel--;
+                }
+            }
             if (insideParenthesesLevel != null) {
                 Stack<Space> openingParens = openParentheses(insideParenthesesLevel);
                 return closeParentheses(openingParens, parenthesizedTree.apply(whitespace()));
@@ -1386,6 +1455,10 @@ public class GroovyParserVisitor {
             return parenthesized;
         }
 
+        /**
+         * Any statement can carry labels (e.g. Spock's {@code given:}/{@code when:}/{@code then:}),
+         * so every statement visitor goes through this.
+         */
         private Statement labeled(org.codehaus.groovy.ast.stmt.Statement statement, Supplier<Statement> labeledTree) {
             List<J.Label> labels = null;
             if (statement.getStatementLabels() != null && !statement.getStatementLabels().isEmpty()) {
@@ -1467,7 +1540,11 @@ public class GroovyParserVisitor {
             Space beforeOpenParen = whitespace();
 
             boolean hasParentheses = true;
-            if (source.charAt(cursor) == '(' && !startsLambdaArgument(expression)) {
+            boolean sharesParentheses = sharesParenthesesWithOnlyArgument(expression);
+            if (source.charAt(cursor) == '(' && (sharesParentheses || !startsWithFirstArgument(expression))) {
+                if (sharesParentheses) {
+                    argumentSharingArgumentListParentheses = expression.getExpression(0);
+                }
                 skip("(");
             } else {
                 hasParentheses = false;
@@ -1517,6 +1594,7 @@ public class GroovyParserVisitor {
                 for (int i = 0; i < unparsedArgs.size(); i++) {
                     org.codehaus.groovy.ast.expr.Expression rawArg = unparsedArgs.get(i);
                     Expression exp = doVisit(rawArg);
+                    argumentSharingArgumentListParentheses = null;
                     if (!hasParentheses) {
                         exp = exp.withMarkers(exp.getMarkers().add(new OmitParentheses(randomId())));
                     }
@@ -1561,12 +1639,37 @@ public class GroovyParserVisitor {
             queue.add(JContainer.build(beforeOpenParen, args, Markers.EMPTY));
         }
 
-        private boolean startsLambdaArgument(ArgumentListExpression expression) {
+        /**
+         * The range of an argument list starts at its opening parenthesis if it has one. If it starts at the
+         * first argument instead, a parenthesis there belongs to that argument, as in the lambda
+         * {@code foo (a) -> b} or the command expressions {@code foo (bar 1), 2} and {@code foo (bar 1).baz()}.
+         */
+        private boolean startsWithFirstArgument(ArgumentListExpression expression) {
             List<org.codehaus.groovy.ast.expr.Expression> arguments = expression.getExpressions();
-            return !arguments.isEmpty() &&
-                    isLambda(arguments.get(0)) &&
+            return !isOlderThanGroovy3() &&
+                    !arguments.isEmpty() &&
+                    hasSourceRange(arguments.get(0)) &&
                     appearsInSource(arguments.get(0)) &&
-                    sourceOffset(arguments.get(0)) == cursor;
+                    pos(arguments.get(0)).equals(pos(expression));
+        }
+
+        /**
+         * A call without parentheses is not an expression, so Groovy reads {@code foo(bar 1)} as the command
+         * expression {@code foo (bar 1)}. The argument list and its only argument then cover the same
+         * parentheses, which Groovy also counts in the parentheses level of the argument. They are mapped as
+         * the parentheses of the argument list, like those of {@code foo(bar(1))}.
+         */
+        private boolean sharesParenthesesWithOnlyArgument(ArgumentListExpression expression) {
+            if (expression.getExpressions().size() != 1 || !startsWithFirstArgument(expression)) {
+                return false;
+            }
+            org.codehaus.groovy.ast.expr.Expression argument = expression.getExpression(0);
+            if (argument.getLastLineNumber() != expression.getLastLineNumber() ||
+                    argument.getLastColumnNumber() != expression.getLastColumnNumber()) {
+                return false;
+            }
+            Integer insideParenthesesLevel = getInsideParenthesesLevel(argument);
+            return insideParenthesesLevel != null && insideParenthesesLevel > 0;
         }
 
         public boolean endsWithClosures(List<org.codehaus.groovy.ast.expr.Expression> list) {
@@ -1837,7 +1940,7 @@ public class GroovyParserVisitor {
                 } else if (instanceOf) {
                     return new J.InstanceOf(randomId(), fmt, Markers.EMPTY,
                             JRightPadded.build(left).withAfter(opPrefix), right, null,
-                            typeMapping.type(binary.getType()));
+                            typeMapping.type(binary.getType()), null);
                 } else if (assignOp != null) {
                     return new J.AssignmentOperation(randomId(), fmt, Markers.EMPTY,
                             left, JLeftPadded.build(assignOp).withBefore(opPrefix),
@@ -1869,66 +1972,69 @@ public class GroovyParserVisitor {
 
         @Override
         public void visitBlockStatement(BlockStatement block) {
-            if (isUnwrappedDesugaredResourceBlock(block)) {
-                // A try-with-resources without a catch or finally clause is desugared by Groovy 4 into a
-                // bare block (rather than being wrapped in a TryCatchStatement like the cases that have a
-                // catch/finally). Re-wrap it so the try-with-resources handling in visitTryCatchFinally applies.
-                BlockStatement wrapper = new BlockStatement();
-                wrapper.addStatement(block);
-                visitTryCatchFinally(new TryCatchStatement(wrapper, EmptyStatement.INSTANCE));
-                return;
-            }
-            Space fmt = EMPTY;
-            Space staticInitPadding = EMPTY;
-            boolean isStaticInit = sourceStartsWith("static");
-            Cursor parentCursor = nodeCursor.getParent();
-            Object parent = parentCursor == null ? null : parentCursor.getValue();
-            boolean withinClosure = !isLambda(parent) && parent instanceof ClosureExpression ||
-                    (parent instanceof ExpressionStatement &&
-                            !isLambda(((ExpressionStatement) parent).getExpression()) &&
-                            ((ExpressionStatement) parent).getExpression() instanceof ClosureExpression
-                    );
-            if (isStaticInit) {
-                fmt = sourceBefore("static");
-                staticInitPadding = whitespace();
-                skip("{");
-            } else if (!withinClosure) {
-                fmt = sourceBefore("{");
-            }
-            List<JRightPadded<Statement>> statements = new ArrayList<>(block.getStatements().size());
-            List<org.codehaus.groovy.ast.stmt.Statement> blockStatements = block.getStatements();
-            for (int i = 0; i < blockStatements.size(); i++) {
-                addEmptyStatements(statements);
-                ASTNode statement = blockStatements.get(i);
-                J expr = doVisit(statement);
-                if (i == blockStatements.size() - 1 && (expr instanceof Expression)) {
-                    if (parent instanceof ClosureExpression || (parent instanceof MethodNode &&
-                            JavaType.Primitive.Void != typeMapping.type(((MethodNode) parent).getReturnType()))) {
-                        expr = new J.Return(randomId(), expr.getPrefix(), Markers.EMPTY,
-                                expr.withPrefix(EMPTY));
-                        expr = expr.withMarkers(expr.getMarkers().add(new ImplicitReturn(randomId())));
+            queue.add(labeled(block, () -> {
+                if (isUnwrappedDesugaredResourceBlock(block)) {
+                    // A try-with-resources without a catch or finally clause is desugared by Groovy 4 into a
+                    // bare block (rather than being wrapped in a TryCatchStatement like the cases that have a
+                    // catch/finally). Re-wrap it so the try-with-resources handling in visitTryCatchFinally applies.
+                    BlockStatement wrapper = new BlockStatement();
+                    wrapper.addStatement(block);
+                    visitTryCatchFinally(new TryCatchStatement(wrapper, EmptyStatement.INSTANCE));
+                    return pollQueue();
+                }
+                Space fmt = EMPTY;
+                Space staticInitPadding = EMPTY;
+                boolean isStaticInit = sourceStartsWith("static");
+                Cursor parentCursor = nodeCursor.getParent();
+                Object parent = parentCursor == null ? null : parentCursor.getValue();
+                boolean withinClosure = !isLambda(parent) && parent instanceof ClosureExpression ||
+                        (parent instanceof ExpressionStatement &&
+                                !isLambda(((ExpressionStatement) parent).getExpression()) &&
+                                ((ExpressionStatement) parent).getExpression() instanceof ClosureExpression
+                        );
+                if (isStaticInit) {
+                    fmt = sourceBefore("static");
+                    staticInitPadding = whitespace();
+                    skip("{");
+                } else if (!withinClosure) {
+                    fmt = sourceBefore("{");
+                }
+                List<JRightPadded<Statement>> statements = new ArrayList<>(block.getStatements().size());
+                List<org.codehaus.groovy.ast.stmt.Statement> blockStatements = block.getStatements();
+                for (int i = 0; i < blockStatements.size(); i++) {
+                    addEmptyStatements(statements);
+                    ASTNode statement = blockStatements.get(i);
+                    J expr = doVisit(statement);
+                    if (i == blockStatements.size() - 1 && (expr instanceof Expression)) {
+                        if (parent instanceof ClosureExpression || (parent instanceof MethodNode &&
+                                JavaType.Primitive.Void != typeMapping.type(((MethodNode) parent).getReturnType()))) {
+                            expr = new J.Return(randomId(), expr.getPrefix(), Markers.EMPTY,
+                                    expr.withPrefix(EMPTY));
+                            expr = expr.withMarkers(expr.getMarkers().add(new ImplicitReturn(randomId())));
+                        }
                     }
-                }
 
-                JRightPadded<Statement> stat = JRightPadded.build((Statement) expr);
-                int saveCursor = cursor;
-                Space beforeSemicolon = whitespace();
-                if (source.charAt(cursor) == ';') {
-                    stat = stat
-                            .withMarkers(stat.getMarkers().add(new Semicolon(randomId())))
-                            .withAfter(beforeSemicolon);
-                    skip(";");
-                } else {
-                    cursor = saveCursor;
-                }
+                    JRightPadded<Statement> stat = JRightPadded.build((Statement) expr);
+                    int saveCursor = cursor;
+                    Space beforeSemicolon = whitespace();
+                    if (source.charAt(cursor) == ';') {
+                        stat = stat
+                                .withMarkers(stat.getMarkers().add(new Semicolon(randomId())))
+                                .withAfter(beforeSemicolon);
+                        skip(";");
+                    } else {
+                        cursor = saveCursor;
+                    }
 
-                statements.add(stat);
-            }
-            addEmptyStatements(statements);
-            queue.add(new J.Block(randomId(), fmt, Markers.EMPTY, new JRightPadded<>(isStaticInit, staticInitPadding, Markers.EMPTY), statements, whitespace()));
-            if (!withinClosure) {
-                skip("}");
-            }
+                    statements.add(stat);
+                }
+                addEmptyStatements(statements);
+                J.Block result = new J.Block(randomId(), fmt, Markers.EMPTY, new JRightPadded<>(isStaticInit, staticInitPadding, Markers.EMPTY), statements, whitespace());
+                if (!withinClosure) {
+                    skip("}");
+                }
+                return result;
+            }));
         }
 
         @Override
@@ -2039,15 +2145,14 @@ public class GroovyParserVisitor {
 
         @Override
         public void visitBreakStatement(BreakStatement statement) {
-            queue.add(new J.Break(randomId(),
+            queue.add(labeled(statement, () -> new J.Break(randomId(),
                     sourceBefore("break"),
                     Markers.EMPTY,
                     (statement.getLabel() == null) ?
                             null :
                             new J.Identifier(randomId(),
                                     sourceBefore(statement.getLabel()),
-                                    Markers.EMPTY, emptyList(), statement.getLabel(), null, null))
-            );
+                                    Markers.EMPTY, emptyList(), statement.getLabel(), null, null))));
         }
 
         @Override
@@ -2264,6 +2369,15 @@ public class GroovyParserVisitor {
                     // TODO: Proper support for BigDecimal literals
                     jType = JavaType.Primitive.Double;
                     value = ((BigDecimal) value).doubleValue();
+                } else if (type == ClassHelper.BigInteger_TYPE) {
+                    // A long holds a BigInteger within 64 bits, and no primitive holds a wider one.
+                    BigInteger bigInteger = (BigInteger) value;
+                    if (bigInteger.bitLength() < 64) {
+                        jType = JavaType.Primitive.Long;
+                        value = bigInteger.longValue();
+                    } else {
+                        jType = JavaType.Primitive.None;
+                    }
                 } else if (type == ClassHelper.boolean_TYPE) {
                     jType = JavaType.Primitive.Boolean;
                 } else if (type == ClassHelper.byte_TYPE) {
@@ -2299,7 +2413,8 @@ public class GroovyParserVisitor {
                 }
 
                 // Get the string literal from the source, as numeric literals may have a unary operator, underscores, dots and can be followed by "L", "f", or "d"
-                if (jType == JavaType.Primitive.Int || jType == JavaType.Primitive.Long || jType == JavaType.Primitive.Float || jType == JavaType.Primitive.Double) {
+                if (jType == JavaType.Primitive.Int || jType == JavaType.Primitive.Long || jType == JavaType.Primitive.Float || jType == JavaType.Primitive.Double ||
+                    type == ClassHelper.BigInteger_TYPE) {
                     int i = cursor;
                     if (source.charAt(cursor) == '-' || source.charAt(cursor) == '+') {
                         i = indexOfNextNonWhitespace(cursor + 1, source);
@@ -2359,15 +2474,14 @@ public class GroovyParserVisitor {
 
         @Override
         public void visitContinueStatement(ContinueStatement statement) {
-            queue.add(new J.Continue(randomId(),
+            queue.add(labeled(statement, () -> new J.Continue(randomId(),
                     sourceBefore("continue"),
                     Markers.EMPTY,
                     (statement.getLabel() == null) ?
                             null :
                             new J.Identifier(randomId(),
                                     sourceBefore(statement.getLabel()),
-                                    Markers.EMPTY, emptyList(), statement.getLabel(), null, null))
-            );
+                                    Markers.EMPTY, emptyList(), statement.getLabel(), null, null))));
         }
 
         @Override
@@ -2484,7 +2598,8 @@ public class GroovyParserVisitor {
             }
 
             // @BaseScript adds a synthetic `= this` initializer
-            if (!(expression.getRightExpression() instanceof EmptyExpression) && !isSynthetic(expression.getRightExpression())) {
+            if (!(expression.getRightExpression() instanceof EmptyExpression) &&
+                (!isSynthetic(expression.getRightExpression()) || isTraitSelfRewrite(expression.getRightExpression()))) {
                 Space beforeAssign = sourceBefore("=");
                 Expression initializer = doVisit(expression.getRightExpression());
                 namedVariable = namedVariable.getPadding().withInitializer(padLeft(beforeAssign, initializer));
@@ -2762,6 +2877,21 @@ public class GroovyParserVisitor {
 
         @Override
         public void visitMethodCallExpression(MethodCallExpression call) {
+            // In a trait, `super.m(args)` becomes `$self.<Trait>trait$super$m(args)`; visit it as written
+            String traitSuper = call.getMethodAsString();
+            if (traitSuper != null && isSyntheticTraitSelf(call.getObjectExpression()) &&
+                traitSuper.contains("trait$super$") && sourceStartsWith("super")) {
+                MethodCallExpression asWritten = new MethodCallExpression(VariableExpression.SUPER_EXPRESSION,
+                    new ConstantExpression(traitSuper.substring(traitSuper.lastIndexOf("trait$super$") + "trait$super$".length())),
+                    call.getArguments());
+                asWritten.getMethod().setSourcePosition(call.getMethod());
+                asWritten.setSafe(call.isSafe());
+                asWritten.setSpreadSafe(call.isSpreadSafe());
+                asWritten.setImplicitThis(false);
+                asWritten.copyNodeMetaData(call);
+                visitMethodCallExpression(asWritten);
+                return;
+            }
             // Groovy parses some control-flow constructs (a `${if/else}` GString interpolation, a Groovy 4+
             // arrow-style switch expression, etc.) by wrapping the construct in a synthetic 0-arg closure
             // and invoking it as `closure.call()`. None of the wrapper appears in source, so unwrap and visit
@@ -2809,8 +2939,7 @@ public class GroovyParserVisitor {
             if (unwrappedReceiver instanceof CastExpression) {
                 unwrappedReceiver = ((CastExpression) unwrappedReceiver).getExpression();
             }
-            boolean callOnSyntheticSelf = unwrappedReceiver instanceof VariableExpression &&
-                    "$self".equals(((VariableExpression) unwrappedReceiver).getName());
+            boolean callOnSyntheticSelf = isSyntheticTraitSelf(unwrappedReceiver);
             if (callMethodName != null && callMethodName.endsWith("$get") &&
                     (call.getObjectExpression().getLineNumber() < 0 || callOnSyntheticSelf)) {
                 int sep = callMethodName.indexOf("__");
@@ -2881,8 +3010,7 @@ public class GroovyParserVisitor {
                 // synthetic $self variable directly — chained accesses like `$self.prop.foo()` still need to
                 // visit the receiver so that `prop` is consumed from source.
                 boolean syntheticSelf = !call.isImplicitThis() &&
-                        call.getObjectExpression() instanceof VariableExpression &&
-                        "$self".equals(((VariableExpression) call.getObjectExpression()).getName()) &&
+                        isSyntheticTraitSelf(call.getObjectExpression()) &&
                         call.getObjectExpression().getLineNumber() < 0;
                 if (!call.isImplicitThis() && !syntheticSelf) {
                     Expression selectExpr = doVisit(call.getObjectExpression());
@@ -3105,14 +3233,19 @@ public class GroovyParserVisitor {
             }));
         }
 
+        /// Whether this is the trait transformation's positionless rewrite onto `$self` / `$static$self`.
+        private boolean isTraitSelfRewrite(org.codehaus.groovy.ast.expr.Expression expression) {
+            return expression instanceof PropertyExpression && isSyntheticTraitSelf(((PropertyExpression) expression).getObjectExpression()) ||
+                   expression instanceof MethodCallExpression && isSyntheticTraitSelf(((MethodCallExpression) expression).getObjectExpression());
+        }
+
         @Override
         public void visitPropertyExpression(PropertyExpression prop) {
             // The trait AST transformation rewrites field accesses inside trait method bodies to use a synthetic
             // $self variable expression; collapse such property accesses to the property name only since
             // "$self." does not appear in source. The synthetic $self either has no source position (line<0)
             // or inherits the line of the original `this` it replaces — match by name as well.
-            boolean syntheticSelfReceiver = prop.getObjectExpression() instanceof VariableExpression &&
-                    "$self".equals(((VariableExpression) prop.getObjectExpression()).getName());
+            boolean syntheticSelfReceiver = isSyntheticTraitSelf(prop.getObjectExpression());
             if ((prop.getObjectExpression().getLineNumber() < 0 || syntheticSelfReceiver) &&
                     prop.getProperty() instanceof ConstantExpression) {
                 ConstantExpression nameExpr = (ConstantExpression) prop.getProperty();
@@ -3253,13 +3386,15 @@ public class GroovyParserVisitor {
 
         @Override
         public void visitReturnStatement(ReturnStatement return_) {
-            Space fmt = sourceBefore("return");
-            if (return_.getExpression() instanceof ConstantExpression && isSynthetic(return_.getExpression()) &&
-                    (((ConstantExpression) return_.getExpression()).getValue() == null)) {
-                queue.add(new J.Return(randomId(), fmt, Markers.EMPTY, null));
-            } else {
-                queue.add(new J.Return(randomId(), fmt, Markers.EMPTY, doVisit(return_.getExpression())));
-            }
+            queue.add(labeled(return_, () -> {
+                Space fmt = sourceBefore("return");
+                if (return_.getExpression() instanceof ConstantExpression && isSynthetic(return_.getExpression()) &&
+                        (((ConstantExpression) return_.getExpression()).getValue() == null)) {
+                    return new J.Return(randomId(), fmt, Markers.EMPTY, null);
+                } else {
+                    return new J.Return(randomId(), fmt, Markers.EMPTY, doVisit(return_.getExpression()));
+                }
+            }));
         }
 
         @Override
@@ -3277,7 +3412,7 @@ public class GroovyParserVisitor {
 
         @Override
         public void visitSwitch(SwitchStatement statement) {
-            queue.add(new J.Switch(
+            queue.add(labeled(statement, () -> new J.Switch(
                     randomId(),
                     sourceBefore("switch"),
                     Markers.EMPTY,
@@ -3290,16 +3425,18 @@ public class GroovyParserVisitor {
                                     convertAll(statement.getCaseStatements(), t -> EMPTY, t -> EMPTY),
                                     statement.getDefaultStatement().isEmpty() ? null : JRightPadded.build(visitDefaultCaseStatement((BlockStatement) statement.getDefaultStatement()))
                             ),
-                            sourceBefore("}"))));
+                            sourceBefore("}")))));
         }
 
         @Override
         public void visitSynchronizedStatement(SynchronizedStatement statement) {
-            Space fmt = sourceBefore("synchronized");
-            queue.add(new J.Synchronized(randomId(), fmt, Markers.EMPTY,
-                    new J.ControlParentheses<>(randomId(), sourceBefore("("), Markers.EMPTY,
-                            JRightPadded.build((Expression) doVisit(statement.getExpression())).withAfter(sourceBefore(")"))),
-                    doVisit(statement.getCode())));
+            queue.add(labeled(statement, () -> {
+                Space fmt = sourceBefore("synchronized");
+                return new J.Synchronized(randomId(), fmt, Markers.EMPTY,
+                        new J.ControlParentheses<>(randomId(), sourceBefore("("), Markers.EMPTY,
+                                JRightPadded.build((Expression) doVisit(statement.getExpression())).withAfter(sourceBefore(")"))),
+                        doVisit(statement.getCode()));
+            }));
         }
 
         @Override
@@ -3320,8 +3457,10 @@ public class GroovyParserVisitor {
 
         @Override
         public void visitThrowStatement(ThrowStatement statement) {
-            Space fmt = sourceBefore("throw");
-            queue.add(new J.Throw(randomId(), fmt, Markers.EMPTY, doVisit(statement.getExpression())));
+            queue.add(labeled(statement, () -> {
+                Space fmt = sourceBefore("throw");
+                return new J.Throw(randomId(), fmt, Markers.EMPTY, doVisit(statement.getExpression()));
+            }));
         }
 
         @Override
@@ -3428,97 +3567,99 @@ public class GroovyParserVisitor {
 
         @Override
         public void visitTryCatchFinally(TryCatchStatement node) {
-            Space prefix = sourceBefore("try");
+            queue.add(labeled(node, () -> {
+                Space prefix = sourceBefore("try");
 
-            // Groovy 4 desugars try-with-resources at parse time (getResourceStatements() is always empty).
-            // Detect from source: if "(" follows "try", parse resources from source text.
-            JContainer<J.Try.Resource> resources = null;
-            // The body lives at the bottom of the nested resource structure; it defaults to the try
-            // statement itself when there are no resources, and is reassigned as resources are consumed.
-            org.codehaus.groovy.ast.stmt.Statement bodyStatement = node.getTryStatement();
-            boolean hasTryWithResources = source.charAt(indexOfNextNonWhitespace(cursor, source)) == '(';
-            if (hasTryWithResources) {
-                Space beforeParen = sourceBefore("(");
-                List<JRightPadded<J.Try.Resource>> resourceList = new ArrayList<>();
+                // Groovy 4 desugars try-with-resources at parse time (getResourceStatements() is always empty).
+                // Detect from source: if "(" follows "try", parse resources from source text.
+                JContainer<J.Try.Resource> resources = null;
+                // The body lives at the bottom of the nested resource structure; it defaults to the try
+                // statement itself when there are no resources, and is reassigned as resources are consumed.
+                org.codehaus.groovy.ast.stmt.Statement bodyStatement = node.getTryStatement();
+                boolean hasTryWithResources = source.charAt(indexOfNextNonWhitespace(cursor, source)) == '(';
+                if (hasTryWithResources) {
+                    Space beforeParen = sourceBefore("(");
+                    List<JRightPadded<J.Try.Resource>> resourceList = new ArrayList<>();
 
-                // Groovy 4 desugars each resource into a nested structure:
-                //   BlockStatement -> BlockStatement -> [resourceDecl, sentinel, innerTryCatch]
-                // Multiple resources nest recursively: innerTryCatch.tryStmt wraps the next resource.
-                org.codehaus.groovy.ast.stmt.Statement current = node.getTryStatement();
-                while (isDesugaredResourceBlock(current)) {
-                    BlockStatement innerBlock = (BlockStatement) ((BlockStatement) current).getStatements().get(0);
-                    ExpressionStatement resourceStmt = (ExpressionStatement) innerBlock.getStatements().get(0);
-                    J resourceVar = doVisit(resourceStmt.getExpression());
-                    Space resourcePrefix = resourceVar.getPrefix();
-                    resourceVar = resourceVar.withPrefix(EMPTY);
+                    // Groovy 4 desugars each resource into a nested structure:
+                    //   BlockStatement -> BlockStatement -> [resourceDecl, sentinel, innerTryCatch]
+                    // Multiple resources nest recursively: innerTryCatch.tryStmt wraps the next resource.
+                    org.codehaus.groovy.ast.stmt.Statement current = node.getTryStatement();
+                    while (isDesugaredResourceBlock(current)) {
+                        BlockStatement innerBlock = (BlockStatement) ((BlockStatement) current).getStatements().get(0);
+                        ExpressionStatement resourceStmt = (ExpressionStatement) innerBlock.getStatements().get(0);
+                        J resourceVar = doVisit(resourceStmt.getExpression());
+                        Space resourcePrefix = resourceVar.getPrefix();
+                        resourceVar = resourceVar.withPrefix(EMPTY);
 
-                    TryCatchStatement innerTry = (TryCatchStatement) innerBlock.getStatements().get(innerBlock.getStatements().size() - 1);
+                        TryCatchStatement innerTry = (TryCatchStatement) innerBlock.getStatements().get(innerBlock.getStatements().size() - 1);
 
-                    int nextNonWs = indexOfNextNonWhitespace(cursor, source);
-                    boolean semicolonPresent = nextNonWs < source.length() && source.charAt(nextNonWs) == ';';
-                    if (semicolonPresent && resourceVar instanceof J.VariableDeclarations) {
-                        J.VariableDeclarations resourceVarDecl = (J.VariableDeclarations) resourceVar;
-                        resourceVar = resourceVarDecl.getPadding().withVariables(Space.formatLastSuffix(resourceVarDecl
-                                .getPadding().getVariables(), sourceBefore(";")));
+                        int nextNonWs = indexOfNextNonWhitespace(cursor, source);
+                        boolean semicolonPresent = nextNonWs < source.length() && source.charAt(nextNonWs) == ';';
+                        if (semicolonPresent && resourceVar instanceof J.VariableDeclarations) {
+                            J.VariableDeclarations resourceVarDecl = (J.VariableDeclarations) resourceVar;
+                            resourceVar = resourceVarDecl.getPadding().withVariables(Space.formatLastSuffix(resourceVarDecl
+                                    .getPadding().getVariables(), sourceBefore(";")));
+                        }
+
+                        J.Try.Resource tryResource = new J.Try.Resource(randomId(), resourcePrefix, Markers.EMPTY,
+                                resourceVar.withPrefix(EMPTY), semicolonPresent);
+                        skip(";");
+
+                        // Whether another resource follows must be decided from the source, not the AST:
+                        // a nested try-with-resources in the body desugars to the same shape as an additional
+                        // resource, so only the closing ')' of the resource list can disambiguate them.
+                        boolean hasMoreResources = source.charAt(indexOfNextNonWhitespace(cursor, source)) != ')';
+                        if (hasMoreResources) {
+                            resourceList.add(padRight(tryResource, EMPTY));
+                            current = innerTry.getTryStatement();
+                        } else {
+                            resourceList.add(padRight(tryResource, sourceBefore(")")));
+                            bodyStatement = innerTry.getTryStatement();
+                            break;
+                        }
                     }
+                    resources = JContainer.build(beforeParen, resourceList, Markers.EMPTY);
+                }
 
-                    J.Try.Resource tryResource = new J.Try.Resource(randomId(), resourcePrefix, Markers.EMPTY,
-                            resourceVar.withPrefix(EMPTY), semicolonPresent);
-                    skip(";");
+                J.Block body = doVisit(bodyStatement);
 
-                    // Whether another resource follows must be decided from the source, not the AST:
-                    // a nested try-with-resources in the body desugars to the same shape as an additional
-                    // resource, so only the closing ')' of the resource list can disambiguate them.
-                    boolean hasMoreResources = source.charAt(indexOfNextNonWhitespace(cursor, source)) != ')';
-                    if (hasMoreResources) {
-                        resourceList.add(padRight(tryResource, EMPTY));
-                        current = innerTry.getTryStatement();
-                    } else {
-                        resourceList.add(padRight(tryResource, sourceBefore(")")));
-                        bodyStatement = innerTry.getTryStatement();
-                        break;
+                // Handle catches, merging multi-catch statements.
+                // Groovy 4 splits catch(A | B e) into separate CatchStatements at the same source position.
+                List<J.Try.Catch> catches;
+                if (node.getCatchStatements().isEmpty()) {
+                    catches = emptyList();
+                } else {
+                    catches = new ArrayList<>(node.getCatchStatements().size());
+                    List<CatchStatement> catchStatements = node.getCatchStatements();
+                    for (int i = 0; i < catchStatements.size(); ) {
+                        CatchStatement catchStatement = catchStatements.get(i);
+                        // Detect multi-catch: consecutive catches at the same line/col
+                        int j = i + 1;
+                        while (j < catchStatements.size() &&
+                                catchStatements.get(j).getLineNumber() == catchStatement.getLineNumber() &&
+                                catchStatements.get(j).getColumnNumber() == catchStatement.getColumnNumber()) {
+                            j++;
+                        }
+                        if (j > i + 1) {
+                            // Multi-catch: parse a single catch with J.MultiCatch type
+                            visitMultiCatchStatement(catchStatements.subList(i, j));
+                        } else {
+                            visitCatchStatement(catchStatement);
+                        }
+                        catches.add((J.Try.Catch) queue.poll());
+                        i = j;
                     }
                 }
-                resources = JContainer.build(beforeParen, resourceList, Markers.EMPTY);
-            }
 
-            J.Block body = doVisit(bodyStatement);
+                // Strangely, groovy parses the finally's block as a BlockStatement which contains another BlockStatement
+                // The true contents of the block are within the first statement of this apparently pointless enclosing BlockStatement
+                JLeftPadded<J.Block> finally_ = !(node.getFinallyStatement() instanceof BlockStatement) ? null :
+                        padLeft(sourceBefore("finally"), doVisit(((BlockStatement) node.getFinallyStatement()).getStatements().get(0)));
 
-            // Handle catches, merging multi-catch statements.
-            // Groovy 4 splits catch(A | B e) into separate CatchStatements at the same source position.
-            List<J.Try.Catch> catches;
-            if (node.getCatchStatements().isEmpty()) {
-                catches = emptyList();
-            } else {
-                catches = new ArrayList<>(node.getCatchStatements().size());
-                List<CatchStatement> catchStatements = node.getCatchStatements();
-                for (int i = 0; i < catchStatements.size(); ) {
-                    CatchStatement catchStatement = catchStatements.get(i);
-                    // Detect multi-catch: consecutive catches at the same line/col
-                    int j = i + 1;
-                    while (j < catchStatements.size() &&
-                            catchStatements.get(j).getLineNumber() == catchStatement.getLineNumber() &&
-                            catchStatements.get(j).getColumnNumber() == catchStatement.getColumnNumber()) {
-                        j++;
-                    }
-                    if (j > i + 1) {
-                        // Multi-catch: parse a single catch with J.MultiCatch type
-                        visitMultiCatchStatement(catchStatements.subList(i, j));
-                    } else {
-                        visitCatchStatement(catchStatement);
-                    }
-                    catches.add((J.Try.Catch) queue.poll());
-                    i = j;
-                }
-            }
-
-            // Strangely, groovy parses the finally's block as a BlockStatement which contains another BlockStatement
-            // The true contents of the block are within the first statement of this apparently pointless enclosing BlockStatement
-            JLeftPadded<J.Block> finally_ = !(node.getFinallyStatement() instanceof BlockStatement) ? null :
-                    padLeft(sourceBefore("finally"), doVisit(((BlockStatement) node.getFinallyStatement()).getStatements().get(0)));
-
-            //noinspection ConstantConditions
-            queue.add(new J.Try(randomId(), prefix, Markers.EMPTY, resources, body, catches, finally_));
+                //noinspection ConstantConditions
+                return new J.Try(randomId(), prefix, Markers.EMPTY, resources, body, catches, finally_);
+            }));
         }
 
         @Override
@@ -3664,26 +3805,30 @@ public class GroovyParserVisitor {
 
         @Override
         public void visitDoWhileLoop(DoWhileStatement loop) {
-            Space fmt = sourceBefore("do");
-            Statement body = visitLoopBody(loop.getLoopBlock());
-            Space beforeWhile = sourceBefore("while");
-            J.ControlParentheses<Expression> condition = new J.ControlParentheses<>(randomId(), sourceBefore("("), Markers.EMPTY,
-                    JRightPadded.build((Expression) doVisit(loop.getBooleanExpression().getExpression()))
-                            .withAfter(sourceBefore(")")));
-            queue.add(new J.DoWhileLoop(randomId(), fmt, Markers.EMPTY,
-                    JRightPadded.build(body).withAfter(beforeWhile),
-                    padLeft(EMPTY, condition)));
+            queue.add(labeled(loop, () -> {
+                Space fmt = sourceBefore("do");
+                Statement body = visitLoopBody(loop.getLoopBlock());
+                Space beforeWhile = sourceBefore("while");
+                J.ControlParentheses<Expression> condition = new J.ControlParentheses<>(randomId(), sourceBefore("("), Markers.EMPTY,
+                        JRightPadded.build((Expression) doVisit(loop.getBooleanExpression().getExpression()))
+                                .withAfter(sourceBefore(")")));
+                return new J.DoWhileLoop(randomId(), fmt, Markers.EMPTY,
+                        JRightPadded.build(body).withAfter(beforeWhile),
+                        padLeft(EMPTY, condition));
+            }));
         }
 
         @Override
         public void visitWhileLoop(WhileStatement loop) {
-            Space fmt = sourceBefore("while");
-            queue.add(new J.WhileLoop(randomId(), fmt, Markers.EMPTY,
-                    new J.ControlParentheses<>(randomId(), sourceBefore("("), Markers.EMPTY,
-                            JRightPadded.build((Expression) doVisit(loop.getBooleanExpression().getExpression()))
-                                    .withAfter(sourceBefore(")"))),
-                    JRightPadded.build(visitLoopBody(loop.getLoopBlock()))
-            ));
+            queue.add(labeled(loop, () -> {
+                Space fmt = sourceBefore("while");
+                return new J.WhileLoop(randomId(), fmt, Markers.EMPTY,
+                        new J.ControlParentheses<>(randomId(), sourceBefore("("), Markers.EMPTY,
+                                JRightPadded.build((Expression) doVisit(loop.getBooleanExpression().getExpression()))
+                                        .withAfter(sourceBefore(")"))),
+                        JRightPadded.build(visitLoopBody(loop.getLoopBlock()))
+                );
+            }));
         }
 
         /**
@@ -3849,7 +3994,7 @@ public class GroovyParserVisitor {
         while (visited) {
             visited = false;
             for (Class<?> discarded : DISCARDED_TRANSFORM_ANNOTATIONS) {
-                if (sourceStartsWith("@" + discarded.getSimpleName()) || sourceStartsWith("@" + discarded.getCanonicalName())) {
+                if (sourceStartsWithName("@" + discarded.getSimpleName()) || sourceStartsWithName("@" + discarded.getCanonicalName())) {
                     paramAnnotations.add(visitAnnotation(new AnnotationNode(new ClassNode(discarded)), classVisitor));
                     visited = true;
                 }
@@ -3864,8 +4009,29 @@ public class GroovyParserVisitor {
                     break;
                 }
             }
+
+            // Groovy also drops some annotations whose classes it can't resolve, e.g. on trait fields
+            String unresolved = visited ? null : annotationNameInSource();
+            if (unresolved != null) {
+                ImportNode imported = unresolved.indexOf('.') < 0 ? classVisitor.getSourceUnit().getAST().getImport(unresolved) : null;
+                paramAnnotations.add(visitAnnotation(new AnnotationNode(imported != null ? imported.getType() : ClassHelper.make(unresolved)), classVisitor));
+                visited = true;
+            }
         }
         return paramAnnotations;
+    }
+
+    private @Nullable String annotationNameInSource() {
+        int start = indexOfNextNonWhitespace(cursor, source) + 1;
+        if (start >= source.length() || source.charAt(start - 1) != '@' || !Character.isJavaIdentifierStart(source.charAt(start))) {
+            return null;
+        }
+        int end = start;
+        while (end < source.length() && (isJavaIdentifierPart(source.charAt(end)) || source.charAt(end) == '.')) {
+            end++;
+        }
+        String name = source.substring(start, end);
+        return "interface".equals(name) ? null : name;
     }
 
     public J.Annotation visitAnnotation(AnnotationNode annotation, RewriteGroovyClassVisitor classVisitor) {
@@ -3955,6 +4121,8 @@ public class GroovyParserVisitor {
         if (groovyType != null && !TypeUtils.isObject(groovyType)) {
             return groovyType;
         }
+        left = upperBound(left);
+        right = upperBound(right);
         switch (op) {
             case Equal:
             case NotEqual:
@@ -4052,6 +4220,17 @@ public class GroovyParserVisitor {
         }
     }
 
+    private static @Nullable JavaType upperBound(@Nullable JavaType type) {
+        while (type instanceof JavaType.GenericTypeVariable) {
+            JavaType.GenericTypeVariable variable = (JavaType.GenericTypeVariable) type;
+            if (variable.getVariance() != JavaType.GenericTypeVariable.Variance.COVARIANT || variable.getBounds().isEmpty()) {
+                return null;
+            }
+            type = variable.getBounds().get(0);
+        }
+        return type;
+    }
+
     private static JavaType.@Nullable Primitive unboxed(@Nullable JavaType type) {
         if (type instanceof JavaType.Primitive) {
             return (JavaType.Primitive) type;
@@ -4122,7 +4301,35 @@ public class GroovyParserVisitor {
     }
 
     private int sourceOffset(ASTNode node) {
-        return sourceLineNumberOffsets[node.getLineNumber() - 1] + node.getColumnNumber() - 1;
+        return sourceOffset(node.getLineNumber(), node.getColumnNumber());
+    }
+
+    /**
+     * Since Groovy 3 a column counts code points, so a supplementary character such as an emoji takes up one
+     * column but two characters of the source. Sources without one skip the scan.
+     */
+    private int sourceOffset(int line, int column) {
+        int offset = sourceLineNumberOffsets[line - 1];
+        if (!columnsCountCodePoints) {
+            return offset + column - 1;
+        }
+        for (int i = 1; i < column && offset < source.length(); i++) {
+            offset += Character.charCount(source.codePointAt(offset));
+        }
+        return offset;
+    }
+
+    private int lineOf(int position) {
+        int line = Arrays.binarySearch(sourceLineNumberOffsets, position);
+        return line >= 0 ? line + 1 : -line - 1;
+    }
+
+    /**
+     * The inverse of {@link #sourceOffset(int, int)}.
+     */
+    private int columnOf(int line, int offset) {
+        int lineStart = sourceLineNumberOffsets[line - 1];
+        return (columnsCountCodePoints ? source.codePointCount(lineStart, offset) : offset - lineStart) + 1;
     }
 
     private static boolean hasSourceRange(ASTNode node) {
@@ -4666,7 +4873,7 @@ public class GroovyParserVisitor {
      */
     private int wrappingParenthesesLevel(ASTNode node) {
         int start = sourceOffset(node);
-        int end = Math.min(sourceLineNumberOffsets[node.getLastLineNumber() - 1] + node.getLastColumnNumber() - 1, source.length());
+        int end = Math.min(sourceOffset(node.getLastLineNumber(), node.getLastColumnNumber()), source.length());
         if (start > 0 && source.startsWith("${", start - 1)) {
             // Groovy 2.5 spans a GString interpolation's braces with the range of its expression
             start = indexOfNextNonWhitespace(start + 1, source);
@@ -4762,8 +4969,8 @@ public class GroovyParserVisitor {
         }
 
         // line numbers and columns are 1-based
-        int start = sourceLineNumberOffsets[startingLineNumber - 1] + startingColumn - 1;
-        int end = sourceLineNumberOffsets[endingLineNumber - 1] + endingColumn - 1;
+        int start = sourceOffset(startingLineNumber, startingColumn);
+        int end = sourceOffset(endingLineNumber, endingColumn);
 
         // Determine level of parentheses by going through the source, don't count parentheses in comments, string literals and regexes
         int count = 0;
@@ -4821,7 +5028,10 @@ public class GroovyParserVisitor {
         if (node == null) {
             return true;
         }
-        FindBinaryOperationVisitor visitor = new FindBinaryOperationVisitor(source.substring(c, c + 1), c, sourceLineNumberOffsets);
+        // The visitor adds Groovy columns to the offsets of their lines, so the index has to count columns too
+        int line = lineOf(c);
+        int index = sourceLineNumberOffsets[line - 1] + columnOf(line, c) - 1;
+        FindBinaryOperationVisitor visitor = new FindBinaryOperationVisitor(source.substring(c, c + 1), index, sourceLineNumberOffsets);
         node.visit(visitor);
         return !visitor.isFound();
     }
@@ -5146,13 +5356,30 @@ public class GroovyParserVisitor {
         if (node instanceof AnnotationNode) {
             String name = ((AnnotationNode) node).getClassNode().getUnresolvedName();
             String[] parts = name.split("\\.");
-            return sourceStartsWith("@" + name) || sourceStartsWith("@" + parts[parts.length - 1]);
+            return sourceStartsWithName("@" + name) || sourceStartsWithName("@" + parts[parts.length - 1]);
         }
         if (node instanceof ConstructorNode && ((ConstructorNode) node).getDeclaringClass().isEnum()) {
             return ((ConstructorNode) node).getAnnotations(new ClassNode(Generated.class)).isEmpty();
         }
 
+        // An unresolved name in a trait becomes a positionless $self.name; only the name keeps its position
+        if (node instanceof PropertyExpression && node.getLineNumber() < 0 &&
+            isSyntheticTraitSelf(((PropertyExpression) node).getObjectExpression())) {
+            return appearsInSource(((PropertyExpression) node).getProperty());
+        }
         return node.getColumnNumber() >= 0 && node.getLineNumber() >= 0 && node.getLastColumnNumber() >= 0 && node.getLastLineNumber() >= 0;
+    }
+
+    private static boolean isSyntheticTraitSelf(org.codehaus.groovy.ast.expr.Expression expression) {
+        return expression instanceof VariableExpression &&
+               ("$self".equals(((VariableExpression) expression).getName()) ||
+                "$static$self".equals(((VariableExpression) expression).getName()));
+    }
+
+    private boolean sourceStartsWithName(String name) {
+        int start = indexOfNextNonWhitespace(cursor, source);
+        int end = start + name.length();
+        return source.startsWith(name, start) && (end >= source.length() || !isJavaIdentifierPart(source.charAt(end)));
     }
 
     /**

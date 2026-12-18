@@ -17,6 +17,7 @@ package org.openrewrite.java;
 
 import lombok.EqualsAndHashCode;
 import lombok.Value;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.internal.ImportComments;
@@ -259,6 +260,7 @@ public class RemoveUnusedImports extends Recipe {
 
             // Do not use direct imports that are imported by a wildcard import
             Set<String> ambiguousStaticImportNames = getAmbiguousStaticImportNames(cu);
+            Set<String> primitiveOverloadImports = primitiveOverloadImportsToRetain(cu, usedStaticWildcardImports);
             for (ImportUsage anImport : importUsage) {
                 if (anImport.imports.isEmpty()) {
                     continue; // Skip import usages that have been completely removed
@@ -267,7 +269,8 @@ public class RemoveUnusedImports extends Recipe {
                 if (!"*".equals(elem.getQualid().getSimpleName())) {
                     if (elem.isStatic()) {
                         if (usedStaticWildcardImports.contains(elem.getTypeName()) &&
-                                !ambiguousStaticImportNames.contains(elem.getQualid().getSimpleName())) {
+                                !ambiguousStaticImportNames.contains(elem.getQualid().getSimpleName()) &&
+                                !primitiveOverloadImports.contains(elem.getQualid().getSimpleName())) {
                             anImport.used = false;
                             changed = true;
                         }
@@ -392,6 +395,135 @@ public class RemoveUnusedImports extends Recipe {
                             fq.getPackageName() :
                             toFullyQualifiedName(fq.getOwningClass().getFullyQualifiedName()),
                     f -> new HashSet<>()).add(fq);
+        }
+
+        private static Set<String> primitiveOverloadImportsToRetain(J.CompilationUnit cu, Set<String> retainedStars) {
+            if (retainedStars.size() < 2) {
+                return emptySet();
+            }
+            Set<String> keep = new HashSet<>();
+            Map<String, Set<String>> directOwners = new HashMap<>();
+            for (J.Import anImport : cu.getImports()) {
+                if (anImport.isStatic() && !"*".equals(anImport.getQualid().getSimpleName())) {
+                    directOwners.computeIfAbsent(anImport.getQualid().getSimpleName(), n -> new HashSet<>())
+                            .add(anImport.getTypeName());
+                }
+            }
+            new JavaIsoVisitor<Set<String>>() {
+                @Override
+                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, Set<String> names) {
+                    JavaType.Method selected = call.getMethodType();
+                    Set<String> owners = directOwners.getOrDefault(call.getSimpleName(), emptySet());
+                    if (call.getSelect() == null && selected != null && owners.size() == 1 &&
+                        owners.contains(selected.getDeclaringType().getFullyQualifiedName()) &&
+                        selected.hasFlags(Flag.Static) && !selected.hasFlags(Flag.Varargs) &&
+                        !memberOfEnclosingType(selected) &&
+                        selected.getParameterTypes().size() == call.getArguments().size() &&
+                        !selected.getParameterTypes().isEmpty()) {
+                        for (J.Import star : cu.getImports()) {
+                            if (!star.isStatic() || !"*".equals(star.getQualid().getSimpleName()) ||
+                                !retainedStars.contains(star.getTypeName()) || owners.contains(star.getTypeName())) {
+                                continue;
+                            }
+                            JavaType.FullyQualified target = TypeUtils.asFullyQualified(star.getQualid().getTarget().getType());
+                            if (target == null) {
+                                continue;
+                            }
+                            Iterator<JavaType.Method> candidates = target.getVisibleMethods();
+                            while (candidates.hasNext()) {
+                                JavaType.Method candidate = candidates.next();
+                                if (candidate.getName().equals(call.getSimpleName()) && candidate.hasFlags(Flag.Static) &&
+                                    !candidate.hasFlags(Flag.Private) && !candidate.hasFlags(Flag.Varargs) &&
+                                    (candidate.hasFlags(Flag.Public) || candidate.getDeclaringType().getPackageName().equals(
+                                      cu.getPackageDeclaration() == null ? "" : PackageNameUtils.getPackageName(cu.getPackageDeclaration()))) &&
+                                    !(candidate.getDeclaringType().getKind() == JavaType.FullyQualified.Kind.Interface &&
+                                      !fullyQualifiedNamesAreEqual(target.getFullyQualifiedName(), candidate.getDeclaringType().getFullyQualifiedName())) &&
+                                    primitiveOverloadChanges(call, selected, candidate)) {
+                                    names.add(call.getSimpleName());
+                                }
+                            }
+                        }
+                    }
+                    return super.visitMethodInvocation(call, names);
+                }
+
+                private boolean memberOfEnclosingType(JavaType.Method method) {
+                    Cursor child = getCursor();
+                    for (Cursor parent = child.getParent(); parent != null; child = parent, parent = parent.getParent()) {
+                        Object value = parent.getValue();
+                        JavaType type = null;
+                        if (value instanceof J.ClassDeclaration) {
+                            type = ((J.ClassDeclaration) value).getType();
+                        } else if (value instanceof J.NewClass && ((J.NewClass) value).getBody() == child.getValue()) {
+                            type = ((J.NewClass) value).getType();
+                        }
+                        if (method.getDeclaringType().getKind() == JavaType.FullyQualified.Kind.Interface) {
+                            // Interface static methods belong only to the interface that declares them.
+                            if (value instanceof J.ClassDeclaration && TypeUtils.isOfClassType(type,
+                                    method.getDeclaringType().getFullyQualifiedName())) {
+                                return true;
+                            }
+                        } else if (TypeUtils.isAssignableTo(method.getDeclaringType(), type)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+            }.visit(cu, keep);
+            return keep;
+        }
+
+        private static boolean primitiveOverloadChanges(J.MethodInvocation call, JavaType.Method selected,
+                                                        JavaType.Method candidate) {
+            List<JavaType> original = selected.getParameterTypes();
+            List<JavaType> other = candidate.getParameterTypes();
+            if (original.size() != other.size() ||
+                fullyQualifiedNamesAreEqual(selected.getDeclaringType().getFullyQualifiedName(),
+                  candidate.getDeclaringType().getFullyQualifiedName())) {
+                return false;
+            }
+            boolean originalMoreSpecific = true;
+            boolean distinctParameters = false;
+            for (int i = 0; i < original.size(); i++) {
+                JavaType actual = call.getArguments().get(i).getType();
+                if (!primitiveWidening(actual, original.get(i)) || !primitiveWidening(actual, other.get(i))) {
+                    return false;
+                }
+                originalMoreSpecific &= primitiveWidening(original.get(i), other.get(i));
+                distinctParameters |= original.get(i) != other.get(i);
+            }
+            if (originalMoreSpecific && distinctParameters) {
+                return false;
+            }
+            // With equal signatures a method declared in a subclass remains more specific.
+            return !(!distinctParameters && candidate.getDeclaringType().getKind() != JavaType.FullyQualified.Kind.Interface &&
+                     selected.getDeclaringType().getKind() != JavaType.FullyQualified.Kind.Interface &&
+                     TypeUtils.isAssignableTo(candidate.getDeclaringType(), selected.getDeclaringType()));
+        }
+
+        private static boolean primitiveWidening(@Nullable JavaType from, JavaType to) {
+            if (!(from instanceof JavaType.Primitive) || !(to instanceof JavaType.Primitive)) {
+                return false;
+            }
+            switch ((JavaType.Primitive) from) {
+                case Boolean:
+                    return to == JavaType.Primitive.Boolean;
+                case Byte:
+                    return to == JavaType.Primitive.Byte || primitiveWidening(JavaType.Primitive.Short, to);
+                case Short:
+                case Char:
+                    return to == from || primitiveWidening(JavaType.Primitive.Int, to);
+                case Int:
+                    return to == JavaType.Primitive.Int || primitiveWidening(JavaType.Primitive.Long, to);
+                case Long:
+                    return to == JavaType.Primitive.Long || primitiveWidening(JavaType.Primitive.Float, to);
+                case Float:
+                    return to == JavaType.Primitive.Float || to == JavaType.Primitive.Double;
+                case Double:
+                    return to == JavaType.Primitive.Double;
+                default:
+                    return false;
+            }
         }
 
         private static Set<String> getAmbiguousStaticImportNames(J.CompilationUnit cu) {

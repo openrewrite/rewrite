@@ -22,7 +22,8 @@ import org.openrewrite.marker.Marker;
 import java.util.UUID;
 
 /**
- * In Ruby, the `then` keyword is optional for if statements.
+ * Preserves an optional Ruby {@code then}, on a conditional control, case label container,
+ * or rescue body block.
  */
 @Value
 @With

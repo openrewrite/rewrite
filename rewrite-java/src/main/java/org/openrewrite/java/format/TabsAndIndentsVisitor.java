@@ -22,6 +22,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.marker.LineComment;
 import org.openrewrite.java.service.SourcePositionService;
 import org.openrewrite.java.service.Span.ColSpan;
 import org.openrewrite.java.style.IntelliJ;
@@ -53,11 +54,6 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 StyleHelper.getStyle(SpacesStyle.class, styles, (Supplier<SpacesStyle>) IntelliJ::spaces),
                 StyleHelper.getStyle(WrappingAndBracesStyle.class, styles, (Supplier<WrappingAndBracesStyle>) IntelliJ::wrappingAndBraces),
                 stopAfter);
-    }
-
-    @Deprecated
-    public TabsAndIndentsVisitor(TabsAndIndentsStyle style, SpacesStyle spacesStyle, WrappingAndBracesStyle wrappingStyle) {
-        this(style, spacesStyle, wrappingStyle, null);
     }
 
     public TabsAndIndentsVisitor(TabsAndIndentsStyle style, SpacesStyle spacesStyle, WrappingAndBracesStyle wrappingStyle, @Nullable Tree stopAfter) {
@@ -706,6 +702,8 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
             }
         } else if (comment instanceof Javadoc.DocComment) {
             final Javadoc.DocComment docComment = (Javadoc.DocComment) comment;
+            // A `/**` comment's later lines align their `*` under the first `*`; `///` lines align with the first `///`.
+            int marginColumn = docComment.getMarkers().findFirst(LineComment.class).isPresent() ? column : column + 1;
             return docComment.withBody(ListUtils.map(docComment.getBody(), (i, jdoc) -> {
                 if(!(jdoc instanceof Javadoc.LineBreak)) {
                     return jdoc;
@@ -717,7 +715,7 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 } else {
                     linebreak = "\n";
                 }
-                return lineBreak.withMargin(lineBreak.getMargin().replaceAll("^\\s+", indent(linebreak, column + 1)));
+                return lineBreak.withMargin(lineBreak.getMargin().replaceAll("^\\s+", indent(linebreak, marginColumn)));
             }));
         }
 

@@ -16,8 +16,10 @@
 package org.openrewrite.csharp.service;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
+import org.openrewrite.csharp.tree.Cs;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.service.ImportService;
 import org.openrewrite.java.tree.J;
@@ -48,6 +50,19 @@ public class CSharpImportService extends ImportService {
     @Override
     public <J2 extends J> JavaVisitor<ExecutionContext> shortenAllFullyQualifiedTypeReferences() {
         return noOp();
+    }
+
+    @Override
+    public boolean ignoresImports(Cursor typeName) {
+        J name = typeName.getValue();
+        Cursor parent = typeName.getParentTreeCursor();
+        if (parent.getValue() instanceof J.ParameterizedType &&
+                ((J.ParameterizedType) parent.getValue()).getClazz().getId().equals(name.getId())) {
+            name = parent.getValue();
+            parent = parent.getParentTreeCursor();
+        }
+        return parent.getValue() instanceof Cs.AliasQualifiedName &&
+               ((Cs.AliasQualifiedName) parent.getValue()).getName().getId().equals(name.getId());
     }
 
     private static <P> JavaVisitor<P> noOp() {

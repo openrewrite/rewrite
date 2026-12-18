@@ -41,7 +41,6 @@ import org.openrewrite.scala.marker.ImplicitConversion;
 import org.openrewrite.scala.marker.ImplicitImport;
 import org.openrewrite.scala.tree.S;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -396,8 +395,6 @@ class ScalaTypeAttributionTest implements RewriteTest {
     @Test
     void higherKindedTypeParameterIsBoundedByItsApplication() {
         rewriteRun(
-          // the parser leaves the bound of a higher-kinded type parameter in its whitespace
-          spec -> spec.typeValidationOptions(TypeValidation.builder().allowNonWhitespaceInWhitespace(true).build()),
           scala(
             """
             trait IterableFactory[CC[X] <: Iterable[X]] {
@@ -572,7 +569,7 @@ class ScalaTypeAttributionTest implements RewriteTest {
                 assertThat(collect(cu, J.FieldAccess.class, f -> true)).isEmpty();
 
                 J.MethodInvocation reverse = find(cu, J.MethodInvocation.class, m -> m.getSimpleName().equals("reverse"));
-                assertThat(reverse.getArguments()).isEmpty();
+                assertThat(reverse.getArguments()).singleElement().isInstanceOf(J.Empty.class);
                 assertThat(reverse.getMethodType()).isNotNull();
                 assertThat(reverse.getName().getType()).isSameAs(reverse.getMethodType());
                 assertThat(TypeUtils.asFullyQualified(reverse.getType()).getFullyQualifiedName())
@@ -584,6 +581,36 @@ class ScalaTypeAttributionTest implements RewriteTest {
 
                 J.MethodInvocation sum = find(cu, J.MethodInvocation.class, m -> m.getSimpleName().equals("sum"));
                 assertThat(sum.getType()).isEqualTo(JavaType.Primitive.Int);
+            })
+          )
+        );
+    }
+
+    @Test
+    void unqualifiedParameterlessMethodCallIsAMethodInvocation() {
+        rewriteRun(
+          scala(
+            """
+            class A {
+              private var n = 0
+              def count: Int = n
+              def twice = count * 2
+              def answer() = 42
+              val x = answer
+              val y = count
+              val z = n
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                J.MethodInvocation count = find(cu, J.MethodInvocation.class, m -> m.getSimpleName().equals("count"));
+                assertThat(count.getSelect()).isNull();
+                assertThat(count.getArguments()).singleElement().isInstanceOf(J.Empty.class);
+                assertThat(count.getType()).isEqualTo(JavaType.Primitive.Int);
+                assertThat(new MethodMatcher("A count()").matches(count)).isTrue();
+                assertThat(new MethodMatcher("A answer()").matches(
+                  find(cu, J.MethodInvocation.class, m -> m.getSimpleName().equals("answer")))).isTrue();
+                assertThat(collect(cu, J.MethodInvocation.class, m -> m.getSimpleName().equals("count"))).hasSize(2);
+                assertThat(collect(cu, J.MethodInvocation.class, m -> m.getSimpleName().equals("n"))).isEmpty();
             })
           )
         );
@@ -969,7 +996,7 @@ class ScalaTypeAttributionTest implements RewriteTest {
             }
             """,
             spec -> spec.afterRecipe(cu -> {
-                J.Identifier greet = find(cu, J.Identifier.class, i -> i.getSimpleName().equals("greet") && i.getMarkers().findFirst(ImplicitArguments.class).isPresent());
+                J.MethodInvocation greet = find(cu, J.MethodInvocation.class, m -> m.getSimpleName().equals("greet"));
                 assertThat(greet.getMarkers().findFirst(ImplicitArguments.class).orElseThrow().getArguments()).singleElement().satisfies(arg -> {
                     JavaType.Variable name = (JavaType.Variable) arg;
                     assertThat(name.getName()).isEqualTo("name");
@@ -1546,6 +1573,191 @@ class ScalaTypeAttributionTest implements RewriteTest {
     }
 
     @Test
+    void innerClassTypeVariableShadowingOuterClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Outer[T, V <: java.util.List[T]] {
+              class Inner[T] extends java.util.function.Supplier[V] {
+                def get(): V = ???
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.FullyQualified outer = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Outer")).getType();
+                JavaType outerT = outer.getTypeParameters().getFirst();
+                JavaType.GenericTypeVariable outerV = (JavaType.GenericTypeVariable) outer.getTypeParameters().get(1);
+                JavaType innerT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Inner")).getType()
+                  .getTypeParameters().getFirst();
+
+                assertThat(innerT).isNotSameAs(outerT);
+                assertThat(((JavaType.Parameterized) outerV.getBounds().getFirst()).getTypeParameters().getFirst()).isSameAs(outerT);
+                assertThat(innerT).hasToString("Generic{T}");
+            })
+          )
+        );
+    }
+
+    @Test
+    void methodTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Test[T] {
+              def method[T](t: T): Unit = ()
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType classT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Test")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType methodT = declared(cu, "Test", "method").getParameterTypes().getFirst();
+                JavaType parameterT = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType().getType();
+
+                assertThat(methodT).isNotSameAs(classT);
+                assertThat(parameterT).isSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void extensionMethodTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Test[T] {
+              extension [A](a: A) def method[T](t: T): T = t
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType classT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Test")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType methodT = declared(cu, "Test", "method").getReturnType();
+                JavaType parameterT = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType().getType();
+
+                assertThat(methodT).isNotSameAs(classT);
+                assertThat(parameterT).isSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void forwardReferenceToLocalMethodKeepsShadowingMethodTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Test {
+              def outer[T](t: T): T = {
+                def first = inner(1)
+                def inner[T](t: T): T = t
+                t
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType outerT = declared(cu, "Test", "outer").getReturnType();
+                JavaType innerT = find(cu, J.MethodDeclaration.class, m -> m.getSimpleName().equals("inner"))
+                  .getMethodType().getReturnType();
+
+                assertThat(innerT).isNotSameAs(outerT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void localClassTypeVariableShadowingMethodTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Test {
+              def method[T](t: T): Unit = {
+                class Local[T]
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType methodT = declared(cu, "Test", "method").getParameterTypes().getFirst();
+                JavaType localT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Local")).getType()
+                  .getTypeParameters().getFirst();
+
+                assertThat(localT).isNotSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void constructorParameterHasClassTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Box[T](t: T)
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType boxT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Box")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType parameterT = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType().getType();
+
+                assertThat(parameterT).isSameAs(boxT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void constructorParameterOfShadowingInnerClassHasInnerClassTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Outer[T] {
+              class Inner[T](t: T)
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType outerT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Outer")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType.FullyQualified inner = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Inner")).getType();
+                JavaType innerT = inner.getTypeParameters().getFirst();
+                JavaType.Variable t = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType();
+                JavaType constructorT = ((JavaType.Method) t.getOwner()).getParameterTypes().getFirst();
+
+                assertThat(innerT).isNotSameAs(outerT);
+                assertThat(t.getType()).isSameAs(innerT);
+                assertThat(constructorT).isSameAs(innerT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void objectMemberClassTypeVariableDoesNotShadowCompanionClassTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Box[T]
+            object Box {
+              class Nested[T]
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType boxT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Box")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType nestedT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Nested")).getType()
+                  .getTypeParameters().getFirst();
+
+                assertThat(nestedT).isSameAs(boxT);
+            })
+          )
+        );
+    }
+
+    @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void methodTypeParameterRepeatedInItsBound() {
         rewriteRun(
@@ -1763,32 +1975,98 @@ class ScalaTypeAttributionTest implements RewriteTest {
     }
 
     @Test
-    void libraryMethodsHaveAbstractAndDefaultFlags() {
+    void membersOfLibraryParentsAreFound() {
         rewriteRun(
           scala(
             """
+            trait P extends Product {
+              def productArity: Int
+              def productPrefix: String
+            }
+            abstract class N extends scala.xml.Node {
+              def label: String
+              def prefix: String
+            }
+            trait E extends scala.xml.Equality {
+              def strict_==(other: scala.xml.Equality): Boolean
+              def strict_!=(other: scala.xml.Equality): Boolean
+            }
+            trait C extends CharSequence {
+              def length(): Int
+              def isEmpty(): Boolean
+            }
             object Use {
-              val it: Iterator[Int] = Iterator(1)
-              it.hasNext
-              it.map(_ + 1)
-              val equality: org.scalactic.Equality[Int] = null
-              equality.areEqual(1, 2)
-              equality.areEquivalent(1, 2)
-              val cmp: java.util.Comparator[Int] = null
-              cmp.compare(1, 2)
-              cmp.reversed()
+              val random = new scala.util.Random()
             }
             """,
             spec -> spec.afterRecipe(cu -> {
                 // Scala 3 TASTy
-                assertThat(method(cu, "hasNext").getMethodType().getFlags()).contains(Flag.Abstract).doesNotContain(Flag.Default);
-                assertThat(method(cu, "map").getMethodType().getFlags()).contains(Flag.Abstract, Flag.Default);
+                assertThat(overridden(cu, "P", "productArity").getFlags()).contains(Flag.Abstract).doesNotContain(Flag.Default);
+                assertThat(overridden(cu, "P", "productPrefix").getFlags()).contains(Flag.Abstract, Flag.Default);
                 // Scala 2 pickles
-                assertThat(method(cu, "areEqual").getMethodType().getFlags()).contains(Flag.Abstract).doesNotContain(Flag.Default);
-                assertThat(method(cu, "areEquivalent").getMethodType().getFlags()).contains(Flag.Abstract, Flag.Default);
+                assertThat(overridden(cu, "N", "label").getFlags()).contains(Flag.Abstract);
+                assertThat(overridden(cu, "N", "prefix").getFlags()).doesNotContain(Flag.Abstract);
+                assertThat(overridden(cu, "E", "strict_==").getFlags()).contains(Flag.Abstract).doesNotContain(Flag.Default);
+                assertThat(overridden(cu, "E", "strict_!=").getFlags()).contains(Flag.Abstract, Flag.Default);
                 // Java class files
-                assertThat(method(cu, "compare").getMethodType().getFlags()).contains(Flag.Abstract).doesNotContain(Flag.Default);
-                assertThat(method(cu, "reversed").getMethodType().getFlags()).contains(Flag.Abstract, Flag.Default);
+                assertThat(overridden(cu, "C", "length").getFlags()).contains(Flag.Abstract).doesNotContain(Flag.Default);
+                assertThat(overridden(cu, "C", "isEmpty").getFlags()).contains(Flag.Abstract, Flag.Default);
+
+                JavaType.FullyQualified random = TypeUtils.asFullyQualified(variable(cu, "random").getType());
+                assertThat(random.getMembers()).extracting(JavaType.Variable::getName).contains("self");
+            })
+          )
+        );
+    }
+
+    @Test
+    void membersOfGenericParentsAreFound() {
+        rewriteRun(
+          scala(
+            """
+            trait G[T] { def g(t: T): Int }
+            trait H extends G[String] { def g(t: String): Int }
+            trait I extends Iterator[Int] { def hasNext: Boolean }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(overridden(cu, "H", "g").getDeclaringType().getFullyQualifiedName()).isEqualTo("G");
+                assertThat(overridden(cu, "I", "hasNext").getDeclaringType().getFullyQualifiedName()).isEqualTo("scala.collection.Iterator");
+            })
+          )
+        );
+    }
+
+    @Test
+    void overridesOfJavaClassMethodsAreFound() {
+        rewriteRun(
+          scala(
+            """
+            class E extends Exception { override def getMessage: String = "x" }
+            class S { override def toString: String = "s" }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(overridden(cu, "E", "getMessage").getDeclaringType().getFullyQualifiedName()).isEqualTo("java.lang.Throwable");
+                JavaType.FullyQualified object = overridden(cu, "S", "toString").getDeclaringType();
+                assertThat(object.getFullyQualifiedName()).isEqualTo("java.lang.Object");
+                assertThat(object.getMethods()).extracting(JavaType.Method::getName).containsExactlyInAnyOrder(
+                  "getClass", "hashCode", "equals", "clone", "toString",
+                  "notify", "notifyAll", "wait", "wait", "wait", "finalize");
+            })
+          )
+        );
+    }
+
+    @Test
+    void objectFirstSeenAsAnyIsNotAbstract() {
+        rewriteRun(
+          scala(
+            """
+            class P { def f(x: Any): Unit = () }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.FullyQualified object = TypeUtils.asFullyQualified(declared(cu, "P", "f").getParameterTypes().get(0));
+                assertThat(object.getFullyQualifiedName()).isEqualTo("java.lang.Object");
+                assertThat(object.getFlags()).doesNotContain(Flag.Abstract);
             })
           )
         );
@@ -1996,27 +2274,6 @@ class ScalaTypeAttributionTest implements RewriteTest {
     }
 
     @Test
-    void membersOfScalaLibraryClassesAreNotPopulated() {
-        rewriteRun(
-          scala(
-            """
-            class Names {
-              val xs: List[String] = Nil
-            }
-            """,
-            spec -> spec.afterRecipe(cu -> {
-                J.VariableDeclarations.NamedVariable xs = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("xs"));
-                JavaType.FullyQualified list = TypeUtils.asFullyQualified(xs.getType());
-                assertThat(list.getFullyQualifiedName()).isEqualTo("scala.collection.immutable.List");
-                assertThat(list.getMethods()).isEmpty();
-                J.ClassDeclaration names = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Names"));
-                assertThat(names.getType().getMembers()).extracting(JavaType.Variable::getName).contains("xs");
-            })
-          )
-        );
-    }
-
-    @Test
     void arrayTypesAreJavaArrays() {
         rewriteRun(
           scala(
@@ -2187,6 +2444,20 @@ class ScalaTypeAttributionTest implements RewriteTest {
         J.MethodInvocation javaFormat = (J.MethodInvocation) ((J.VariableDeclarations) fields.get(1)).getVariables().getFirst().getInitializer();
         assertThat(javaParseInt.getMethodType()).isNotNull().isSameAs(method(scalaCu, "parseInt").getMethodType());
         assertThat(javaFormat.getMethodType()).isNotNull().isSameAs(method(scalaCu, "format").getMethodType());
+    }
+
+    @Test
+    void anyMethodIsSharedWithJavaParserThroughTypeCache() {
+        JavaTypeCache typeCache = new JavaTypeCache();
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        J scalaCu = (J) ScalaParser.builder().typeCache(typeCache).build().parse(ctx, """
+          class S { def f(o: Object): String = o.toString() }
+          """).findFirst().orElseThrow();
+        J.CompilationUnit javaCu = (J.CompilationUnit) JavaParser.fromJavaVersion().typeCache(typeCache).build().parse(ctx, """
+          class J { String f(Object o) { return o.toString(); } }
+          """).findFirst().orElseThrow();
+
+        assertThat(javaMethod(javaCu, "toString").getMethodType()).isNotNull().isSameAs(method(scalaCu, "toString").getMethodType());
     }
 
     @Test
@@ -2601,6 +2872,12 @@ class ScalaTypeAttributionTest implements RewriteTest {
 
     private static J.MethodInvocation method(J cu, String name) {
         return find(cu, J.MethodInvocation.class, m -> m.getSimpleName().equals(name));
+    }
+
+    private static JavaType.Method overridden(J cu, String owner, String name) {
+        JavaType.Method method = declared(cu, owner, name);
+        return TypeUtils.findOverriddenMethod(method)
+          .orElseThrow(() -> new AssertionError(owner + "." + name + " overrides nothing in " + method.getDeclaringType()));
     }
 
     private static JavaType.Method declared(J cu, String owner, String name) {

@@ -184,7 +184,8 @@ public class GroovyParser implements Parser {
                                 compiled.getInput().getSource(ctx),
                                 typeCache,
                                 typeFactory,
-                                ctx
+                                ctx,
+                                compiled.getInput().getPath()
                         );
                         G.CompilationUnit gcu = mappingVisitor.visit(compiled.getSourceUnit(), compiled.getModule());
                         if (!warnings.isEmpty()) {

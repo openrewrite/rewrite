@@ -295,4 +295,217 @@ class FindKeyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void dottedKeyIsAPathOfItsOwn() {
+        rewriteRun(
+          spec -> spec.recipe(new FindKey("dependencies.serde.workspace")),
+          toml(
+            """
+              [dependencies]
+              serde.workspace = true
+              serde-json = "1"
+              """,
+            """
+              [dependencies]
+              ~~>serde.workspace = true
+              serde-json = "1"
+              """
+          )
+        );
+    }
+
+    @Test
+    void quotedTableNamePartMatchesWhatItStandsFor() {
+        rewriteRun(
+          spec -> spec.recipe(new FindKey("target.cfg(windows).dependencies.winapi")),
+          toml(
+            """
+              [target.'cfg(windows)'.dependencies]
+              winapi = "0.3"
+
+              [target."x86_64.linux".dependencies]
+              winapi = "0.3"
+              """,
+            """
+              [target.'cfg(windows)'.dependencies]
+              ~~>winapi = "0.3"
+
+              [target."x86_64.linux".dependencies]
+              winapi = "0.3"
+              """
+          )
+        );
+    }
+
+    @Test
+    void findTables() {
+        rewriteRun(
+          spec -> spec.recipe(new FindKey("bin")),
+          toml(
+            """
+              [package]
+              name = "app"
+
+              [[bin]]
+              name = "cli"
+
+              [[bin]]
+              name = "server"
+              """,
+            """
+              [package]
+              name = "app"
+
+              ~~>[[bin]]
+              name = "cli"
+
+              ~~>[[bin]]
+              name = "server"
+              """
+          )
+        );
+    }
+
+    @Test
+    void findASubtableByItsPath() {
+        rewriteRun(
+          spec -> spec.recipe(new FindKey("dependencies.serde")),
+          toml(
+            """
+              [dependencies]
+              log = "0.4"
+
+              [dependencies.serde]
+              version = "1"
+              """,
+            """
+              [dependencies]
+              log = "0.4"
+
+              ~~>[dependencies.serde]
+              version = "1"
+              """
+          )
+        );
+    }
+
+    @Test
+    void quotedPartKeepsTheDotItHolds() {
+        rewriteRun(
+          spec -> spec.recipe(new FindKey("target.\"x86_64.linux\".dependencies.winapi")),
+          toml(
+            """
+              [target."x86_64.linux".dependencies]
+              winapi = "0.3"
+
+              [target.x86_64.linux.dependencies]
+              winapi = "0.3"
+              """,
+            """
+              [target."x86_64.linux".dependencies]
+              ~~>winapi = "0.3"
+
+              [target.x86_64.linux.dependencies]
+              winapi = "0.3"
+              """
+          )
+        );
+    }
+
+    @Test
+    void findArrayTablesByTheirHeader() {
+        rewriteRun(
+          spec -> spec.recipe(new FindKey("[[bin]]")),
+          toml(
+            """
+              [package]
+              name = "app"
+
+              [[bin]]
+              name = "cli"
+              """,
+            """
+              [package]
+              name = "app"
+
+              ~~>[[bin]]
+              name = "cli"
+              """
+          )
+        );
+    }
+
+    @Test
+    void singleWildcardMatchesOneMorePart() {
+        rewriteRun(
+          spec -> spec.recipe(new FindKey("dependencies.*")),
+          toml(
+            """
+              [dependencies]
+              log = "0.4"
+
+              [dependencies.serde]
+              version = "1"
+              """,
+            """
+              [dependencies]
+              ~~>log = "0.4"
+
+              ~~>[dependencies.serde]
+              version = "1"
+              """
+          )
+        );
+    }
+
+    @Test
+    void singleWildcardAloneMatchesTopLevelTablesAndKeys() {
+        rewriteRun(
+          spec -> spec.recipe(new FindKey("*")),
+          toml(
+            """
+              title = "app"
+
+              [dependencies]
+              log = "0.4"
+
+              [[bin]]
+              name = "cli"
+              """,
+            """
+              ~~>title = "app"
+
+              ~~>[dependencies]
+              log = "0.4"
+
+              ~~>[[bin]]
+              name = "cli"
+              """
+          )
+        );
+    }
+
+    @Test
+    void doubleWildcardAloneMatchesEveryTableAndKey() {
+        rewriteRun(
+          spec -> spec.recipe(new FindKey("**")),
+          toml(
+            """
+              [dependencies]
+              log = "0.4"
+
+              [[bin]]
+              name = "cli"
+              """,
+            """
+              ~~>[dependencies]
+              ~~>log = "0.4"
+
+              ~~>[[bin]]
+              ~~>name = "cli"
+              """
+          )
+        );
+    }
 }

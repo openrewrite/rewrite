@@ -20,6 +20,7 @@ import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 class AddCommentToMethodInvocationsTest implements RewriteTest {
@@ -251,5 +252,11 @@ class AddCommentToMethodInvocationsTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new AddCommentToMethodInvocations(SHORT_COMMENT, "foo.Foo bar(..)").getInstanceName())
+          .isEqualTo("Add comment to method invocations matching `foo.Foo bar(..)`");
     }
 }

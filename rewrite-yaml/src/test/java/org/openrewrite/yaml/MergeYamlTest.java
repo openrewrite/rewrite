@@ -5063,4 +5063,397 @@ class MergeYamlTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void mergeMultilineScalarIntoExistingKeyOfIdentifiedSequenceItem() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.jobs.build",
+            //language=yaml
+            """
+              steps:
+                - name: compile
+                  run: |
+                    ./gradlew assemble
+                    ./gradlew check
+              """,
+            false,
+            "name",
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              jobs:
+                build:
+                  steps:
+                    - name: compile
+                      run: |
+                        ./gradlew build
+              """,
+            """
+              jobs:
+                build:
+                  steps:
+                    - name: compile
+                      run: |
+                        ./gradlew assemble
+                        ./gradlew check
+              """
+          )
+        );
+    }
+
+    @Test
+    void addMultilineScalarToIdentifiedSequenceItem() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.jobs.build",
+            //language=yaml
+            """
+              steps:
+                - name: compile
+                  run: |
+                    ./gradlew assemble
+                    ./gradlew check
+              """,
+            false,
+            "name",
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              jobs:
+                build:
+                  steps:
+                    - name: compile
+                      uses: gradle
+              """,
+            """
+              jobs:
+                build:
+                  steps:
+                    - name: compile
+                      uses: gradle
+                      run: |
+                        ./gradlew assemble
+                        ./gradlew check
+              """
+          )
+        );
+    }
+
+    @Test
+    void addMultilineScalarInUnmatchedSequenceItem() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.jobs.build",
+            //language=yaml
+            """
+              steps:
+                - name: compile
+                  run: |
+                    ./gradlew assemble
+                    ./gradlew check
+              """,
+            false,
+            "name",
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              jobs:
+                build:
+                  steps:
+                    - name: test
+              """,
+            """
+              jobs:
+                build:
+                  steps:
+                    - name: test
+                    - name: compile
+                      run: |
+                        ./gradlew assemble
+                        ./gradlew check
+              """
+          )
+        );
+    }
+
+    @Test
+    void addMultilineScalarAsFirstKeyOfUnmatchedSequenceItem() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.jobs.build",
+            //language=yaml
+            """
+              steps:
+                - run: |
+                    ./gradlew assemble
+                    ./gradlew check
+                  name: compile
+              """,
+            false,
+            "name",
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              jobs:
+                build:
+                  steps:
+                    - name: test
+              """,
+            """
+              jobs:
+                build:
+                  steps:
+                    - name: test
+                    - run: |
+                        ./gradlew assemble
+                        ./gradlew check
+                      name: compile
+              """
+          )
+        );
+    }
+
+    @Test
+    void addNestedMultilineScalarInUnmatchedSequenceItem() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.jobs.build",
+            //language=yaml
+            """
+              steps:
+                - name: compile
+                  with:
+                    script: |
+                      ./gradlew assemble
+                      ./gradlew check
+              """,
+            false,
+            "name",
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              jobs:
+                build:
+                  steps:
+                    - name: test
+              """,
+            """
+              jobs:
+                build:
+                  steps:
+                    - name: test
+                    - name: compile
+                      with:
+                        script: |
+                          ./gradlew assemble
+                          ./gradlew check
+              """
+          )
+        );
+    }
+
+    @Test
+    void addMultilineScalarInSequenceOfNewEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.jobs",
+            //language=yaml
+            """
+              notice:
+                runs-on: ubuntu-latest
+                steps:
+                  - name: warn
+                    run: |
+                      echo "::warning::line one"
+                      echo "::warning::line two"
+                  - run: |
+                      echo done
+                      exit 0
+                    post: |
+                      echo post
+                      exit 0
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              on: push
+              jobs:
+                build:
+                  runs-on: ubuntu-latest
+                  steps:
+                    - uses: actions/checkout@v4
+              """,
+            """
+              on: push
+              jobs:
+                build:
+                  runs-on: ubuntu-latest
+                  steps:
+                    - uses: actions/checkout@v4
+                notice:
+                  runs-on: ubuntu-latest
+                  steps:
+                    - name: warn
+                      run: |
+                        echo "::warning::line one"
+                        echo "::warning::line two"
+                    - run: |
+                        echo done
+                        exit 0
+                      post: |
+                        echo post
+                        exit 0
+              """
+          )
+        );
+    }
+
+    @Test
+    void addMultilineScalarInNestedSequenceOfUnmatchedSequenceItem() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              jobs:
+                - name: compile
+                  steps:
+                    - name: build
+                      run: |
+                        ./gradlew assemble
+                        ./gradlew check
+              """,
+            false,
+            "name",
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              jobs:
+                - name: test
+              """,
+            """
+              jobs:
+                - name: test
+                - name: compile
+                  steps:
+                    - name: build
+                      run: |
+                        ./gradlew assemble
+                        ./gradlew check
+              """
+          )
+        );
+    }
+
+    @Test
+    void addMultilineScalarSequenceItemsOfNewEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.spec",
+            //language=yaml
+            """
+              init:
+                command:
+                  - |
+                    echo one
+                    echo two
+                  - |
+                    echo three
+                  - done
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              spec:
+                image: busybox
+              """,
+            """
+              spec:
+                image: busybox
+                init:
+                  command:
+                    - |
+                      echo one
+                      echo two
+                    - |
+                      echo three
+                    - done
+              """
+          )
+        );
+    }
+
+    @Test
+    void appendMultilineScalarToExistingSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.spec",
+            //language=yaml
+            """
+              command:
+                - |
+                  echo one
+                  echo two
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              spec:
+                command:
+                  - start
+              """,
+            """
+              spec:
+                command:
+                  - start
+                  - |
+                    echo one
+                    echo two
+              """
+          )
+        );
+    }
 }

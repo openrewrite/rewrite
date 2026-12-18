@@ -19,8 +19,8 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.Tree;
 import org.openrewrite.internal.StringUtils;
-import org.openrewrite.yaml.MultilineScalarChanged;
 import org.openrewrite.yaml.YamlIsoVisitor;
+import org.openrewrite.yaml.internal.MultilineScalarIndents;
 import org.openrewrite.yaml.style.IndentsStyle;
 import org.openrewrite.yaml.tree.Yaml;
 
@@ -85,6 +85,7 @@ public class IndentsVisitor<P> extends YamlIsoVisitor<P> {
                 y = y.withPrefix(indentTo(y.getPrefix(), dashColumn));
 
                 getCursor().getParentOrThrow().putMessage("sequenceEntryIndent", indent);
+                getCursor().putMessage("dashColumn", dashColumn);
                 // the +1 is for the '-' character
                 String fi = firstIndent(((Yaml.Sequence.Entry) y).getBlock());
                 int contentIndent;
@@ -119,22 +120,34 @@ public class IndentsVisitor<P> extends YamlIsoVisitor<P> {
                     getCursor().putMessage("lastIndent", entryIndent);
                 }
             }
-        } else if (y instanceof Yaml.Scalar && y.getMarkers().findFirst(MultilineScalarChanged.class).isPresent()) {
-            int indentValue = indent;
-            if (!y.getMarkers().findFirst(MultilineScalarChanged.class).get().isAdded() && indent != 0) {
-                indentValue += style.getIndentSize();
-            }
-            indentValue += y.getMarkers().findFirst(MultilineScalarChanged.class).get().getIndent();
-
-            String[] lines = LINE_BREAK.split(((Yaml.Scalar) y).getValue());
-            String newValue = lines[0] +
-                    ("\n" + StringUtils.trimIndent(String.join("\n", Arrays.copyOfRange(lines, 1, lines.length))))
-                            .replaceAll("\\R", "\n" + StringUtils.repeat(" ", indentValue));
-
-            y = ((Yaml.Scalar) y).withValue(newValue);
+        } else if (y instanceof Yaml.Scalar) {
+            y = indentMultilineScalar((Yaml.Scalar) y, indent);
         }
 
         return y;
+    }
+
+    private Yaml.Scalar indentMultilineScalar(Yaml.Scalar scalar, int indent) {
+        MultilineScalarIndents.Indent multilineIndent = MultilineScalarIndents.find(getCursor(), scalar);
+        if (multilineIndent == null) {
+            return scalar;
+        }
+        int indentValue = indent;
+        Cursor parent = getCursor().getParentOrThrow();
+        if (parent.getValue() instanceof Yaml.Sequence.Entry) {
+            // A scalar that is a sequence item has no key, so its indent is relative to the dash
+            indentValue = parent.getMessage("dashColumn", findIndent(((Yaml.Sequence.Entry) parent.getValue()).getPrefix()));
+        } else if (!multilineIndent.isAdded() && indent != 0) {
+            indentValue += style.getIndentSize();
+        }
+        indentValue += multilineIndent.getIndent();
+
+        String[] lines = LINE_BREAK.split(scalar.getValue());
+        String newValue = lines[0] +
+                ("\n" + StringUtils.trimIndent(String.join("\n", Arrays.copyOfRange(lines, 1, lines.length))))
+                        .replaceAll("\\R", "\n" + StringUtils.repeat(" ", indentValue));
+
+        return scalar.withValue(newValue);
     }
 
     private boolean isUnindentedTopLevel() {

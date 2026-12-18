@@ -2,6 +2,7 @@ import {JavaScriptVisitor} from "./visitor";
 import {Comment, ElementRemovalFormatter, emptySpace, isIdentifier, J, rightPadded, singleSpace, space, spaceContainsNewline, splitAtLineEnd, Statement, TextComment, TrailingComma, Type} from "../java";
 import {isObjectBindingPattern, JS, JSX, moduleExportName} from "./tree";
 import {randomId, UUID} from "../uuid";
+import {Cursor} from "../tree";
 import {TypeVisitor} from "../java/type-visitor";
 import {mapAsync, updateIfChanged} from "../util";
 import {moduleName, packageNameOf, sameModule, spelledLike} from "./package-name";
@@ -2623,6 +2624,44 @@ function withRunSorted(cu: JS.CompilationUnit, ids: ReadonlySet<UUID>): JS.Compi
     return {...cu, statements};
 }
 
+/** For `(NS)` the cursor steps inside, since `resolve` wants the cursor of the node holding `NS`. */
+export function readsModuleObject(qualifier: J | undefined, holder: Cursor, moduleObjects: ReadonlySet<string>): boolean {
+    let object = qualifier, cursor = holder;
+    while (object?.kind === J.Kind.Parentheses) {
+        cursor = new Cursor(object, cursor);
+        object = (object as J.Parentheses<J>).tree.element;
+    }
+    return object !== undefined && isIdentifier(object) && moduleObjects.has(object.simpleName) &&
+        resolve(cursor, object)?.kind === JS.Kind.CompilationUnit;
+}
+
+export function isModuleObjectRead(cursor: Cursor, moduleObjects: ReadonlySet<string>): boolean {
+    if (moduleObjects.size === 0) {
+        return false;
+    }
+    const node = cursor.value as J;
+    switch (node.kind) {
+        case J.Kind.MethodInvocation:
+            return readsModuleObject((node as J.MethodInvocation).select?.element, cursor, moduleObjects);
+        case J.Kind.FieldAccess:
+            return readsModuleObject((node as J.FieldAccess).target, cursor, moduleObjects);
+        case J.Kind.NewClass: {
+            const clazz = (node as J.NewClass).class;
+            return clazz?.kind === J.Kind.FieldAccess && isModuleObjectRead(new Cursor(clazz, cursor), moduleObjects);
+        }
+        case J.Kind.Identifier: {
+            const holder = cursor.parentTree();
+            const read = holder?.value as J | undefined;
+            return holder !== undefined &&
+                (read?.kind === J.Kind.MethodInvocation && (read as J.MethodInvocation).name === node ||
+                    read?.kind === J.Kind.FieldAccess && (read as J.FieldAccess).name.element === node) &&
+                isModuleObjectRead(holder, moduleObjects);
+        }
+        default:
+            return false;
+    }
+}
+
 /**
  * Moves the binding `from` names to `to`, binding it under `boundName`, and the file's references
  * follow a `boundName` of its own. Whether the statement is rewritten in place or replaced is decided
@@ -2637,7 +2676,8 @@ export class RebindImport<P> extends JavaScriptVisitor<P> {
         readonly to: {module: string; member?: string},
         readonly localName: string,
         readonly boundName: string,
-        readonly group?: RebindGroup
+        readonly group?: RebindGroup,
+        readonly keptModuleObjects: ReadonlySet<string> = new Set()
     ) {
         super();
     }
@@ -2793,7 +2833,8 @@ export class RebindImport<P> extends JavaScriptVisitor<P> {
 
     /** Any type in the file can name what moved, whether or not it references the binding. */
     protected override async visitType(javaType: Type | undefined, p: P): Promise<Type | undefined> {
-        return this.movedTypes.visit(javaType, undefined);
+        return isModuleObjectRead(this.cursor, this.keptModuleObjects) ? javaType :
+            this.movedTypes.visit(javaType, undefined);
     }
 
     /**
@@ -3111,17 +3152,25 @@ function movedTypesIn(
     const requiresOfModule = requires.filter(d => sameModule(requiredModuleOfDeclaration(d)!, from.module));
     const fromPackage = packageOf(from.module);
     const member = declaredMember(from);
-    return new MovedTypes(from, to, {
-        module: ofModule.length + requiresOfModule.length > 1 || ofModule.some(imp => !isOnlyMember(imp)) ||
-            requiresOfModule.some(d => !isOnlyRequired(d)),
-        className: member !== undefined && imports.filter(imp => {
+    const boundModules = [
+        ...imports.flatMap(imp => importedModule(imp) ?? []),
+        ...requires.map(d => requiredModuleOfDeclaration(d)!)
+    ];
+    const className = member === undefined ?
+        boundModules.some(module => !sameModule(module, from.module) &&
+            (packageOf(module) === fromPackage || module.startsWith(`${fromPackage}.`))) :
+        imports.filter(imp => {
             const module = importedModule(imp);
             return module !== undefined && packageOf(module) === fromPackage &&
                 importBinds(imp, module, member) !== undefined;
         }).length + requires.filter(d => {
             const module = requiredModuleOfDeclaration(d)!;
             return packageOf(module) === fromPackage && requireBinds(d, module, member) !== undefined;
-        }).length > (bindingMoves ? 1 : 0)
+        }).length > (bindingMoves ? 1 : 0);
+    return new MovedTypes(from, to, {
+        module: ofModule.length + requiresOfModule.length > 1 || ofModule.some(imp => !isOnlyMember(imp)) ||
+            requiresOfModule.some(d => !isOnlyRequired(d)),
+        className
     });
 }
 
@@ -3129,12 +3178,13 @@ function movedTypesIn(
 export async function withMovedTypes(
     cu: JS.CompilationUnit,
     from: {module: string; member?: string},
-    to: {module: string; member?: string}
+    to: {module: string; member?: string},
+    keptModuleObjects: ReadonlySet<string> = new Set()
 ): Promise<JS.CompilationUnit> {
     const movedTypes = movedTypesIn(cu, from, to, false);
     return await new class extends JavaScriptVisitor<undefined> {
         protected override async visitType(javaType: Type | undefined): Promise<Type | undefined> {
-            return movedTypes.visit(javaType, undefined);
+            return isModuleObjectRead(this.cursor, keptModuleObjects) ? javaType : movedTypes.visit(javaType, undefined);
         }
     }().visit(cu, undefined) as JS.CompilationUnit;
 }
@@ -3145,6 +3195,7 @@ class MovedTypes extends TypeVisitor<undefined> {
     private readonly answered = new Map<Type, Type | undefined>();
     private readonly modules = new Map<Type, Type.FullyQualified>();
     private readonly classes: ReadonlyMap<string, string>;
+    private readonly movedPackage?: {from: string; to: string};
     private readonly fromMember?: string;
     private readonly toMember?: string;
     private readonly from: {module: string; member?: string};
@@ -3167,6 +3218,11 @@ class MovedTypes extends TypeVisitor<undefined> {
         this.toMember = declaredMember(to);
         if (this.fromMember === undefined) {
             this.classes = new Map(shared.module ? [] : [[from.module, qualifiedName(to)]]);
+            const fromPackage = packageOf(from.module);
+            const toPackage = packageOf(to.module);
+            if (!shared.module && !shared.className && fromPackage !== toPackage) {
+                this.movedPackage = {from: fromPackage, to: toPackage};
+            }
         } else {
             // A default export declares no member name, so the class keeps its own.
             const toClass = `${packageOf(to.module)}.${this.toMember ?? this.fromMember}`;
@@ -3207,8 +3263,15 @@ class MovedTypes extends TypeVisitor<undefined> {
             interfaces: aClass.interfaces && await mapAsync(aClass.interfaces, i => this.visit(i, p)),
             typeParameters: aClass.typeParameters && await mapAsync(aClass.typeParameters, t => this.visit(t, p))
         });
-        const moved = this.classes.get(visited.fullyQualifiedName);
+        const moved = this.classes.get(visited.fullyQualifiedName) ?? this.inMovedPackage(visited.fullyQualifiedName);
         return moved === undefined ? visited : {...visited, fullyQualifiedName: moved} as Type.Class;
+    }
+
+    private inMovedPackage(fullyQualifiedName: string): string | undefined {
+        const moved = this.movedPackage;
+        return moved && fullyQualifiedName.startsWith(`${moved.from}.`) ?
+            moved.to + fullyQualifiedName.substring(moved.from.length) :
+            undefined;
     }
 
     protected override async visitMethod(method: Type.Method, p: undefined): Promise<Type | undefined> {
@@ -3230,7 +3293,7 @@ class MovedTypes extends TypeVisitor<undefined> {
 
     /**
      * Whether `name` is the moved member as the module object `owner` declares it. That covers a
-     * function, a constant and a moved class's constructor. A sibling declared beside it is not one.
+     * function and a constant. A sibling declared beside it is not one.
      */
     private isMovedMember(name: string, owner: Type | undefined): boolean {
         return this.fromMember !== undefined && name === this.fromMember && owner !== undefined &&
