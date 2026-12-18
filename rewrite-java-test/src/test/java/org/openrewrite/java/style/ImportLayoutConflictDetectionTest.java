@@ -29,6 +29,7 @@ import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
 
+import static java.util.Arrays.asList;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.joining;
@@ -104,6 +105,44 @@ class ImportLayoutConflictDetectionTest {
         String second = print(cu, LAYOUT.orderImports(cu.getPadding().getImports(), classpath));
         assertThat(first).doesNotContain("x.y.Util.*");
         assertThat(second).isEqualTo(first);
+    }
+
+    @Test
+    void staticMemberTypeConflictPreventsFoldingOnEveryUseOfAClasspath() {
+        List<J.CompilationUnit> cus = parse(
+          "package a.b; public class Result { }",
+          "package x.y; public class Holder { public static class Result { } }",
+          "import a.b.C1; import a.b.C2; import a.b.C3; import static x.y.Holder.*; class T { }"
+        );
+        J.ClassDeclaration holder = cus.get(1).getClasses().get(0);
+        List<JavaType.FullyQualified> classpath = asList(
+          cus.get(0).getClasses().get(0).getType(),
+          holder.getType(),
+          ((J.ClassDeclaration) holder.getBody().getStatements().get(0)).getType()
+        );
+        J.CompilationUnit cu = cus.get(2);
+
+        // a.b.* would import a.b.Result, which clashes with Holder.Result from the static import
+        String first = print(cu, LAYOUT.orderImports(cu.getPadding().getImports(), classpath));
+        String second = print(cu, LAYOUT.orderImports(cu.getPadding().getImports(), classpath));
+        assertThat(first).doesNotContain("a.b.*");
+        assertThat(second).isEqualTo(first);
+    }
+
+    @Test
+    void usedMemberTypeOfStaticWildcardPreventsFoldingWhenNotOnTheClasspath() {
+        List<J.CompilationUnit> cus = parse(
+          "package a.b; public class Result { }",
+          "package x.y; public class Holder { public static class Result { } }",
+          "import a.b.C1; import a.b.C2; import a.b.C3; import static x.y.Holder.*; class T { Result result; }"
+        );
+        // Like a module's own types, Holder is not on the classpath, but T uses Holder.Result
+        List<JavaType.FullyQualified> classpath = singletonList(cus.get(0).getClasses().get(0).getType());
+        J.CompilationUnit cu = cus.get(2);
+        Cursor cuCursor = new Cursor(new Cursor(null, Cursor.ROOT_VALUE), cu);
+
+        assertThat(print(cu, LAYOUT.orderImports(cu.getPadding().getImports(), classpath, false, cuCursor)))
+          .doesNotContain("a.b.*");
     }
 
     @Test
