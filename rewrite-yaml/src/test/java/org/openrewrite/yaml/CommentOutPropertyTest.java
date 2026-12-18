@@ -430,4 +430,15 @@ class CommentOutPropertyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepCrlfLineEndings() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("app.cache.type", "Some comments", null)),
+          yaml(
+            "app:\r\n  cache:\r\n    type: redis\r\n  other: 1\r\n",
+            "app:\r\n  # Some comments\r\n  # cache:\r\n  #   type: redis\r\n  other: 1\r\n"
+          )
+        );
+    }
 }

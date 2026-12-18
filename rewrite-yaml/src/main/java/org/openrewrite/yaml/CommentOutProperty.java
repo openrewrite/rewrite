@@ -149,9 +149,11 @@ public class CommentOutProperty extends Recipe {
             private String commentedOut(Yaml.Mapping.Entry entry, String enclosingIndentation) {
                 String prefix = entry.getPrefix().contains("\n") ? entry.getPrefix() : enclosingIndentation;
                 String indent = prefix.substring(prefix.lastIndexOf('\n') + 1);
+                String printed = entry.withPrefix("").print(getCursor().getParentTreeCursor());
+                String newline = prefix.contains("\r\n") || printed.contains("\r\n") ? "\r\n" : "\n";
                 StringBuilder commented = new StringBuilder();
-                for (String line : entry.withPrefix("").print(getCursor().getParentTreeCursor()).split("\r?\n")) {
-                    commented.append('\n').append(indent).append("# ")
+                for (String line : printed.split("\r?\n")) {
+                    commented.append(newline).append(indent).append("# ")
                             .append(line.startsWith(indent) ? line.substring(indent.length()) : line);
                 }
                 return commented.toString();
