@@ -148,19 +148,15 @@ public interface Xml extends Tree {
         @With
         Prolog prolog;
 
-        /// Always `null`. The root is the first [Tag] in [#roots], and a root in an LST serialized before that is
-        /// folded into [#roots] on construction.
-        @Getter(AccessLevel.NONE)
-        @Deprecated
-        @ToBeRemoved(after = "2027-06-14", reason = "The root is kept in `roots`; LST serialization formats must " +
-                                                    "retire the field's id when it goes")
+        /// The top-level content when it is a single tag, as in every XML document, and otherwise `null`. Keeping
+        /// that tag where documents always kept their root lets a serialized XML document be read by versions from
+        /// before [#roots], and lets this version read theirs.
         @Nullable
         Tag root;
 
-        /// The top-level content after the prolog, in source order. An XML document has its single root element
-        /// here. An HTML or JSP page has everything after its XML declaration here, up to the whitespace that ends
-        /// it: its DOCTYPE, comments, JSP elements, text and any number of top-level elements.
-        @With
+        /// The top-level content when it is not a single tag, and otherwise `null`. See [#getRoots()], which reads
+        /// both fields as they are, because some LST readers set fields without calling the constructor.
+        @Nullable
         List<Content> roots;
 
         String eof;
@@ -194,8 +190,8 @@ public interface Xml extends Tree {
                         new ArrayList<>(prolog.misc.subList(0, liftFrom)), emptyList());
             }
             this.prolog = prolog;
-            this.root = null;
-            this.roots = topLevel;
+            this.root = topLevel.size() == 1 && topLevel.get(0) instanceof Tag ? (Tag) topLevel.get(0) : null;
+            this.roots = this.root == null ? topLevel : null;
             this.eof = eof;
         }
 
@@ -228,9 +224,37 @@ public interface Xml extends Tree {
                     prolog, null, root == null ? emptyList() : singletonList(root), eof);
         }
 
+        /// The top-level content after the prolog, in source order. An XML document has its single root element
+        /// here. An HTML or JSP page has everything after its XML declaration here, up to the whitespace that ends
+        /// it: its DOCTYPE, comments, JSP elements, text and any number of top-level elements.
+        public List<Content> getRoots() {
+            if (roots == null || roots.isEmpty()) {
+                return root == null ? emptyList() : singletonList(root);
+            }
+            return roots;
+        }
+
+        public Document withRoots(List<Content> roots) {
+            List<Content> current = getRoots();
+            if (current.size() == roots.size()) {
+                boolean same = true;
+                for (int i = 0; same && i < roots.size(); i++) {
+                    same = current.get(i) == roots.get(i);
+                }
+                if (same) {
+                    return this;
+                }
+            }
+            return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum,
+                    fileAttributes, prolog, null, roots, eof);
+        }
+
         /// The first top-level element, which in an XML document is its only one.
-        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
         public Tag getRoot() {
+            if (roots == null || roots.isEmpty()) {
+                //noinspection DataFlowIssue
+                return root;
+            }
             for (Content content : roots) {
                 if (content instanceof Tag) {
                     return (Tag) content;
@@ -248,9 +272,9 @@ public interface Xml extends Tree {
                 return this;
             }
             if (current == null) {
-                return withRoots(ListUtils.concat(roots, root));
+                return withRoots(ListUtils.concat(getRoots(), root));
             }
-            return withRoots(ListUtils.map(roots, content -> content == current ? root : content));
+            return withRoots(ListUtils.map(getRoots(), content -> content == current ? root : content));
         }
 
         public Document withEof(String eof) {
@@ -258,7 +282,7 @@ public interface Xml extends Tree {
                 return this;
             }
             return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum,
-                    fileAttributes, prolog, null, roots, eof);
+                    fileAttributes, prolog, root, roots, eof);
         }
 
         @Override
