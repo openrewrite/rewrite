@@ -26,6 +26,7 @@ import org.openrewrite.yaml.tree.Yaml;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.List;
 
 import static java.util.Spliterators.spliteratorUnknownSize;
 import static java.util.stream.Collectors.joining;
@@ -79,11 +80,7 @@ public class CommentOutProperty extends Recipe {
 
                 // Add any leftover comment to the end of document
                 if (!comment.isEmpty() && !Boolean.FALSE.equals(commentOutProperty)) {
-                    String newPrefix = String.format("%s# %s%s%s",
-                            indentation,
-                            commentText,
-                            indentation.contains("\n") ? "" : "\n",
-                            indentation.contains("\n") ? comment : comment.replace("#", "# "));
+                    String newPrefix = indentation + "# " + commentText + comment;
                     String endPrefix = newPrefix + doc.getEnd().getPrefix();
                     nextDocNeedsNewline = !endPrefix.endsWith("\n");
                     comment = "";
@@ -120,15 +117,8 @@ public class CommentOutProperty extends Recipe {
 
                 String prop = calculateCurrentKeyPath();
 
-                if (prop.equals(propertyKey)) {
-                    String prefix = entry.getPrefix();
-
-                    if (prefix.contains("\n")) {
-                        comment = entry.print(getCursor().getParentTreeCursor()).replace(prefix, prefix + "# ");
-                    } else {
-                        // getCursor().getParent().getValue()
-                        comment = lastIndentation + "#" + entry.print(getCursor().getParentTreeCursor());
-                    }
+                if (Boolean.FALSE.equals(commentOutProperty) ? prop.equals(propertyKey) : holdsOnlyProperty(entry, prop)) {
+                    comment = commentedOut(entry, lastIndentation);
 
                     if (Boolean.FALSE.equals(commentOutProperty)) {
                         if (!entry.getPrefix().contains(commentText) && !isBlockCommentExists) {
@@ -141,6 +131,31 @@ public class CommentOutProperty extends Recipe {
                 }
 
                 return super.visitMappingEntry(entry, ctx);
+            }
+
+            /// Whether the entry at `path` is the property or holds nothing else, so that deleting the property also
+            /// deletes the entry, which is then commented out whole to keep the full key path readable.
+            private boolean holdsOnlyProperty(Yaml.Mapping.Entry entry, String path) {
+                if (path.equals(propertyKey)) {
+                    return true;
+                }
+                if (!propertyKey.startsWith(path + ".") || !(entry.getValue() instanceof Yaml.Mapping)) {
+                    return false;
+                }
+                List<Yaml.Mapping.Entry> entries = ((Yaml.Mapping) entry.getValue()).getEntries();
+                return entries.size() == 1 &&
+                       holdsOnlyProperty(entries.get(0), path + "." + entries.get(0).getKey().getValue());
+            }
+
+            private String commentedOut(Yaml.Mapping.Entry entry, String enclosingIndentation) {
+                String prefix = entry.getPrefix().contains("\n") ? entry.getPrefix() : enclosingIndentation;
+                String indent = prefix.substring(prefix.lastIndexOf('\n') + 1);
+                StringBuilder commented = new StringBuilder();
+                for (String line : entry.withPrefix("").print(getCursor().getParentTreeCursor()).split("\r?\n")) {
+                    commented.append('\n').append(indent).append("# ")
+                            .append(line.startsWith(indent) ? line.substring(indent.length()) : line);
+                }
+                return commented.toString();
             }
 
             private Yaml.Sequence.Entry addBockCommentIfNecessary(Yaml.Sequence.Entry entry, ExecutionContext ctx) {
