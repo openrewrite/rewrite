@@ -212,7 +212,7 @@ public class DependencyGraphCollector implements Closeable {
             }
             // The effective model keeps RELEASE and LATEST as written, and no pom exists for them. Resolve them to a
             // real version from repository metadata first.
-            if (isMetaVersion(version)) {
+            if (RepositoryPomReader.isMetaVersion(version)) {
                 try {
                     String concrete = pomReader.resolveHighestMatchingVersion(
                             artifact.getGroupId(), artifact.getArtifactId(), version, requestRepositories);
@@ -229,10 +229,6 @@ public class DependencyGraphCollector implements Closeable {
         request.setManagedDependencies(DependencyConversions.managedOf(model, session.getArtifactTypeRegistry()));
         request.setRepositories(toRemote(requestRepositories));
         return request;
-    }
-
-    private static boolean isMetaVersion(String version) {
-        return "RELEASE".equalsIgnoreCase(version) || "LATEST".equalsIgnoreCase(version);
     }
 
     private static Artifact rootArtifact(Model model) {

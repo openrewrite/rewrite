@@ -373,7 +373,7 @@ public class RepositoryPomReader {
         return version.startsWith("[") || version.startsWith("(");
     }
 
-    private static boolean isMetaVersion(String version) {
+    static boolean isMetaVersion(String version) {
         return "RELEASE".equalsIgnoreCase(version) || "LATEST".equalsIgnoreCase(version);
     }
 
