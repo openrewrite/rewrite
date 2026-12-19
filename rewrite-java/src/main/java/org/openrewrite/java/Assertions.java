@@ -197,6 +197,21 @@ public class Assertions {
         return mavenProject(project, spec -> spec.markers(javaProject(project)), sources);
     }
 
+    /**
+     * Delegates to {@link #mavenProject(String, Consumer, SourceSpecs...)} for Gradle projects.
+     */
+    public static SourceSpecs gradleProject(String project, Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... sources) {
+        return mavenProject(project, spec, sources);
+    }
+
+    /**
+     * Delegates to {@link #mavenProject(String, SourceSpecs...)} for Gradle projects,
+     * attaching a {@link JavaProject} marker to all contained source files.
+     */
+    public static SourceSpecs gradleProject(String project, SourceSpecs... sources) {
+        return mavenProject(project, sources);
+    }
+
     public static SourceSpecs srcMainJava(Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... javaSources) {
         return dir("src/main/java", spec, javaSources);
     }
