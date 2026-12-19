@@ -118,6 +118,32 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
     @Nullable
     String buildFilePath;
 
+    /**
+     * The test framework each {@code Test} task of the project ended up with once Gradle had configured the build,
+     * keyed by task name. Unlike what the build script says, this includes what applied plugins and shared build logic
+     * (convention plugins, included builds, applied scripts, plugins from other repositories) configured.
+     * A value is {@link #TEST_FRAMEWORK_JUNIT_PLATFORM}, {@link #TEST_FRAMEWORK_JUNIT} (Gradle's default),
+     * {@link #TEST_FRAMEWORK_TESTNG}, or the simple name of the framework class for any other.
+     * Null on LSTs built before this field existed, or when Gradle could not report it.
+     */
+    @With
+    @Nullable
+    Map<String, String> testFrameworks;
+
+    public static final String TEST_FRAMEWORK_JUNIT_PLATFORM = "junit-platform";
+    public static final String TEST_FRAMEWORK_JUNIT = "junit";
+    public static final String TEST_FRAMEWORK_TESTNG = "testng";
+
+    /**
+     * @return True when Gradle reported at least one {@code Test} task and every one runs on the JUnit Platform,
+     * so nothing more needs to be configured to run JUnit Jupiter tests. False when any task uses another framework,
+     * there are no {@code Test} tasks, or {@link #getTestFrameworks()} is not known.
+     */
+    public boolean allTestTasksUseJUnitPlatform() {
+        return testFrameworks != null && !testFrameworks.isEmpty() &&
+               testFrameworks.values().stream().allMatch(TEST_FRAMEWORK_JUNIT_PLATFORM::equals);
+    }
+
     public GradleBuildscript getBuildscript() {
         // Temporary workaround for better compatibility with old LSTs that don't have a buildscript field yet.
         //noinspection ConstantValue
@@ -234,7 +260,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 configurations,
                 buildscript,
                 springDependencyManagementPlugin,
-                buildFilePath
+                buildFilePath,
+                testFrameworks
         );
     }
 
@@ -341,7 +368,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 updateExtendsFrom(updatedConfigurations, untouchedConfigurations),
                 buildscript,
                 springDependencyManagementPlugin,
-                buildFilePath
+                buildFilePath,
+                testFrameworks
         );
 
         // All configurations extending from a mutated configuration must be marked as requiring re-resolution to propagate heritable changes
