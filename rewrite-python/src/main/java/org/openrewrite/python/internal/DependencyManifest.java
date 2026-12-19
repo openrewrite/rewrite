@@ -310,13 +310,7 @@ public enum DependencyManifest {
      * {@code requiresPython}, or null when none from 3.8 up does.
      */
     public static @Nullable String pythonVersion(List<String> requiresPython) {
-        List<PythonVersionSpecifierSet> specifiers = new ArrayList<>();
-        for (String specifier : requiresPython) {
-            PythonVersionSpecifierSet parsed = PythonVersionSpecifierSet.parse(specifier);
-            if (parsed != null) {
-                specifiers.add(parsed);
-            }
-        }
+        List<PythonVersionSpecifierSet> specifiers = specifiers(requiresPython);
         for (int minor = FIRST_MINOR; minor <= NEWEST_MINOR; minor++) {
             if (allows(specifiers, minor)) {
                 return "3." + minor;
@@ -328,6 +322,39 @@ public enum DependencyManifest {
             }
         }
         return null;
+    }
+
+    /**
+     * The Python minor versions to build an env with, best first: {@link #pythonVersion}'s choice, then each
+     * older one that {@code requiresPython} allows, down to 3.8. A project's pins often have no wheels for a
+     * Python newer than the one they were written for, and do not build from source on it either, so an env
+     * that fails to install on one is tried on the next. Empty when none from 3.8 up satisfies the specifiers.
+     */
+    public static List<String> pythonVersions(List<String> requiresPython) {
+        String first = pythonVersion(requiresPython);
+        if (first == null) {
+            return emptyList();
+        }
+        List<PythonVersionSpecifierSet> specifiers = specifiers(requiresPython);
+        List<String> versions = new ArrayList<>();
+        versions.add(first);
+        for (int minor = Integer.parseInt(first.substring(first.indexOf('.') + 1)) - 1; minor >= OLDEST_MINOR; minor--) {
+            if (allows(specifiers, minor)) {
+                versions.add("3." + minor);
+            }
+        }
+        return versions;
+    }
+
+    private static List<PythonVersionSpecifierSet> specifiers(List<String> requiresPython) {
+        List<PythonVersionSpecifierSet> specifiers = new ArrayList<>();
+        for (String specifier : requiresPython) {
+            PythonVersionSpecifierSet parsed = PythonVersionSpecifierSet.parse(specifier);
+            if (parsed != null) {
+                specifiers.add(parsed);
+            }
+        }
+        return specifiers;
     }
 
     /**
@@ -736,12 +763,37 @@ public enum DependencyManifest {
                 .orElse(null);
     }
 
+    /**
+     * A file's text, in the encoding its byte order mark names, else UTF-8. PowerShell's
+     * {@code pip freeze > requirements.txt} writes UTF-16 with one.
+     */
     private static String readString(Path file) {
+        byte[] bytes;
         try {
-            return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+            bytes = Files.readAllBytes(file);
         } catch (IOException e) {
             return "";
         }
+        if (startsWith(bytes, 0xFF, 0xFE)) {
+            return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16LE);
+        } else if (startsWith(bytes, 0xFE, 0xFF)) {
+            return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16BE);
+        } else if (startsWith(bytes, 0xEF, 0xBB, 0xBF)) {
+            return new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8);
+        }
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private static boolean startsWith(byte[] bytes, int... prefix) {
+        if (bytes.length < prefix.length) {
+            return false;
+        }
+        for (int i = 0; i < prefix.length; i++) {
+            if ((bytes[i] & 0xFF) != prefix[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @SuppressWarnings("unchecked")
