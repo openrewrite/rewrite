@@ -38,7 +38,7 @@ public class PyProjectFile implements PythonDependencyFile {
         Toml.Document result = (Toml.Document) new TomlIsoVisitor<Map<String, String>>() {
             @Override
             public Toml.Literal visitLiteral(Toml.Literal literal, Map<String, String> u) {
-                if (scope != null && !isInsideTargetArray(getCursor(), scope, groupName)) {
+                if (!isInsideTargetArray(getCursor(), scope, groupName)) {
                     return literal;
                 }
 
@@ -154,7 +154,7 @@ public class PyProjectFile implements PythonDependencyFile {
         Toml.Document result = (Toml.Document) new TomlIsoVisitor<Integer>() {
             @Override
             public Toml.Literal visitLiteral(Toml.Literal literal, Integer p) {
-                if (scope != null && !isInsideTargetArray(getCursor(), scope, groupName)) {
+                if (!isInsideTargetArray(getCursor(), scope, groupName)) {
                     return literal;
                 }
                 if (literal.getType() != TomlType.Primitive.String) {
@@ -381,7 +381,7 @@ public class PyProjectFile implements PythonDependencyFile {
         Toml.Document result = (Toml.Document) new TomlIsoVisitor<Map<String, String>>() {
             @Override
             public Toml.Literal visitLiteral(Toml.Literal literal, Map<String, String> msgs) {
-                if (scope != null && !isInsideTargetArray(getCursor(), scope, groupName)) {
+                if (!isInsideTargetArray(getCursor(), scope, groupName)) {
                     return literal;
                 }
                 if (literal.getType() != TomlType.Primitive.String) {
@@ -412,7 +412,13 @@ public class PyProjectFile implements PythonDependencyFile {
         return this;
     }
 
+    /**
+     * @param scope the scope whose array to look for, or null for any array that holds requirements
+     */
     private static boolean isInsideTargetArray(Cursor cursor, @Nullable String scope, @Nullable String groupName) {
+        if (scope == null) {
+            return PyProjectHelper.isRequirement(cursor);
+        }
         try {
             Cursor arrayCursor = cursor.dropParentUntil(v -> v instanceof Toml.Array);
             return PyProjectHelper.isInsideDependencyArray(arrayCursor, scope, groupName);
