@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.gradle.attributes.Category;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
@@ -31,8 +32,10 @@ import org.openrewrite.test.MockHttpSender;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Arrays.asList;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -115,6 +118,95 @@ class GradleDependencyConfigurationResolutionTest {
 
         assertThat(requestedUrls).isEmpty();
         assertThat(resolved).isEmpty();
+    }
+
+    /**
+     * Maven resolves a version range on a dependency, but not on an imported BOM, so a platform declared with a
+     * range such as {@code [5.0.0,5.1.0)} used to have the range placed verbatim in the POM's download URL.
+     */
+    @Test
+    void platformDeclaredWithVersionRangeIsResolvedBeforeAnyPomIsRequested() {
+        List<ResolvedDependency> resolved = resolveWithPlatform("[5.0.0,5.1.0)");
+
+        assertThat(requestedUrls)
+          .as("no URL may contain the unresolved range")
+          .noneMatch(url -> url.contains("[") || url.contains(","));
+        assertThat(resolved)
+          .anySatisfy(d -> {
+              assertThat(d.getArtifactId()).isEqualTo("jsr305");
+              assertThat(d.getVersion()).isEqualTo("3.0.2");
+          });
+    }
+
+    @Test
+    void platformDeclaredWithConcreteVersionIsRequestedDirectly() {
+        List<ResolvedDependency> resolved = resolveWithPlatform("5.0.3");
+
+        assertThat(requestedUrls)
+          .as("a concrete version needs no metadata lookup")
+          .noneMatch(url -> url.endsWith("maven-metadata.xml"))
+          .anyMatch(url -> url.endsWith("example-bom-5.0.3.pom"));
+        assertThat(resolved)
+          .anySatisfy(d -> {
+              assertThat(d.getArtifactId()).isEqualTo("jsr305");
+              assertThat(d.getVersion()).isEqualTo("3.0.2");
+          });
+    }
+
+    private List<ResolvedDependency> resolveWithPlatform(String bomVersion) {
+        Dependency bom = Dependency.builder()
+          .gav(new GroupArtifactVersion("com.example.platform", "example-bom", bomVersion))
+          .scope("implementation")
+          .type("pom")
+          .attributes(Map.of(Category.key(), "platform"))
+          .build();
+        Dependency managed = Dependency.builder()
+          .gav(new GroupArtifactVersion("com.google.code.findbugs", "jsr305", null))
+          .scope("implementation")
+          .build();
+        GradleDependencyConfiguration configuration = GradleDependencyConfiguration.builder()
+          .name("implementation")
+          .isTransitive(true)
+          .isCanBeResolved(true)
+          .extendsFrom(emptyList())
+          .requested(asList(bom, managed))
+          .directResolved(emptyList())
+          .build();
+
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        HttpSenderExecutionContextView.view(ctx).setHttpSender(this::respondWithBom);
+        configuration.markForReResolution(singletonList(MavenRepository.MAVEN_CENTRAL), ctx);
+
+        return configuration.getDirectResolved();
+    }
+
+    private HttpSender.Response respondWithBom(HttpSender.Request request) {
+        String url = request.getUrl().toString();
+        requestedUrls.add(url);
+        if (url.endsWith("example-bom/maven-metadata.xml")) {
+            return body(request, """
+              <metadata><groupId>com.example.platform</groupId><artifactId>example-bom</artifactId>
+              <versioning><latest>5.1.0</latest><release>5.1.0</release>
+              <versions><version>5.0.0</version><version>5.0.3</version><version>5.1.0</version></versions>
+              <lastUpdated>20240101000000</lastUpdated></versioning></metadata>
+              """);
+        }
+        if (url.endsWith("example-bom-5.0.3.pom")) {
+            return body(request, """
+              <project><modelVersion>4.0.0</modelVersion>
+              <groupId>com.example.platform</groupId><artifactId>example-bom</artifactId><version>5.0.3</version><packaging>pom</packaging>
+              <dependencyManagement><dependencies><dependency>
+              <groupId>com.google.code.findbugs</groupId><artifactId>jsr305</artifactId><version>3.0.2</version>
+              </dependency></dependencies></dependencyManagement></project>
+              """);
+        }
+        if (url.endsWith("jsr305-3.0.2.pom")) {
+            return body(request, """
+              <project><modelVersion>4.0.0</modelVersion>
+              <groupId>com.google.code.findbugs</groupId><artifactId>jsr305</artifactId><version>3.0.2</version></project>
+              """);
+        }
+        return new MockHttpSender(404).send(request);
     }
 
     private List<ResolvedDependency> resolveDirectDependency(String declaredVersion) {

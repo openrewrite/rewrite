@@ -788,11 +788,14 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
 
     /**
      * Whether a declared version is one of Gradle's dynamic version notations. Maven does not know these, so
-     * {@link #withConcreteVersion} picks a version for them first. Maven resolves its own version ranges and
-     * {@code LATEST}/{@code RELEASE} from metadata, so those are left to it.
+     * {@link #withConcreteVersion} picks a version for them first. Bracketed version ranges such as
+     * {@code [1.0,2.0)} are included: Maven resolves a range on a dependency itself, but not on an imported BOM,
+     * where the range would otherwise be placed verbatim in the POM's download URL. {@code LATEST}/{@code RELEASE}
+     * are left to Maven's metadata lookup.
      */
     private static boolean isGradleDynamicVersion(String version) {
         return version.regionMatches(true, 0, LATEST_STATUS_PREFIX, 0, LATEST_STATUS_PREFIX.length()) ||
+               version.startsWith("[") || version.startsWith("(") ||
                XRange.build(version, null).isValid();
     }
 
