@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.RecipeSerializer;
+import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 
 import java.io.IOException;
@@ -91,6 +92,34 @@ class Gradle4CompatibilityTest {
         assertThat(requireNonNull(project.getConfiguration("compileClasspath")).getDirectResolved())
           .singleElement().satisfies(dependency -> assertThat(dependency.getVersion()).isEqualTo("8.56.0"));
         assertThat(roundTripped).isEqualTo(project);
+    }
+
+    @Test
+    void keepsAConfigurationThatExtendsOneOfAnotherProject(@TempDir Path projectDir) throws Exception {
+        // given
+        writeGradle4Build(projectDir, "sample", "include 'app'\n", """
+          configurations {
+              shared
+          }
+          """);
+        Path appDir = Files.createDirectory(projectDir.resolve("app"));
+        Files.write(appDir.resolve("build.gradle"), """
+          configurations {
+              own
+              bundled {
+                  extendsFrom own, rootProject.configurations.shared
+              }
+          }
+          """.getBytes(UTF_8));
+
+        // when
+        OpenRewriteModel model = buildModel(projectDir);
+
+        // then
+        GradleProject app = requireNonNull(model.getGradleProjectsByPath().get(":app"));
+        assertThat(requireNonNull(app.getConfiguration("bundled")).getExtendsFrom())
+          .extracting(GradleDependencyConfiguration::getName)
+          .containsExactly("own");
     }
 
     private static void writeGradle4Build(Path projectDir, String rootProjectName, String settingsBody,
