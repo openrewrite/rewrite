@@ -346,6 +346,10 @@ public class RecipeClassLoader extends URLClassLoader {
         // Check if any package part is tree, marker, or style
         for (int i = 2; i < parts.length - 1; i++) {
             String part = parts[i];
+            if ("internal".equals(part)) {
+                // No LST type is below an implementation package: python.internal.uvlock.marker is PEP 508 markers
+                break;
+            }
             if ("tree".equals(part) || "marker".equals(part) || "style".equals(part)) {
                 return true;
             }
