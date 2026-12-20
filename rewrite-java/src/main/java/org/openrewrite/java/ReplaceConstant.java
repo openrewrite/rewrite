@@ -92,22 +92,9 @@ public class ReplaceConstant extends Recipe {
             }
 
             private boolean isVariableDeclaration() {
-                J.VariableDeclarations declaration = getCursor().firstEnclosing(J.VariableDeclarations.class);
-                if (declaration == null) {
-                    return false;
-                }
-                JavaType.Variable variableType = declaration.getVariables().get(0).getVariableType();
-                if (variableType == null) {
-                    return true;
-                }
-
-                JavaType.FullyQualified ownerFqn = TypeUtils.asFullyQualified(variableType.getOwner());
-                if (ownerFqn == null) {
-                    return true;
-                }
-
-                return constantName.equals(declaration.getVariables().get(0).getSimpleName()) &&
-                        owningType.equals(ownerFqn.getFullyQualifiedName());
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                return parent instanceof J.VariableDeclarations.NamedVariable &&
+                       ((J.VariableDeclarations.NamedVariable) parent).getName() == getCursor().getValue();
             }
 
             private J.Literal buildLiteral() {
