@@ -117,7 +117,7 @@ public class JavaTypeSender extends JavaTypeVisitor<RpcSendQueue> {
         q.getAndSend(method, JavaType.Method::getName);
         q.getAndSend(method, JavaType.Method::getFlagsBitMap);
         q.getAndSend(method, m -> asRef(m.getReturnType()), t -> visit(Reference.<JavaType>getValueNonNull(t), q));
-        q.getAndSendList(method, JavaType.Method::getParameterNames, String::toString, null);
+        q.getAndSendList(method, JavaType.Method::getRecordedParameterNames, String::toString, null);
         q.getAndSendListAsRef(method, JavaType.Method::getParameterTypes, sig::signature, t -> visit(t, q));
         q.getAndSendListAsRef(method, JavaType.Method::getThrownExceptions, sig::signature, t -> visit(t, q));
         q.getAndSendListAsRef(method, JavaType.Method::getAnnotations, sig::signature, t -> visit(t, q));

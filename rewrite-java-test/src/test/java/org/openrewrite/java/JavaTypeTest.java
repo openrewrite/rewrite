@@ -42,6 +42,19 @@ class JavaTypeTest implements RewriteTest {
     }
 
     @Test
+    void parameterNamesNameEveryParameter() {
+        JavaType.Method method = new JavaType.Method(null, 0, JavaType.ShallowClass.build("A"), "m",
+          JavaType.Primitive.Void, List.of("first"),
+          List.of(JavaType.Primitive.Int, JavaType.Primitive.Int, JavaType.Primitive.Int), List.of(), List.of(), null,
+          List.of());
+        assertThat(method.getParameterNames()).containsExactly("first", "arg1", "arg2");
+        assertThat(method.getRecordedParameterNames()).containsExactly("first");
+        assertThat(method.withParameterNames(method.getParameterNames())).isSameAs(method);
+        assertThat(method.withParameterNames(null).getParameterNames()).containsExactly("arg0", "arg1", "arg2");
+        assertThat(method.withParameterTypes(null).getParameterNames()).containsExactly("first");
+    }
+
+    @Test
     void recursiveGenericEqualityContract() {
         var first = recursiveGeneric("T", "example.Left");
         var second = recursiveGeneric("T", "example.Left");

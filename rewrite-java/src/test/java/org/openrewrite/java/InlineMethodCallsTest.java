@@ -17,10 +17,14 @@ package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.SourceFile;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
+import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1799,5 +1803,55 @@ class InlineMethodCallsTest implements RewriteTest {
 
     private static String instanceName(String methodPattern) {
         return new InlineMethodCalls(methodPattern, "bar()", null, null, null).getInstanceName();
+    }
+
+    @Test
+    void doNotInlineWhenTheMethodTypeRecordsNoParameterNames() {
+        //language=java
+        rewriteRun(
+          spec -> spec
+            .recipe(new InlineMethodCalls(
+              "Lib deprecated(String)",
+              "this.replacement(value)",
+              null,
+              null,
+              null))
+            .beforeRecipe(InlineMethodCallsTest::dropParameterNames),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public void deprecated(String value) {}
+
+                  public void replacement(String value) {}
+
+                  public static void usage(Lib lib) {
+                      lib.deprecated("x");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    private static void dropParameterNames(List<SourceFile> sourceFiles) {
+        for (SourceFile sourceFile : sourceFiles) {
+            new JavaIsoVisitor<Integer>() {
+                @Override
+                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                    JavaType.Method type = method.getMethodType();
+                    if (type != null) {
+                        type.unsafeSet(type.getName(), type.getFlagsBitMap(), type.getDeclaringType(),
+                          type.getReturnType(), new String[0],
+                          type.getParameterTypes().toArray(new JavaType[0]),
+                          type.getThrownExceptions().toArray(new JavaType[0]),
+                          type.getAnnotations().toArray(new JavaType.FullyQualified[0]),
+                          type.getDefaultValue(),
+                          type.getDeclaredFormalTypeNames().toArray(new String[0]));
+                    }
+                    return super.visitMethodInvocation(method, p);
+                }
+            }.visit(sourceFile, 0);
+        }
     }
 }

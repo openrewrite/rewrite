@@ -1620,7 +1620,31 @@ public interface JavaType {
             return false;
         }
 
+        /**
+         * The name of each parameter, one for each of {@link #getParameterTypes()}. A parameter whose name this type
+         * doesn't record is named {@code arg} and its index, as javac names the parameters of a class file that has
+         * none. That is the case for the methods a library type declares in an LST that leaves out their names, and
+         * for a method type whose parameter types were changed without its names.
+         */
         public List<String> getParameterNames() {
+            int count = getParameterTypes().size();
+            if (parameterNames != null && parameterNames.length >= count) {
+                return Arrays.asList(parameterNames);
+            }
+            String[] names = parameterNames == null ? new String[count] : Arrays.copyOf(parameterNames, count);
+            for (int i = parameterNames == null ? 0 : parameterNames.length; i < count; i++) {
+                names[i] = "arg" + i;
+            }
+            return count == 0 ? emptyList() : Arrays.asList(names);
+        }
+
+        /**
+         * The parameter names this type records, which can be fewer than its parameters, or none. For serializers,
+         * which shouldn't write the names {@link #getParameterNames()} fills in, and for code that needs a parameter's
+         * real name.
+         */
+        @Incubating(since = "8.139.0")
+        public List<String> getRecordedParameterNames() {
             return parameterNames == null ? emptyList() : Arrays.asList(parameterNames);
         }
 
@@ -1630,7 +1654,8 @@ public interface JavaType {
 
         public Method withParameterNames(@Nullable List<String> parameterNames) {
             String[] parameterNamesArray = arrayOrNullIfEmpty(parameterNames, EMPTY_STRING_ARRAY);
-            if (Arrays.equals(parameterNamesArray, this.parameterNames)) {
+            if (Arrays.equals(parameterNamesArray, this.parameterNames) ||
+                parameterNames != null && parameterNames.equals(getParameterNames())) {
                 return this;
             }
             return new Method(this.managedReference, this.flagsBitMap, this.declaringType, this.name, this.returnType,

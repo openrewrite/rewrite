@@ -132,7 +132,9 @@ public class InlineMethodCalls extends Recipe {
                 JavaType.Method methodType = requireNonNull(methodCall.getMethodType());
                 List<Expression> arguments = withoutEmpty(methodCall.getArguments());
                 int spreadVarargs = spreadVarargsCount(methodType, arguments);
-                if (spreadVarargs < 0 && arguments.size() != methodType.getParameterNames().size()) {
+                if (spreadVarargs < 0 && arguments.size() != methodType.getParameterTypes().size() ||
+                    methodType.getRecordedParameterNames().size() != methodType.getParameterTypes().size()) {
+                    // The replacement refers to the parameters by their real names
                     return null;
                 }
                 String templateString = createTemplateString(methodCall, methodType, spreadVarargs);

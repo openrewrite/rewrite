@@ -123,7 +123,7 @@ public class JavaTypeReceiver extends JavaTypeVisitor<RpcReceiveQueue> {
         String name = q.receive(method.getName(), null);
         long flags = q.receive((Number) method.getFlagsBitMap()).longValue();
         JavaType returnType = q.receive(method.getReturnType(), v -> visit(v, q));
-        List<String> parameterNames = q.receiveList(method.getParameterNames(), null);
+        List<String> parameterNames = q.receiveList(method.getRecordedParameterNames(), null);
         List<JavaType> parameterTypes = q.receiveList(method.getParameterTypes(), v -> visit(v, q));
         List<JavaType> thrownExceptions = q.receiveList(method.getThrownExceptions(), v -> visit(v, q));
         List<JavaType.FullyQualified> annotations = q.receiveList(method.getAnnotations(), v -> (JavaType.FullyQualified) visit(v, q));
