@@ -290,7 +290,7 @@ class RegionMetadataResolver implements MetadataResolver {
                     throw e;
                 }
             } finally {
-                Files.deleteIfExists(tmp);
+                tmp.toFile().delete();
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
