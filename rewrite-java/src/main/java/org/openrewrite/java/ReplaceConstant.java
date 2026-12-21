@@ -79,7 +79,7 @@ public class ReplaceConstant extends Recipe {
             @Override
             public J visitIdentifier(J.Identifier ident, ExecutionContext ctx) {
                 JavaType.Variable fieldType = ident.getFieldType();
-                if (isConstant(fieldType) && !isVariableDeclaration()) {
+                if (isConstant(fieldType) && !isDeclaredName(ident)) {
                     // The subtype it is statically imported through, where that is how the file reaches it
                     maybeRemoveImport(TypeUtils.asFullyQualified(fieldType.getOwner()));
                     return buildLiteral().withPrefix(ident.getPrefix());
@@ -91,10 +91,10 @@ public class ReplaceConstant extends Recipe {
                 return TypeUtils.isFieldDeclaredBy(varType, owningType, constantName);
             }
 
-            private boolean isVariableDeclaration() {
+            private boolean isDeclaredName(J.Identifier ident) {
                 Object parent = getCursor().getParentTreeCursor().getValue();
                 return parent instanceof J.VariableDeclarations.NamedVariable &&
-                       ((J.VariableDeclarations.NamedVariable) parent).getName() == getCursor().getValue();
+                       ((J.VariableDeclarations.NamedVariable) parent).getName() == ident;
             }
 
             private J.Literal buildLiteral() {
