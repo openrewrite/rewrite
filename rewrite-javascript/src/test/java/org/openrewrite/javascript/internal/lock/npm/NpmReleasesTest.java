@@ -88,10 +88,11 @@ class NpmReleasesTest {
 
     // until a sweep proves it, the next patch of a line writes what the line's newest proven patch writes
     @Test
-    void anUnlistedPatchIsInstalledAsTheNewestProvenPatchOfItsMinor() {
-        assertThat(NpmReleases.installedAs("12.2.99")).isEqualTo(NpmRelease.of("12.2.1"));
+    void anUnlistedPatchOfAProvenLineIsInstalledAsItself() {
+        assertThat(NpmReleases.installedAs("12.2.99")).isEqualTo(NpmRelease.of("12.2.99"));
         // a line kept up beside the next major
-        assertThat(NpmReleases.installedAs("10.9.10")).isEqualTo(NpmRelease.of("10.9.9"));
+        assertThat(NpmReleases.installedAs("10.9.10")).isEqualTo(NpmRelease.of("10.9.10"));
+        assertThat(NpmReleases.isProven(NpmRelease.of("12.2.99"))).isFalse();
     }
 
     // a prerelease, npm 6, a minor or major newer than the list, what is no version at all

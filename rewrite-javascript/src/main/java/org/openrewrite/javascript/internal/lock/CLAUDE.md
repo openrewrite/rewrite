@@ -71,8 +71,8 @@ a test's expectation only when a recording says so.
 ## Another release
 
 The npm port reproduces each release in `NpmReleases.PROVEN`; the release that installs is the one the
-`NodeRuntime` marker names, 11.17.0 without one, or, for a patch release newer than `npm-releases.txt`, the newest
-proven patch of its minor. The Berry port reproduces each release in `YarnReleases.PROVEN`
+`NodeRuntime` marker names, 11.17.0 without one; a patch release newer than `npm-releases.txt` installs as itself,
+with the behaviour of the newest proven patch of its minor. The Berry port reproduces each release in `YarnReleases.PROVEN`
 (`YarnRelease` holds its questions beside each release's data); the marker's release installs, else the one
 `yarnPath` or corepack starts. The Bun port reproduces each release in `BunReleases.PROVEN` (`BunRelease`, the
 upstream source being the tag `bun-v<release>` of oven-sh/bun, Zig to 1.3.14 and Rust from 1.4.0, each Java class

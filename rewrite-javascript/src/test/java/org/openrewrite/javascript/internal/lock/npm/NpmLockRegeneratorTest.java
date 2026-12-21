@@ -466,6 +466,15 @@ class NpmLockRegeneratorTest {
           .hasMessageEndingWith("does not match \"12.0.0\" for \"packageManager\"");
     }
 
+    // a patch past the list behaves as its line's newest proven patch but answers with its own version
+    @Test
+    void devEnginesHoldAnUnlistedPatchToItsOwnVersion() {
+        String manifest = devEngines("{\"packageManager\":{\"name\":\"npm\",\"version\":\"12.2.99\"}}");
+        NpmOptions options = NpmOptions.fromNpmrc(NpmReleases.installedAs("12.2.99"), null, null);
+
+        assertThat(NpmLockRegenerator.checkDevEngines(manifest, options, NODE_24)).isEmpty();
+    }
+
     private static NpmLockRegenerator.Inputs.InputsBuilder project(String manifest) {
         return NpmLockRegenerator.Inputs.builder()
           .lock(LOCK)

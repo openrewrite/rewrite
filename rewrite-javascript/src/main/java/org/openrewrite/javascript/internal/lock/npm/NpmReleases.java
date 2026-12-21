@@ -79,8 +79,8 @@ public final class NpmReleases {
      * The release a project is installed as, the one that built its LST: npm {@code version}, the version the
      * parser's npm answered ({@code NodeRuntime}), or {@link NpmRelease#PORTED} where it recorded none.
      *
-     * A patch release newer than the list is installed as the newest listed patch of its minor, where the engine
-     * reproduces that one: {@code 12.2.4} as {@code 12.2.3} until a sweep proves {@code 12.2.4} itself.
+     * A patch release newer than the list is installed as itself where the engine reproduces the newest listed patch
+     * of its minor: {@code 12.2.4} behaves as {@code 12.2.3} until a sweep proves it, and is no {@link #isProven}.
      *
      * @throws CannotKnow for a version that is no release of {@link #all()} and no later patch of a proven one (a
      *                    prerelease, one before npm 7, a new minor or major) or one the engine does not reproduce
@@ -97,17 +97,18 @@ public final class NpmReleases {
                 break;
             }
         }
-        NpmRelease predecessor = patchPredecessor(version);
-        if (predecessor != null) {
-            return predecessor;
+        NpmRelease laterPatch = laterPatchOfProvenLine(version);
+        if (laterPatch != null) {
+            return laterPatch;
         }
         throw new CannotKnow("what npm " + version + " writes, since the engine reproduces npm " + ranges(proven()));
     }
 
     // Patch releases rarely change what install writes, and NpmRelease's thresholds already give a later patch its
-    // predecessor's behaviour, so the newest proven patch of the line stands in until the sweep catches up. Only a
-    // version past the end of its line qualifies: one inside the list that it does not name is no release npm shipped.
-    private static @Nullable NpmRelease patchPredecessor(String version) {
+    // predecessor's behaviour. The release itself is kept, not the predecessor, since engines.npm and
+    // devEngines.packageManager are checked against its text. Only a version past the end of its line qualifies: one
+    // inside the list that it does not name is no release npm shipped.
+    private static @Nullable NpmRelease laterPatchOfProvenLine(String version) {
         NpmRelease release;
         try {
             release = NpmRelease.of(version);
@@ -120,7 +121,7 @@ public final class NpmReleases {
                 newest = listed;
             }
         }
-        return newest != null && newest.compareTo(release) < 0 && isProven(newest) ? newest : null;
+        return newest != null && newest.compareTo(release) < 0 && isProven(newest) ? release : null;
     }
 
     /**
