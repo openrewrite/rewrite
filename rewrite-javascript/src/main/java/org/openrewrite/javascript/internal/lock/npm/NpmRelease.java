@@ -64,6 +64,10 @@ public final class NpmRelease implements Comparable<NpmRelease> {
         return new NpmRelease(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)));
     }
 
+    boolean sameMinor(NpmRelease o) {
+        return major == o.major && minor == o.minor;
+    }
+
     /**
      * Whether this is the given release or a later one: the one way a ported module asks about its release.
      */

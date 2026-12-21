@@ -86,9 +86,18 @@ class NpmReleasesTest {
         }
     }
 
-    // a prerelease, npm 6, a release newer than the list, what is no version at all
+    // until a sweep proves it, the next patch of a line writes what the line's newest proven patch writes
+    @Test
+    void anUnlistedPatchIsInstalledAsTheNewestProvenPatchOfItsMinor() {
+        assertThat(NpmReleases.installedAs("12.2.99")).isEqualTo(NpmRelease.of("12.2.1"));
+        // a line kept up beside the next major
+        assertThat(NpmReleases.installedAs("10.9.10")).isEqualTo(NpmRelease.of("10.9.9"));
+    }
+
+    // a prerelease, npm 6, a minor or major newer than the list, what is no version at all
     @ParameterizedTest
-    @ValueSource(strings = {"11.17.0-pre.1", "11.17.0+build.1", "6.14.18", "99.0.0", "11.17", "latest", ""})
+    @ValueSource(strings = {"11.17.0-pre.1", "11.17.0+build.1", "12.2.4-pre.1", "12.2.4+build.1", "6.14.18",
+      "6.14.99", "12.3.0", "13.0.0", "99.0.0", "11.17", "latest", ""})
     void aVersionThatIsNoReleaseOfTheListIsCannotKnow(String version) {
         assertThatThrownBy(() -> NpmReleases.installedAs(version))
           .isInstanceOf(CannotKnow.class)

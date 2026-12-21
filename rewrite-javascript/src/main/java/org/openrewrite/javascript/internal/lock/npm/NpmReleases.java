@@ -79,8 +79,11 @@ public final class NpmReleases {
      * The release a project is installed as, the one that built its LST: npm {@code version}, the version the
      * parser's npm answered ({@code NodeRuntime}), or {@link NpmRelease#PORTED} where it recorded none.
      *
-     * @throws CannotKnow for a version that is no release of {@link #all()} (a prerelease, one before npm 7, one newer
-     *                    than the list) or one the engine does not reproduce
+     * A patch release newer than the list is installed as the newest listed patch of its minor, where the engine
+     * reproduces that one: {@code 12.2.4} as {@code 12.2.3} until a sweep proves {@code 12.2.4} itself.
+     *
+     * @throws CannotKnow for a version that is no release of {@link #all()} and no later patch of a proven one (a
+     *                    prerelease, one before npm 7, a new minor or major) or one the engine does not reproduce
      */
     public static NpmRelease installedAs(@Nullable String version) {
         if (version == null) {
@@ -94,7 +97,30 @@ public final class NpmReleases {
                 break;
             }
         }
+        NpmRelease predecessor = patchPredecessor(version);
+        if (predecessor != null) {
+            return predecessor;
+        }
         throw new CannotKnow("what npm " + version + " writes, since the engine reproduces npm " + ranges(proven()));
+    }
+
+    // Patch releases rarely change what install writes, and NpmRelease's thresholds already give a later patch its
+    // predecessor's behaviour, so the newest proven patch of the line stands in until the sweep catches up. Only a
+    // version past the end of its line qualifies: one inside the list that it does not name is no release npm shipped.
+    private static @Nullable NpmRelease patchPredecessor(String version) {
+        NpmRelease release;
+        try {
+            release = NpmRelease.of(version);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        NpmRelease newest = null;
+        for (NpmRelease listed : ALL) {
+            if (listed.sameMinor(release)) {
+                newest = listed;
+            }
+        }
+        return newest != null && newest.compareTo(release) < 0 && isProven(newest) ? newest : null;
     }
 
     /**
