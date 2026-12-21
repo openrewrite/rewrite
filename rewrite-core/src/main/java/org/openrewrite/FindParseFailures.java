@@ -26,6 +26,9 @@ import org.openrewrite.table.ParseFailures;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Objects;
+import java.util.Set;
+
+import static java.util.Collections.singleton;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -68,6 +71,8 @@ public class FindParseFailures extends Recipe {
 
     String description = "This recipe explores parse failures after an LST is produced for classifying the types of " +
                "failures that can occur and prioritizing fixes according to the most common problems.";
+
+    Set<String> tags = singleton("RSPEC-S2260");
 
     @Override
     public Validated<Object> validate() {

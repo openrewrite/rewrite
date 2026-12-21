@@ -42,8 +42,6 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
@@ -65,6 +63,8 @@ class UpdateGradleWrapperTest implements RewriteTest {
     private static final String GRADLEW_BAT_TEXT_7_4_2 = StringUtils.readFully(UpdateGradleWrapperTest.class.getResourceAsStream("gradlew-7.4.2.bat"));
     private static final String GRADLEW_TEXT_8_14 = StringUtils.readFully(UpdateGradleWrapperTest.class.getResourceAsStream("gradlew-8.14"));
     private static final String GRADLEW_BAT_TEXT_8_14 = StringUtils.readFully(UpdateGradleWrapperTest.class.getResourceAsStream("gradlew-8.14.bat"));
+    private static final String GRADLEW_TEXT_9_9_4 = StringUtils.readFully(UpdateGradleWrapperTest.class.getResourceAsStream("gradlew-9.9.4"));
+    private static final String GRADLEW_BAT_TEXT_9_9_4 = StringUtils.readFully(UpdateGradleWrapperTest.class.getResourceAsStream("gradlew-9.9.4.bat"));
 
     private final SourceSpecs gradlew = text("", spec -> spec.path(WRAPPER_SCRIPT_LOCATION).after(notEmpty));
     private final SourceSpecs gradlewBat = text("", spec -> spec.path(WRAPPER_BATCH_LOCATION).after(notEmpty));
@@ -495,8 +495,7 @@ class UpdateGradleWrapperTest implements RewriteTest {
     @ParameterizedTest
     void preserveExistingDistributionType(String distributionType, String expectedChecksum) {
         rewriteRun(
-          spec -> spec.recipe(new UpdateGradleWrapper("7.4.2", null, null, null, null))
-            .allSources(source -> source.markers(new BuildTool(Tree.randomId(), BuildTool.Type.Gradle, "7.4")))
+          spec -> spec.allSources(source -> source.markers(new BuildTool(Tree.randomId(), BuildTool.Type.Gradle, "7.4")))
             .afterRecipe(run -> {
                 var gradleWrapperJar = result(run, RemoteArchive.class, "gradle-wrapper.jar");
                 assertThat(PathUtils.equalIgnoringSeparators(gradleWrapperJar.getSourcePath(), WRAPPER_JAR_LOCATION)).isTrue();
@@ -561,26 +560,19 @@ class UpdateGradleWrapperTest implements RewriteTest {
               zipStorePath=wrapper/dists
               """,
             spec -> spec.path("gradle/wrapper/gradle-wrapper.properties")
-              .after(after -> {
-                  Matcher versionMatcher = Pattern.compile("gradle-(.*?)-bin.zip").matcher(after);
-                  assertThat(versionMatcher.find()).isTrue();
-                  String gradleVersion = versionMatcher.group(1);
-                  assertThat(gradleVersion).isNotEqualTo("7.4");
-
-                  Matcher checksumMatcher = Pattern.compile("distributionSha256Sum=(.*)").matcher(after);
-                  assertThat(checksumMatcher.find()).isTrue();
-                  String checksum = checksumMatcher.group(1);
-                  assertThat(checksum).isNotBlank();
-
-                  return """
-                    distributionBase=GRADLE_USER_HOME
-                    distributionPath=wrapper/dists
-                    distributionUrl=https\\://services.gradle.org/distributions/gradle-%s-bin.zip
-                    zipStoreBase=GRADLE_USER_HOME
-                    zipStorePath=wrapper/dists
-                    distributionSha256Sum=%s
-                    """.formatted(gradleVersion, checksum);
-              })
+              .after(after -> assertThat(after)
+                .startsWith("""
+                  distributionBase=GRADLE_USER_HOME
+                  distributionPath=wrapper/dists
+                  distributionUrl=https\\://services.gradle.org/distributions/gradle-""")
+                .doesNotContain("gradle-7.4-bin.zip")
+                .containsPattern("distributionUrl=\\S+/gradle-\\S+-bin\\.zip\n")
+                .contains("""
+                  zipStoreBase=GRADLE_USER_HOME
+                  zipStorePath=wrapper/dists
+                  distributionSha256Sum=""")
+                .containsPattern("distributionSha256Sum=\\S+\n?$")
+                .actual())
           ),
           gradlew,
           gradlewBat,
@@ -666,22 +658,50 @@ class UpdateGradleWrapperTest implements RewriteTest {
               zipStorePath=wrapper/dists
               """,
             spec -> spec.path("gradle/wrapper/gradle-wrapper.properties")
-              .after(after -> {
-                  Matcher checksumMatcher = Pattern.compile("distributionSha256Sum=(.*)").matcher(after);
-                  assertThat(checksumMatcher.find()).isTrue();
-                  String checksum = checksumMatcher.group(1);
-                  assertThat(checksum).isNotBlank();
+              .after(after -> assertThat(after)
+                .startsWith("""
+                  distributionBase=GRADLE_USER_HOME
+                  distributionPath=wrapper/dists
+                  distributionUrl=https\\://services.gradle.org/distributions/gradle-8.0.2-bin.zip
+                  zipStoreBase=GRADLE_USER_HOME
+                  zipStorePath=wrapper/dists
+                  distributionSha256Sum=""")
+                .containsPattern("distributionSha256Sum=\\S+\n?$")
+                .actual())
+          ),
+          gradlew,
+          gradlewBat,
+          gradleWrapperJarQuark
+        );
+    }
 
-                  // language=properties
-                  return """
-                    distributionBase=GRADLE_USER_HOME
-                    distributionPath=wrapper/dists
-                    distributionUrl=https\\://services.gradle.org/distributions/gradle-8.0.2-bin.zip
-                    zipStoreBase=GRADLE_USER_HOME
-                    zipStorePath=wrapper/dists
-                    distributionSha256Sum=%s
-                    """.formatted(checksum);
-              })
+    // TNZ-184213: selectors whose minor/patch sorts lower as a string than the current version (8.5 vs 8.14.x)
+    // were a silent no-op
+    @ParameterizedTest
+    @CsvSource(textBlock = """
+      8.5,  8.14.x, gradle-8\\.14\\.\\d+-bin\\.zip
+      8.5,  8.x,    gradle-8\\.(1\\d|[6-9])(\\.\\d+)?-bin\\.zip
+      8.5,  8.14,   gradle-8\\.14-bin\\.zip
+      8.13, 8.14.x, gradle-8\\.14\\.\\d+-bin\\.zip
+      """)
+    void selectorWhenCurrentVersionSortsHigherAsString(String current, String selector, String expectedUrlRegex) {
+        rewriteRun(
+          spec -> spec.recipe(new UpdateGradleWrapper(selector, null, Boolean.FALSE, null, null))
+            .allSources(source -> source.markers(new BuildTool(Tree.randomId(), BuildTool.Type.Gradle, current))),
+          properties(
+            """
+              distributionBase=GRADLE_USER_HOME
+              distributionPath=wrapper/dists
+              distributionUrl=https\\://services.gradle.org/distributions/gradle-%s-bin.zip
+              networkTimeout=10000
+              zipStoreBase=GRADLE_USER_HOME
+              zipStorePath=wrapper/dists
+              """.formatted(current),
+            spec -> spec.path("gradle/wrapper/gradle-wrapper.properties")
+              .after(after -> assertThat(after)
+                .containsPattern(expectedUrlRegex)
+                .containsPattern("distributionSha256Sum=[0-9a-f]{64}")
+                .actual())
           ),
           gradlew,
           gradlewBat,
@@ -718,13 +738,9 @@ class UpdateGradleWrapperTest implements RewriteTest {
               zipStorePath=wrapper/dists
               """,
             spec -> spec.path("gradle/wrapper/gradle-wrapper.properties")
-              .after(after -> {
-                  Matcher distUrlMatcher = Pattern.compile("distributionUrl=(.*/gradle-(.*)-bin.zip)").matcher(after);
-                  assertThat(distUrlMatcher.find()).as(after).isTrue();
-                  assertThat(distUrlMatcher.group(1)).startsWith("https\\://company.com/repo");
-                  assertThat(distUrlMatcher.group(2)).isEqualTo("8.10");
-                  return after;
-              })
+              .after(after -> assertThat(after)
+                .containsPattern("distributionUrl=https\\\\://company\\.com/repo\\S*/gradle-8\\.10-bin\\.zip")
+                .actual())
           ),
           gradlew,
           gradlewBat,
@@ -1547,6 +1563,24 @@ class UpdateGradleWrapperTest implements RewriteTest {
                 assertThat(gradleWrapperJar.getSourcePath()).isEqualTo(WRAPPER_JAR_LOCATION);
                 assertThat(gradleWrapperJar.getUri()).isEqualTo(URI.create("https://services.gradle.org/distributions/gradle-8.14-bin.zip"));
                 assertThat(isValidWrapperJar(gradleWrapperJar)).as("Wrapper jar is not valid").isTrue();
+            }),
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void scriptsMatchWrapperTaskOutputFor9_9_4() {
+        rewriteRun(
+          spec -> spec.recipe(new UpdateGradleWrapper("9.9.4", null, null, null, null))
+            .expectedCyclesThatMakeChanges(1).afterRecipe(run -> {
+                assertThat(result(run, PlainText.class, "gradlew").getText()).isEqualTo(GRADLEW_TEXT_9_9_4);
+                assertThat(result(run, PlainText.class, "gradlew.bat").getText()).isEqualTo(GRADLEW_BAT_TEXT_9_9_4);
             }),
           buildGradle(
             """

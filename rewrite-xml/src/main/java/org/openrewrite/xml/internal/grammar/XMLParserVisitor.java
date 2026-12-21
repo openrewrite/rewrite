@@ -104,6 +104,12 @@ public interface XMLParserVisitor<T> extends ParseTreeVisitor<T> {
 	 */
 	T visitVoidClose(XMLParser.VoidCloseContext ctx);
 	/**
+	 * Visit a parse tree produced by {@link XMLParser#jsp}.
+	 * @param ctx the parse tree
+	 * @return the visitor result
+	 */
+	T visitJsp(XMLParser.JspContext ctx);
+	/**
 	 * Visit a parse tree produced by {@link XMLParser#jspdirective}.
 	 * @param ctx the parse tree
 	 * @return the visitor result

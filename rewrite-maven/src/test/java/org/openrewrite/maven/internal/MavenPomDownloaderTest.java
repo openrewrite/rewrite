@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -32,6 +34,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.ipc.http.HttpUrlConnectionSender;
+import org.openrewrite.ipc.http.ProxyStatus;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenParser;
@@ -132,6 +135,30 @@ class MavenPomDownloaderTest implements RewriteTest {
         assertThat(downloader.normalizeRepository(first, ctx, null)).isNull();
         assertThat(downloader.normalizeRepository(second, ctx, null)).isNull();
         assertThat(failed).containsExactly(first.getUri(), second.getUri());
+    }
+
+    @CsvSource(delimiter = '|', textBlock = """
+      https://repo.internal.example.com/maven/      | repo.internal.example.com                 | true
+      https://repo.internal.example.com/maven/      | repo.internal.example.com:443             | true
+      http://repo.internal.example.com/maven/       | repo.internal.example.com:80              | true
+      https://repo.internal.example.com/maven/      | https://REPO.internal.example.com/maven   | true
+      https://repo.internal.example.com:8443/maven/ | https://repo.internal.example.com:8443/   | true
+      https://repo.internal.example.com/maven/      | repo.internal.example.com:80              | false
+      http://repo.internal.example.com/maven/       | https://repo.internal.example.com/maven   | false
+      https://repo.internal.example.com:8443/maven/ | https://repo.internal.example.com/maven   | false
+      https://repo.internal.example.com/maven/      | https://mirror.internal.example.com/maven | false
+      """)
+    @ParameterizedTest
+    void proxyCouldNotConnectToTheNextHopItNames(String requested, String nextHop, boolean couldNotConnect) throws Exception {
+        // given
+        var e = new MavenPomDownloader.HttpSenderResponseException(null, 502, "",
+          List.of(new ProxyStatus("test-proxy", nextHop, "connection_timeout", null, null)));
+
+        // when
+        boolean result = MavenPomDownloader.proxyCouldNotConnect(URI.create(requested), e);
+
+        // then
+        assertThat(result).isEqualTo(couldNotConnect);
     }
 
     @Nested
@@ -355,11 +382,13 @@ class MavenPomDownloaderTest implements RewriteTest {
 
         @Test
         void retryConnectException() throws Exception {
-            var downloader = new MavenPomDownloader(emptyMap(), ctx);
+            var requests = new MavenRepositoryRequests(HttpSenderExecutionContextView.view(ctx).getHttpSender(),
+              MavenExecutionContextView.view(ctx), null);
             try (var server = new MockWebServer()) {
                 server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
                 server.enqueue(new MockResponse().setResponseCode(200).setBody("body"));
-                var body = new String(downloader.sendRequest(new HttpSender.Request(server.url("/test").url(), "request".getBytes(), HttpSender.Method.GET, Map.of(), null, null)));
+                var body = new String(requests.send(MavenRepository.builder().id("test").uri(server.url("/").toString()).build(),
+                  HttpSender.Method.GET, server.url("/test").toString()));
                 assertThat(body).isEqualTo("body");
                 assertThat(server.getRequestCount()).isEqualTo(2);
                 server.shutdown();
@@ -771,6 +800,173 @@ class MavenPomDownloaderTest implements RewriteTest {
                 .download(new GroupArtifactVersion("com.bad", "bad-artifact", "1"), null, null, List.of(mavenLocal)));
         }
 
+        @Nested
+        class GradleModuleMetadata {
+            @Test
+            void addsPlatformsFromLocalModule(@TempDir Path localRepository) throws Exception {
+                Path version = writeGradlePublishedArtifact(localRepository);
+                Files.writeString(version.resolve("gradle-published-1.0.module"),
+                  //language=json
+                  """
+                    {
+                      "formatVersion": "1.1",
+                      "component": {"group": "com.example", "module": "gradle-published", "version": "1.0"},
+                      "variants": [
+                        {
+                          "name": "apiElements",
+                          "dependencies": [
+                            {
+                              "group": "com.example",
+                              "module": "example-bom",
+                              "version": {"requires": "2.0"},
+                              "attributes": {"org.gradle.category": "platform"}
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """
+                );
+
+                Pom pom = downloadGradlePublished(localRepository);
+
+                assertThat(pom.getDependencyManagement())
+                  .containsExactly(new ManagedDependency.Imported(new GroupArtifactVersion("com.example", "example-bom", "2.0")));
+            }
+
+            @Test
+            void readsLocalPomWithoutModule(@TempDir Path localRepository) throws Exception {
+                writeGradlePublishedArtifact(localRepository);
+
+                Pom pom = downloadGradlePublished(localRepository);
+
+                assertThat(pom.getDependencyManagement()).isEmpty();
+            }
+
+            @Test
+            void readsLocalPomDespiteMalformedModule(@TempDir Path localRepository) throws Exception {
+                Path version = writeGradlePublishedArtifact(localRepository);
+                Files.writeString(version.resolve("gradle-published-1.0.module"), "not json");
+
+                Pom pom = downloadGradlePublished(localRepository);
+
+                assertThat(pom.getArtifactId()).isEqualTo("gradle-published");
+                assertThat(pom.getDependencyManagement()).isEmpty();
+            }
+
+            @Test
+            void addsPlatformsFromRemoteModule() throws Exception {
+                try (MockWebServer mockRepo = new MockWebServer()) {
+                    mockRepo.setDispatcher(new Dispatcher() {
+                        @Override
+                        public MockResponse dispatch(RecordedRequest request) {
+                            String path = request.getPath() == null ? "" : request.getPath();
+                            if (path.endsWith("/com/example/gradle-published/1.0/gradle-published-1.0.pom")) {
+                                return new MockResponse().setResponseCode(200).setBody(
+                                  //language=xml
+                                  """
+                                    <project>
+                                        <!-- do_not_remove: published-with-gradle-metadata -->
+                                        <modelVersion>4.0.0</modelVersion>
+                                        <groupId>com.example</groupId>
+                                        <artifactId>gradle-published</artifactId>
+                                        <version>1.0</version>
+                                        <dependencyManagement>
+                                            <dependencies>
+                                                <dependency>
+                                                    <groupId>com.example</groupId>
+                                                    <artifactId>pom-bom</artifactId>
+                                                    <version>3.0</version>
+                                                    <type>pom</type>
+                                                    <scope>import</scope>
+                                                </dependency>
+                                            </dependencies>
+                                        </dependencyManagement>
+                                    </project>
+                                    """);
+                            }
+                            if (path.endsWith("/com/example/gradle-published/1.0/gradle-published-1.0.module")) {
+                                return new MockResponse().setResponseCode(200).setBody(
+                                  //language=json
+                                  """
+                                    {
+                                      "formatVersion": "1.1",
+                                      "component": {"group": "com.example", "module": "gradle-published", "version": "1.0"},
+                                      "variants": [
+                                        {
+                                          "name": "apiElements",
+                                          "dependencies": [
+                                            {
+                                              "group": "com.example",
+                                              "module": "example-bom",
+                                              "version": {"requires": "2.0"},
+                                              "attributes": {"org.gradle.category": "platform"}
+                                            },
+                                            {
+                                              "group": "com.example",
+                                              "module": "pom-bom",
+                                              "version": {"requires": "3.0"},
+                                              "attributes": {"org.gradle.category": "platform"}
+                                            },
+                                            {
+                                              "group": "com.example",
+                                              "module": "unversioned-bom",
+                                              "attributes": {"org.gradle.category": "enforcedPlatform"}
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                    """);
+                            }
+                            return new MockResponse().setResponseCode(404);
+                        }
+                    });
+                    mockRepo.start();
+                    MavenRepository repository = MavenRepository.builder()
+                      .id("remote")
+                      .uri(mockRepo.url("/maven").toString())
+                      .knownToExist(true)
+                      .build();
+
+                    Pom pom = new MavenPomDownloader(emptyMap(), ctx)
+                      .download(new GroupArtifactVersion("com.example", "gradle-published", "1.0"), null, null, List.of(repository));
+
+                    assertThat(pom.getDependencyManagement()).containsExactly(
+                      new ManagedDependency.Imported(new GroupArtifactVersion("com.example", "pom-bom", "3.0")),
+                      new ManagedDependency.Imported(new GroupArtifactVersion("com.example", "example-bom", "2.0")));
+                }
+            }
+
+            private Path writeGradlePublishedArtifact(Path localRepository) throws IOException {
+                Path version = Files.createDirectories(localRepository.resolve("com/example/gradle-published/1.0"));
+                Files.writeString(version.resolve("gradle-published-1.0.pom"),
+                  //language=xml
+                  """
+                    <project>
+                        <!-- do_not_remove: published-with-gradle-metadata -->
+                        <modelVersion>4.0.0</modelVersion>
+                        <groupId>com.example</groupId>
+                        <artifactId>gradle-published</artifactId>
+                        <version>1.0</version>
+                    </project>
+                    """
+                );
+                Files.writeString(version.resolve("gradle-published-1.0.jar"), "jar");
+                return version;
+            }
+
+            private Pom downloadGradlePublished(Path localRepository) throws MavenDownloadingException {
+                MavenRepository mavenLocal = MavenRepository.builder()
+                  .id("local")
+                  .uri(localRepository.toUri().toString())
+                  .knownToExist(true)
+                  .build();
+                return new MavenPomDownloader(emptyMap(), ctx)
+                  .download(new GroupArtifactVersion("com.example", "gradle-published", "1.0"), null, null, List.of(mavenLocal));
+            }
+        }
+
         @Test
         void dontAllowPomDownloadFailureWithoutJar(@TempDir Path localRepository) {
             MavenRepository mavenLocal = MavenRepository.builder()
@@ -1055,6 +1251,133 @@ class MavenPomDownloaderTest implements RewriteTest {
             // instead of URISyntaxException from URI.create().
             assertThrows(MavenDownloadingException.class,
               () -> downloader.download(requestedGav, "", resolvedPom, singletonList(nonexistentRepo)));
+        }
+
+        // A directory with one of these characters in its name can only exist off Windows, where
+        // RemoveInvalidParentRelativePathTest covers the same characters instead
+        @DisabledOnOs(OS.WINDOWS)
+        @ParameterizedTest
+        @ValueSource(strings = {":", "\"", "<", ">", "|", "?", "*"})
+        void relativePathWithCharacterInvalidOnWindowsIsNotLookedUpLocally(String character) {
+            // As in emptyRelativePathSkipsLocalParentLookup, only the relativePath lookup in download() could find this
+            // parent, and a parent does exist at that path
+            Path parentPomXml = Path.of("odd" + character + "dir/pom.xml");
+            Pom parentPom = Pom.builder()
+              .sourcePath(parentPomXml)
+              .repository(MAVEN_CENTRAL)
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "parent", "1.0.0", null))
+              .build();
+
+            var requestedGav = new GroupArtifactVersion("test.notreal", "parent", "${revision}");
+            String relativePath = "../odd" + character + "dir";
+            Path childPomXml = Path.of("child/pom.xml");
+            Pom childPom = Pom.builder()
+              .sourcePath(childPomXml)
+              .repository(MAVEN_CENTRAL)
+              .parent(new Parent(requestedGav, relativePath))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "child", "1.0.0", null))
+              .build();
+
+            ResolvedPom resolvedPom = ResolvedPom.builder()
+              .requested(childPom)
+              .repositories(singletonList(MAVEN_CENTRAL))
+              .build();
+
+            var mavenCtx = MavenExecutionContextView.view(ctx);
+            mavenCtx.setAddCentralRepository(false);
+            mavenCtx.setAddLocalRepository(false);
+            var nonexistentRepo = new MavenRepository("repo", "http://%s.com".formatted(UUID.randomUUID()),
+              null, null, false, null, null, null, null);
+
+            var downloader = new MavenPomDownloader(Map.of(parentPomXml, parentPom, childPomXml, childPom), ctx);
+
+            assertThrows(MavenDownloadingException.class,
+              () -> downloader.download(requestedGav, relativePath, resolvedPom, singletonList(nonexistentRepo)));
+        }
+
+        @DisabledOnOs(OS.WINDOWS)
+        @ParameterizedTest
+        @ValueSource(strings = {":", "\"", "<", ">", "|", "?", "*"})
+        void relativePathWithCharacterInvalidOnWindowsIsNotAnAncestorWithinProject(String character) {
+            // The child's version is only known from the revision property of a parent at that path, so looking the
+            // child up by its resolved version succeeds only if that parent counts as its ancestor
+            Path parentPomXml = Path.of("odd" + character + "dir/pom.xml");
+            Pom parentPom = Pom.builder()
+              .sourcePath(parentPomXml)
+              .repository(MAVEN_CENTRAL)
+              .properties(singletonMap("revision", "1.0.0"))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "parent", "1.0.0", null))
+              .build();
+
+            Path childPomXml = Path.of("child/pom.xml");
+            Pom childPom = Pom.builder()
+              .sourcePath(childPomXml)
+              .repository(MAVEN_CENTRAL)
+              .parent(new Parent(new GroupArtifactVersion("test.notreal", "parent", "1.0.0"), "../odd" + character + "dir"))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "child", "${revision}", null))
+              .build();
+
+            var mavenCtx = MavenExecutionContextView.view(ctx);
+            mavenCtx.setAddCentralRepository(false);
+            mavenCtx.setAddLocalRepository(false);
+            var nonexistentRepo = new MavenRepository("repo", "http://%s.com".formatted(UUID.randomUUID()),
+              null, null, false, null, null, null, null);
+
+            var downloader = new MavenPomDownloader(Map.of(parentPomXml, parentPom, childPomXml, childPom), ctx);
+
+            assertThrows(MavenDownloadingException.class,
+              () -> downloader.download(new GroupArtifactVersion("test.notreal", "child", "1.0.0"),
+                null, null, singletonList(nonexistentRepo)));
+        }
+
+        // Like Maven's FileModelSource#getRelatedSource, either separator, naming the parent pom, whatever its file
+        // name, or its directory
+        @ParameterizedTest
+        @CsvSource(delimiter = '|', textBlock = """
+          parent/pom.xml    | ../parent
+          parent/pom.xml    | ../parent/pom.xml
+          parent/pom.xml    | ..\\parent
+          parent/parent.pom | ../parent/parent.pom
+          """)
+        void relativePathFindsLocalParent(String parentPath, String relativePath) throws MavenDownloadingException {
+            // As in emptyRelativePathSkipsLocalParentLookup, only the relativePath lookup can find this parent
+            Path parentPomXml = Path.of(parentPath);
+            Pom parentPom = Pom.builder()
+              .sourcePath(parentPomXml)
+              .repository(MAVEN_CENTRAL)
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "parent", "1.0.0", null))
+              .build();
+
+            var requestedGav = new GroupArtifactVersion("test.notreal", "parent", "${revision}");
+            Path childPomXml = Path.of("child/pom.xml");
+            Pom childPom = Pom.builder()
+              .sourcePath(childPomXml)
+              .repository(MAVEN_CENTRAL)
+              .parent(new Parent(requestedGav, relativePath))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "child", "1.0.0", null))
+              .build();
+
+            ResolvedPom resolvedPom = ResolvedPom.builder()
+              .requested(childPom)
+              .repositories(singletonList(MAVEN_CENTRAL))
+              .build();
+
+            var mavenCtx = MavenExecutionContextView.view(ctx);
+            mavenCtx.setAddCentralRepository(false);
+            mavenCtx.setAddLocalRepository(false);
+            var nonexistentRepo = new MavenRepository("repo", "http://%s.com".formatted(UUID.randomUUID()),
+              null, null, false, null, null, null, null);
+
+            var downloader = new MavenPomDownloader(Map.of(parentPomXml, parentPom, childPomXml, childPom), ctx);
+
+            assertThat(downloader.download(requestedGav, relativePath, resolvedPom, singletonList(nonexistentRepo)))
+              .isSameAs(parentPom);
         }
 
     }
@@ -1587,6 +1910,104 @@ class MavenPomDownloaderTest implements RewriteTest {
             });
         }
 
+        // %1$s is the repository's host, %2$d its port, %3$s its host in upper case
+        @CsvSource(delimiter = '|', textBlock = """
+          502 | test-proxy; next-hop="%1$s:%2$d"; error=connection_timeout
+          504 | test-proxy; next-hop="%1$s:%2$d"; error=connection_timeout
+          502 | test-proxy; next-hop="%1$s"; error=connection_timeout
+          502 | test-proxy; next-hop="%3$s:%2$d"; error=connection_timeout
+          502 | gateway; next-hop="https://%1$s:%2$d/maven/"; error=connection_timeout
+          502 | test-proxy; next-hop="%1$s:%2$d"; error=dns_error
+          502 | test-proxy; next-hop="%1$s:%2$d"; error=connection_refused
+          """)
+        @ParameterizedTest
+        void endpointAProxyCouldNotConnectToIsProbedOncePerRun(int status, String proxyStatus) throws IOException {
+            var ctx = MavenExecutionContextView.view(this.ctx);
+            List<String> failed = new ArrayList<>();
+            List<String> skipped = new ArrayList<>();
+            ctx.setResolutionListener(new ResolutionEventListener() {
+                @Override
+                public void repositoryAccessFailed(String uri, Throwable t) {
+                    failed.add(uri);
+                }
+
+                @Override
+                public void repositoryAccessFailedPreviously(String uri) {
+                    skipped.add(uri);
+                }
+            });
+            try (MockWebServer mockRepo = proxyStatusServer(status, proxyStatus)) {
+                String uri = "https://%s:%d/maven/".formatted(mockRepo.getHostName(), mockRepo.getPort());
+                var downloader = new MavenPomDownloader(emptyMap(), ctx);
+
+                assertThat(downloader.normalizeRepository(MavenRepository.builder().id("a").uri(uri).build(), ctx, null)).isNull();
+                int probes = mockRepo.getRequestCount();
+                assertThat(downloader.normalizeRepository(MavenRepository.builder().id("b").uri(uri).build(), ctx, null)).isNull();
+
+                assertThat(mockRepo.getRequestCount()).isEqualTo(probes);
+                assertThat(failed).containsExactly(uri);
+                assertThat(skipped).containsExactly(uri);
+            }
+        }
+
+        // %1$s is the repository's host, %2$d its port
+        @CsvSource(delimiter = '|', textBlock = """
+          502 | test-proxy; next-hop="%1$s:%2$d"; error=connection_read_timeout
+          502 | test-proxy; next-hop="%1$s:%2$d"; error=connection_terminated
+          502 | test-proxy; next-hop="repo.internal.example.com:%2$d"; error=connection_timeout
+          502 | test-proxy; next-hop="%1$s:1"; error=connection_timeout
+          502 | test-proxy; error=connection_timeout
+          404 | gateway; next-hop="https://mirror.example.com/maven"; error=connection_timeout
+          404 | test-proxy; next-hop="%1$s:%2$d"; error=connection_timeout
+          502 | ''
+          """)
+        @ParameterizedTest
+        void endpointIsKeptUnlessAProxyCouldNotConnectToIt(int status, String proxyStatus) throws IOException {
+            try (MockWebServer mockRepo = proxyStatusServer(status, proxyStatus)) {
+                var repository = MavenRepository.builder()
+                  .id("id")
+                  .uri("https://%s:%d/maven/".formatted(mockRepo.getHostName(), mockRepo.getPort()))
+                  .build();
+
+                var normalized = new MavenPomDownloader(emptyMap(), ctx).normalizeRepository(repository, MavenExecutionContextView.view(ctx), null);
+
+                assertThat(normalized).isEqualTo(repository);
+                assertThat(MavenExecutionContextView.view(ctx).getUnreachableEndpoints()).isEmpty();
+            }
+        }
+
+        @Test
+        void credentialsAreNotRetriedOnAnEndpointAProxyCouldNotConnectTo() throws IOException {
+            try (MockWebServer mockRepo = proxyStatusServer(504, "test-proxy; next-hop=\"%1$s:%2$d\"; error=connection_timeout")) {
+                var repository = MavenRepository.builder()
+                  .id("id")
+                  .uri("https://%s:%d/maven/".formatted(mockRepo.getHostName(), mockRepo.getPort()))
+                  .username("user")
+                  .password("pass")
+                  .build();
+
+                var normalized = new MavenPomDownloader(emptyMap(), ctx).normalizeRepository(repository, MavenExecutionContextView.view(ctx), null);
+
+                assertThat(normalized).isNull();
+                assertThat(mockRepo.getRequestCount()).isEqualTo(2);
+            }
+        }
+
+        private MockWebServer proxyStatusServer(int status, String proxyStatus) throws IOException {
+            MockWebServer mockRepo = getMockServer();
+            mockRepo.setDispatcher(new Dispatcher() {
+                @Override
+                public MockResponse dispatch(RecordedRequest recordedRequest) {
+                    MockResponse response = new MockResponse().setResponseCode(status);
+                    return proxyStatus.isEmpty() ? response :
+                      response.addHeader("Proxy-Status", proxyStatus.formatted(mockRepo.getHostName(), mockRepo.getPort(),
+                        mockRepo.getHostName().toUpperCase(Locale.ROOT)));
+                }
+            });
+            mockRepo.start();
+            return mockRepo;
+        }
+
         @Issue("https://github.com/openrewrite/rewrite/issues/8682")
         @Test
         void mirrorKeepsThePolicyOfEachRepositoryItMirrors() throws Exception {
@@ -1845,6 +2266,92 @@ class MavenPomDownloaderTest implements RewriteTest {
                 // Only the first body GET probes anonymously; once the host is known to require credentials, later
                 // GETs authenticate preemptively instead of paying another anonymous 401 round-trip.
                 assertThat(getRequestAuthHeaders.stream().filter(Objects::isNull).count()).isEqualTo(1);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        @Test
+        void authenticatesPreemptivelyAfterCredentialsRequiredEvenWhenNothingIsDownloaded() {
+            var downloader = new MavenPomDownloader(emptyMap(), ctx);
+            try (MockWebServer mockRepo = getMockServer()) {
+                List<@Nullable String> getRequestAuthHeaders = synchronizedList(new ArrayList<>());
+                mockRepo.setDispatcher(new Dispatcher() {
+                    @Override
+                    public MockResponse dispatch(RecordedRequest recordedRequest) {
+                        if ("GET".equalsIgnoreCase(recordedRequest.getMethod())) {
+                            getRequestAuthHeaders.add(recordedRequest.getHeaders().get("Authorization"));
+                        }
+                        // Credentials are required and are accepted, but this repository carries none of the
+                        // artifacts asked of it — the ordinary case for all but one repository in a list
+                        return recordedRequest.getHeaders().get("Authorization") == null ?
+                          new MockResponse().setResponseCode(401).setBody("") :
+                          new MockResponse().setResponseCode(404).setBody("");
+                    }
+                });
+                mockRepo.start();
+                var repositories = List.of(MavenRepository.builder()
+                  .id("id")
+                  .uri("http://%s:%d/maven".formatted(mockRepo.getHostName(), mockRepo.getPort()))
+                  .username("user")
+                  .password("pass")
+                  .build());
+
+                for (String artifactId : List.of("first", "second", "third")) {
+                    assertThrows(MavenDownloadingException.class, () -> downloader.download(
+                      new GroupArtifactVersion("fred", artifactId, "1.0.0"), null, null, repositories));
+                }
+
+                // The 404 to the credentialed retry proves the credentials were accepted, so the challenge is paid
+                // once for the repository rather than once per artifact, even though nothing was downloaded from it
+                assertThat(getRequestAuthHeaders.stream().filter(Objects::isNull).count()).isEqualTo(1);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        @Test
+        void doesNotRememberAuthenticationForARepositoryThatNeverChallenged() {
+            var downloader = new MavenPomDownloader(emptyMap(), ctx);
+            try (MockWebServer mockRepo = getMockServer()) {
+                List<String> requests = synchronizedList(new ArrayList<>());
+                mockRepo.setDispatcher(new Dispatcher() {
+                    @Override
+                    public MockResponse dispatch(RecordedRequest recordedRequest) {
+                        String path = Objects.requireNonNull(recordedRequest.getPath());
+                        requests.add(recordedRequest.getMethod() + ' ' + path + " credentials=" +
+                                     (recordedRequest.getHeaders().get("Authorization") == null ? "none" : "sent"));
+                        // Serves anonymously and never challenges; it just does not carry "absent"
+                        return path.contains("/present/") ?
+                          new MockResponse().setResponseCode(200).setBody(
+                            //language=xml
+                            """
+                              <project>
+                                  <groupId>fred</groupId>
+                                  <artifactId>present</artifactId>
+                                  <version>1.0.0</version>
+                              </project>
+                              """) :
+                          new MockResponse().setResponseCode(404).setBody("");
+                    }
+                });
+                mockRepo.start();
+                var repositories = List.of(MavenRepository.builder()
+                  .id("id")
+                  .uri("http://%s:%d/maven".formatted(mockRepo.getHostName(), mockRepo.getPort()))
+                  .username("user")
+                  .password("pass")
+                  .build());
+
+                assertThrows(MavenDownloadingException.class, () -> downloader.download(
+                  new GroupArtifactVersion("fred", "absent", "1.0.0"), null, null, repositories));
+                assertDoesNotThrow(() -> downloader.download(
+                  new GroupArtifactVersion("fred", "present", "1.0.0"), null, null, repositories));
+
+                // The miss on "absent" is answered 404, not 401, so this repository has never asked for credentials.
+                // Remembering it off a bare 404 would hand them to a server that serves anonymously — the leak the
+                // first anonymous request exists to prevent.
+                assertThat(requests).contains("GET /maven/fred/present/1.0.0/present-1.0.0.pom credentials=none");
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }

@@ -313,7 +313,7 @@ class AddMethodParameterTest implements RewriteTest {
     @Test
     void matchesMethodsInClassesThatImplementInterface() {
         rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.A count(foo.Sheep)", "Wolf", "wolf", null)),
+          spec -> spec.recipe(new AddMethodParameter("foo.A count(foo.Sheep)", "foo.Wolf", "wolf", null)),
           java(
             """
             package foo;
@@ -428,6 +428,74 @@ class AddMethodParameterTest implements RewriteTest {
                   .containsExactly("int", "java.util.regex.Pattern");
                 assertThat(bar.getName().getType()).isSameAs(methodType);
             })
+          )
+        );
+    }
+
+    @Test
+    void beforeVarargsParameter() {
+        rewriteRun(
+          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
+          java(
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String s, String... rest) {
+                  }
+
+                  public void bar(String... rest) {
+                  }
+
+                  public void bar(long l, String[]... rest) {
+                  }
+
+                  public void bar(char c, final @Deprecated String... rest) {
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String s, int i, String... rest) {
+                  }
+
+                  public void bar(int i, String... rest) {
+                  }
+
+                  public void bar(long l, int i, String[]... rest) {
+                  }
+
+                  public void bar(char c, int i, final @Deprecated String... rest) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void afterArrayParameter() {
+        rewriteRun(
+          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
+          java(
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String[] rest) {
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String[] rest, int i) {
+                  }
+              }
+              """
           )
         );
     }

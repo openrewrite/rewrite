@@ -100,20 +100,8 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         initialize(recipeMap::get);
     }
 
-    @Deprecated
-    public void initialize(Collection<Recipe> availableRecipes,
-                           @SuppressWarnings("unused") Map<String, List<Contributor>> recipeToContributors) {
-        this.initialize(availableRecipes);
-    }
-
     public void initialize(Function<String, @Nullable Recipe> availableRecipes) {
         initialize(availableRecipes, new LinkedHashSet<>());
-    }
-
-    @Deprecated
-    public void initialize(Function<String, @Nullable Recipe> availableRecipes,
-                           @SuppressWarnings("unused") Map<String, List<Contributor>> recipeToContributors) {
-        this.initialize(availableRecipes);
     }
 
     private void initialize(Function<String, @Nullable Recipe> availableRecipes, Set<String> initializingRecipes) {

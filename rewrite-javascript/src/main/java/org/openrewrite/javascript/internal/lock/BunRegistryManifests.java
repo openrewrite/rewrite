@@ -16,11 +16,20 @@
 package org.openrewrite.javascript.internal.lock;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.javascript.NodeRegistry;
 import org.openrewrite.javascript.internal.lock.bun.ManifestSource;
 import org.openrewrite.javascript.internal.registry.NodeRegistries;
 import org.openrewrite.javascript.internal.registry.NodeRegistryException;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
+import org.openrewrite.javascript.internal.registry.RegistryTransport;
+
+import java.net.URI;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * The packuments a Bun install reads, through the run's {@link NpmRegistryClient}, from the registry Bun's own
@@ -30,16 +39,62 @@ final class BunRegistryManifests implements ManifestSource {
 
     private final NodeRegistries registries;
     private final NpmRegistryClient client;
+    private final Map<String, String> networkEnvironment;
 
     BunRegistryManifests(NodeRegistries registries, NpmRegistryClient client) {
+        this(registries, client, Collections.emptyMap());
+    }
+
+    BunRegistryManifests(NodeRegistries registries, NpmRegistryClient client, Map<String, String> networkEnvironment) {
         this.registries = registries;
         this.client = client;
+        this.networkEnvironment = networkEnvironment;
+    }
+
+    @Override
+    public ManifestSource withNetworkSettings(Map<String, ?> settings) {
+        Map<String, Object> unrouted = new LinkedHashMap<>(settings);
+        Map<String, String> environment = new LinkedHashMap<>();
+        for (String name : Arrays.asList("http_proxy", "https_proxy", "no_proxy")) {
+            String process = fromProcess(name);
+            for (String variable : Arrays.asList(name, name.toUpperCase(Locale.ROOT))) {
+                Object value = unrouted.remove(variable);
+                if (!(value instanceof String)) {
+                    continue;
+                }
+                if (process == null) {
+                    environment.put(variable, (String) value);
+                } else if (process.isEmpty() && !((String) value).isEmpty()) {
+                    throw new CannotKnow("conflicting process and .env registry transport environment settings");
+                }
+            }
+        }
+        Object cafile = unrouted.remove("cafile");
+        Object dotEnvRejectUnauthorized = unrouted.remove("NODE_TLS_REJECT_UNAUTHORIZED");
+        NetworkPolicy.requireDirect("Bun", unrouted);
+        environment.putAll(networkEnvironment);
+        Object rejectUnauthorized = networkEnvironment.containsKey("NODE_TLS_REJECT_UNAUTHORIZED") ?
+                networkEnvironment.get("NODE_TLS_REJECT_UNAUTHORIZED") : dotEnvRejectUnauthorized;
+        boolean customTls = cafile != null && !Boolean.FALSE.equals(cafile) && !"".equals(cafile) ||
+                            "0".equals(rejectUnauthorized) || "false".equals(rejectUnauthorized);
+        return new BunRegistryManifests(registries,
+                client.withTransport(RegistryTransport.bun(environment, customTls)), networkEnvironment);
+    }
+
+    /** A process value in either case replaces a .env value of both. */
+    private @Nullable String fromProcess(String name) {
+        String lower = networkEnvironment.get(name);
+        return lower != null ? lower : networkEnvironment.get(name.toUpperCase(Locale.ROOT));
     }
 
     @Override
     public @Nullable String packument(String registry, String name, boolean extended) {
         try {
-            return client.getPackumentText(scope(name, registry), name, extended);
+            NodeRegistry request = scope(name, registry);
+            if (hasAuthorization(request) && hasCredentialPath(registry)) {
+                throw new CannotKnow("Bun registry credential path cannot be safely reconstructed from the host registry configuration");
+            }
+            return client.getPackumentText(request, name, extended);
         } catch (NodeRegistryException e) {
             if (e.getReason() == NodeRegistryException.Reason.PACKAGE_NOT_FOUND) {
                 return null;
@@ -48,9 +103,29 @@ final class BunRegistryManifests implements ManifestSource {
         }
     }
 
+    private static boolean hasAuthorization(NodeRegistry registry) {
+        // Match the client's header precedence, including empty credentials.
+        if (registry.getAuthToken() != null) {
+            return !StringUtils.isBlank(registry.getAuthToken());
+        }
+        if (registry.getAuthBase64() != null) {
+            return !StringUtils.isBlank(registry.getAuthBase64());
+        }
+        return !StringUtils.isBlank(registry.getUsername());
+    }
+
+    private static boolean hasCredentialPath(String registry) {
+        try {
+            String path = URI.create(registry).getRawPath();
+            return path != null && !path.isEmpty() && !"/".equals(path);
+        } catch (IllegalArgumentException e) {
+            throw new CannotKnow("Bun registry credential path is invalid");
+        }
+    }
+
     /**
-     * ini.zig loadNpmrc gives each credential of the user's .npmrc to every registry on its host, a later one's over
-     * an earlier one's, whatever their paths: the host's registries are that .npmrc, the default's first.
+     * The host projection exposes credentials by registry host, a later one's over an earlier one's. It does not
+     * retain the native npmrc auth-key path: live requests for a non-root credential path are declined above.
      */
     NodeRegistry scope(String name, String url) {
         String host = host(url);

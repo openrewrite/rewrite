@@ -52,6 +52,7 @@ public class JavaSender extends JavaVisitor<RpcSendQueue> {
     public J visitArrayAccess(J.ArrayAccess arrayAccess, RpcSendQueue q) {
         q.getAndSend(arrayAccess, J.ArrayAccess::getIndexed, indexed -> visit(indexed, q));
         q.getAndSend(arrayAccess, J.ArrayAccess::getDimension, dim -> visit(dim, q));
+        q.getAndSend(arrayAccess, a -> asRef(a.getType()), type -> visitType(getValueNonNull(type), q));
         return arrayAccess;
     }
 
@@ -526,6 +527,13 @@ public class JavaSender extends JavaVisitor<RpcSendQueue> {
         q.getAndSend(typeParam, J.TypeParameter::getName, name -> visit(name, q));
         q.getAndSend(typeParam, t -> t.getPadding().getBounds(), bounds -> visitContainer(bounds, q));
         return typeParam;
+    }
+
+    @Override
+    public J visitTypeBound(J.TypeBound typeBound, RpcSendQueue q) {
+        q.getAndSend(typeBound, J.TypeBound::getKind);
+        q.getAndSend(typeBound, J.TypeBound::getBoundedType, type -> visit(type, q));
+        return typeBound;
     }
 
     @Override

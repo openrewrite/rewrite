@@ -423,4 +423,44 @@ describe("updateNodeResolutionMarker", () => {
         }, {unsafeCleanup: true});
     });
 
+    test("returns same doc reference when the marker was made without reading overrides", async () => {
+        // given a marker that records no overrides, as one written before markers recorded them
+        await withDir(async (dir) => {
+            const packageJsonContent = JSON.stringify({
+                name: "test-project",
+                version: "1.0.0",
+                dependencies: {
+                    "react": "^18.2.0"
+                }
+            }, null, 2);
+            fs.writeFileSync(path.join(dir.path, "package.json"), packageJsonContent);
+
+            const parser = new PackageJsonParser({relativeTo: dir.path});
+            const docs: Json.Document[] = [];
+            for await (const result of parser.parse(path.join(dir.path, "package.json"))) {
+                docs.push(result as Json.Document);
+            }
+            const parsedMarker = findNodeResolutionResult(docs[0])!;
+            const doc: Json.Document = {
+                ...docs[0],
+                markers: {
+                    ...docs[0].markers,
+                    markers: docs[0].markers.markers.map(m => m === parsedMarker ? {...m, overrides: undefined} : m)
+                }
+            };
+            const acc = createDependencyRecipeAccumulator<BaseProjectUpdateInfo>();
+            const updateInfo = {
+                packageJsonPath: "package.json",
+                packageManager: PackageManager.Npm,
+                originalPackageJson: packageJsonContent
+            };
+
+            // when
+            const result = await updateNodeResolutionMarker(doc, updateInfo, acc);
+
+            // then
+            expect(result).toBe(doc);
+        }, {unsafeCleanup: true});
+    });
+
 });

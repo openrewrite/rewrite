@@ -22,6 +22,8 @@ import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencyTree.Resol
 import org.openrewrite.javascript.internal.lock.pnpm.ResolvePeers.DependenciesGraphNode;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -49,6 +51,11 @@ final class DepsResolver {
         boolean resolvePeersFromWorkspaceRoot;
         int peersSuffixMaxLength;
         Map<String, String> registries;
+
+        /**
+         * The configured named registries and {@code gh}, unchecked ({@code normalizeNamedRegistries}).
+         */
+        Map<String, String> namedRegistries;
         boolean allowUnusedPatches;
         Consumer<List<ResolveDependencies.PolicyViolation>> handleResolutionPolicyViolations;
     }
@@ -93,6 +100,7 @@ final class DepsResolver {
             // 11.5.2: what the manifest declares or the install adds, and what the install asks for anew
             Set<String> declaredDirectDependencies = new LinkedHashSet<>(Js.keys(
                     PreferredVersions.getAllDependenciesFromManifest(project.getManifest())));
+            Set<String> wantedDirectDependencies = new LinkedHashSet<>();
             Set<String> explicitlyRequestedDirectDependencies = new LinkedHashSet<>();
             for (ResolveDependencies.WantedDependency wanted : project.getWantedDependencies()) {
                 String alias = wanted.getAlias();
@@ -102,14 +110,21 @@ final class DepsResolver {
                 if (wanted.isNew()) {
                     declaredDirectDependencies.add(alias);
                 }
-                if (wanted.isNew() || wanted.isUpdateSpec() || wanted.getPrevSpecifier() != null &&
-                                                               !wanted.getPrevSpecifier().equals(wanted.getBareSpecifier())) {
+                boolean changed = wanted.isNew() || wanted.getPrevSpecifier() != null &&
+                                                    !wanted.getPrevSpecifier().equals(wanted.getBareSpecifier());
+                if (changed || wanted.isUpdateSpec()) {
+                    wantedDirectDependencies.add(alias);
+                }
+                // from 11.28.12 not one the install leaves as it is (PnpmRelease#retainsReachableLockedPeerContexts)
+                if (changed || wanted.isUpdateSpec() && wanted.getUpdateDepth() != null &&
+                               wanted.getUpdateDepth() >= 0) {
                     explicitlyRequestedDirectDependencies.add(alias);
                 }
             }
             projectsToLink.add(new ResolvePeers.ProjectToResolve(project.getId(), project.getRootDir(),
                     resolvedImporter.getDirectNodeIdsByAlias(), topParents, declaredDirectDependencies,
-                    explicitlyRequestedDirectDependencies, resolvedImporter.getHoistedPeerProviderNodeIds()));
+                    wantedDirectDependencies, explicitlyRequestedDirectDependencies, resolvedImporter.getHoistedPeerProviderNodeIds(),
+                    resolvedImporter.getRejectedOptionalPeers()));
         }
 
         Set<String> workspaceProjectIds = new LinkedHashSet<>();
@@ -128,7 +143,7 @@ final class DepsResolver {
                     tree.getDependenciesTree(), opts.isResolvePeersFromWorkspaceRoot(),
                     opts.isDedupePeerDependents(), opts.isDedupePeers(), opts.isDedupeInjectedDeps(),
                     opts.getPeersSuffixMaxLength(), ctx.getLockfileDir(), tree.getResolvedImporters(),
-                    workspaceProjectIds, ctx.getRelease(), peers.getPathsByNodeId());
+                    workspaceProjectIds, ctx.getRelease(), peers);
         }
         Map<String, DependenciesGraphNode> dependenciesGraph = peers.getDependenciesGraph();
 
@@ -158,19 +173,44 @@ final class DepsResolver {
                 }
             }
             ProjectSnapshot projectSnapshot = wantedLockfile.getImporters().get(project.getId());
+            Map<String, @Nullable String> previousDirectRefs = previousDirectRefs(projectSnapshot);
+            Set<String> updateTargetedAliases = new HashSet<>();
+            for (ResolveDependencies.WantedDependency wanted : project.getWantedDependencies()) {
+                String prevSpecifier = wanted.getPrevSpecifier();
+                if (wanted.getAlias() != null && (wanted.isNew() ||
+                                                  prevSpecifier != null &&
+                                                  !prevSpecifier.equals(wanted.getBareSpecifier()))) {
+                    updateTargetedAliases.add(wanted.getAlias());
+                }
+            }
             ProjectSnapshot newSnapshot = addDirectDependenciesToLockfile(updatedManifest, projectSnapshot,
                     resolvedImporter.getLinkedDependencies(), resolvedImporter.getDirectDependencies(),
-                    opts.isExcludeLinksFromLockfile());
+                    opts.isExcludeLinksFromLockfile(), ctx.getRelease());
             wantedLockfile.getImporters().put(project.getId(), newSnapshot);
+            // from 11.28.4 a project with no dependency of its own records its dependenciesMeta too
+            // (PnpmRelease#recordsTheDependenciesMetaOfEveryProject)
+            boolean recordsEveryDependenciesMeta = ctx.getRelease().recordsTheDependenciesMetaOfEveryProject();
+            if (recordsEveryDependenciesMeta && project.getManifest().get("dependenciesMeta") != null) {
+                newSnapshot.setDependenciesMeta(project.getManifest().get("dependenciesMeta"));
+            }
 
             for (Map.Entry<String, String> dep : peers.getDependenciesByProjectId().get(project.getId()).entrySet()) {
-                if (project.getManifest().get("dependenciesMeta") != null) {
+                if (!recordsEveryDependenciesMeta && project.getManifest().get("dependenciesMeta") != null) {
                     newSnapshot.setDependenciesMeta(project.getManifest().get("dependenciesMeta"));
                 }
                 String alias = dep.getKey();
                 String depPath = dep.getValue();
                 DependenciesGraphNode depNode = dependenciesGraph.get(depPath);
                 String ref = UpdateLockfile.depPathToRef(depPath, alias, depNode.getResolvedPackage().getName());
+                String previousRef = previousDirectRefs.get(alias);
+                if (!updateTargetedAliases.contains(alias) && ref.startsWith("file:") && previousRef != null &&
+                    previousRef.startsWith("link:") &&
+                    ctx.getRelease().keepsTheLinkOfAnUntargetedWorkspaceDependency() &&
+                    !ctx.getRelease().recordsAWorkspaceDependencyAsItResolves() &&
+                    (opts.isDedupeInjectedDeps() ||
+                     !ctx.getRelease().keepsTheLinkOfAnUntargetedWorkspaceDependencyOnlyWhenDedupingInjectedDeps())) {
+                    ref = previousRef;
+                }
                 if (truthy(newSnapshot.getDependencies(), alias)) {
                     newSnapshot.getDependencies().put(alias, ref);
                 } else if (truthy(newSnapshot.getDevDependencies(), alias)) {
@@ -182,7 +222,8 @@ final class DepsResolver {
         }
 
         LockfileObject newLockfile = UpdateLockfile.updateLockfile(dependenciesGraph, wantedLockfile,
-                opts.getRegistries(), opts.isLockfileIncludeTarballUrl(), ctx.getRelease());
+                opts.getRegistries(), opts.getNamedRegistries(), opts.isLockfileIncludeTarballUrl(),
+                ctx.getAllowBuild(), ctx.getRelease());
         if (tree.getTime() != null) {
             Map<String, @Nullable Object> time = new LinkedHashMap<>();
             Object previous = wantedLockfile.getTime();
@@ -198,9 +239,42 @@ final class DepsResolver {
         for (ResolveDependencyTree.ResolvedImporter resolved : tree.getResolvedImporters().values()) {
             allDirect.addAll(resolved.getDirectDependencies());
         }
-        newLockfile.set("catalogs", UpdateLockfile.getCatalogSnapshots(allDirect));
+        newLockfile.set("catalogs", UpdateLockfile.getCatalogSnapshots(allDirect, dependenciesGraph,
+                ctx.getCatalogs(), ctx.getRelease()));
         return new Result(newLockfile, peers.getPeerDependencyIssuesByProjects(),
                 tree.getResolutionPolicyViolations());
+    }
+
+    /**
+     * {@code getAppliedPatchKeys} (11.28.7): the configured patch keys the lock's packages are patched with.
+     */
+    static Set<String> getAppliedPatchKeys(LockfileObject lockfile,
+                                           Map<String, PatchingConfig.PatchGroup> patchedDependencies,
+                                           PnpmRelease release) {
+        Set<String> appliedPatchKeys = new LinkedHashSet<>();
+        if (lockfile.getPackages() == null) {
+            return appliedPatchKeys;
+        }
+        for (Map.Entry<String, PackageSnapshot> entry : lockfile.getPackages().entrySet()) {
+            String depPath = entry.getKey();
+            if (!depPath.contains("(patch_hash=")) {
+                continue;
+            }
+            String patchHash = DepPath.parse(depPath, release).getPatchHash();
+            if (patchHash == null) {
+                continue;
+            }
+            String[] nameVer = ResolveDependencies.nameVerFromPkgSnapshot(depPath, entry.getValue(), release);
+            if (nameVer[1] == null) {
+                continue;
+            }
+            PatchingConfig.PatchInfo patch = PatchingConfig.getPatchInfo(patchedDependencies, Js.string(nameVer[0]),
+                    nameVer[1], release);
+            if (patch != null && patchHash.equals("(patch_hash=" + patch.getHash() + ")")) {
+                appliedPatchKeys.add(patch.getKey());
+            }
+        }
+        return appliedPatchKeys;
     }
 
     // treeHasLockedPeerContexts (11.5.2)
@@ -214,6 +288,20 @@ final class DepsResolver {
         return false;
     }
 
+    // { ...dependencies, ...devDependencies, ...optionalDependencies } of the importer as the lock had it
+    private static Map<String, @Nullable String> previousDirectRefs(@Nullable ProjectSnapshot previous) {
+        Map<String, @Nullable String> refs = new HashMap<>();
+        if (previous != null) {
+            for (String depField : new String[]{"dependencies", "devDependencies", "optionalDependencies"}) {
+                Map<String, @Nullable String> refsOfField = previous.field(depField);
+                if (refsOfField != null) {
+                    refs.putAll(refsOfField);
+                }
+            }
+        }
+        return refs;
+    }
+
     private static boolean truthy(@Nullable Map<String, @Nullable String> refs, String alias) {
         return refs != null && Js.truthy(refs.get(alias));
     }
@@ -222,7 +310,8 @@ final class DepsResolver {
                                                                    ProjectSnapshot projectSnapshot,
                                                                    List<ResolvedDirectDependency> linkedPackages,
                                                                    List<ResolvedDirectDependency> directDependencies,
-                                                                   boolean excludeLinksFromLockfile) {
+                                                                   boolean excludeLinksFromLockfile,
+                                                                   PnpmRelease release) {
         ProjectSnapshot newProjectSnapshot = new ProjectSnapshot();
         newProjectSnapshot.setDependencies(new LinkedHashMap<>());
         newProjectSnapshot.setDevDependencies(new LinkedHashMap<>());
@@ -230,6 +319,11 @@ final class DepsResolver {
         Object publishConfig = newManifest.get("publishConfig");
         if (publishConfig instanceof Map && Js.truthy(((Map<?, ?>) publishConfig).get("directory"))) {
             newProjectSnapshot.setPublishDirectory(((Map<?, ?>) publishConfig).get("directory"));
+            // from 11.26.0 (PnpmRelease#recordsALinkDirectory)
+            if (Boolean.FALSE.equals(((Map<?, ?>) publishConfig).get("linkDirectory")) &&
+                release.recordsALinkDirectory()) {
+                newProjectSnapshot.setLinkDirectory(false);
+            }
         }
         for (ResolvedDirectDependency linkedPkg : linkedPackages) {
             newProjectSnapshot.getSpecifiers().put(linkedPkg.getAlias(),
@@ -244,8 +338,12 @@ final class DepsResolver {
         for (String alias : allDeps) {
             ResolvedDirectDependency dep = directDependenciesByAlias.get(alias);
             String spec = dep == null ? null : getSpecFromPackageManifest(newManifest, dep.getAlias());
-            if (dep != null && (!excludeLinksFromLockfile || !dep.isLinkedDependency() ||
-                                spec.startsWith("workspace:"))) {
+            boolean excluded = dep != null && excludeLinksFromLockfile && dep.isLinkedDependency() &&
+                               !spec.startsWith("workspace:") &&
+                               !(dep.getCatalogLookup() != null &&
+                                 dep.getCatalogLookup().getSpecifier().startsWith("workspace:") &&
+                                 release.judgesAnExcludedLinkByItsCatalogEntry());
+            if (dep != null && !excluded) {
                 String ref = UpdateLockfile.depPathToRef(dep.getPkgId(), dep.getAlias(), Js.string(dep.getName()));
                 if (dep.isDev()) {
                     newProjectSnapshot.getDevDependencies().put(dep.getAlias(), ref);
@@ -255,7 +353,8 @@ final class DepsResolver {
                     newProjectSnapshot.getDependencies().put(dep.getAlias(), ref);
                 }
                 newProjectSnapshot.getSpecifiers().put(dep.getAlias(), spec);
-            } else if (Js.truthy(projectSnapshot.getSpecifiers().get(alias))) {
+            } else if (Js.truthy(projectSnapshot.getSpecifiers().get(alias)) &&
+                       (dep == null || !release.judgesAnExcludedLinkByItsCatalogEntry())) {
                 newProjectSnapshot.getSpecifiers().put(alias, projectSnapshot.getSpecifiers().get(alias));
                 if (truthy(projectSnapshot.getDependencies(), alias)) {
                     newProjectSnapshot.getDependencies().put(alias, projectSnapshot.getDependencies().get(alias));

@@ -1,0 +1,92 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      other:
+        specifier: 1.0.0
+        version: 1.0.0
+      rpa:
+        specifier: 1.0.0
+        version: 1.0.0
+      rpx:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  other@1.0.0:
+    resolution: {integrity: sha512-wOX2brBZd1sUhZ4oD7pMJG63yJhG2A0D+5lfooJf+Cv5OIsEiPBiFdkuSfAqqCDC/kATZr0GL5p7Wihea7Hr9w==}
+
+  rpa@1.0.0:
+    resolution: {integrity: sha512-jU5gaiWkc9N9xmmG0aK7I0MOu1vMzICjCKvDJaRw5gZCaXu2w1ZUh6TyuOfU3T3JWjVe1LtQOGQhMQkejc9SIg==}
+
+  rpa@2.0.0:
+    resolution: {integrity: sha512-1wQG8sDMSxNaCsYEWe4FaoVubW8Qn8wW8BUcu0Pq4L3Tn5rwAph3PyklvRDN/yTHH57NVDuEnZSoQ4HjDP9dfQ==}
+
+  rpb@1.0.0:
+    resolution: {integrity: sha512-NG0lDuxwfZ+kXf10N7Zs9ryhtEJT3zOtkS06fRZrzfjiz7vSjtmQd3oeU34Na6vkbPn7qLEGcQRh3LrCjRQmKg==}
+    peerDependencies:
+      rpa: '*'
+
+  rpc@1.0.0:
+    resolution: {integrity: sha512-MEX8iWBtRrAwAXbnRZVojTuZXJlA3HOdwnaj9terwwVfYjd8wplFp8WAIh6SGbp0+4G/u/PeajTsQohZgneQ+Q==}
+
+  rpd@1.0.0:
+    resolution: {integrity: sha512-NPMq2X2PnvzLha3q3/aVoLu5QtKr0kv0dfIhef97uGwBm7NJlrG/ybO7R1Z294SWJhbtu1KfFzx1BQ6lzEM1yw==}
+    peerDependencies:
+      rpb: '*'
+
+  rpx@1.0.0:
+    resolution: {integrity: sha512-uYoHiCWxIRQDYzmSrI+FjNQaWOkd1m2Fuz26wMjELvQEyruxfYAVvslJd6FKIkL1siY5/bFReaGyGLLIVerNHQ==}
+
+snapshots:
+
+  other@1.0.0: {}
+
+  rpa@1.0.0:
+    dependencies:
+      rpb: 1.0.0(rpa@1.0.0)
+
+  rpa@2.0.0:
+    dependencies:
+      rpb: 1.0.0(rpa@2.0.0)
+
+  rpb@1.0.0(rpa@1.0.0):
+    dependencies:
+      rpa: 1.0.0
+      rpc: 1.0.0(rpb@1.0.0(rpa@1.0.0))
+
+  rpb@1.0.0(rpa@2.0.0):
+    dependencies:
+      rpa: 2.0.0
+      rpc: 1.0.0(rpb@1.0.0(rpa@2.0.0))
+
+  rpc@1.0.0(rpb@1.0.0(rpa@1.0.0)):
+    dependencies:
+      rpd: 1.0.0(rpb@1.0.0(rpa@1.0.0))
+    transitivePeerDependencies:
+      - rpb
+
+  rpc@1.0.0(rpb@1.0.0(rpa@2.0.0)):
+    dependencies:
+      rpd: 1.0.0(rpb@1.0.0(rpa@2.0.0))
+    transitivePeerDependencies:
+      - rpb
+
+  rpd@1.0.0(rpb@1.0.0(rpa@1.0.0)):
+    dependencies:
+      rpb: 1.0.0(rpa@1.0.0)
+
+  rpd@1.0.0(rpb@1.0.0(rpa@2.0.0)):
+    dependencies:
+      rpb: 1.0.0(rpa@2.0.0)
+
+  rpx@1.0.0:
+    dependencies:
+      rpa: 2.0.0

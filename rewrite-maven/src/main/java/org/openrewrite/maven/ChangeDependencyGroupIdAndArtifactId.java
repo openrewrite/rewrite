@@ -139,7 +139,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
 
     String description = "Change a Maven dependency coordinates. The `newGroupId` or `newArtifactId` **MUST** be different from before. " +
                 "Matching `<dependencyManagement>` coordinates are also updated if a `newVersion` or `versionPattern` is provided. " +
-                "Exclusions that reference the old dependency coordinates are preserved, and a sibling exclusion for the new coordinates is added alongside them.";
+                "Exclusions that reference the old dependency coordinates are preserved. When the project declares the old dependency directly, " +
+                "a sibling exclusion for the new coordinates is added alongside them.";
 
     @Override
     public Validated<Object> validate() {
@@ -206,6 +207,9 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     String resolvedVersion = resolveSemverVersion(ctx, groupId, artifactId, currentVersion);
                     storeParentPomProperty(getResolutionResult().getParent(), propertyName, resolvedVersion, acc);
                 } catch (MavenDownloadingException e) {
+                    if (isGlobPattern()) {
+                        return super.visitTag(tag, ctx);
+                    }
                     return e.warn(tag);
                 }
                 return super.visitTag(tag, ctx);
@@ -258,7 +262,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     return;
                 }
                 if (pom.getProperties().containsKey(propertyName)) {
-                    acc.getPomProperties().add(new PomProperty(pom.getSourcePath(), propertyName, newValue));
+                    acc.pomProperties.add(new PomProperty(pom.getSourcePath(), propertyName, newValue));
                     return;
                 }
                 storeParentPomProperty(parent.getParent(), propertyName, newValue, acc);
@@ -271,8 +275,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
         return new MavenVisitor<ExecutionContext>() {
             @Nullable
             final VersionComparator versionComparator = newVersion != null ? Semver.validate(newVersion, versionPattern).getValue() : null;
-            @Nullable
-            private Collection<String> availableVersions;
+            private final Map<String, List<String>> availableVersionsByArtifact = new HashMap<>();
             private Set<String> safeVersionPlaceholdersToChange = new HashSet<>();
             private final String effectiveNewGroupId = renamedGroupId(oldGroupId);
             private final String effectiveNewArtifactId = renamedArtifactId(oldArtifactId);
@@ -296,8 +299,10 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                             newArtifactId,
                             newVersion, versionPattern).getVisitor());
                 }
-                // Add sibling exclusions for the new coordinates alongside existing old exclusions
-                if (newGroupId != null || newArtifactId != null) {
+                // Without a direct dependency on the old coordinates the new ones are only reachable
+                // transitively, so excluding them could strip something the excluding dependency needs.
+                if ((newGroupId != null || newArtifactId != null) &&
+                        !directDependencies(oldGroupId, oldArtifactId).isEmpty()) {
                     doAfterVisit(new MavenVisitor<ExecutionContext>() {
                         @Override
                         public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
@@ -343,7 +348,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 // Update version properties in parent POMs based on scanner results
                 if (isPropertyTag()) {
                     Path pomSourcePath = getResolutionResult().getPom().getRequested().getSourcePath();
-                    for (PomProperty prop : acc.getPomProperties()) {
+                    for (PomProperty prop : acc.pomProperties) {
                         if (!prop.getPomFilePath().equals(pomSourcePath) || !prop.getPropertyName().equals(tag.getName())) {
                             continue;
                         }
@@ -447,22 +452,31 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 return t;
             }
 
+            // A direct dependency goes by the coordinates the pom declares. A relocation resolves it to others.
             private List<ResolvedDependency> directDependencies(String groupId, String artifactId) {
                 List<ResolvedDependency> direct = new ArrayList<>();
-                for (ResolvedDependency rd : findDependencies(groupId, artifactId)) {
-                    if (rd.isDirect()) {
-                        direct.add(rd);
-                    }
+                for (ResolvedDependency rd : findDependencies(rd -> rd.isDirect() &&
+                        matchesGlob(declaredGroupId(rd), groupId) && matchesGlob(declaredArtifactId(rd), artifactId))) {
+                    direct.add(rd);
                 }
                 return direct;
+            }
+
+            private @Nullable String declaredGroupId(ResolvedDependency rd) {
+                String groupId = getResolutionResult().getPom().getValue(rd.getRequested().getGroupId());
+                return groupId == null ? rd.getGroupId() : groupId;
+            }
+
+            private @Nullable String declaredArtifactId(ResolvedDependency rd) {
+                return getResolutionResult().getPom().getValue(rd.getRequested().getArtifactId());
             }
 
             private boolean renamedOldTagWouldDuplicate(Xml.Tag oldTag) {
                 String groupId = renamedGroupId(oldTag.getChildValue("groupId").orElse(null));
                 String artifactId = renamedArtifactId(oldTag.getChildValue("artifactId").orElse(null));
                 for (ResolvedDependency rd : existingNewDirectDependencies) {
-                    if (Objects.equals(groupId, rd.getGroupId()) &&
-                            Objects.equals(artifactId, rd.getArtifactId()) &&
+                    if (Objects.equals(groupId, declaredGroupId(rd)) &&
+                            Objects.equals(artifactId, declaredArtifactId(rd)) &&
                             sameClassifierAndType(oldTag, rd) &&
                             widestScope(scopeOf(oldTag), scopeOf(rd)) != null) {
                         return true;
@@ -478,8 +492,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 String newTagArtifactId = newTag.getChildValue("artifactId").orElse(null);
                 Scope survivingScope = null;
                 for (ResolvedDependency rd : existingOldDirectDependencies) {
-                    if (Objects.equals(newTagGroupId, renamedGroupId(rd.getGroupId())) &&
-                            Objects.equals(newTagArtifactId, renamedArtifactId(rd.getArtifactId())) &&
+                    if (Objects.equals(newTagGroupId, renamedGroupId(declaredGroupId(rd))) &&
+                            Objects.equals(newTagArtifactId, renamedArtifactId(declaredArtifactId(rd))) &&
                             sameClassifierAndType(newTag, rd)) {
                         Scope widest = widestScope(survivingScope == null ? scopeOf(newTag) : survivingScope, scopeOf(rd));
                         if (widest != null) {
@@ -592,15 +606,18 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     return newVersion;
                 }
                 String finalCurrentVersion = currentVersion != null ? currentVersion : newVersion;
-                if (availableVersions == null) {
-                    availableVersions = new ArrayList<>();
+                String key = groupId + ':' + artifactId;
+                List<String> versions = availableVersionsByArtifact.get(key);
+                if (versions == null) {
                     MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> downloadMetadata(groupId, artifactId, ctx));
-                    for (String v : mavenMetadata.getVersioning().getVersions()) {
-                        if (versionComparator.isValid(finalCurrentVersion, v)) {
-                            availableVersions.add(v);
-                        }
+                    versions = mavenMetadata.getVersioning().getVersions();
+                    availableVersionsByArtifact.put(key, versions);
+                }
+                List<String> availableVersions = new ArrayList<>();
+                for (String v : versions) {
+                    if (versionComparator.isValid(finalCurrentVersion, v)) {
+                        availableVersions.add(v);
                     }
-
                 }
                 return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
             }

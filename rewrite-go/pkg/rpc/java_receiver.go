@@ -131,7 +131,21 @@ func (r *JavaReceiver) VisitLiteral(lit *java.Literal, p any) java.J {
 	}, func(v any) java.UnicodeEscape { return v.(java.UnicodeEscape) })
 	// type (as ref)
 	lit.Type = r.receiveType(lit.Type, q)
+	lit.Value = runeValue(lit.Type, lit.Value)
 	return lit
+}
+
+// runeValue is a char literal's value as the Go parser holds it, its code
+// point. Java holds a Character, which crosses the wire as a one-character string.
+func runeValue(t java.JavaType, value any) any {
+	if prim, ok := t.(*java.JavaTypePrimitive); ok && prim.Keyword == "char" {
+		if s, ok := value.(string); ok {
+			if rs := []rune(s); len(rs) == 1 {
+				return int64(rs[0])
+			}
+		}
+	}
+	return value
 }
 
 func (r *JavaReceiver) VisitBinary(b *java.Binary, p any) java.J {
@@ -582,6 +596,7 @@ func (r *JavaReceiver) VisitArrayAccess(aa *java.ArrayAccess, p any) java.J {
 	aa = &c
 	aa.Indexed = receiveValue(q, aa.Indexed, func(e java.Expression) any { return r.Visit(e, q) })
 	aa.Dimension = receiveValue(q, aa.Dimension, func(e *java.ArrayDimension) any { return r.Visit(e, q) })
+	aa.Type = r.receiveType(aa.Type, q)
 	return aa
 }
 

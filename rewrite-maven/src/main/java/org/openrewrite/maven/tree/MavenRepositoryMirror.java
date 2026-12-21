@@ -17,9 +17,11 @@ package org.openrewrite.maven.tree;
 
 import lombok.AccessLevel;
 import lombok.Data;
+import lombok.ToString;
 import lombok.experimental.FieldDefaults;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.MavenSettings;
+import org.openrewrite.maven.internal.UriPasswords;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -34,6 +36,7 @@ public class MavenRepositoryMirror {
     String id;
 
     @Nullable
+    @ToString.Exclude
     String url;
 
     /**
@@ -62,6 +65,11 @@ public class MavenRepositoryMirror {
     private final List<String> mirrorsOf;
     private final Set<String> excludedRepos;
     private final Set<String> includedRepos;
+
+    @ToString.Include(name = "url")
+    private @Nullable String urlWithoutPassword() {
+        return url == null ? null : UriPasswords.redact(url);
+    }
 
     public MavenRepositoryMirror(@Nullable String id, @Nullable String url, @Nullable String mirrorOf,
                                  @Nullable Boolean releases, @Nullable Boolean snapshots, MavenSettings.@Nullable Servers servers) {

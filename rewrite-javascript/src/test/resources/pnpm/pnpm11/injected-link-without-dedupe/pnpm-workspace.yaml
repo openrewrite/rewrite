@@ -1,0 +1,6 @@
+packages:
+  - q
+  - n
+  - consumer
+injectWorkspacePackages: true
+dedupeInjectedDeps: false

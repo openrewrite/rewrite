@@ -21,8 +21,6 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpecs;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.maven.Assertions.pomXml;
@@ -131,22 +129,16 @@ class AddDevelocityMavenExtensionTest implements RewriteTest {
           POM_XML_SOURCE_SPEC,
           xml(
             null,
-            spec -> spec.path(".mvn/extensions.xml").after(after -> {
-                Matcher versionMatcher = Pattern.compile("<version>(.*)</version>").matcher(after);
-                assertThat(versionMatcher.find()).isTrue();
-                String version = versionMatcher.group(1);
-                assertThat(version).isNotBlank();
-                return """
-                  <?xml version="1.0" encoding="UTF-8"?>
-                  <extensions>
-                    <extension>
-                      <groupId>com.gradle</groupId>
-                      <artifactId>develocity-maven-extension</artifactId>
-                      <version>%s</version>
-                    </extension>
-                  </extensions>
-                  """.formatted(version);
-            })
+            spec -> spec.path(".mvn/extensions.xml").after(after -> assertThat(after)
+              .startsWith("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <extensions>
+                  <extension>
+                    <groupId>com.gradle</groupId>
+                    <artifactId>develocity-maven-extension</artifactId>
+                    <version>""")
+              .containsPattern("<version>\\S+</version>\n  </extension>\n</extensions>\n?$")
+              .actual())
           ),
           xml(
             doesNotExist(),

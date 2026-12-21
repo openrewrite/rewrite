@@ -23,6 +23,7 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.style.GeneralFormatStyle;
 import org.openrewrite.style.Style;
 import org.openrewrite.yaml.MergeYaml.InsertMode;
+import org.openrewrite.yaml.internal.MultilineScalarIndents;
 import org.openrewrite.yaml.trait.BlockScalar;
 import org.openrewrite.yaml.tree.Yaml;
 
@@ -39,7 +40,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.openrewrite.Cursor.ROOT_VALUE;
-import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.internal.ListUtils.*;
 import static org.openrewrite.internal.StringUtils.*;
 import static org.openrewrite.yaml.MergeYaml.InsertMode.*;
@@ -84,6 +84,8 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
 
     private boolean shouldAutoFormat = true;
 
+    private MultilineScalarIndents multilineScalarIndents = new MultilineScalarIndents();
+
     @Nullable
     private String linebreak = null;
 
@@ -100,6 +102,17 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
     public MergeYamlVisitor(Yaml.Block block, Yaml incoming, boolean acceptTheirs, @Nullable String objectIdentifyingProperty, boolean shouldAutoFormat, @Nullable InsertMode insertMode, @Nullable String insertProperty) {
         this(block, incoming, acceptTheirs, objectIdentifyingProperty, insertMode, insertProperty);
         this.shouldAutoFormat = shouldAutoFormat;
+    }
+
+    private MergeYamlVisitor<P> nested(Yaml.Block block, Yaml incoming) {
+        MergeYamlVisitor<P> nested = new MergeYamlVisitor<>(block, incoming, acceptTheirs, objectIdentifyingProperty,
+                shouldAutoFormat, insertMode, insertProperty);
+        nested.multilineScalarIndents = multilineScalarIndents;
+        return nested;
+    }
+
+    private <Y extends Yaml> Y autoFormatMultiline(Y y, P p, Cursor cursor) {
+        return multilineScalarIndents.applyDuring(cursor, () -> autoFormat(y, p, cursor));
     }
 
     @Override
@@ -136,7 +149,7 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                 // Distribute the incoming mapping to each entry in the sequence
                 return existingSeq.withEntries(map(existingSeq.getEntries(), (i, existingSeqEntry) ->
                         existingSeqEntry.withBlock((Yaml.Block)
-                                new MergeYamlVisitor<>(existingSeqEntry.getBlock(), incoming, acceptTheirs, objectIdentifyingProperty, shouldAutoFormat, insertMode, insertProperty)
+                                nested(existingSeqEntry.getBlock(), incoming)
                                         .visitNonNull(existingSeqEntry.getBlock(), p, new Cursor(getCursor(), existingSeqEntry))
                         )
                 ));
@@ -216,10 +229,11 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                 if (keyMatches(existingEntry, incomingEntry)) {
                     Yaml.Block value = incomingEntry.getValue();
                     if (shouldAutoFormat && incomingEntry.getValue() instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) value).getValue())) {
-                        MultilineScalarChanged marker = new MultilineScalarChanged(randomId(), false, calculateMultilineIndent(incomingEntry));
-                        value = autoFormat(value.withMarkers(value.getMarkers().add(marker)), p);
+                        Yaml.Scalar multiline = multilineScalarIndents.add((Yaml.Scalar) value, false,
+                                calculateMultilineIndent(incomingEntry, 0));
+                        value = autoFormatMultiline(multiline, p, getCursor());
                     }
-                    Yaml mergedYaml = new MergeYamlVisitor<>(existingEntry.getValue(), value, acceptTheirs, objectIdentifyingProperty, shouldAutoFormat, insertMode, insertProperty)
+                    Yaml mergedYaml = nested(existingEntry.getValue(), value)
                             .visitNonNull(existingEntry.getValue(), p, new Cursor(cursor, existingEntry));
                     return existingEntry.withValue((Yaml.Block) mergedYaml);
                 }
@@ -239,14 +253,10 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                     return null;
                 }
             }
-            if (shouldAutoFormat && it.getValue() instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) it.getValue()).getValue())) {
-                MultilineScalarChanged marker = new MultilineScalarChanged(randomId(), true, calculateMultilineIndent(it));
-                it = it.withValue(it.getValue().withMarkers(it.getValue().getMarkers().add(marker)));
-            }
             if (!shouldAutoFormat) {
                 return it;
             }
-            return alignToIndent((Yaml.Mapping.Entry) autoFormat(it, p, cursor), existingIndent);
+            return alignToIndent(autoFormatMultiline(addMultilineScalarIndents(it, 0), p, cursor), existingIndent);
         });
 
         // Merge existing and new entries together
@@ -391,9 +401,9 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             nextEntry:
             for (Yaml.Sequence.Entry entry : s1.getEntries()) {
                 if (entry.getBlock() instanceof Yaml.Scalar) {
-                    String existingScalar = ((Yaml.Scalar) entry.getBlock()).getValue();
+                    String existingScalar = withoutBodyIndent(((Yaml.Scalar) entry.getBlock()).getValue());
                     for (Yaml.Sequence.Entry incomingEntry : incomingEntries) {
-                        if (((Yaml.Scalar) incomingEntry.getBlock()).getValue().equals(existingScalar)) {
+                        if (withoutBodyIndent(((Yaml.Scalar) incomingEntry.getBlock()).getValue()).equals(existingScalar)) {
                             incomingEntries.remove(incomingEntry);
                             continue nextEntry;
                         }
@@ -409,7 +419,11 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             } else {
                 String existingEntryPrefix = s1.getEntries().get(0).getPrefix();
                 String newEntryPrefix = existingEntryPrefix.substring(existingEntryPrefix.lastIndexOf('\n'));
-                newEntries = ListUtils.map(incomingEntries, it -> it.withPrefix(newEntryPrefix));
+                newEntries = ListUtils.map(incomingEntries, it -> {
+                    Yaml.Sequence.Entry withPrefix = it.withPrefix(newEntryPrefix);
+                    Yaml.Sequence.Entry registered = addMultilineScalarIndent(it, withPrefix);
+                    return shouldAutoFormat && registered != withPrefix ? autoFormatMultiline(registered, p, cursor) : withPrefix;
+                });
             }
             List<Yaml.Sequence.Entry> mutatedEntries = concatAll(s1.getEntries(), newEntries, it -> {
                 if (it.getBlock() instanceof Yaml.Scalar) {
@@ -459,12 +473,15 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                     return e1;
                 }
             }
-            return entry;
+            if (!shouldAutoFormat) {
+                return entry;
+            }
+            return entry.withBlock(addMultilineScalarIndents(incomingMapping, firstKeyIndent(entry)));
         });
 
         List<Yaml.Sequence.Entry> entries = concatAll(
                 filter(s1.getEntries(), it -> !mutatedEntries.contains(it)),
-                map(mutatedEntries, it -> autoFormat(it, p, cursor)),
+                map(mutatedEntries, it -> autoFormatMultiline(it, p, cursor)),
                 it -> {
                     if (it.getBlock() instanceof Yaml.Scalar) {
                         return ((Yaml.Scalar) it.getBlock()).getValue();
@@ -480,9 +497,62 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
     }
 
+    // Added entries are never merged key by key, which is where multiline scalars get their indent
+    private Yaml.Mapping addMultilineScalarIndents(Yaml.Mapping mapping, int firstKeyIndent) {
+        return mapping.withEntries(map(mapping.getEntries(), (i, it) ->
+                addMultilineScalarIndents(it, (i == 0 ? firstKeyIndent : 0) + it.getPrefix().length())));
+    }
+
+    private Yaml.Mapping.Entry addMultilineScalarIndents(Yaml.Mapping.Entry entry, int sameLineKeyIndent) {
+        Yaml.Block value = entry.getValue();
+        if (value instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) value).getValue())) {
+            return entry.withValue(multilineScalarIndents.add((Yaml.Scalar) value, true,
+                    calculateMultilineIndent(entry, sameLineKeyIndent)));
+        } else if (value instanceof Yaml.Mapping) {
+            return entry.withValue(addMultilineScalarIndents((Yaml.Mapping) value, 0));
+        } else if (value instanceof Yaml.Sequence) {
+            Yaml.Sequence sequence = (Yaml.Sequence) value;
+            return entry.withValue(sequence.withEntries(map(sequence.getEntries(), it ->
+                    it.getBlock() instanceof Yaml.Mapping ?
+                            it.withBlock(addMultilineScalarIndents((Yaml.Mapping) it.getBlock(), firstKeyIndent(it))) :
+                            addMultilineScalarIndent(it, it))));
+        }
+        return entry;
+    }
+
+    /// @param incoming the entry as it is in the snippet, which the body's indent is measured against
+    private Yaml.Sequence.Entry addMultilineScalarIndent(Yaml.Sequence.Entry incoming, Yaml.Sequence.Entry entry) {
+        if (!(entry.getBlock() instanceof Yaml.Scalar) || !hasLineBreak(((Yaml.Scalar) entry.getBlock()).getValue())) {
+            return entry;
+        }
+        Yaml.Scalar scalar = (Yaml.Scalar) entry.getBlock();
+        int indent = minCommonIndentLevel(substringOfAfterFirstLineBreak(scalar.getValue())) - dashColumn(incoming);
+        return entry.withBlock(multilineScalarIndents.add(scalar, true, Math.max(indent, 0)));
+    }
+
+    private static int firstKeyIndent(Yaml.Sequence.Entry entry) {
+        return dashColumn(entry) + 1 + entry.getBlock().getPrefix().length();
+    }
+
+    private static int dashColumn(Yaml.Sequence.Entry entry) {
+        // After a block scalar the line break belongs to the scalar, so the prefix holds only the indent
+        String prefix = entry.getPrefix();
+        return prefix.length() - Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('\r')) - 1;
+    }
+
     private static boolean containsScalar(Yaml.Sequence sequence, String value) {
+        String text = withoutBodyIndent(value);
         return sequence.getEntries().stream().anyMatch(entry ->
-                entry.getBlock() instanceof Yaml.Scalar && value.equals(((Yaml.Scalar) entry.getBlock()).getValue()));
+                entry.getBlock() instanceof Yaml.Scalar && text.equals(withoutBodyIndent(((Yaml.Scalar) entry.getBlock()).getValue())));
+    }
+
+    // A block scalar's value keeps the indentation of its body, which depends on where it sits
+    private static String withoutBodyIndent(String value) {
+        if (!hasLineBreak(value)) {
+            return value;
+        }
+        String[] firstAndRest = LINE_BREAK.split(value, 2);
+        return firstAndRest[0] + "\n" + trimIndent(firstAndRest[1]);
     }
 
     /// An inline comment is stored on the prefix of the element that follows it, so inserting entries
@@ -710,9 +780,12 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         return idx < 0 ? -1 : prefix.length() - idx - 1;
     }
 
-    private int calculateMultilineIndent(Yaml.Mapping.Entry entry) {
-        String[] lines = LINE_BREAK.split(entry.getPrefix(), -1);
-        int keyIndent = (lines.length > 1 ? lines[lines.length - 1] : "").length();
+    /// @param sameLineKeyIndent the key's column when it shares a line with what precedes it, such as a sequence dash
+    private int calculateMultilineIndent(Yaml.Mapping.Entry entry, int sameLineKeyIndent) {
+        int keyIndent = lastLineIndent(entry.getPrefix());
+        if (keyIndent < 0) {
+            keyIndent = sameLineKeyIndent;
+        }
         int indent = minCommonIndentLevel(substringOfAfterFirstLineBreak(((Yaml.Scalar) entry.getValue()).getValue()));
         return Math.max(indent - keyIndent, 0);
     }

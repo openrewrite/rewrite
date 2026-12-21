@@ -53,6 +53,48 @@ export namespace Expression {
         }
         return expr;
     }
+
+    export interface UnwrappedWithSpace {
+        readonly expr: Expression;
+        readonly prefix: J.Space;
+        readonly after: J.Space;
+    }
+
+    export function unwrapWithSpace(expr: Expression): UnwrappedWithSpace;
+    export function unwrapWithSpace(expr: Expression | undefined): UnwrappedWithSpace | undefined;
+    export function unwrapWithSpace(expr: Expression | undefined): UnwrappedWithSpace | undefined {
+        if (expr === undefined) {
+            return undefined;
+        }
+        const prefixes: J.Space[] = [];
+        const afters: J.Space[] = [];
+        while (expr.kind === J.Kind.Parentheses) {
+            const parens = expr as J.Parentheses<Expression>;
+            prefixes.push(parens.prefix);
+            afters.push(parens.tree.after);
+            expr = parens.tree.element;
+        }
+        prefixes.push(expr.prefix);
+        return {expr, prefix: mergeSpaces(prefixes), after: mergeSpaces(afters.reverse())};
+    }
+
+    function mergeSpaces(spaces: J.Space[]): J.Space {
+        if (spaces.length === 1) {
+            return spaces[0];
+        }
+        let whitespace = "";
+        const comments: Comment[] = [];
+        for (const s of spaces) {
+            if (comments.length === 0) {
+                whitespace += s.whitespace;
+            } else if (s.whitespace !== "") {
+                const last = comments.length - 1;
+                comments[last] = {...comments[last], suffix: comments[last].suffix + s.whitespace};
+            }
+            comments.push(...s.comments);
+        }
+        return comments.length === 0 ? space(whitespace) : {kind: J.Kind.Space, whitespace, comments};
+    }
 }
 
 export interface MethodCall extends Expression {
@@ -880,6 +922,8 @@ export const isIf = (tree: any): tree is J.If => tree["kind"] === J.Kind.If;
 export const isImport = (tree: any): tree is J.Import => tree["kind"] === J.Kind.Import;
 export const isLambda = (tree: any): tree is J.Lambda => tree["kind"] === J.Kind.Lambda;
 export const isLiteral = (tree: any): tree is J.Literal => tree["kind"] === J.Kind.Literal;
+export const isStringLiteral = (tree: any): tree is J.Literal & {value: string} =>
+    tree?.kind === J.Kind.Literal && typeof tree.value === "string";
 export const isMethodDeclaration = (n: any): n is J.MethodDeclaration => n.kind === J.Kind.MethodDeclaration;
 export const isMethodInvocation = (n: any): n is J.MethodInvocation => n.kind === J.Kind.MethodInvocation;
 export const isNamedVariable = (n: any): n is J.VariableDeclarations.NamedVariable => n.kind === J.Kind.NamedVariable;

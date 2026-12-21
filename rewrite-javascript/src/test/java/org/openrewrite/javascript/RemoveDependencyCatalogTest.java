@@ -22,6 +22,8 @@ import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.table.NodeDependencyEditsDeclined;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +37,12 @@ import static org.openrewrite.yaml.Assertions.yaml;
  * catalog loses the entries no project references only under {@code cleanupUnusedCatalogs}.
  */
 class RemoveDependencyCatalogTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+    }
 
     @ParameterizedTest(name = "{0}")
     @CsvSource(delimiter = '|', textBlock = """
@@ -141,7 +149,7 @@ class RemoveDependencyCatalogTest implements RewriteTest {
             }
           }
           """;
-        String why = "cleanupUnusedCatalogs makes pnpm rewrite pnpm-workspace.yaml, and pnpm 10.0.0 is not a release " +
+        String why = "cleanupUnusedCatalogs makes pnpm rewrite pnpm-workspace.yaml, and pnpm 10.5.0 is not a release " +
           "whose writes are recorded (" + org.openrewrite.javascript.internal.PnpmRelease.recorded() +
           "), so this edit was not made";
         rewriteRun(
@@ -151,7 +159,7 @@ class RemoveDependencyCatalogTest implements RewriteTest {
           packageJson("""
             {
               "name": "root",
-              "packageManager": "pnpm@10.0.0"
+              "packageManager": "pnpm@10.5.0"
             }
             """, null, nodeResolutionResult(PackageManager.Pnpm)),
           packageJson(member, null, nodeResolutionResult(PackageManager.Pnpm), s -> s.path("packages/a/package.json")

@@ -539,6 +539,117 @@ func TestRemoveUnusedImports_DropsUnreferencedAliased(t *testing.T) {
 	spec.RewriteRun(t, Golang(before, after))
 }
 
+func TestRemoveUnusedImports_DistinguishesAliasesOfSamePackage(t *testing.T) {
+	for _, tc := range []struct{ unused, used, qualifier string }{
+		{"f ", "g ", "g"},
+		{"", "g ", "g"},
+		{"f ", "", "fmt"},
+	} {
+		t.Run(tc.unused+tc.used, func(t *testing.T) {
+			NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+				Golang(fmt.Sprintf(`
+					package main
+
+					import (
+						%s"fmt"
+						%s"fmt"
+					)
+
+					var print = %s.Sprint
+				`, tc.unused, tc.used, tc.qualifier), fmt.Sprintf(`
+					package main
+
+					import (
+						%s"fmt"
+					)
+
+					var print = %s.Sprint
+				`, tc.used, tc.qualifier)),
+			)
+		})
+	}
+}
+
+func TestRemoveUnusedImports_KeepsAttributedDottedPath(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+		Golang(`
+			package main
+
+			import n "example.com/nats.go"
+
+			func f() { n.Connect() }
+		`),
+	)
+}
+
+func TestRemoveUnusedImports_KeepsUnresolvedEmbeddedType(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+		Golang(`
+			package main
+
+			import "github.com/opencontainers/image-spec/specs-go"
+
+			type Manifest struct {
+				specs.Versioned
+			}
+		`),
+	)
+}
+
+func TestRemoveUnusedImports_IgnoresInferredTypes(t *testing.T) {
+	for _, use := range []string{"value := makeStringer(); _ = value", "_ = makeStringer().String()"} {
+		t.Run(use, func(t *testing.T) {
+			NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+				Golang(
+					fmt.Sprintf(`
+						package main
+
+						import "fmt"
+
+						func f() { %s }
+					`, use),
+					fmt.Sprintf(`
+						package main
+
+						func f() { %s }
+					`, use),
+				).WithPath("main.go"),
+				Golang(`
+					package main
+
+					import "fmt"
+
+					type text string
+					func (t text) String() string { return string(t) }
+					func makeStringer() fmt.Stringer { return text("x") }
+				`).WithPath("helper.go"),
+			)
+		})
+	}
+}
+
+func TestRemoveUnusedImports_IgnoresLocalQualifier(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+		Golang(`
+			package main
+
+			import "fmt"
+
+			func f() {
+				fmt := struct{ Println func() }{func(){}}
+				fmt.Println()
+			}
+		`, `
+			package main
+
+			func f() {
+				fmt := struct{ Println func() }{func(){}}
+				fmt.Println()
+			}
+		`),
+	)
+}
+
 func TestRemoveUnusedImports_KeepsReferencedAliased(t *testing.T) {
 	spec := NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{})
 	spec.RewriteRun(t,
@@ -1131,4 +1242,264 @@ func TestRemoveUnusedImports_KeepsImportAddedByEarlierRecipe(t *testing.T) {
 		}
 	`
 	spec.RewriteRun(t, Golang(before, after))
+}
+
+func TestImportEditing_RemoveFirstSingle(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveImport{PackagePath: "fmt", Force: true}).RewriteRun(t, Golang(`package main
+
+import "fmt"
+import "os"
+`, `package main
+
+import "os"
+`))
+}
+
+func TestImportEditing_RemoveFirstGrouped(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveImport{PackagePath: "fmt", Force: true}).RewriteRun(t, Golang(`package main
+
+import (
+ "fmt"
+)
+import "os"
+`, `package main
+
+import "os"
+`))
+}
+
+func TestImportEditing_RemoveLaterHead(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveImport{PackagePath: "fmt", Force: true}).RewriteRun(t, Golang(`package main
+
+import "os"
+import (
+ "fmt"
+ "strings"
+)
+`, `package main
+
+import "os"
+import (
+ "strings"
+)
+`))
+}
+
+func TestImportEditing_RemoveGroupTail(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveImport{PackagePath: "fmt", Force: true}).RewriteRun(t, Golang(`package main
+
+import (
+ "os"
+ "fmt"
+)
+import "strings"
+`, `package main
+
+import (
+ "os"
+)
+import "strings"
+`))
+}
+
+func TestImportEditing_RemoveLastSingle(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveImport{PackagePath: "fmt", Force: true}).RewriteRun(t, Golang(`package main
+
+import "os"
+import "fmt"
+`, `package main
+
+import "os"
+`))
+}
+
+func TestImportEditing_RemoveMiddle(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveImport{PackagePath: "fmt", Force: true}).RewriteRun(t, Golang(`package main
+
+import (
+ "os"
+)
+import "fmt"
+import "strings"
+`, `package main
+
+import (
+ "os"
+)
+import "strings"
+`))
+}
+
+func TestImportEditing_Cgo(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.AddImport{PackagePath: "fmt"}).RewriteRun(t, Golang(`package main
+
+/*
+#include <stdlib.h>
+*/
+import "C"
+`, `package main
+
+/*
+#include <stdlib.h>
+*/
+import "C"
+
+import "fmt"
+`))
+}
+
+func TestImportEditing_OrderComments(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.OrderImports{}).RewriteRun(t, Golang(`package main
+
+import (
+ "strings" // strings comment
+ "fmt" // fmt comment
+)
+`, `package main
+
+import (
+ "fmt" // fmt comment
+ "strings" // strings comment
+)
+`))
+}
+
+func TestImportEditing_AddComments(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.AddImport{PackagePath: "strings"}).RewriteRun(t, Golang(`package main
+
+import (
+ "fmt" // fmt comment
+)
+`, `package main
+
+import (
+ "fmt" // fmt comment
+ "strings"
+)
+`))
+}
+
+func TestImportEditing_RemoveUnusedDeclarations(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t, Golang(`package main
+
+import (
+ "fmt"
+)
+import (
+ "os"
+ "strings"
+)
+
+var _ = strings.TrimSpace
+`, `package main
+
+import (
+ "strings"
+)
+
+var _ = strings.TrimSpace
+`))
+}
+
+func TestImportEditing_RemoveComments(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveImport{PackagePath: "strings", Force: true}).RewriteRun(t, Golang(`package main
+
+import (
+ "fmt" // fmt comment
+ "strings" // strings comment
+)
+`, `package main
+
+import (
+ "fmt" // fmt comment
+)
+`))
+}
+
+func TestImportEditing_AddWithCgoLast(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.AddImport{PackagePath: "strings"}).RewriteRun(t, Golang(`package main
+
+import "fmt"
+
+/* cgo preamble */
+import "C"
+`, `package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+/* cgo preamble */
+import "C"
+`))
+}
+
+func TestImportEditing_AddWithCgoFirst(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.AddImport{PackagePath: "strings"}).RewriteRun(t, Golang(`package main
+
+/* cgo preamble */
+import "C"
+
+import "fmt"
+`, `package main
+
+/* cgo preamble */
+import "C"
+
+import (
+	"fmt"
+	"strings"
+)
+`))
+}
+
+func TestImportEditing_OrderLeadingAndTrailingComments(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.OrderImports{}).RewriteRun(t, Golang(`package main
+
+import (
+ // strings docs
+ "strings" // strings comment
+ // fmt docs
+ "fmt" // fmt comment
+)
+`, `package main
+
+import (
+ // fmt docs
+ "fmt" // fmt comment
+ // strings docs
+ "strings" // strings comment
+)
+`))
+}
+
+func TestImportEditing_ClosingComment(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.AddImport{PackagePath: "strings"}).RewriteRun(t, Golang(`package main
+
+import (
+ "fmt" // fmt comment
+ // closing comment
+)
+`, `package main
+
+import (
+ "fmt" // fmt comment
+ "strings"
+ // closing comment
+)
+`))
+}
+
+func TestImportEditing_PromoteComment(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.AddImport{PackagePath: "strings"}).RewriteRun(t, Golang(`package main
+
+import "fmt" // fmt comment
+`, `package main
+
+import (
+	"fmt" // fmt comment
+	"strings"
+)
+`))
 }

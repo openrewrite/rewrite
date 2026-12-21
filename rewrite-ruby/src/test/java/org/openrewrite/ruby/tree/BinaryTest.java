@@ -15,11 +15,19 @@
  */
 package org.openrewrite.ruby.tree;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class BinaryTest implements RewriteTest {
@@ -79,7 +87,23 @@ public class BinaryTest implements RewriteTest {
           ruby(
             """
               42 %s 1
-              """.formatted(op)
+              """.formatted(op),
+            spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
+              .singleElement()
+              .satisfies(type -> assertThat(TypeUtils.isOfClassType(type, "Range")).isTrue()))
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"(1..)", "(...3)", "values[1...n]"})
+    void openEndedAndIndexRange(String source) {
+        rewriteRun(
+          ruby(
+            source,
+            spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
+              .singleElement()
+              .satisfies(type -> assertThat(TypeUtils.isOfClassType(type, "Range")).isTrue()))
           )
         );
     }
@@ -94,7 +118,22 @@ public class BinaryTest implements RewriteTest {
               if x==0%sx<=3 then
                 puts "hello"
               end
-              """.formatted(op)
+              """.formatted(op),
+            spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
+              .containsExactly(JavaType.Primitive.Boolean))
+          )
+        );
+    }
+
+    @Test
+    void flipFlopModifier() {
+        rewriteRun(
+          ruby(
+            """
+              work unless a...b
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
+              .containsExactly(JavaType.Primitive.Boolean))
           )
         );
     }
@@ -119,5 +158,17 @@ public class BinaryTest implements RewriteTest {
               """
           )
         );
+    }
+
+    private static List<@Nullable JavaType> binaryTypes(Rb.CompilationUnit cu) {
+        List<@Nullable JavaType> types = new ArrayList<>();
+        new RubyIsoVisitor<Integer>() {
+            @Override
+            public Rb.Binary visitBinary(Rb.Binary binary, Integer p) {
+                types.add(binary.getType());
+                return super.visitBinary(binary, p);
+            }
+        }.visit(cu, 0);
+        return types;
     }
 }

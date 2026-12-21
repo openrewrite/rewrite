@@ -199,6 +199,7 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
         StringBuilder firstPrefixBuilder = new StringBuilder();
         StringBuilder javadocContent = new StringBuilder();
         StringBuilder marginBuilder = null;
+        String marginLineEnd = null;
         boolean inFirstPrefix = true;
         boolean isPrefixAsterisk = true;
 
@@ -209,7 +210,8 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
             if (inFirstPrefix) {
                 // '*' characters are considered a part of the margin until a non '*' is parsed.
                 if (Character.isWhitespace(c) || c == '*' && isPrefixAsterisk) {
-                    if (isPrefixAsterisk && i + 1 <= source.length() - 1 && source.charAt(i + 1) != '*') {
+                    // javac also strips a margin `*` after whitespace on the opening line (`/**   * Get x`)
+                    if (c == '*' && isPrefixAsterisk && i + 1 <= source.length() - 1 && source.charAt(i + 1) != '*') {
                         isPrefixAsterisk = false;
                     }
                     firstPrefixBuilder.append(c);
@@ -219,30 +221,32 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
                 }
             }
 
+            String lineEnd = null;
             if (c == '\r') {
-                continue;
+                if (i + 1 < source.length() && source.charAt(i + 1) == '\n') {
+                    continue;
+                }
+                lineEnd = "\r";
+            } else if (c == '\n') {
+                lineEnd = source.charAt(i - 1) == '\r' ? "\r\n" : "\n";
             }
 
-            if (c == '\n') {
-                char prev = source.charAt(i - 1);
+            if (lineEnd != null) {
                 if (inFirstPrefix) {
                     firstPrefix = firstPrefixBuilder.toString();
                     inFirstPrefix = false;
                 } else {
-                    // Handle consecutive new lines.
-                    if ((prev == '\n' ||
-                            prev == '\r' && source.charAt(i - 2) == '\n')) {
-                        String prevLineLine = prev == '\n' ? "\n" : "\r\n";
-                        lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(), prevLineLine, Markers.EMPTY));
+                    if (marginBuilder != null && marginBuilder.length() == marginLineEnd.length()) {
+                        // Handle consecutive new lines.
+                        lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(), marginLineEnd, Markers.EMPTY));
                     } else if (marginBuilder != null) { // A new line with no '*' that only contains whitespace.
-                        String newLine = prev == '\r' ? "\r\n" : "\n";
-                        lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(), newLine, Markers.EMPTY));
-                        javadocContent.append(marginBuilder.substring(marginBuilder.indexOf("\n") + 1));
+                        lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(), marginLineEnd, Markers.EMPTY));
+                        javadocContent.append(marginBuilder.substring(marginLineEnd.length()));
                     }
-                    javadocContent.append(c);
+                    javadocContent.append('\n');
                 }
-                String newLine = prev == '\r' ? "\r\n" : "\n";
-                marginBuilder = new StringBuilder(newLine);
+                marginLineEnd = lineEnd;
+                marginBuilder = new StringBuilder(lineEnd);
             } else if (marginBuilder != null) {
                 if (!Character.isWhitespace(c)) {
                     if (c == '*') {
@@ -259,11 +263,9 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
                                     marginBuilder.toString(), Markers.EMPTY));
                             javadocContent.append(c);
                         } else {
-                            String newLine = marginBuilder.charAt(0) == '\r' ? "\r\n" : "\n";
                             lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(),
-                                    newLine, Markers.EMPTY));
-                            String margin = marginBuilder.toString();
-                            javadocContent.append(margin.substring(margin.indexOf("\n") + 1)).append(c);
+                                    marginLineEnd, Markers.EMPTY));
+                            javadocContent.append(marginBuilder.substring(marginLineEnd.length())).append(c);
                         }
                         marginBuilder = null;
                     }
@@ -696,10 +698,11 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
             }
         }
 
+        int anchor = ref.memberName == null ? ref.signature.indexOf("##") : -1;
         if (ref.qualifierExpression != null) {
             qualifier = (TypedTree) javaVisitor.scan(ref.qualifierExpression, Space.EMPTY);
             qualifierType = qualifier.getType();
-            if (ref.memberName != null) {
+            if (ref.memberName != null || anchor >= 0) {
                 cursor++; // skip #
             }
         } else {
@@ -712,22 +715,31 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
             }
         }
 
-        if (ref.memberName != null) {
+        if (ref.memberName != null || anchor >= 0) {
+            // JavadocJavaPrinter emits the first '#'. Keep the second with the URI fragment.
+            String referenceName;
+            if (anchor >= 0) {
+                referenceName = uriFragment(ref, anchor);
+            } else {
+                referenceName = ref.memberName.toString();
+                cursor += referenceName.length();
+            }
             J.Identifier name = new J.Identifier(
                     randomId(),
                     Space.EMPTY,
                     Markers.EMPTY,
                     emptyList(),
-                    ref.memberName.toString(),
+                    referenceName,
                     null,
                     null
             );
 
-            cursor += ref.memberName.toString().length();
-
             JavaType.Method methodRefType;
             JavaType.Variable fieldRefType;
-            if (ref.paramTypes != null) {
+            if (anchor >= 0) {
+                methodRefType = null;
+                fieldRefType = null;
+            } else if (ref.paramTypes != null) {
                 // Has parentheses -> must be a method reference
                 methodRefType = methodReferenceType(ref, qualifierType);
                 fieldRefType = null;
@@ -737,7 +749,7 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
                 methodRefType = fieldRefType == null ? methodReferenceType(ref, qualifierType) : null;
             }
 
-            if (ref.paramTypes != null) {
+            if (anchor < 0 && ref.paramTypes != null) {
                 JContainer<Expression> paramContainer;
                 sourceBeforeAsString("(");
                 if (ref.paramTypes.isEmpty()) {
@@ -807,6 +819,23 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
 
         assert qualifier != null;
         return qualifier;
+    }
+
+    private String uriFragment(DCTree.DCReference ref, int anchor) {
+        int end = ref.paramTypes == null ?
+                cursor + ref.signature.length() - anchor - 1 :
+                source.indexOf(')', cursor) + 1;
+        // A fragment like `##a(int,\n * int)` can span lines. Only whitespace replays margins on print, so inline them here.
+        StringBuilder fragment = new StringBuilder(end - cursor);
+        for (; cursor < end; cursor++) {
+            Javadoc.LineBreak lineBreak = source.charAt(cursor) == '\n' ? lineBreaks.remove(cursor + 1) : null;
+            if (lineBreak == null) {
+                fragment.append(source.charAt(cursor));
+            } else {
+                fragment.append(lineBreak.getMargin());
+            }
+        }
+        return fragment.toString();
     }
 
     private JavaType.@Nullable Method methodReferenceType(DCTree.DCReference ref, @Nullable JavaType type) {
@@ -1145,6 +1174,9 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
                 if (lineBreak != null) {
                     texts.add(lineBreak);
                 }
+                if (cursor < source.length() && source.charAt(cursor) != c) {
+                    text.append(whitespaceBeforeAsString(ch -> ch != c && isInlineWhitespace(ch)));
+                }
             }
             if (c == '\n') {
                 if (text.length() > 0) {
@@ -1166,9 +1198,9 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
                 if (cursor < source.length()
                         && source.charAt(cursor) != c
                         && !Character.isWhitespace(c)
-                        && Character.isSpaceChar(source.charAt(cursor))
+                        && isInlineWhitespace(source.charAt(cursor))
                 ) {
-                    text.append(whitespaceBeforeAsString(Character::isSpaceChar));
+                    text.append(whitespaceBeforeAsString(ReloadableJava25JavadocVisitor::isInlineWhitespace));
                 }
                 text.append(c);
                 cursor++;
@@ -1176,7 +1208,10 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
             // The AST contained unnecessary whitespace for Javadoc, and they got rid of this with Java 25.
             // So now have to manually account for this.
             if (cursor < source.length() && i + 1 <= node.length() - 1 && node.charAt(i + 1) != source.charAt(cursor) && Character.isWhitespace(source.charAt(cursor))) {
-                text.append(whitespaceBeforeAsString(Character::isSpaceChar));
+                // Only the stripped indentation is missing: stop at whitespace the node keeps,
+                // like the tab in ` * \t<li>`, or the next character is consumed in its place.
+                char next = node.charAt(i + 1);
+                text.append(whitespaceBeforeAsString(ch -> ch != next && isInlineWhitespace(ch)));
             }
         }
 
@@ -1329,6 +1364,11 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
 
     private String whitespaceBeforeAsString() {
         return whitespaceBeforeAsString(Character::isWhitespace);
+    }
+
+    /// Mirrors what javac's `JavadocTokenizer.getIndent` strips as a Javadoc's common indentation.
+    private static boolean isInlineWhitespace(char c) {
+        return c != '\n' && c != '\r' && Character.isWhitespace(c);
     }
 
     private String whitespaceBeforeAsString(Predicate<Character> whitespace) {

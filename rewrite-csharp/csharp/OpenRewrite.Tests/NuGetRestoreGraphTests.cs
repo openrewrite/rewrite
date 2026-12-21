@@ -13,7 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using OpenRewrite.CSharp;
 using OpenRewrite.CSharp.NuGet;
+using OpenRewrite.Xml;
 
 namespace OpenRewrite.Tests;
 
@@ -188,34 +190,68 @@ public class NuGetRestoreGraphTests : IDisposable
     }
 
     [Fact]
-    public async Task ProjectOpenedThroughSymlinkKeepsItsProjectReferences()
+    public async Task DotNetCliToolRestoreDoesNotReplaceTheProjectsLockFile()
     {
-        if (OperatingSystem.IsWindows())
-            return;
-        WriteFile("Real/App/App.csproj", """
+        WriteFile("Web/Web.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
                 <TargetFramework>net10.0</TargetFramework>
               </PropertyGroup>
               <ItemGroup>
-                <ProjectReference Include="../Lib/Lib.csproj" />
+                <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+              </ItemGroup>
+              <ItemGroup>
+                <DotNetCliToolReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Tools" Version="2.0.4" />
               </ItemGroup>
             </Project>
             """);
-        WriteFile("Real/Lib/Lib.csproj", """
+        var project = Path.Combine(_tempDir, "Web", "Web.csproj");
+
+        var dgSpec = NuGetResolver.CreateDependencyGraphSpec(project);
+        Assert.NotNull(dgSpec);
+
+        var lockFiles = await NuGetResolver.RestoreAsync(dgSpec, commit: false, CancellationToken.None);
+        var lockFile = Assert.Contains(project, (IDictionary<string, global::NuGet.ProjectModel.LockFile>)lockFiles);
+        Assert.Equal("net10.0", Assert.Single(lockFile.Targets.Where(t => string.IsNullOrEmpty(t.RuntimeIdentifier))).TargetFramework.GetShortFolderName());
+        Assert.Contains(lockFile.Libraries, l => l.Name == "Newtonsoft.Json");
+    }
+
+    [Fact]
+    public void ProjectReachedThroughSymbolicLinkKeepsItsProjectReferences()
+    {
+        WriteFile("real/src/Lib/Lib.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
                 <TargetFramework>net10.0</TargetFramework>
               </PropertyGroup>
             </Project>
             """);
-        var link = Path.Combine(_tempDir, "Link");
-        Directory.CreateSymbolicLink(link, Path.Combine(_tempDir, "Real"));
+        const string app = """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="..\Lib\Lib.csproj" />
+              </ItemGroup>
+            </Project>
+            """;
+        WriteFile("real/src/App/App.csproj", app);
+        var linked = Path.Combine(_tempDir, "linked");
+        try
+        {
+            Directory.CreateSymbolicLink(linked, Path.Combine(_tempDir, "real"));
+        }
+        catch (Exception ex) when (OperatingSystem.IsWindows() && ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
 
-        var lockFile = await NuGetResolver.ResolveProjectLockFileAsync(
-            Path.Combine(link, "App", "App.csproj"), null, CancellationToken.None);
+        var document = new XmlParser().Parse(app, "src/App/App.csproj");
+        var marker = MSBuildProjectHelper.CreateMarker(document, linked);
 
-        Assert.NotNull(lockFile);
-        Assert.Contains(lockFile.Libraries, l => l.Name == "Lib" && l.Type == "project");
+        Assert.NotNull(marker);
+        var tf = Assert.Single(marker.TargetFrameworks);
+        Assert.Equal("Lib", Assert.Single(tf.ProjectReferences).Name);
     }
 }

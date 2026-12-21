@@ -36,24 +36,4 @@ internal static class PathUtil
         }
         return full;
     }
-
-    /// <summary>
-    /// Returns the absolute form of <paramref name="path"/> with every symbolic link along it
-    /// resolved. Components that do not exist are kept as written.
-    /// </summary>
-    public static string ResolveLinks(string path)
-    {
-        var full = Path.GetFullPath(path);
-        var root = Path.GetPathRoot(full)!;
-        var resolved = root;
-        foreach (var part in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            var next = Path.Combine(resolved, part);
-            FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
-            resolved = info.LinkTarget != null && info.ResolveLinkTarget(true) is { } target
-                ? ResolveLinks(target.FullName)
-                : next;
-        }
-        return resolved;
-    }
 }

@@ -1,0 +1,1 @@
+{"name": "q", "version": "1.0.0", "dependencies": {"foo": "1.0.0"}, "devDependencies": {"a": "1.0.0", "c": "1.0.0"}}

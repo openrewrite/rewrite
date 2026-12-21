@@ -1,0 +1,8 @@
+packages:
+  - packages/deep/c
+  - packages/t
+catalog:
+  k: 1.0.0
+injectWorkspacePackages: true
+overrides:
+  "t": "workspace:./packages/t"

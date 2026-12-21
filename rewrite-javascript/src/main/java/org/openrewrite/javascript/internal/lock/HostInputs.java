@@ -28,6 +28,7 @@ import org.openrewrite.javascript.NodeRegistryCredentials;
 import org.openrewrite.javascript.internal.registry.Environment;
 import org.openrewrite.javascript.internal.registry.NodeRegistries;
 import org.openrewrite.javascript.internal.registry.RegistryDiscovery;
+import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult;
 import org.openrewrite.javascript.marker.NodeResolutionResult.Npmrc;
 import org.openrewrite.javascript.marker.NodeResolutionResult.NpmrcScope;
@@ -38,6 +39,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -180,6 +182,21 @@ public class HostInputs {
         return userNpmrc(scopes, NetworkConfig.NPM);
     }
 
+    /** Request policy only: these host variables do not become project placeholder values. */
+    public Map<String, String> pnpmNetworkEnvironment() {
+        if (environment.process() != null) {
+            // An explicitly supplied environment has already been resolved by PnpmOptions.
+            return Collections.emptyMap();
+        }
+        return RegistryTransport.environment(system, "https_proxy", "http_proxy", "proxy", "no_proxy",
+                "pnpm_config_proxy", "pnpm_config_https_proxy", "pnpm_config_http_proxy", "pnpm_config_noproxy",
+                "pnpm_config_no_proxy", "pnpm_config_strict_ssl", "pnpm_config_ca", "pnpm_config_cafile",
+                "pnpm_config_cert", "pnpm_config_key", "pnpm_config_local_address", "pnpm_config_fetch_timeout",
+                "npm_config_proxy", "npm_config_https_proxy", "npm_config_http_proxy", "npm_config_noproxy",
+                "npm_config_no_proxy", "npm_config_strict_ssl", "npm_config_ca", "npm_config_cafile",
+                "npm_config_cert", "npm_config_key", "npm_config_local_address", "npm_config_fetch_timeout");
+    }
+
     /** pnpm's network keys, in the trusted user/global file rather than the project's expansion context. */
     public String userPnpmrc(Set<NpmrcScope> scopes, boolean legacy) {
         return userNpmrc(scopes, legacy ? NetworkConfig.PNPM_10 : NetworkConfig.PNPM_11);
@@ -199,6 +216,13 @@ public class HostInputs {
         // through a project's settings or silently discarded.
         if (network != NetworkConfig.NONE && registries.isEmpty()) {
             List<String> networkKeys = new ArrayList<>(Arrays.asList("proxy", "https-proxy", "ca", "ca[]", "cert", "key", "local-address"));
+            if (network == NetworkConfig.NPM) {
+                networkKeys.add("offline");
+                networkKeys.add("fetch-timeout");
+            }
+            if (network == NetworkConfig.PNPM_10) {
+                networkKeys.add("fetch-timeout");
+            }
             if (network != NetworkConfig.PNPM_11) {
                 networkKeys.add("noproxy");
                 networkKeys.add("noproxy[]");

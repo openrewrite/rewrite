@@ -18,19 +18,25 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
+import org.openrewrite.javascript.internal.lock.Host;
 import org.openrewrite.javascript.internal.lock.pnpm.PreferredVersions.Selector;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.InfoFromLockfile;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.MissingPeerInfo;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.WantedDependency;
 
 import java.util.AbstractMap.SimpleEntry;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -157,6 +163,24 @@ class ResolveDependenciesTest {
     void currentPackageWithOnlyAVersion() {
         assertThat(ResolveDependencies.getManifestFromResponse(response(null),
           new WantedDependency("foo", "foo", false, false), currentPkg(null, "1.0.0")))
+          .containsExactly(entry("name", "foo"), entry("version", "0.0.0"));
+    }
+
+    /**
+     * getManifestFromResponse.test.ts of 11.28.0 (pnpm/pnpm#15535): no version is synthesized, nor a locked 0.0.0
+     * taken, the resolution stamping 0.0.0 after the readPackage hooks.
+     */
+    @Test
+    void noVersionIsSynthesizedFrom11280() {
+        PnpmRelease release = PnpmRelease.of("11.28.0");
+        assertThat(ResolveDependencies.getManifestFromResponse(response(null),
+          new WantedDependency("foo", "foo@^1.0.0", false, false), null, release))
+          .containsExactly(entry("name", "foo"));
+        assertThat(ResolveDependencies.getManifestFromResponse(response(null),
+          new WantedDependency("foo", "foo", false, false), currentPkg("foo", "0.0.0"), release))
+          .containsExactly(entry("name", "foo"));
+        assertThat(ResolveDependencies.getManifestFromResponse(response(null),
+          new WantedDependency("foo", "foo", false, false), currentPkg("foo", "0.0.0"), PnpmRelease.of("11.27.1")))
           .containsExactly(entry("name", "foo"), entry("version", "0.0.0"));
     }
 
@@ -323,6 +347,190 @@ class ResolveDependenciesTest {
             .contains("jsdom@27.4.0 from 11.5.1", "none before"));
     }
 
+    /**
+     * pnpm 11.28.7's hoistPeers.test.ts: the version the importer locked, a locked version no longer in the graph
+     * (pnpm/pnpm#14895), a stale locked version (pnpm/pnpm#16443) and a version only the lock holds.
+     */
+    @Test
+    void getHoistableOptionalPeersPicksByTheLockfileTiers() {
+        assertThat(pickOptionalPeer(Arrays.asList("1.0.0", "2.0.0"), Collections.singleton("1.0.0"), null))
+          .isEqualTo("1.0.0");
+        assertThat(pickOptionalPeer(Collections.singletonList("1.0.0"), Collections.singleton("2.0.0"), null))
+          .isEqualTo("1.0.0");
+        assertThat(pickOptionalPeer(Arrays.asList("1.0.0", "1.0.1"), Collections.singleton("1.0.1"),
+          Collections.singleton("1.0.1"))).isEqualTo("1.0.0");
+        assertThat(pickOptionalPeer(Arrays.asList("1.0.0", "1.0.1"), null, Collections.singleton("1.0.1")))
+          .isEqualTo("1.0.0");
+    }
+
+    private static @Nullable String pickOptionalPeer(List<String> candidates, @Nullable Set<String> locked,
+                                                     @Nullable Set<String> lockfileOnly) {
+        Map<String, Map<String, Selector>> preferred = new LinkedHashMap<>();
+        preferred.put("peer", new LinkedHashMap<>());
+        for (String candidate : candidates) {
+            preferred.get("peer").put(candidate, Selector.of("version"));
+        }
+        ResolveDependencies.WorkspaceRootDeps workspaceRootDeps = new ResolveDependencies.WorkspaceRootDeps(
+          new ArrayList<>(), new ArrayList<>(),
+          lockfileOnly == null ? null : Collections.singletonMap("peer", lockfileOnly), null);
+        return ResolveDependencies.getHoistableOptionalPeers(
+          Collections.singletonMap("peer", Collections.singletonList("*")), preferred, "11.28.7", workspaceRootDeps,
+          PnpmRelease.of("11.28.7"), (name, version) -> true,
+          Collections.singletonMap("peer", locked == null ? Collections.emptySet() : locked)).get("peer");
+    }
+
+    @Test
+    void lockedVersionSatisfiesChecksThePackageANamedRegistrySpecNames() {
+        PnpmRelease release = PnpmRelease.of("11.28.7");
+        assertThat(lockedVersionSatisfies("foo", "work:bar@^1.0.0", release)).isTrue();
+        assertThat(lockedVersionSatisfies("foo", "work:baz@^1.0.0", release)).isFalse();
+        assertThat(lockedVersionSatisfies("foo", "work:^1.0.0", release)).isFalse();
+        assertThat(lockedVersionSatisfies("bar", "work:^1.0.0", release)).isTrue();
+    }
+
+    @Test
+    void lockedVersionSatisfiesTakesTheRangeOfANamedRegistrySpecBefore11287() {
+        PnpmRelease release = PnpmRelease.of("11.28.6");
+        assertThat(lockedVersionSatisfies("foo", "work:baz@^1.0.0", release)).isTrue();
+        assertThat(lockedVersionSatisfies("foo", "work:^1.0.0", release)).isTrue();
+    }
+
+    @Test
+    void lockedVersionSatisfiesCannotJudgeASpecThatIsNotARange() {
+        assertThat(ResolveDependencies.lockedVersionSatisfies("foo", "latest", "foo", "1.0.0", null,
+          RegistryKeys.defaults(PnpmRelease.of("11.28.7")))).isNull();
+    }
+
+    @Test
+    void aPlainRangeIsSatisfiedOnlyByALockedPackageOfTheAliasFrom11286() {
+        assertThat(ResolveDependencies.getRangeOfLockedPackage("ajv", "^8.0.0", "alt", null,
+          PnpmRelease.of("11.28.6"))).isNull();
+        assertThat(ResolveDependencies.getRangeOfLockedPackage("ajv", "^8.0.0", "ajv", null,
+          PnpmRelease.of("11.28.6"))).isEqualTo("^8.0.0");
+        assertThat(ResolveDependencies.getRangeOfLockedPackage("ajv", "github:org/alt", "alt", null,
+          PnpmRelease.of("11.28.6"))).isEqualTo("github:org/alt");
+        assertThat(ResolveDependencies.getRangeOfLockedPackage("ajv", "^8.0.0", "alt", null,
+          PnpmRelease.of("11.28.5"))).isEqualTo("^8.0.0");
+    }
+
+    private static @Nullable Boolean lockedVersionSatisfies(String alias, String bareSpecifier, PnpmRelease release) {
+        return ResolveDependencies.lockedVersionSatisfies(alias, bareSpecifier, "bar", "1.2.0", "work",
+          RegistryKeys.defaults(release));
+    }
+
+    /**
+     * missingPeers.test.ts of 11.28.12 (pnpm/pnpm#17753).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"file:../b", "link:../b", "../b", "..\\b", "./b", "/packages/b", "~/b", "npm:other@1.0.0",
+      "workspace:*", "workspace:other@^1", "http://example.test/b.tgz", "https://example.test/b.tgz",
+      "git+https://example.test/b.git", "git+ssh://git@example.test/b.git", "github:example/b", "gitlab:example/b",
+      "bitbucket:example/b", "example/b", "catalog:default", "work:^1.0.0", "work:other@1.0.0"})
+    void aPeerOfASourceIsHoistedAsWrittenFrom112812(String range) {
+        Map<String, Map<String, Selector>> preferred = preferred("b", "1.0.0", Selector.of("version"));
+        preferred.get("b").put("2.0.0", Selector.of("version", 1000));
+        for (boolean highestMatch : new boolean[]{false, true}) {
+            Map<String, MissingPeerInfo> merged = mergePeers("11.28.12", highestMatch, range, range);
+            assertThat(merged).containsExactly(entry("b", new MissingPeerInfo(range, false)));
+            List<Map.Entry<String, MissingPeerInfo>> missing = new ArrayList<>(merged.entrySet());
+            assertThat(ResolveDependencies.hoistPeers(true, preferred, Collections.emptyList(), missing, null,
+              PnpmRelease.of("11.28.12"))).containsExactly(entry("b", range));
+            assertThat(ResolveDependencies.hoistPeers(false, preferred, Collections.emptyList(), missing, null,
+              PnpmRelease.of("11.28.12"))).isEmpty();
+        }
+    }
+
+    @Test
+    void aPeerOfASourceTakesAPreferredVersionBefore112812() {
+        assertThat(ResolveDependencies.hoistPeers(true, preferred("b", "1.0.0", Selector.of("version")),
+          Collections.emptyList(), new ArrayList<>(mergePeers("11.28.11", true, "file:../b").entrySet()), null,
+          PnpmRelease.of("11.28.11"))).containsExactly(entry("b", "1.0.0"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"latest", "next"})
+    void aPeerOfATagStillTakesAPreferredVersionFrom112812(String range) {
+        assertThat(ResolveDependencies.hoistPeers(true, preferred("b", "1.0.0", Selector.of("version")),
+          Collections.emptyList(), new ArrayList<>(mergePeers("11.28.12", false, range).entrySet()), null,
+          PnpmRelease.of("11.28.12"))).containsExactly(entry("b", "1.0.0"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"file:../packages/b, file:../libs/b", "link:../b, link:../c", "../b, ../c", "file:../b, ^1.0.0",
+      "^1.0.0, file:../b", "npm:b@^1, npm:b@^2", "latest, next", "file:../lib 1.0.0, file:../lib 2.0.0",
+      "file:../a 1.0.0, file:../b 1.0.0", "../a 1.0.0, ../b 2.0.0", "..\\a, ..\\b"})
+    void peerRangesOfSourcesAreNotJoinedFrom112812(String first, String second) {
+        assertThat(mergePeers("11.28.12", false, first, second)).isEmpty();
+        assertThat(mergePeers("11.28.12", true, first, second)).isEmpty();
+        assertThat(mergePeers("11.28.11", true, first, second))
+          .containsExactly(entry("b", new MissingPeerInfo(first + " || " + second, false)));
+    }
+
+    @Test
+    void conflictingPeerRangesAreJoinedOnlyFromTheHighestMatch() {
+        assertThat(mergePeers("11.28.12", false, "^1.0.0", "^2.0.0")).isEmpty();
+        assertThat(mergePeers("11.28.12", true, "^1.0.0", "^2.0.0"))
+          .containsExactly(entry("b", new MissingPeerInfo("^1.0.0 || ^2.0.0", false)));
+    }
+
+    /**
+     * collectMissingRequiredPeers.test.ts of 11.28.12: the conflict of the importer's whole graph leaves the peer out
+     * of the merge with what its direct dependencies miss.
+     */
+    @ParameterizedTest
+    @CsvSource({"file:../a, file:../b, file:../c", "npm:a@1, npm:b@1, npm:c@1", "file:../a, file:../b, ^1",
+      "^1, file:../b, ^2"})
+    void aConflictOfTheGraphLeavesAPeerOutOfALaterMergeFrom112812(String first, String second, String sibling) {
+        PnpmRelease release = PnpmRelease.of("11.28.12");
+        Set<String> conflicts = new HashSet<>();
+        assertThat(ResolveDependencies.mergePkgsDeps(Arrays.asList(peer(first), peer(second)), true, conflicts,
+          release)).isEmpty();
+        assertThat(ResolveDependencies.mergePkgsDeps(Collections.singletonList(peer(sibling)), true, conflicts,
+          release)).isEmpty();
+        assertThat(conflicts).containsExactly("b");
+    }
+
+    private static Map<String, String> takenPeers(String pnpmVersion, String... peers) {
+        Map<String, Map<String, @Nullable Object>> catalogs = new LinkedHashMap<>();
+        catalogs.put("default", Collections.singletonMap("foo", "^1.0.0"));
+        catalogs.put("tools", Collections.singletonMap("foo", "npm:other@1.0.0"));
+        ResolveDependencies.ResolutionContext ctx = new ResolveDependencies.ResolutionContext(new LockfileObject(), "",
+          new PackageRequester(null, new LinkedHashMap<>(), Host.UNKNOWN, false, false, null, null, null, null));
+        ctx.setRelease(PnpmRelease.of(pnpmVersion));
+        ctx.setCatalogs(catalogs);
+        Map<String, String> taken = new LinkedHashMap<>();
+        ResolveDependencies.peerDependenciesWithoutOwn(manifest("pkg", peers), ctx)
+          .forEach((name, peer) -> taken.put(name, peer.getVersion()));
+        return taken;
+    }
+
+    /**
+     * getPeerSet.test.ts of 11.28.12.
+     */
+    @Test
+    void theCatalogRangesOfTakenPeersAreResolvedFrom112812() {
+        assertThat(takenPeers("11.28.12", "bar", "^2.0.0", "foo", "catalog:"))
+          .containsExactly(entry("bar", "^2.0.0"), entry("foo", "^1.0.0"));
+        assertThat(takenPeers("11.28.12", "foo", "catalog:default")).containsExactly(entry("foo", "^1.0.0"));
+        assertThat(takenPeers("11.28.12", "foo", "catalog:tools")).containsExactly(entry("foo", "npm:other@1.0.0"));
+        assertThat(takenPeers("11.28.11", "foo", "catalog:tools")).containsExactly(entry("foo", "catalog:tools"));
+        assertThatThrownBy(() -> takenPeers("11.28.12", "foo", "catalog:missing"))
+          .hasMessageContaining("No catalog entry 'foo' was found for catalog 'missing'.");
+    }
+
+    private static Map<String, MissingPeerInfo> peer(String range) {
+        return Collections.singletonMap("b", new MissingPeerInfo(range, false));
+    }
+
+    private static Map<String, MissingPeerInfo> mergePeers(String pnpmVersion, boolean highestMatch,
+                                                           String... ranges) {
+        List<Map<String, MissingPeerInfo>> pkgsDeps = new ArrayList<>();
+        for (String range : ranges) {
+            pkgsDeps.add(peer(range));
+        }
+        return ResolveDependencies.mergePkgsDeps(pkgsDeps, highestMatch, null, PnpmRelease.of(pnpmVersion));
+    }
+
     private static Map<String, Map<String, Selector>> preferred(String name, String spec, Selector selector) {
         Map<String, Selector> selectors = new LinkedHashMap<>();
         selectors.put(spec, selector);
@@ -337,5 +545,39 @@ class ResolveDependenciesTest {
         List<Map.Entry<String, MissingPeerInfo>> missing = Collections.singletonList(
           new SimpleEntry<>(peerName, new MissingPeerInfo(range, false)));
         return ResolveDependencies.hoistPeers(autoInstallPeers, preferred, Collections.emptyList(), missing);
+    }
+
+    /**
+     * hoistPeers.test.ts of 11.28.12 (pnpm/pnpm#18016): the versions the install resolved, then the importer's pin,
+     * then the highest the lock holds.
+     */
+    @ParameterizedTest
+    @CsvSource(nullValues = "none", value = {
+      "11.28.12, none, *, 1.0.0", "11.28.12, 2.0.0, *, 2.0.0", "11.28.12, 1.0.0 2.0.0, *, 2.0.0",
+      "11.28.12, none, ^2.0.0, 2.0.0", "11.28.11, none, *, 2.0.0"})
+    void anImportersPinOfARequiredPeerIsAFallbackForResolvedVersionsFrom112812(
+      String release, @Nullable String resolved, String range, String expected) {
+        Set<String> lockfileOnly = new HashSet<>(Arrays.asList("1.0.0", "2.0.0"));
+        if (resolved != null) {
+            lockfileOnly.removeAll(Arrays.asList(resolved.split(" ")));
+        }
+        assertThat(hoistPinnedPeer(release, range, lockfileOnly, peer -> Collections.singleton("1.0.0")))
+          .containsExactly(entry("peer", expected));
+    }
+
+    @Test
+    void anImportersPinsAreNotReadWhereAResolvedVersionSatisfiesThePeer() {
+        assertThat(hoistPinnedPeer("11.28.12", "*", Collections.emptySet(), peer -> {
+            throw new AssertionError("unexpected importer pin lookup");
+        })).containsExactly(entry("peer", "2.0.0"));
+    }
+
+    private static Map<String, String> hoistPinnedPeer(String release, String range, Set<String> lockfileOnly,
+                                                       Function<String, @Nullable Set<String>> lockedVersions) {
+        Map<String, Map<String, Selector>> preferred = preferred("peer", "1.0.0", Selector.of("version"));
+        preferred.get("peer").put("2.0.0", Selector.of("version"));
+        return ResolveDependencies.hoistPeers(true, preferred, Collections.emptyList(), Collections.singletonList(
+            new SimpleEntry<>("peer", new MissingPeerInfo(range, false))), null,
+          Collections.singletonMap("peer", lockfileOnly), lockedVersions, PnpmRelease.of(release));
     }
 }

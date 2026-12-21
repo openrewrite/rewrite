@@ -1,0 +1,4 @@
+packages:
+  - .
+overrides:
+  b: http://127.0.0.1:5448/b/-/b-1.0.0.tgz

@@ -259,6 +259,17 @@ class NodeSemverTest {
         assertThat(NodeSemver.prerelease("invalid version", Options.DEFAULT)).isNull();
     }
 
+    // internal/identifiers.js, as 7.7.2 and 7.8.6 answer: too large for a number is kept as text, compared as a number
+    @Test
+    void compareLargeNumericPrereleases() {
+        assertThat(NodeSemver.compare("1.0.0-9007199254740992", "1.0.0-10000000000000000", Options.DEFAULT))
+                .isEqualTo(-1);
+        assertThat(NodeSemver.compare("1.0.0-9007199254740992", "1.0.0-9007199254740993", Options.DEFAULT))
+                .isEqualTo(0);
+        assertThat(NodeSemver.compare("1.0.0-5", "1.0.0-9007199254740992", Options.DEFAULT)).isEqualTo(-1);
+        assertThat(NodeSemver.compare("1.0.0-9007199254740992", "1.0.0-alpha", Options.DEFAULT)).isEqualTo(-1);
+    }
+
     // test/ranges/max-satisfying.js
     @Test
     void maxSatisfying() {

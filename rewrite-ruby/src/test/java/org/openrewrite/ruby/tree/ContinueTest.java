@@ -16,8 +16,12 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class ContinueTest implements RewriteTest {
@@ -33,6 +37,30 @@ public class ContinueTest implements RewriteTest {
                  end
               end
               """
+          )
+        );
+    }
+
+    @Test
+    void multipleArrayValues() {
+        rewriteRun(
+          ruby(
+            """
+              [1].map { next [], [] }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                AtomicInteger values = new AtomicInteger();
+                new RubyIsoVisitor<Integer>() {
+                    @Override
+                    public Rb.Next visitNext(Rb.Next control, Integer p) {
+                        assertThat(control.getValue()).isInstanceOfSatisfying(Rb.Array.class,
+                          array -> assertThat(array.getElements()).hasSize(2));
+                        values.incrementAndGet();
+                        return super.visitNext(control, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(values).hasValue(1);
+            })
           )
         );
     }

@@ -23,6 +23,7 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.rpc.RpcReceiveQueue;
 
+import java.math.BigInteger;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -60,7 +61,8 @@ public class JavaReceiver extends JavaVisitor<RpcReceiveQueue> {
     public J visitArrayAccess(J.ArrayAccess arrayAccess, RpcReceiveQueue q) {
         return arrayAccess
                 .withIndexed(q.receive(arrayAccess.getIndexed(), i -> (Expression) visitNonNull(i, q)))
-                .withDimension(q.receive(arrayAccess.getDimension(), d -> (J.ArrayDimension) visitNonNull(d, q)));
+                .withDimension(q.receive(arrayAccess.getDimension(), d -> (J.ArrayDimension) visitNonNull(d, q)))
+                .withType(q.receive(arrayAccess.getType(), t -> visitType(t, q)));
     }
 
     @Override
@@ -344,7 +346,7 @@ public class JavaReceiver extends JavaVisitor<RpcReceiveQueue> {
 
     @Override
     public J visitLiteral(J.Literal literal, RpcReceiveQueue q) {
-        return literal
+        J.Literal received = literal
                 .withValue(q.receive(literal.getValue()))
                 .withValueSource(q.receive(literal.getValueSource()))
                 .withUnicodeEscapes(q.receiveList(literal.getUnicodeEscapes(), s -> {
@@ -353,6 +355,66 @@ public class JavaReceiver extends JavaVisitor<RpcReceiveQueue> {
                     return new J.Literal.UnicodeEscape(valueSourceIndex, codePoint);
                 }))
                 .withType(q.receive((JavaType) literal.getType(), t -> visitType(t, q)));
+        return received.withValue(boxedAs(received.getType(), received.getValue()));
+    }
+
+    /**
+     * The value as the Java parser would box it for {@code type}. JSON carries no box class, so a
+     * value arrives as the Integer, Long, Double or String its JSON decodes to. A value the type
+     * cannot hold is returned unchanged.
+     */
+    private static @Nullable Object boxedAs(JavaType.@Nullable Primitive type, @Nullable Object value) {
+        if (type == null || value == null) {
+            return value;
+        }
+        switch (type) {
+            case Char:
+                if (value instanceof String && ((String) value).length() == 1) {
+                    return ((String) value).charAt(0);
+                }
+                if (isIntegral(value) && inRange((Number) value, Character.MIN_VALUE, Character.MAX_VALUE)) {
+                    return (char) ((Number) value).intValue();
+                }
+                return value;
+            case Byte:
+                return isIntegral(value) && inRange((Number) value, Byte.MIN_VALUE, Byte.MAX_VALUE) ?
+                        ((Number) value).byteValue() : value;
+            case Short:
+                return isIntegral(value) && inRange((Number) value, Short.MIN_VALUE, Short.MAX_VALUE) ?
+                        ((Number) value).shortValue() : value;
+            case Int:
+                return isIntegral(value) && inRange((Number) value, Integer.MIN_VALUE, Integer.MAX_VALUE) ?
+                        ((Number) value).intValue() : value;
+            case Long:
+                return isIntegral(value) ? ((Number) value).longValue() : value;
+            case Float:
+                if (value instanceof Number) {
+                    float f = ((Number) value).floatValue();
+                    // A float that crossed as a double reads back as the double of its shortest text.
+                    return Double.parseDouble(Float.toString(f)) == ((Number) value).doubleValue() ? f : value;
+                }
+                return value;
+            case Double:
+                if (isIntegral(value) && (long) ((Number) value).doubleValue() == ((Number) value).longValue()) {
+                    return ((Number) value).doubleValue();
+                }
+                // A sender writes a large whole double such as 1e20 without an exponent, which JSON
+                // decodes as a BigInteger.
+                if (value instanceof BigInteger && Double.isFinite(((BigInteger) value).doubleValue())) {
+                    return ((BigInteger) value).doubleValue();
+                }
+                return value instanceof Float ? ((Float) value).doubleValue() : value;
+            default:
+                return value;
+        }
+    }
+
+    private static boolean isIntegral(Object value) {
+        return value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte;
+    }
+
+    private static boolean inRange(Number value, long min, long max) {
+        return value.longValue() >= min && value.longValue() <= max;
     }
 
     @Override
@@ -374,19 +436,22 @@ public class JavaReceiver extends JavaVisitor<RpcReceiveQueue> {
             // instantiated using Objenesis, in which case the `name` property will be `null`.
             method = method.getAnnotations().withName(new J.MethodDeclaration.IdentifierWithAnnotations(null, null));
         }
-        return method
+        method = method
                 .withLeadingAnnotations(q.receiveList(method.getLeadingAnnotations(), a -> (J.Annotation) visitNonNull(a, q)))
                 .withModifiers(q.receiveList(method.getModifiers(), m -> (J.Modifier) visitNonNull(m, q)))
                 .getPadding().withTypeParameters(q.receive(method.getPadding().getTypeParameters(), tp -> (J.TypeParameters) visitNonNull(tp, q)))
                 .withReturnTypeExpression(q.receive(method.getReturnTypeExpression(), rt -> (TypeTree) visitNonNull(rt, q)))
-                .getAnnotations().withName(method.getAnnotations().getName().withAnnotations(q.receiveList(method.getAnnotations().getName().getAnnotations(), a -> (J.Annotation) visitNonNull(a, q))))
-                .withName(q.receive(method.getName(), n -> (J.Identifier) visitNonNull(n, q)))
+                .getAnnotations().withName(method.getAnnotations().getName().withAnnotations(q.receiveList(method.getAnnotations().getName().getAnnotations(), a -> (J.Annotation) visitNonNull(a, q))));
+        J.Identifier name = q.receive(method.getName(), n -> (J.Identifier) visitNonNull(n, q));
+        method = method
                 .getPadding().withParameters(q.receive(method.getPadding().getParameters(), p -> visitContainer(p, q)))
                 .withDimensionsAfterName(q.receiveList(method.getDimensionsAfterName(), d -> visitLeftPadded(d, q)))
                 .getPadding().withThrows(q.receive(method.getPadding().getThrows(), t -> visitContainer(t, q)))
                 .withBody(q.receive(method.getBody(), b -> (J.Block) visitNonNull(b, q)))
                 .getPadding().withDefaultValue(q.receive(method.getPadding().getDefaultValue(), d -> visitLeftPadded(d, q)))
                 .withMethodType(q.receive(method.getMethodType(), t -> (JavaType.Method) visitType(t, q)));
+        // The received name and method type stand as sent. withName and withMethodType would keep them in sync.
+        return method.getAnnotations().withName(method.getAnnotations().getName().withIdentifier(name));
     }
 
     @Override
@@ -557,6 +622,13 @@ public class JavaReceiver extends JavaVisitor<RpcReceiveQueue> {
                 .withModifiers(q.receiveList(typeParam.getModifiers(), a -> (J.Modifier) visitNonNull(a, q)))
                 .withName(q.receive(typeParam.getName(), n -> (Expression) visitNonNull(n, q)))
                 .getPadding().withBounds(q.receive(typeParam.getPadding().getBounds(), b -> visitContainer(b, q)));
+    }
+
+    @Override
+    public J visitTypeBound(J.TypeBound typeBound, RpcReceiveQueue q) {
+        return typeBound
+                .withKind(q.receiveAndGet(typeBound.getKind(), toEnum(J.TypeBound.Kind.class)))
+                .withBoundedType(q.receive(typeBound.getBoundedType(), t -> (TypeTree) visitNonNull(t, q)));
     }
 
     @Override

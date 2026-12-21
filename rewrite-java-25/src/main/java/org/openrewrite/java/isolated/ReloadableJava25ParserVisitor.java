@@ -873,7 +873,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
             modifier = new J.Modifier(randomId(), sourceBefore("final"), Markers.EMPTY, null, J.Modifier.Type.Final, emptyList());
         }
         J clazz = convertInstanceOfTree(node);
-        J pattern = getNodePattern(node.getPattern(), type);
+        J pattern = getNodePattern(node.getPattern());
         return new J.InstanceOf(randomId(), fmt, Markers.EMPTY, expression, clazz, pattern, type, modifier);
     }
 
@@ -917,7 +917,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
                 type instanceof JavaType.Variable ? (JavaType.Variable) type : null);
     }
 
-    private @Nullable J getNodePattern(@Nullable PatternTree pattern, JavaType type) {
+    private @Nullable J getNodePattern(@Nullable PatternTree pattern) {
         if (pattern instanceof JCBindingPattern b) {
             String name = b.getVariable().getName().isEmpty() ? "_" : b.getVariable().getName().toString();
             Space space = sourceBefore(name);
@@ -926,7 +926,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
                 vartype = vartype.withName("_");
             }
             return new J.Identifier(randomId(), space, Markers.EMPTY, emptyList(), name,
-                    type, vartype);
+                    vartype != null ? vartype.getType() : null, vartype);
         } else if (pattern instanceof DeconstructionPatternTree r) {
             return visitDeconstructionPattern(r, whitespace());
         } else {
@@ -1614,9 +1614,22 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
             elemType = convert(typeIdent);
         }
         List<J.Annotation> annotations = leadingAnnotations(annotationPosTable);
-        JLeftPadded<Space> dimension = padLeft(sourceBefore("["), sourceBefore("]"));
+
+        // Check if this is varargs (...) or regular array brackets ([])
+        Markers markers = Markers.EMPTY;
+        JLeftPadded<Space> dimension;
+        int nextNonWhitespace = indexOfNextNonWhitespace(cursor, source);
+        if (source.startsWith("...", nextNonWhitespace)) {
+            // Varargs syntax
+            markers = markers.addIfAbsent(new org.openrewrite.java.marker.Varargs(randomId()));
+            dimension = padLeft(sourceBefore("..."), EMPTY);
+        } else {
+            // Regular array brackets
+            dimension = padLeft(sourceBefore("["), sourceBefore("]"));
+        }
+
         assert arrayTypeTree != null;
-        TypeTree result = new J.ArrayType(randomId(), prefix, Markers.EMPTY,
+        TypeTree result = new J.ArrayType(randomId(), prefix, markers,
                 count == 1 ? elemType : mapDimensions(elemType, arrayTypeTree.getType(), annotationPosTable),
                 annotations,
                 dimension,
@@ -1636,22 +1649,32 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
 
         if (typeIdent instanceof JCArrayTypeTree) {
             List<J.Annotation> annotations = leadingAnnotations(annotationPosTable);
-            int saveCursor = cursor;
-            whitespace();
-            if (source.startsWith("[", cursor)) {
-                cursor = saveCursor;
-                JLeftPadded<Space> dimension = padLeft(sourceBefore("["), sourceBefore("]"));
-                return new J.ArrayType(
-                        randomId(),
-                        EMPTY,
-                        Markers.EMPTY,
-                        mapDimensions(baseType, ((JCArrayTypeTree) typeIdent).elemtype, annotationPosTable),
-                        annotations,
-                        dimension,
-                        typeMapping.type(tree)
-                );
+
+            // Check if this is varargs (...) or regular array brackets ([])
+            Markers markers = Markers.EMPTY;
+            JLeftPadded<Space> dimension;
+            int nextNonWhitespace = indexOfNextNonWhitespace(cursor, source);
+            if (source.startsWith("...", nextNonWhitespace)) {
+                // Varargs syntax
+                markers = markers.addIfAbsent(new org.openrewrite.java.marker.Varargs(randomId()));
+                dimension = padLeft(sourceBefore("..."), EMPTY);
+            } else if (source.startsWith("[", nextNonWhitespace)) {
+                // Regular array brackets
+                dimension = padLeft(sourceBefore("["), sourceBefore("]"));
+            } else {
+                // No dimension found
+                return baseType;
             }
-            cursor = saveCursor;
+
+            return new J.ArrayType(
+                    randomId(),
+                    EMPTY,
+                    markers,
+                    mapDimensions(baseType, ((JCArrayTypeTree) typeIdent).elemtype, annotationPosTable),
+                    annotations,
+                    dimension,
+                    typeMapping.type(tree)
+            );
         }
         return baseType;
     }
@@ -1771,18 +1794,18 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
         if (vartype == null) {
             typeExpr = null;
         } else if (endPos(vartype) < 0) {
-            if (!hasLombokGeneratedSymbol(node)) {
+            String keyword = inferredTypeKeyword(node);
+            if (keyword == null) {
                 // Inferred lambda parameter types and unresolved types have no source representation.
                 typeExpr = null;
             } else {
                 Space space = whitespace();
-                boolean lombokVal = source.startsWith("val", cursor);
-                cursor += 3; // skip `val` or `var`
+                cursor += keyword.length();
                 typeExpr = new J.Identifier(randomId(),
                         space,
                         Markers.build(singletonList(JavaVarKeyword.build())),
                         emptyList(),
-                        lombokVal ? "val" : "var",
+                        keyword,
                         typeMapping.type(vartype),
                         null);
             }
@@ -1797,7 +1820,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
                 }
             }
             int idx = indexOfNextNonWhitespace(elementType.getEndPosition(endPosTable), source);
-            typeExpr = idx != -1 && (source.charAt(idx) == '[' || source.charAt(idx) == '@') ? convert(vartype) :
+            typeExpr = idx != -1 && (source.charAt(idx) == '[' || source.charAt(idx) == '@' || source.startsWith("...", idx)) ? convert(vartype) :
                     // we'll capture the array dimensions in a bit, just convert the element type
                     convert(elementType);
         } else {
@@ -1812,15 +1835,6 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
         if (typeExpr != null && !typeExprAnnotations.isEmpty()) {
             Space prefix = typeExprAnnotations.get(0).getPrefix();
             typeExpr = new J.AnnotatedType(randomId(), prefix, Markers.EMPTY, ListUtils.mapFirst(typeExprAnnotations, a -> a.withPrefix(EMPTY)), typeExpr);
-        }
-
-        Space varargs = null;
-        if (typeExpr != null && typeExpr.getMarkers().findFirst(JavaVarKeyword.class).isEmpty()) {
-            int varargStart = indexOfNextNonWhitespace(cursor, source);
-            if (source.startsWith("...", varargStart)) {
-                varargs = format(source, cursor, varargStart);
-                cursor = varargStart + 3;
-            }
         }
 
         List<JRightPadded<J.VariableDeclarations.NamedVariable>> vars = new ArrayList<>(nodes.size());
@@ -1851,7 +1865,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
             );
         }
 
-        return new J.VariableDeclarations(randomId(), fmt, Markers.EMPTY, modifierResults.getLeadingAnnotations(), modifierResults.getModifiers(), typeExpr, varargs, vars);
+        return new J.VariableDeclarations(randomId(), fmt, Markers.EMPTY, modifierResults.getLeadingAnnotations(), modifierResults.getModifiers(), typeExpr, null, vars);
     }
 
     private List<Tree> parametersWithReceiver(MethodTree node) {
@@ -2225,6 +2239,18 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
             }
         }
         return true;
+    }
+
+    /**
+     * The {@code var} or {@code val} written where javac inferred the type, or null if neither precedes the name.
+     * Read from the source, because Lombok releases differ in whether they leave an annotation on the declaration.
+     */
+    private @Nullable String inferredTypeKeyword(JCVariableDecl node) {
+        int idx = indexOfNextNonWhitespace(cursor, source);
+        if (idx < 0 || idx + 3 >= node.pos || Character.isJavaIdentifierPart(source.charAt(idx + 3))) {
+            return null;
+        }
+        return source.startsWith("var", idx) ? "var" : source.startsWith("val", idx) ? "val" : null;
     }
 
     private static boolean hasLombokGeneratedSymbol(Tree t) {
@@ -2647,7 +2673,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
             if (!c.isMultiline() && c instanceof TextComment tc && tc.getText().startsWith("/")) {
                 // A blank line between two `///` blocks separates them into distinct
                 // doc comments per JEP 467; only merge when the suffix contains a single line break.
-                if (countOccurrences(c.getSuffix(), "\n") > 1) {
+                if (lineTerminatorCount(c.getSuffix()) > 1) {
                     break;
                 }
                 first = k;
@@ -2689,6 +2715,10 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
             // skip k > firstIdx && k <= lastIdx (merged into the javadoc)
         }
         return fmt.withComments(newComments);
+    }
+
+    private static int lineTerminatorCount(String whitespace) {
+        return countOccurrences(whitespace, "\n") + countOccurrences(whitespace.replace("\r\n", ""), "\r");
     }
 
     private Space formatWithTraditionalJavaDoc(JCTree tree, DocCommentTree commentTree, List<Comment> comments, Space fmt) {
