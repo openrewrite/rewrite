@@ -23,6 +23,7 @@ import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.Spec;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,9 +39,11 @@ final class ProjectsGraph {
     private final Map<String, Verification.Project> projectMap = new LinkedHashMap<>();
     private final List<Unmatched> unmatched = new ArrayList<>();
     private final List<String> unknown = new ArrayList<>();
+    private final Map<String, @Nullable Map<String, @Nullable Object>> catalogs;
     private final PnpmRelease release;
 
-    private ProjectsGraph(PnpmRelease release) {
+    private ProjectsGraph(Map<String, @Nullable Map<String, @Nullable Object>> catalogs, PnpmRelease release) {
+        this.catalogs = catalogs;
         this.release = release;
     }
 
@@ -68,15 +71,19 @@ final class ProjectsGraph {
 
     static Result createProjectsGraph(List<Verification.Project> projects, boolean ignoreDevDeps,
                                       @Nullable Boolean linkWorkspacePackages) {
-        return createProjectsGraph(projects, ignoreDevDeps, linkWorkspacePackages, PnpmRelease.PORTED);
+        return createProjectsGraph(projects, ignoreDevDeps, linkWorkspacePackages, Collections.emptyMap(),
+                PnpmRelease.PORTED);
     }
 
     /**
-     * The graph as {@code release} makes it, its version ranges read by the node-semver that release bundles.
+     * The graph as {@code release} makes it, its version ranges read by the node-semver that release bundles, and
+     * the {@code catalog:} specifiers it follows through {@code catalogs}.
      */
     static Result createProjectsGraph(List<Verification.Project> projects, boolean ignoreDevDeps,
-                                      @Nullable Boolean linkWorkspacePackages, PnpmRelease release) {
-        ProjectsGraph projectsGraph = new ProjectsGraph(release);
+                                      @Nullable Boolean linkWorkspacePackages,
+                                      Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+                                      PnpmRelease release) {
+        ProjectsGraph projectsGraph = new ProjectsGraph(catalogs, release);
         for (Verification.Project project : projects) {
             projectsGraph.projectMap.put(project.getRootDir(), project);
         }
@@ -85,6 +92,38 @@ final class ProjectsGraph {
             graph.put(project.getRootDir(), projectsGraph.createNode(project, ignoreDevDeps, linkWorkspacePackages));
         }
         return new Result(graph, projectsGraph.unmatched, projectsGraph.unknown);
+    }
+
+    /**
+     * {@link #createProjectsGraph(List, boolean, Boolean, Map, PnpmRelease)} of the projects as {@code overrides}
+     * leave them ({@link PnpmRelease#appliesTheOverridesToTheProjectsGraph}), asked where they make another graph.
+     */
+    static Result createProjectsGraph(List<Verification.Project> projects, boolean ignoreDevDeps,
+                                      @Nullable Boolean linkWorkspacePackages,
+                                      Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+                                      Map<String, String> overrides, PnpmRelease release) {
+        Result declared = createProjectsGraph(projects, ignoreDevDeps, linkWorkspacePackages, catalogs, release);
+        if (overrides.isEmpty()) {
+            return declared;
+        }
+        Result overridden;
+        try {
+            ReadPackageHook overrideManifest = ReadPackageHook.versionsOverrider(
+                    ParseOverrides.parseOverrides(overrides, catalogs, release), catalogs, Main.WORKSPACE_DIR, release);
+            List<Verification.Project> overriddenProjects = new ArrayList<>();
+            for (Verification.Project project : projects) {
+                overriddenProjects.add(new Verification.Project(project.getRootDir(), project.getId(),
+                        overrideManifest.apply(project.getManifest(), project.getRootDir())));
+            }
+            overridden = createProjectsGraph(overriddenProjects, ignoreDevDeps, linkWorkspacePackages, catalogs,
+                    release);
+        } catch (PnpmError | JsError e) {
+            if (release.appliesTheOverridesToTheProjectsGraph()) {
+                throw e;
+            }
+            return declared;
+        }
+        return overridden.equals(declared) || !release.appliesTheOverridesToTheProjectsGraph() ? declared : overridden;
     }
 
     @SuppressWarnings("unchecked")
@@ -114,6 +153,15 @@ final class ProjectsGraph {
         return edges;
     }
 
+    // parseRegistrySpec: the package an npm: alias names and its selector, or the spec as it is where the npm
+    // resolver does not claim it
+    private String[] parseRegistrySpec(String depName, String npmSpec) {
+        PickPackageFromMeta.RegistryPackageSpec parsed = PickPackageFromMeta.parseBareSpecifier(npmSpec, depName,
+                "latest", "", release);
+        return parsed == null ? new String[]{depName, npmSpec} :
+                new String[]{parsed.getName(), parsed.getFetchSpec()};
+    }
+
     private static boolean isRelativePathSpec(String spec) {
         return ".".equals(spec) || "..".equals(spec) || spec.startsWith("./") || spec.startsWith("../");
     }
@@ -123,10 +171,20 @@ final class ProjectsGraph {
         if (!(raw instanceof String)) {
             throw new JsError(JsError.ERROR, raw == null || raw == Js.UNDEFINED ?
                     "Cannot read properties of " + Js.string(raw) + " (reading 'startsWith')" :
-                    "rawSpec.startsWith is not a function");
+                    release.followsCatalogEntriesInTheProjectsGraph() ? "bareSpecifier.startsWith is not a function" :
+                            "rawSpec.startsWith is not a function");
         }
         String rawSpec = (String) raw;
+        if (release.followsCatalogEntriesInTheProjectsGraph()) {
+            Catalogs.Resolution catalogResolution = Catalogs.resolveFromCatalog(catalogs, depName, rawSpec, release);
+            if ("found".equals(catalogResolution.getType()) && catalogResolution.getSpecifier() != null) {
+                rawSpec = catalogResolution.getSpecifier();
+            }
+        }
         boolean isWorkspaceSpec = rawSpec.startsWith("workspace:");
+        // from 11.28.7 a link: dependency is a directory edge (PnpmRelease#addsALinkDependencyToTheProjectsGraph)
+        boolean isLinkSpec = !isWorkspaceSpec && rawSpec.startsWith("link:") &&
+                             release.addsALinkDependencyToTheProjectsGraph();
         String dir;
         Spec.Type type;
         try {
@@ -134,6 +192,10 @@ final class ProjectsGraph {
                 String npmSpec = NpmResolver.workspacePrefToNpm(rawSpec, release);
                 if (isRelativePathSpec(npmSpec) && release.resolvesARelativeWorkspaceSpecAsADirectory()) {
                     rawSpec = npmSpec;
+                } else if (release.followsNpmAliasesInTheProjectsGraph()) {
+                    String[] parsed = parseRegistrySpec(depName, npmSpec);
+                    depName = parsed[0];
+                    rawSpec = parsed[1];
                 } else {
                     PickPackageFromMeta.RegistryPackageSpec parsed;
                     try {
@@ -153,9 +215,18 @@ final class ProjectsGraph {
                         return null;
                     }
                 }
+            } else if (rawSpec.startsWith("npm:") && release.followsNpmAliasesInTheProjectsGraph()) {
+                String[] parsed = parseRegistrySpec(depName, rawSpec);
+                depName = parsed[0];
+                rawSpec = parsed[1];
+            } else if (isLinkSpec) {
+                rawSpec = "file:" + rawSpec.substring("link:".length());
             }
             type = Spec.resolve(depName, rawSpec, PosixPath.join(PLACEMENTS[0], project.getRootDir()),
                     Spec.Release.PNPM_2_0_0).getType();
+            if (isLinkSpec && type == Spec.Type.FILE) {
+                type = Spec.Type.DIRECTORY;
+            }
             dir = type == Spec.Type.DIRECTORY ? directory(depName, rawSpec, project.getRootDir()) : null;
         } catch (IllegalArgumentException | JsError | PnpmError e) {
             return null;

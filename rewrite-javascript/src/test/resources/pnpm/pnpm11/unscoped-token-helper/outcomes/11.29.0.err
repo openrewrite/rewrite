@@ -1,0 +1,3 @@
+[WARN] Unscoped per-registry settings (tokenHelper) in "/project/.npmrc" are deprecated. pnpm pinned them to "//localhost:5306/" for this run, but a future release will stop supporting unscoped per-registry settings. Write them as "//localhost:5306/:tokenHelper=..." instead.
+[ERROR] tokenHelper must not be configured in project-level .npmrc
+Set "//localhost:5306/:tokenHelper" in ~/.npmrc or the global pnpm auth.ini.

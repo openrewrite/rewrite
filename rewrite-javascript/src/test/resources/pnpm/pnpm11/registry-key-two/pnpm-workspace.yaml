@@ -1,0 +1,3 @@
+namedRegistries:
+  work: http://127.0.0.1:5462/
+  other: http://LOCALHOST:5462

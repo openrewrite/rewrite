@@ -77,9 +77,7 @@ public class JavaTemplateJavaExtension extends JavaTemplateLanguageExtension {
                 if (!autoFormat) {
                     return j;
                 }
-                J2 formatted = super.autoFormat(j, stopAfter, p, parent);
-                return parent.firstEnclosing(JavaSourceFile.class) instanceof J.CompilationUnit ?
-                        substitutions.restoreExpressionTrivia(formatted) : formatted;
+                return substitutions.restoreExpressionTrivia(super.autoFormat(j, stopAfter, p, parent), parent);
             }
 
             /**

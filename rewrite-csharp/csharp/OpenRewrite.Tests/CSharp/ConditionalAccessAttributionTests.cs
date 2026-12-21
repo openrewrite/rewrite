@@ -21,132 +21,158 @@ using OpenRewrite.Test;
 
 namespace OpenRewrite.Tests.CSharp;
 
-public class ConditionalAccessAttributionTests
+public class ConditionalAccessAttributionTests : RewriteTest
 {
-    private const string Declarations = """
-        using System.Collections.Generic;
-        using System.Linq;
+    private const string Members = """
         class Node
         {
-            public bool Flag;
-            public Node Next { get; set; }
-            public List<int> Items { get; } = new();
-            public int[,] Grid = new int[1, 1];
-            public Node Child() => this;
-            public bool Check() => Flag;
-            public T Echo<T>(T value) => value;
-            public int this[int i] => i;
+            public Node Next;
+            public string Name { get; set; }
+            public Node[] Children;
+            public Node this[int i] => this;
+            public Node A() => this;
+            public Node B() => this;
+            public T M<T>() => default;
         }
         """;
 
-    [Fact]
-    public async Task InvocationIsAttributed()
+    [Theory]
+    [InlineData("xs?.Where(x => x > 1).First(y => y > 2)", "Where:System.Linq.Enumerable", "First:System.Linq.Enumerable")]
+    [InlineData("xs?.Where(x => x > 1)?.First(y => y > 2)", "Where:System.Linq.Enumerable", "First:System.Linq.Enumerable")]
+    [InlineData("xs?.Select(x => x).Where(x => x > 1)?.Any()", "Select:System.Linq.Enumerable", "Where:System.Linq.Enumerable", "Any:System.Linq.Enumerable")]
+    [InlineData("xs?.Count", "Count:System.Collections.Generic.List`1")]
+    [InlineData("xs?[0]", "[]")]
+    [InlineData("ss?[0].Trim()", "[]", "Trim:System.String")]
+    [InlineData("ss?[0]?.Trim()", "[]", "Trim:System.String")]
+    [InlineData("ss?.ToArray()?[0].Trim()", "ToArray:System.Collections.Generic.List`1", "[]", "Trim:System.String")]
+    [InlineData("n?.A()", "A:Node")]
+    [InlineData("n?.M<int>()", "M:Node")]
+    [InlineData("n?.Name", "Name:Node")]
+    [InlineData("n?.Name.Length", "Name:Node", "Length:System.String")]
+    [InlineData("n?.Next.Name", "Next:Node", "Name:Node")]
+    [InlineData("n?.A().B()", "A:Node", "B:Node")]
+    [InlineData("n?.A()?.B()", "A:Node", "B:Node")]
+    [InlineData("n?.A()?.B()?.Name", "A:Node", "B:Node", "Name:Node")]
+    [InlineData("n?.Next?.Next?.A()", "Next:Node", "Next:Node", "A:Node")]
+    [InlineData("n?.Next.A().B()", "Next:Node", "A:Node", "B:Node")]
+    [InlineData("n?.Children[0]", "Children:Node", "[]")]
+    [InlineData("n?[0].A()", "[]", "A:Node")]
+    [InlineData("n?[0]?.A()", "[]", "A:Node")]
+    [InlineData("n?.A()!.B()", "A:Node", "B:Node")]
+    [InlineData("xs.Select(x => n?.A())", "A:Node", "Select:System.Linq.Enumerable")]
+    public async Task MembersUnderConditionalAccessAreAttributed(string expression, params string[] expected)
     {
-        var symbols = await Parse("bool? M(List<int> list) => list?.Any();");
-        var call = symbols.Call("Any");
-        Assert.Equal("Any", call.MethodType!.Name);
-        Assert.Equal("System.Linq.Enumerable", TypeUtils.GetFullyQualifiedName(call.MethodType.DeclaringType));
-        Assert.Same(call.MethodType, call.Name.Type);
-        Assert.Equal(JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean), call.Type);
-    }
-
-    [Fact]
-    public async Task FieldAndPropertyAreAttributedWithTheMembersOwnType()
-    {
-        var symbols = await Parse("void M(Node n) { var f = n?.Flag; var x = n?.Next; }");
-        var flag = symbols.Field("Flag");
-        Assert.Equal(JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean), flag.Type);
-        Assert.Equal(JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean), flag.Name.Element.Type);
-        Assert.Equal("Node", Fqn(Assert.IsType<JavaType.Variable>(flag.Name.Element.FieldType).Owner));
-        var next = symbols.Field("Next");
-        Assert.Equal("Node", Fqn(next.Type));
-        Assert.Equal("Next", Assert.IsType<JavaType.Variable>(next.Name.Element.FieldType).Name);
-    }
-
-    [Fact]
-    public async Task ElementAccessIsAttributed()
-    {
-        var symbols = await Parse("int? M(Node n, int[] a) => n?[0] + a?[1];");
-        Assert.All(symbols.Arrays, a => Assert.Equal(JavaType.Primitive.Of(JavaType.PrimitiveKind.Int), a.Type));
-        Assert.Equal(2, symbols.Arrays.Count);
+        var source = $$"""
+            using System.Linq;
+            using System.Collections.Generic;
+            {{Members}}
+            class Test
+            {
+                object M(List<int> xs, List<string> ss, Node n) => {{expression}};
+            }
+            """;
+        var tree = await ParseAttributed(source);
+        var collector = new Collector();
+        collector.Visit(tree, 0);
+        Assert.Equal(expected, collector.Found);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(tree));
     }
 
     [Fact]
     public async Task MultiDimensionalElementAccessIsAttributed()
     {
-        var symbols = await Parse("int? M(int[,] g) => g?[0, 0];");
-        var outer = symbols.Arrays.Single(a => a.Indexed is ArrayAccess);
+        const string source = "class Test { int? M(int[,] g) => g?[0, 1]; }";
+        var tree = await ParseAttributed(source);
+        var outer = Assert.Single(Nodes<ArrayAccess>(tree), a => a.Indexed is ArrayAccess);
         Assert.Equal(JavaType.Primitive.Of(JavaType.PrimitiveKind.Int), outer.Type);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(tree));
     }
 
     [Fact]
-    public async Task MembersAfterTheFirstSegmentAreAttributed()
+    public async Task MemberCarriesItsOwnTypeNotTheLiftedOne()
     {
-        var symbols = await Parse("""
-            void M(Node n)
-            {
-                var a = n?.Next.Flag;
-                var b = n?.Next.Check();
-                var c = n?.Items[0];
-                var d = n?.Child()?.Next?.Check();
-                var e = n?[0].ToString();
-                var f = n?.Child()!.Flag;
-                var g = n?.Echo<string>("x");
-            }
-            """);
-        Assert.All(symbols.Fields, f => Assert.NotNull(f.Type));
-        Assert.All(symbols.Fields, f => Assert.NotNull(f.Name.Element.FieldType));
-        Assert.All(symbols.Calls, c => Assert.NotNull(c.MethodType));
-        Assert.All(symbols.Calls, c => Assert.Same(c.MethodType, c.Name.Type));
-        Assert.All(symbols.Arrays, a => Assert.NotNull(a.Type));
-        Assert.Equal(JavaType.Primitive.Of(JavaType.PrimitiveKind.Int), Assert.Single(symbols.Arrays, a => a.Indexed is FieldAccess).Type);
-        Assert.True(TypeUtils.IsString(symbols.Call("Echo").MethodType!.ReturnType));
+        const string source = "class Node { public bool Flag; public bool Check() => Flag; } class Test { object M(Node n) => (n?.Flag, n?.Check()); }";
+        var tree = await ParseAttributed(source);
+        var boolean = JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean);
+        Assert.Equal(boolean, Assert.Single(Nodes<FieldAccess>(tree)).Type);
+        Assert.Equal(boolean, Assert.Single(Nodes<MethodInvocation>(tree)).Type);
     }
 
-    private static string? Fqn(JavaType? type) => type == null ? null : TypeUtils.GetFullyQualifiedName(type);
-
-    private static async Task<Symbols> Parse(string member)
+    private static List<T> Nodes<T>(J tree) where T : J
     {
-        var source = Declarations + "\nclass C\n{\n    " + member + "\n}\n";
+        var found = new List<T>();
+        new All(j => { if (j is T t) found.Add(t); }).Visit(tree, 0);
+        return found;
+    }
+
+    private sealed class All(Action<J> collect) : CSharpVisitor<int>
+    {
+        public override J? PreVisit(J tree, int p)
+        {
+            collect(tree);
+            return tree;
+        }
+    }
+
+    private static async Task<CompilationUnit> ParseAttributed(string source)
+    {
         var syntax = CSharpSyntaxTree.ParseText(source);
         var compilation = CSharpCompilation.Create("ConditionalAccessAttribution", [syntax],
             await Assemblies.Net90.ResolveAsync(LanguageNames.CSharp, CancellationToken.None),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Disable));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.DoesNotContain(compilation.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-        var tree = new CSharpParser().Parse(source, semanticModel: compilation.GetSemanticModel(syntax));
-        Assert.Equal(source, new CSharpPrinter<int>().Print(tree));
-        var symbols = new Symbols();
-        symbols.Visit(tree, 0);
-        return symbols;
+        return new CSharpParser().Parse(source, semanticModel: compilation.GetSemanticModel(syntax));
     }
 
-    private class Symbols : CSharpVisitor<int>
+    private static string Owner(JavaType? type) => type switch
     {
-        public List<MethodInvocation> Calls { get; } = [];
-        public List<FieldAccess> Fields { get; } = [];
-        public List<ArrayAccess> Arrays { get; } = [];
+        JavaType.Parameterized p => Owner(p.Type),
+        JavaType.Class c => c.FullyQualifiedName,
+        _ => "?"
+    };
 
-        private bool InM => Cursor.FirstEnclosing<MethodDeclaration>()?.Name.SimpleName == "M";
+    private class Collector : CSharpVisitor<int>
+    {
+        private bool _inTest;
+        public List<string> Found { get; } = [];
 
-        public MethodInvocation Call(string name) => Assert.Single(Calls, c => c.Name.SimpleName == name);
-        public FieldAccess Field(string name) => Assert.Single(Fields, f => f.Name.Element.SimpleName == name);
+        public override J VisitClassDeclaration(ClassDeclaration declaration, int p)
+        {
+            _inTest = declaration.Name.SimpleName == "Test";
+            return base.VisitClassDeclaration(declaration, p);
+        }
 
         public override J VisitMethodInvocation(MethodInvocation invocation, int p)
         {
-            if (InM) Calls.Add(invocation);
-            return base.VisitMethodInvocation(invocation, p);
+            var result = base.VisitMethodInvocation(invocation, p);
+            if (!_inTest) return result;
+            var method = Assert.IsType<JavaType.Method>(invocation.MethodType);
+            Assert.Equal(invocation.Name.SimpleName, method.Name);
+            Assert.Same(method, invocation.Name.Type);
+            Found.Add($"{invocation.Name.SimpleName}:{Owner(method.DeclaringType)}");
+            return result;
         }
 
         public override J VisitFieldAccess(FieldAccess fieldAccess, int p)
         {
-            if (InM) Fields.Add(fieldAccess);
-            return base.VisitFieldAccess(fieldAccess, p);
+            var result = base.VisitFieldAccess(fieldAccess, p);
+            if (!_inTest || Cursor.FirstEnclosing<MethodDeclaration>() == null) return result;
+            var name = fieldAccess.Name.Element;
+            Assert.NotNull(fieldAccess.Type);
+            Assert.Same(fieldAccess.Type, name.Type);
+            var variable = Assert.IsType<JavaType.Variable>(name.FieldType);
+            Assert.Equal(name.SimpleName, variable.Name);
+            Found.Add($"{name.SimpleName}:{Owner(variable.Owner)}");
+            return result;
         }
 
         public override J VisitArrayAccess(ArrayAccess arrayAccess, int p)
         {
-            if (InM) Arrays.Add(arrayAccess);
-            return base.VisitArrayAccess(arrayAccess, p);
+            var result = base.VisitArrayAccess(arrayAccess, p);
+            if (!_inTest) return result;
+            Assert.NotNull(arrayAccess.Type);
+            Found.Add("[]");
+            return result;
         }
     }
 }

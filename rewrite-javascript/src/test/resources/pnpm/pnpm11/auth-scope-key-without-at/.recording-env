@@ -1,0 +1,1 @@
+pnpm_config__auth={"http://localhost:5336/":{"@":{"authToken":"a"},"future":{}}}

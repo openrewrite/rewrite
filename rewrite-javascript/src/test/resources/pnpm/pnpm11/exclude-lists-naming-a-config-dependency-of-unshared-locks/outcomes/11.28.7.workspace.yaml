@@ -1,0 +1,13 @@
+packages:
+  - 'packages/*'
+sharedWorkspaceLockfile: false
+configDependencies:
+  cfg: 1.0.0
+minimumReleaseAgeExcludePrune: true
+trustPolicyExcludePrune: true
+minimumReleaseAgeExclude:
+  - cfg@1.0.0
+trustPolicyExclude:
+  - cfg
+allowBuilds:
+  cfg: set this to true or false

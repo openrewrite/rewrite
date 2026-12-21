@@ -1512,6 +1512,27 @@ export class JavaScriptTypeMapping {
         }
     }
 
+    /**
+     * A `new` expression or a `super(…)` call invokes the constructor of the class it constructs,
+     * however the callee is spelled, as a constructor declaration declares it. A construction the
+     * checker cannot resolve to a class, as of an untyped module, is left to the callee.
+     */
+    private constructorCallType(node: ts.Node): Type.Method | undefined {
+        if (!ts.isNewExpression(node) && !(ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.SuperKeyword)) {
+            return undefined;
+        }
+        const signature = this.checker.getResolvedSignature(node);
+        if (!signature) {
+            return undefined;
+        }
+        const constructed = this.declaringType(signature.getReturnType());
+        if (constructed === Type.unknownType) {
+            return undefined;
+        }
+        const declaringType = Type.isParameterized(constructed) ? constructed.type : constructed;
+        return this.createMethodType(signature, node, declaringType, '<constructor>', [], false);
+    }
+
     methodType(node: ts.Node): Type.Method | undefined {
         // An object literal is a `J.NewClass`, and `J.NewClass.getType()` reads
         // `constructorType.returnType`, as it does for a Java anonymous class.
@@ -1543,6 +1564,11 @@ export class JavaScriptTypeMapping {
 
         if (ts.isCallExpression(node) && this.isImportDefer(node.expression)) {
             return undefined;
+        }
+
+        const constructorCall = this.constructorCallType(node);
+        if (constructorCall) {
+            return constructorCall;
         }
 
         // Handle different kinds of nodes that represent methods or method invocations

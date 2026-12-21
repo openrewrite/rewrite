@@ -1,0 +1,4 @@
+packages:
+  - app
+autoInstallPeers: false
+peersSuffixMaxLength: 1

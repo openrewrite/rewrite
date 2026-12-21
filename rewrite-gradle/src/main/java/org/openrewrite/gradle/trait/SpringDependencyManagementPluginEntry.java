@@ -108,14 +108,11 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             }
         }
 
-        // Handle Kotlin StringTemplate: "group:artifact:$version"
+        // Handle Kotlin StringTemplate: "group:artifact:$version" or "group:artifact:${property("version")}"
         if (arg instanceof K.StringTemplate) {
             List<J> strings = ((K.StringTemplate) arg).getStrings();
             if (strings.size() == 2 && precedesVersion(strings.get(0)) && strings.get(1) instanceof K.StringTemplate.Expression) {
-                Object versionTree = ((K.StringTemplate.Expression) strings.get(1)).getTree();
-                if (versionTree instanceof J.Identifier) {
-                    return entryVariable(((J.Identifier) versionTree).getSimpleName(), entry);
-                }
+                return variableName(((K.StringTemplate.Expression) strings.get(1)).getTree(), entry, cursor);
             }
         }
 
@@ -152,9 +149,6 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             return entryVariable(((J.Identifier) versionTree).getSimpleName(), entry);
         } else if (versionTree instanceof J.FieldAccess) {
             J.FieldAccess fieldAccess = (J.FieldAccess) versionTree;
-            if (!entry) {
-                return fieldAccess.getSimpleName();
-            }
             if (VERSION.equals(fieldAccess.getSimpleName()) && fieldAccess.getTarget() instanceof J.Identifier &&
                 ("project".equals(((J.Identifier) fieldAccess.getTarget()).getSimpleName()) ||
                  "rootProject".equals(((J.Identifier) fieldAccess.getTarget()).getSimpleName()))) {

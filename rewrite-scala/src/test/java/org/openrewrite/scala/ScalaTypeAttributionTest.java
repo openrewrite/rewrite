@@ -41,7 +41,6 @@ import org.openrewrite.scala.marker.ImplicitConversion;
 import org.openrewrite.scala.marker.ImplicitImport;
 import org.openrewrite.scala.tree.S;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -396,8 +395,6 @@ class ScalaTypeAttributionTest implements RewriteTest {
     @Test
     void higherKindedTypeParameterIsBoundedByItsApplication() {
         rewriteRun(
-          // the parser leaves the bound of a higher-kinded type parameter in its whitespace
-          spec -> spec.typeValidationOptions(TypeValidation.builder().allowNonWhitespaceInWhitespace(true).build()),
           scala(
             """
             trait IterableFactory[CC[X] <: Iterable[X]] {

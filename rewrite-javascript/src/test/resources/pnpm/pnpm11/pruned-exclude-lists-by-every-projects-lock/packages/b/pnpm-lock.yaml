@@ -1,0 +1,22 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      wrappy:
+        specifier: 1.0.2
+        version: 1.0.2
+
+packages:
+
+  wrappy@1.0.2:
+    resolution: {integrity: sha512-NKYUc7hu7rOa0RABddhSsDjZPAntYJXpvFXRs6JjOs34ckNo4TTOTys6zhXhWlQp+JCjfmv/OC58u5x4Xmn2WA==}
+
+snapshots:
+
+  wrappy@1.0.2: {}

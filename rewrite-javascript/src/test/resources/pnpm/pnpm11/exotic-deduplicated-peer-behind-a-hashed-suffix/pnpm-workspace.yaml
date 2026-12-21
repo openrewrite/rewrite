@@ -1,0 +1,5 @@
+packages:
+  - .
+autoInstallPeers: false
+peersSuffixMaxLength: 5
+dedupePeers: true

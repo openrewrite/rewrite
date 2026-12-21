@@ -1,0 +1,1 @@
+{"name": "root", "version": "1.0.0", "dependencies": {"provider": "2.0.0", "shared": "workspace:*"}, "dependenciesMeta": {"shared": {"injected": true}}}

@@ -1,0 +1,2 @@
+[ERROR] The "@s:registry" registry URL in "/project/.npmrc" contains an environment variable
+pnpm does not expand environment variables in registry URLs that come from a file committed to the repository. Ignoring the URL would resolve the packages it serves from another registry. Write the URL literally, or move the setting to the global config.yaml.

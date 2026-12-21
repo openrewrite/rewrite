@@ -102,7 +102,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
                     Optional<GoProject> project = tree.getMarkers().findFirst(GoProject.class);
                     Optional<GoResolutionResult> resolution = tree.getMarkers().findFirst(GoResolutionResult.class);
                     if (project.isPresent() && resolution.isPresent() && hasDependency(resolution.get())) {
-                        acc.getProjectsWithDependency().add(project.get());
+                        acc.projectsWithDependency.add(project.get());
                     }
                 }
                 return tree;
@@ -116,7 +116,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
             @Override
             public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree != null && tree.getMarkers().findFirst(GoProject.class)
-                        .filter(acc.getProjectsWithDependency()::contains).isPresent()) {
+                        .filter(acc.projectsWithDependency::contains).isPresent()) {
                     return SearchResult.found(tree, "Module has dependency: " + modulePattern + (version == null ? "" : "@" + version));
                 }
                 return tree;

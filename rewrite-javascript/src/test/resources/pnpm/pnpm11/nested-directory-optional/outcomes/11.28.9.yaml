@@ -1,0 +1,34 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+overrides:
+  foo>bar: file:./vendor/bar
+
+importers:
+
+  .:
+    optionalDependencies:
+      foo:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  bar@file:vendor/bar:
+    resolution: {directory: vendor/bar, type: directory}
+
+  foo@1.0.0:
+    resolution: {integrity: sha512-HnKT+vhajg5Aq8MwkqDo+IJLcKcJrkiKNvQu4k1FYQ4Y8b6yG5nhRASIqquWK6vlI83ngJQVO8hScsNLaUTEgQ==}
+
+snapshots:
+
+  bar@file:vendor/bar:
+    optional: true
+
+  foo@1.0.0:
+    optionalDependencies:
+      bar: file:vendor/bar
+    optional: true

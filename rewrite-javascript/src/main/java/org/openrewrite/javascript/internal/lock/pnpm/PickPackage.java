@@ -53,6 +53,12 @@ final class PickPackage {
         @Nullable
         Function<String, @Nullable Object> publishedByExclude;
 
+        /**
+         * The minimumReleaseAge cutoff, tried where a tighter time-based one admits no version (11.28.1).
+         */
+        @Nullable
+        Instant fallbackPublishedBy;
+
         boolean pickLowestVersion;
 
         boolean includeLatestTag;
@@ -123,6 +129,17 @@ final class PickPackage {
             if (highest != null || pickerOpts.isStrictPublishedByCheck() &&
                                    !pickerOpts.getRelease().checksTheReleaseAgeAsAPolicy()) {
                 return highest;
+            }
+            Instant fallbackPublishedBy = pickerOpts.getFallbackPublishedBy();
+            if (fallbackPublishedBy != null && pickerOpts.getPublishedBy() != null &&
+                fallbackPublishedBy.isAfter(pickerOpts.getPublishedBy()) &&
+                pickerOpts.getRelease().picksUnderTheReleaseAgeCutoffAfterTheTimeBasedOne()) {
+                Map<String, @Nullable Object> fallback = pickLowest(pickerOpts.getPreferredVersionSelectors(),
+                        fallbackPublishedBy, pickerOpts.getPublishedByExclude(), meta, targetSpec,
+                        pickerOpts.getRelease());
+                if (fallback != null) {
+                    return fallback;
+                }
             }
             return pickLowest(pickerOpts.getPreferredVersionSelectors(), null, null, meta, targetSpec,
                     pickerOpts.getRelease());

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
@@ -162,6 +163,18 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             public void putPom(ResolvedGroupArtifactVersion gav, @Nullable Pom pom) {
                 assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
                 delegate.putPom(gav, pom);
+            }
+
+            @Override
+            public @Nullable Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
+                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
+                return delegate.getPomBytes(gav);
+            }
+
+            @Override
+            public void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
+                delegate.putPomBytes(gav, bytes);
             }
 
             @Override
@@ -881,6 +894,42 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
               dependencies {
                 implementation platform("com.google.guava:guava:30.1.1-jre")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void platformWithoutParenthesesAsParenthesizedArgument() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                id 'java-library'
+              }
+
+              repositories {
+                mavenCentral()
+              }
+
+              dependencies {
+                api (platform "com.google.guava:guava:29.0-jre")
+                implementation(platform "com.google.guava:guava:29.0-jre")
+              }
+              """,
+            """
+              plugins {
+                id 'java-library'
+              }
+
+              repositories {
+                mavenCentral()
+              }
+
+              dependencies {
+                api (platform "com.google.guava:guava:30.1.1-jre")
+                implementation(platform "com.google.guava:guava:30.1.1-jre")
               }
               """
           )
@@ -3307,7 +3356,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "$springCloudVersion",
-      "${springCloudVersion}"
+      "${springCloudVersion}",
+      "${property(\"springCloudVersion\")}",
+      "${project.property(\"springCloudVersion\")}",
+      "${findProperty(\"springCloudVersion\")}",
+      "${project.findProperty(\"springCloudVersion\")}"
     })
     void upgradesSpringDependencyManagementPluginMavenBomVersionPropertyWithKotlinDSL(String versionRef) {
         rewriteRun(
@@ -3335,6 +3388,361 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               """,
             """
               springCloudVersion=2023.0.6
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
+      ext.versions = [springCloud: '%s']                                 | ${versions.springCloud}
+      ext.set('versions', [springCloud: '%s'])                           | ${rootProject.ext.versions.springCloud}
+      def versions = [springCloud: '%s']                                 | ${versions.springCloud}
+      ext.deps = [versions: [springCloud: '%s']]                         | ${deps.versions.springCloud}
+      class Versions { static final String springCloud = '%s' }          | ${Versions.springCloud}
+      """)
+    void upgradesFieldOfSpringDependencyManagementPluginMavenBomVersionWithGroovyDSL(String declaration, String versionRef) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              %s
+              def springCloud = '2021.0.8'
+
+              dependencyManagement {
+                  imports {
+                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
+                  }
+              }
+              """.formatted(declaration.formatted("2021.0.8"), versionRef),
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              %s
+              def springCloud = '2021.0.8'
+
+              dependencyManagement {
+                  imports {
+                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
+                  }
+              }
+              """.formatted(declaration.formatted("2023.0.6"), versionRef)
+          )
+        );
+    }
+
+    @Test
+    void upgradesVariableOfSpringDependencyManagementPluginMavenBomButNotFieldOfTheSameNameWithGroovyDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              class Versions {
+                  static final String springCloud = '2021.0.8'
+              }
+              ext.springCloud = '2021.0.8'
+
+              dependencyManagement {
+                  imports {
+                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloud}"
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              class Versions {
+                  static final String springCloud = '2021.0.8'
+              }
+              ext.springCloud = '2023.0.6'
+
+              dependencyManagement {
+                  imports {
+                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloud}"
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesMapEntryOfDependencyVersionWithGroovyDSL() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              ext.versions = [guava: '29.0-jre']
+              def guava = '29.0-jre'
+
+              dependencies {
+                  implementation "com.google.guava:guava:${versions.guava}"
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              ext.versions = [guava: '30.1.1-jre']
+              def guava = '29.0-jre'
+
+              dependencies {
+                  implementation "com.google.guava:guava:${versions.guava}"
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
+      ext.guavaVersion = '%s'         | ${project.guavaVersion}
+      ext.guavaVersion = '%s'         | ${project.rootProject.guavaVersion}
+      ext.versions = [guava: '%s']    | ${rootProject.ext.versions.guava}
+      """)
+    void upgradesExtraPropertyReadThroughProjectWithGroovyDSL(String declaration, String versionRef) {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              %s
+
+              dependencies {
+                  implementation "com.google.guava:guava:%s"
+              }
+              """.formatted(declaration.formatted("29.0-jre"), versionRef),
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              %s
+
+              dependencies {
+                  implementation "com.google.guava:guava:%s"
+              }
+              """.formatted(declaration.formatted("30.1.1-jre"), versionRef)
+          )
+        );
+    }
+
+    @Test
+    void upgradesGradlePropertyReadThroughProjectWithGroovyDSL() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation "com.google.guava:guava:${project.guavaVersion}"
+              }
+              """
+          ),
+          properties(
+            """
+              guavaVersion=29.0-jre
+              """,
+            """
+              guavaVersion=30.1.1-jre
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
+    void doesNotUpgradeTheBuildsOwnVersionThroughDependencyWithGroovyDSL(String versionRef) {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation "com.google.guava:guava:%s"
+              }
+              """.formatted(versionRef)
+          ),
+          properties(
+            """
+              version=29.0-jre
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "object Versions { const val springCloud = \"%s\" }",
+      "class Versions { companion object { const val springCloud = \"%s\" } }"
+    })
+    void upgradesObjectPropertyOfSpringDependencyManagementPluginMavenBomVersionWithKotlinDSL(String declaration) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              %s
+              val springCloud = "2021.0.8"
+
+              dependencyManagement {
+                  imports {
+                      mavenBom("org.springframework.cloud:spring-cloud-dependencies:${Versions.springCloud}")
+                  }
+              }
+              """.formatted(declaration.formatted("2021.0.8")),
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              %s
+              val springCloud = "2021.0.8"
+
+              dependencyManagement {
+                  imports {
+                      mavenBom("org.springframework.cloud:spring-cloud-dependencies:${Versions.springCloud}")
+                  }
+              }
+              """.formatted(declaration.formatted("2023.0.6"))
+          )
+        );
+    }
+
+    @Test
+    void upgradesVariableDeclaredInMethodWithGroovyDSL() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              void addGuava() {
+                  def guavaVersion = '29.0-jre'
+                  dependencies {
+                      implementation "com.google.guava:guava:$guavaVersion"
+                  }
+              }
+              addGuava()
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              void addGuava() {
+                  def guavaVersion = '30.1.1-jre'
+                  dependencies {
+                      implementation "com.google.guava:guava:$guavaVersion"
+                  }
+              }
+              addGuava()
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
+    void doesNotUpgradeTheBuildsOwnVersionThroughSpringDependencyManagementPluginMavenBomWithGroovyDSL(String versionRef) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
+                  }
+              }
+              """.formatted(versionRef)
+          ),
+          properties(
+            """
+              version=2021.0.8
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
+    void doesNotUpgradeTheBuildsOwnVersionThroughSpringDependencyManagementPluginMavenBomWithKotlinDSL(String versionRef) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom("org.springframework.cloud:spring-cloud-dependencies:%s")
+                  }
+              }
+              """.formatted(versionRef)
+          ),
+          properties(
+            """
+              version=2021.0.8
               """,
             spec -> spec.path("gradle.properties")
           )
@@ -3611,6 +4019,45 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   }
               }
               """.formatted(declaration.formatted("4.1.141.Final"))
+          )
+        );
+    }
+
+    @Test
+    void upgradesExtraPropertyReferencedByPropertyCallOfSpringDependencyManagementEntryWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              extra["nettyVersion"] = "4.1.136.Final"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:${property("nettyVersion")}")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              extra["nettyVersion"] = "4.1.141.Final"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:${property("nettyVersion")}")
+                  }
+              }
+              """
           )
         );
     }

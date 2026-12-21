@@ -28,7 +28,9 @@ import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
@@ -673,6 +675,160 @@ class MethodMatcherTest implements RewriteTest {
           emptyList(),
           null
         );
+    }
+
+    @Nested
+    class MatchOverrides {
+
+        @Language("java")
+        private static final String LIST_CALLS = """
+          import java.util.ArrayList;
+          class A {
+              void m(ArrayList<String> l) {
+                  l.add("x");
+                  l.trimToSize();
+                  l.size();
+                  l.equals(l);
+                  new ArrayList<String>(10);
+              }
+          }
+          """;
+
+        @Issue("https://github.com/openrewrite/rewrite/issues/1215")
+        @Test
+        void matchedSupertypeMustHaveTheMethod() {
+            Map<String, JavaType.Method> calls = calls();
+            assertThat(new MethodMatcher("java.util.Collection add(..)", true).matches(calls.get("add"))).isTrue();
+
+            assertThat(new MethodMatcher("java.util.Collection trimToSize()", true)
+              .matches(calls.get("trimToSize"))).isFalse();
+        }
+
+        @Test
+        void methodInheritedByTheMatchedSupertype() {
+            // AbstractList inherits size() from AbstractCollection.
+            assertThat(new MethodMatcher("java.util.AbstractList size()", true).matches(calls().get("size"))).isTrue();
+        }
+
+        @Test
+        void objectPatternMatchesOnlyObjectMethods() {
+            MethodMatcher matcher = new MethodMatcher("java.lang.Object *(..)", true);
+            assertThat(matcher.matches(calls().get("equals"))).isTrue();
+
+            assertThat(matcher.matches(calls().get("size"))).isFalse();
+        }
+
+        @Test
+        void constructorOfSubtype() {
+            assertThat(new MethodMatcher("java.util.AbstractList <constructor>(int)", true)
+              .matches(calls().get("<constructor>"))).isTrue();
+        }
+
+        @Test
+        void supertypeWithoutListedMethods() {
+            // ChangeType leaves a supertype the classpath lacks as a ShallowClass, which lists no methods.
+            JavaType.Class sub = classType("a.Sub", JavaType.ShallowClass.build("b.Base"), "foo");
+            assertThat(new MethodMatcher("b.Base foo()", true).matches(declaredOn(sub, "foo"))).isTrue();
+        }
+
+        @Test
+        void supertypeWithUnknownAncestor() {
+            JavaType.Class base = classType("b.Base", JavaType.Unknown.getInstance(), "bar");
+            JavaType.Class sub = classType("a.Sub", base, "foo");
+            assertThat(new MethodMatcher("b.Base foo()", true).matches(declaredOn(sub, "foo"))).isTrue();
+        }
+
+        @Test
+        void declarations() {
+            rewriteRun(
+              java(
+                """
+                  import java.util.ArrayList;
+                  class MyList extends ArrayList<String> {
+                      @Override
+                      public boolean add(String s) {
+                          return true;
+                      }
+                      @Override
+                      public void trimToSize() {
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    assertThat(FindMethods.findDeclaration(cu, "java.util.Collection add(..)", true)).hasSize(1);
+
+                    assertThat(FindMethods.findDeclaration(cu, "java.util.Collection trimToSize()", true)).isEmpty();
+                })
+              )
+            );
+        }
+
+        @Test
+        void anonymousClassDeclarations() {
+            rewriteRun(
+              java(
+                """
+                  import java.util.ArrayList;
+                  class A {
+                      Object o = new ArrayList<String>() {
+                          @Override
+                          public boolean add(String s) {
+                              return true;
+                          }
+                          @Override
+                          public void trimToSize() {
+                          }
+                      };
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    Map<String, Boolean> matched = new HashMap<>();
+                    new JavaIsoVisitor<Integer>() {
+                        @Override
+                        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, Integer p) {
+                            MethodMatcher matcher = new MethodMatcher("java.util.Collection *(..)", true);
+                            matched.put(method.getSimpleName(),
+                              matcher.matches(method, getCursor().firstEnclosingOrThrow(J.NewClass.class)));
+                            return method;
+                        }
+                    }.visit(cu, 0);
+                    assertThat(matched).containsEntry("add", true).containsEntry("trimToSize", false);
+                })
+              )
+            );
+        }
+
+        private static Map<String, JavaType.Method> calls() {
+            var cu = JavaParser.fromJavaVersion().build().parse(LIST_CALLS)
+              .findFirst()
+              .map(J.CompilationUnit.class::cast)
+              .orElseThrow();
+            Map<String, JavaType.Method> calls = new HashMap<>();
+            new JavaIsoVisitor<Integer>() {
+                @Override
+                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                    calls.put(method.getSimpleName(), method.getMethodType());
+                    return method;
+                }
+
+                @Override
+                public J.NewClass visitNewClass(J.NewClass newClass, Integer p) {
+                    calls.put("<constructor>", newClass.getMethodType());
+                    return newClass;
+                }
+            }.visit(cu, 0);
+            return calls;
+        }
+
+        private static JavaType.Class classType(String fqn, JavaType.FullyQualified supertype, String method) {
+            return new JavaType.Class(null, 1L, fqn, JavaType.FullyQualified.Kind.Class, null, supertype, null,
+              null, null, null, List.of(declaredOn(build(fqn), method)));
+        }
+
+        private static JavaType.Method declaredOn(JavaType.FullyQualified type, String name) {
+            return new JavaType.Method(null, 1L, type, name, null, null,
+              emptyList(), emptyList(), emptyList(), emptyList(), null);
+        }
     }
 
     @Nested

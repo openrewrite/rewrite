@@ -163,7 +163,7 @@ class Pnpm9Test {
         for (String version : pnpm9Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        for (String version : new String[]{"8.6.12", "9.13.1", "^9.0.0"}) {
+        for (String version : new String[]{"7.33.0", "9.13.1", "^9.0.0"}) {
             assertThatThrownBy(() -> PnpmReleases.installs(version)).isInstanceOf(CannotKnow.class);
         }
     }
@@ -623,6 +623,23 @@ class Pnpm9Test {
     @ValueSource(strings = {"9.5.0", "9.11.0", "9.12.0"})
     void libcUnderTheRootsSupportedArchitectures(String version) {
         PnpmRecording.assertRecorded("pnpm9/libc-full-metadata", version);
+    }
+
+    /**
+     * An os of negations alone, which pnpm refuses under several supportedArchitectures until 11.0.2
+     * (pnpm/pnpm#11375).
+     */
+    @Test
+    void aNegatedOsOfSeveralArchitectures() {
+        PnpmRecording.assertRecorded("pnpm9/negated-os-of-several-architectures", "9.15.9");
+    }
+
+    /**
+     * A named catalog that is null, whose entries pnpm fails to read from 9.5.0 on, the first release with catalogs.
+     */
+    @Test
+    void aNamedCatalogThatIsNull() {
+        PnpmRecording.assertRecorded("pnpm9/null-named-catalog", "9.5.0");
     }
 
     /**

@@ -21,7 +21,8 @@ import org.openrewrite.javascript.semver.NodeSemver;
 import java.util.function.Supplier;
 
 /**
- * Port of pnpm/src syncEnvLockfile.ts (pnpm 11.2.2).
+ * Port of pnpm/src syncEnvLockfile.ts (pnpm 11.2.2), which the releases before 11.0.1 do not have
+ * ({@link PnpmRelease#syncsTheEnvDocument}).
  */
 final class SyncEnvLockfile {
 
@@ -58,7 +59,7 @@ final class SyncEnvLockfile {
              !running.syncsAnIncompleteEnvDocument())) {
             return null;
         }
-        return current;
+        return running.syncsTheEnvDocument() ? current : null;
     }
 
     /**

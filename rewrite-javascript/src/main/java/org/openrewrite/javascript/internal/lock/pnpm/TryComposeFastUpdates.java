@@ -122,11 +122,15 @@ final class TryComposeFastUpdates {
 
     // the prune, which recomputes each package's optional flag, then the peer suffix check over the survivors
     private static boolean finishGraphEdits(LockfileObject candidate, GraphEdits edits, PnpmRelease release) {
+        Set<String> affected = edits.getDropped().isEmpty() ? edits.getDropped() :
+                DroppedEdges.includeDroppedSubtrees(candidate, edits.getDropped(), release);
         if (!edits.getDropped().isEmpty() || edits.isOptionalFlagsAreStale()) {
             UpdateLockfile.pruneSharedLockfile(candidate, null);
         }
         if (!edits.getDropped().isEmpty()) {
-            if (!DroppedEdges.peerSuffixesAreIndependentOf(candidate, edits.getDropped())) {
+            if (!DroppedEdges.peerSuffixesAreIndependentOf(candidate, edits.getDropped()) ||
+                !DroppedEdges.peerContextsAreIndependentOf(candidate, affected, release) &&
+                release.resolvesThePeerContextsAFastUpdateChanges()) {
                 return false;
             }
             TryFastUpdateCatalogs.pruneUnreferencedCatalogEntries(candidate, release);
