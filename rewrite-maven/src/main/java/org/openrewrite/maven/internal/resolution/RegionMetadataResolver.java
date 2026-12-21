@@ -49,6 +49,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -71,6 +72,7 @@ class RegionMetadataResolver implements MetadataResolver {
     // repository, so other threads see a refusal before they send their own request.
     private final Set<String> derivationDisabled = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, Object> derivationLocks = new ConcurrentHashMap<>();
+    private final Map<Path, File> materialized = new ConcurrentHashMap<>();
 
     @Override
     public List<MetadataResult> resolveMetadata(RepositorySystemSession session,
@@ -267,35 +269,33 @@ class RegionMetadataResolver implements MetadataResolver {
                 version == null || version.isEmpty() ? null : version);
     }
 
-    // Collector threads read these files while others materialize the same metadata, so a file is never rewritten in
-    // place: it is named after its content and appears complete, by an atomic move, or not at all.
-    private static File materialize(Path scratch, MetadataRequest request, byte[] bytes) {
+    // Collector threads read these files while others materialize the same metadata. Each path is written once, by
+    // an atomic move, and never replaced: on Windows, opening a file while it is being replaced fails.
+    private File materialize(Path scratch, MetadataRequest request, byte[] bytes) {
         Metadata m = request.getMetadata();
         String repoId = request.getRepository() == null ? "local" : request.getRepository().getId();
         Path dir = scratch.resolve("metadata").resolve(repoId)
                 .resolve(m.getGroupId()).resolve(m.getArtifactId())
                 .resolve(m.getVersion() == null || m.getVersion().isEmpty() ? "" : m.getVersion());
         Path file = dir.resolve("maven-metadata-" + contentHash(bytes) + ".xml");
-        if (Files.isRegularFile(file)) {
-            return file.toFile();
-        }
-        try {
-            Files.createDirectories(dir);
-            Path tmp = Files.createTempFile(dir, "maven-metadata", ".tmp");
-            try {
-                Files.write(tmp, bytes);
-                Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException e) {
-                if (!Files.isRegularFile(file)) {
-                    throw e;
-                }
-            } finally {
-                tmp.toFile().delete();
+        return materialized.computeIfAbsent(file, f -> {
+            if (Files.isRegularFile(f)) {
+                return f.toFile();
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return file.toFile();
+            try {
+                Files.createDirectories(dir);
+                Path tmp = Files.createTempFile(dir, "maven-metadata", ".tmp");
+                try {
+                    Files.write(tmp, bytes);
+                    Files.move(tmp, f, StandardCopyOption.ATOMIC_MOVE);
+                } finally {
+                    tmp.toFile().delete();
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return f.toFile();
+        });
     }
 
     // 64 bits are plenty for the few contents one directory sees, and keep the path short on Windows
