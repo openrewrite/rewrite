@@ -59,7 +59,10 @@ public sealed class PlannedPackage
     /// <summary>Every spec asked for since the entry was last set, each with its recipe; the highest pick wins.</summary>
     internal List<(PackageVersionSpec Spec, Recipe By)> Specs { get; } = [];
 
-    public bool IsReferenced => Action != PlannedPackageAction.Remove && (OriginalVersion != null || Version != null);
+    /// <summary>Whether the project declares the reference before the run.</summary>
+    public bool Declared { get; internal init; }
+
+    public bool IsReferenced => Action != PlannedPackageAction.Remove && (Declared || Version != null);
 
     /// <summary>
     /// The lowest version the project will reference: the planned spec's lowest version, or the original version.
@@ -119,21 +122,30 @@ public sealed class PlannedFramework
 /// <summary>A project's planned state: its target frameworks and, per framework, its direct references.</summary>
 public sealed class PlannedProject
 {
-    internal PlannedProject(string sourcePath, MSBuildProject originalMarker)
+    internal PlannedProject(string sourcePath, MSBuildProject originalMarker, EvaluatedProject? evaluated)
     {
         SourcePath = sourcePath;
         OriginalMarker = originalMarker;
+        Evaluated = evaluated;
         foreach (var tfm in originalMarker.TargetFrameworks)
         {
             var framework = new PlannedFramework(tfm.TargetFrameworkMoniker, tfm.TargetFrameworkMoniker);
             foreach (var reference in tfm.PackageReferences)
             {
                 NuGetVersion.TryParse(reference.RequestedVersion ?? reference.ResolvedVersion ?? "", out var version);
-                framework.PackageMap[reference.Include] = new PlannedPackage(reference.Include, version);
+                framework.PackageMap[reference.Include] = new PlannedPackage(reference.Include, version) { Declared = true };
             }
+            // A reference evaluation sees but the restore leaves out, such as a legacy Microsoft.AspNetCore.App package
+            // reference the SDK replaces during the build, can still be removed.
+            foreach (var reference in evaluated?.Framework(tfm.TargetFrameworkMoniker)?.References.Values ?? [])
+                if (!framework.PackageMap.ContainsKey(reference.Id))
+                    framework.PackageMap[reference.Id] = new PlannedPackage(reference.Id, null) { Declared = true };
             FrameworkList.Add(framework);
         }
     }
+
+    /// <summary>The project as MSBuild evaluates its captured build files before the run, or null when it cannot.</summary>
+    public EvaluatedProject? Evaluated { get; }
 
     public string SourcePath { get; }
 

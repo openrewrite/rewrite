@@ -328,6 +328,7 @@ internal static class PlannedStateWriter
     {
         private readonly Dictionary<(string, string, bool, int, string?), List<(string Project, string Framework, string Id)>> _consumers = new();
         private readonly Dictionary<(string, string), List<(string Framework, string Version)>> _planned = new();
+        private readonly HashSet<(string Project, string Framework, string Id)> _removed = new();
 
         public Sharing(IReadOnlyDictionary<string, ProjectEvaluation> evaluations, IEnumerable<ProjectTarget> targets)
         {
@@ -343,6 +344,9 @@ internal static class PlannedStateWriter
                 list.Add((project, framework.Framework.GetShortFolderName(), reference.Id));
             }
             foreach (var target in targets)
+            foreach (var package in target.Packages.Where(p => p.Version == null))
+                _removed.Add((target.SourcePath.ToLowerInvariant(), package.OriginalFramework.ToLowerInvariant(), package.Id.ToLowerInvariant()));
+            foreach (var target in targets)
             foreach (var package in target.Packages.Where(p => p.Version != null))
             {
                 var key = (target.SourcePath.ToLowerInvariant(), package.Id.ToLowerInvariant());
@@ -352,9 +356,14 @@ internal static class PlannedStateWriter
             }
         }
 
-        /// <summary>Whether every project and framework that evaluates its version from <paramref name="source"/> plans <paramref name="version"/>.</summary>
+        /// <summary>
+        /// Whether every project and framework that evaluates its version from <paramref name="source"/>, and keeps the
+        /// reference, plans <paramref name="version"/>.
+        /// </summary>
         public bool Isolated(ValueLocation source, string version) =>
             !_consumers.TryGetValue(Key(source), out var consumers) || consumers.All(c =>
+                _removed.Any(r => r.Project == c.Project.ToLowerInvariant() && r.Id == c.Id.ToLowerInvariant() &&
+                                  TargetFrameworkMatch.Matches(r.Framework, c.Framework)) ||
                 _planned.TryGetValue((c.Project.ToLowerInvariant(), c.Id.ToLowerInvariant()), out var planned) &&
                 planned.Any(p => p.Version == version && TargetFrameworkMatch.Matches(p.Framework, c.Framework)));
 

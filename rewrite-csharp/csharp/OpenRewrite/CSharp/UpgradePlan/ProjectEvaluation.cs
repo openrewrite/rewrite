@@ -41,7 +41,9 @@ internal sealed record EvaluatedPackageReference(
     ValueLocation? VersionSource,
     bool InProjectFile,
     bool Conditional,
-    bool HasOtherMetadata);
+    bool HasOtherMetadata,
+    string? VersionText,
+    IReadOnlyList<string> Metadata);
 
 /// <summary>One target framework of a project as MSBuild evaluates it.</summary>
 internal sealed record EvaluatedFramework(
@@ -50,6 +52,7 @@ internal sealed record EvaluatedFramework(
     bool CentralVersions,
     IReadOnlyDictionary<string, EvaluatedPackageReference> Packages,
     IReadOnlyDictionary<string, ValueLocation?> CentralPackageVersions,
+    IReadOnlyDictionary<string, string> CentralVersionTexts,
     ItemLocation? FirstCentralPackageVersion,
     IReadOnlyDictionary<string, ItemLocation?> FrameworkReferences);
 
@@ -60,8 +63,19 @@ internal sealed record ProjectEvaluation(
     ValueLocation? TargetFrameworksSource,
     IReadOnlyList<EvaluatedFramework> Frameworks,
     IReadOnlySet<string> Imports,
-    ItemLocation? PackageReferenceGroup)
+    ItemLocation? PackageReferenceGroup,
+    IReadOnlyDictionary<string, string> Properties,
+    IReadOnlySet<string> ExplicitCompileItems)
 {
+    /// <summary>The properties recipes may ask about, as the project (without a target framework) evaluates them.</summary>
+    internal static readonly string[] PropertyNames =
+    [
+        "UsingMicrosoftNETSdk", "UsingMicrosoftNETSdkWeb", "UsingMicrosoftNETSdkWorker", "UsingMicrosoftNETSdkRazor",
+        "UsingMicrosoftNETSdkBlazorWebAssembly", "ManagePackageVersionsCentrally", "TestingPlatformDotnetTestSupport",
+        "UseMicrosoftTestingPlatformRunner", "EnableMicrosoftTestingPlatform", "IsTestProject", "OutputType",
+        "EnableDefaultItems", "EnableDefaultCompileItems"
+    ];
+
     private static readonly Regex PropertyReference = new(@"^\$\(([A-Za-z_][A-Za-z0-9_\-]*)\)$", RegexOptions.Compiled);
 
     /// <summary>
@@ -124,7 +138,14 @@ internal sealed record ProjectEvaluation(
             .Select(g => g.Items.First(i => i.ItemType == "PackageReference" && i.Include.Length > 0))
             .Select(i => ItemOf(root, i))
             .FirstOrDefault();
-        return new ProjectEvaluation(sourcePath, listProperty, source, frameworks, imports, group);
+        var properties = PropertyNames.Select(n => (n, outer.GetPropertyValue(n))).Where(p => p.Item2.Length > 0)
+            .ToDictionary(p => p.n, p => p.Item2, StringComparer.OrdinalIgnoreCase);
+        var compile = outer.GetItems("Compile")
+            .Where(i => i.UnevaluatedInclude.IndexOfAny(['*', '?']) < 0)
+            .Select(i => Relative(root, Path.GetFullPath(Path.Combine(outer.DirectoryPath, i.EvaluatedInclude))))
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new ProjectEvaluation(sourcePath, listProperty, source, frameworks, imports, group, properties, compile);
     }
 
     private static EvaluatedFramework EvaluateFramework(string root, string sourcePath, string alias, Project inner)
@@ -158,10 +179,13 @@ internal sealed record ProjectEvaluation(
                 central && metadataName == "Version" ? null : versionSource,
                 element != null && element.File.Equals(projectFile, StringComparison.OrdinalIgnoreCase),
                 conditional,
-                otherMetadata);
+                otherMetadata,
+                version?.UnevaluatedValue,
+                item.Metadata.Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         }
 
         var centralVersions = new Dictionary<string, ValueLocation?>(StringComparer.OrdinalIgnoreCase);
+        var centralTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         ItemLocation? firstCentral = null;
         if (central)
         {
@@ -169,8 +193,11 @@ internal sealed record ProjectEvaluation(
             {
                 if (item.Xml != null && firstCentral == null)
                     firstCentral = ItemOf(root, item.Xml);
-                if (item.GetMetadata("Version") is { Xml: { } metadataXml })
+                if (item.GetMetadata("Version") is { Xml: { } metadataXml } versionMetadata)
+                {
                     centralVersions[item.EvaluatedInclude] = Follow(root, inner, MetadataLocation(root, metadataXml), 0);
+                    centralTexts[item.EvaluatedInclude] = versionMetadata.UnevaluatedValue;
+                }
             }
             foreach (var (id, reference) in packages.ToList())
             {
@@ -187,7 +214,7 @@ internal sealed record ProjectEvaluation(
         foreach (var item in inner.GetItems("FrameworkReference"))
             frameworkReferences.TryAdd(item.EvaluatedInclude, item.Xml is { } xml ? ItemOf(root, xml) : null);
 
-        return new EvaluatedFramework(alias, framework, central, packages, centralVersions, firstCentral, frameworkReferences);
+        return new EvaluatedFramework(alias, framework, central, packages, centralVersions, centralTexts, firstCentral, frameworkReferences);
     }
 
     /// <summary>Where <paramref name="property"/>'s value is written, following a value that is a single property reference.</summary>

@@ -36,6 +36,8 @@ internal enum WalkRootKind
     Direct,
     /// <summary>A reference a referenced project brings in.</summary>
     Project,
+    /// <summary>A package the SDK references implicitly, such as <c>NETStandard.Library</c>.</summary>
+    Implicit,
     /// <summary>A package a recipe's rule covers, at the rule's version.</summary>
     Rule
 }
@@ -77,7 +79,7 @@ internal sealed class FrameworkGraph
         NuGetVersion? highest = null;
         foreach (var (root, node) in _roots)
         {
-            if (root.Kind != WalkRootKind.Project && string.Equals(root.Id, id, StringComparison.OrdinalIgnoreCase))
+            if (root.Kind is WalkRootKind.Direct or WalkRootKind.Rule && string.Equals(root.Id, id, StringComparison.OrdinalIgnoreCase))
                 continue;
             Visit(node, null, LibraryIncludeFlags.All);
         }

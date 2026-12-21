@@ -95,8 +95,7 @@ internal static class DotNetUpgradePlanResolver
         var originalRoot = workspace.Create("original");
         context.MaterializeAll(originalRoot);
 
-        var evaluationFailures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var evaluations = ProjectEvaluation.Evaluate(originalRoot, projects.Select(p => p.SourcePath), evaluationFailures);
+        var (evaluations, evaluationFailures) = plan.Evaluate(context);
         timings.Lap("evaluate");
         if (evaluationFailures.Count > 0)
         {
@@ -167,6 +166,9 @@ internal static class DotNetUpgradePlanResolver
                 var direct = tfi.Dependencies.Where(d => !d.AutoReferenced && d.LibraryRange.VersionRange != null &&
                                                          d.LibraryRange.TypeConstraintAllows(LibraryDependencyTarget.Package)).ToList();
                 var roots = direct.Select(d => new WalkRoot(d.Name, d.LibraryRange.VersionRange!, WalkRootKind.Direct)).ToList();
+                roots.AddRange(tfi.Dependencies.Where(d => d.AutoReferenced && d.LibraryRange.VersionRange != null &&
+                                                           d.LibraryRange.TypeConstraintAllows(LibraryDependencyTarget.Package))
+                    .Select(d => new WalkRoot(d.Name, d.LibraryRange.VersionRange!, WalkRootKind.Implicit)));
                 roots.AddRange(ProjectRoots(dgSpec, spec, tfi, new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
                 var ruleRoots = new List<(WalkRoot Root, PackageRule Rule, Recipe Recipe)>();
                 foreach (var package in original?.ResolvedPackages ?? [])
@@ -378,7 +380,7 @@ internal static class DotNetUpgradePlanResolver
                     continue;
                 if (package.Action == PlannedPackageAction.Remove)
                 {
-                    if (package.OriginalVersion != null)
+                    if (package.Declared)
                         changes[package.Id] = new Intent(null, package.Action, package.ChangedBy);
                     continue;
                 }

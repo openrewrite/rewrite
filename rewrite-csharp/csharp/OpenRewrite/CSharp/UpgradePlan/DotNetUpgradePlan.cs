@@ -142,50 +142,63 @@ public sealed class DotNetUpgradePlan
         var context = DotNetBuildContext.Get(ctx);
         if (context == null)
             return;
-        var unrestored = new List<(Document Document, MSBuildProject Marker)>();
+        var evaluations = Evaluate(context).Evaluations;
         foreach (var document in context.Documents.Values.ToArray())
         {
             if (!IsProjectFile(document.SourcePath) || document.Markers.FindFirst<MSBuildProject>() is not { } marker)
                 continue;
-            if (marker.TargetFrameworks.Count > 0)
-                _projects[document.SourcePath] = new PlannedProject(document.SourcePath, marker);
-            else
-                unrestored.Add((document, marker));
+            var evaluation = evaluations.GetValueOrDefault(document.SourcePath.Replace('\\', '/'));
+            // A project whose original restore produced no graph is planned from its evaluation: a project that does
+            // not restore today is one an upgrade may have to repair. So is one whose marker names a framework the
+            // captured file no longer has, because an earlier recipe of the run rewrote it outside the plan.
+            if (marker.TargetFrameworks.Count == 0 || evaluation != null && marker.TargetFrameworks.Any(t =>
+                    !evaluation.Frameworks.Any(f => TargetFrameworkMatch.Matches(t.TargetFrameworkMoniker, f.Framework.GetShortFolderName()))))
+            {
+                if (evaluation == null)
+                    continue;
+                marker = marker.WithTargetFrameworks(evaluation.Frameworks.Select(f => new TargetFramework(f.Framework.GetShortFolderName(),
+                    f.Packages.Values.Select(r => new PackageReference(r.Id, Lowest(r.Version))).ToList())).ToList());
+            }
+            _projects[document.SourcePath] = new PlannedProject(document.SourcePath, marker,
+                evaluation == null ? null : new EvaluatedProject(evaluation));
         }
-        foreach (var (path, marker) in EvaluatedMarkers(context, unrestored))
-            _projects[path] = new PlannedProject(path, marker);
     }
 
+    private static string? Lowest(string? version) =>
+        NuGetVersion.TryParse(version ?? "", out var exact) ? exact.ToNormalizedString()
+        : VersionRange.TryParse(version ?? "", out var range) ? range.MinVersion?.ToNormalizedString() : null;
+
+    private (IReadOnlyList<Document> Documents, Dictionary<string, ProjectEvaluation> Evaluations, Dictionary<string, string> Failures)? _evaluated;
+
     /// <summary>
-    /// Markers for projects whose original restore produced no graph, from MSBuild evaluation of the captured build
-    /// files: their target frameworks and declared references, without resolved packages. A project that does not
-    /// restore today is one an upgrade may have to repair.
+    /// MSBuild's evaluation of the captured projects, made once and reused while the captured build files are the same
+    /// documents.
     /// </summary>
-    private static IEnumerable<(string Path, MSBuildProject Marker)> EvaluatedMarkers(DotNetBuildContext context,
-        List<(Document Document, MSBuildProject Marker)> projects)
+    internal (Dictionary<string, ProjectEvaluation> Evaluations, Dictionary<string, string> Failures) Evaluate(DotNetBuildContext context)
     {
-        if (projects.Count == 0)
-            return [];
-        var root = Directory.CreateTempSubdirectory("openrewrite-plan-eval-").FullName;
+        var documents = context.Documents.Values.ToList();
+        lock (_lock)
+        {
+            if (_evaluated is { } cached && cached.Documents.Count == documents.Count &&
+                cached.Documents.Zip(documents).All(d => ReferenceEquals(d.First, d.Second)))
+                return (cached.Evaluations, cached.Failures);
+        }
+        var root = NuGet.NuGetResolver.WithoutSymbolicLinks(Directory.CreateTempSubdirectory("openrewrite-plan-eval-").FullName);
+        var failures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            root = NuGet.NuGetResolver.WithoutSymbolicLinks(root);
             context.MaterializeAll(root);
-            var evaluations = ProjectEvaluation.Evaluate(root, projects.Select(p => p.Document.SourcePath), new Dictionary<string, string>());
-            return projects.Where(p => evaluations.ContainsKey(p.Document.SourcePath)).Select(p =>
-            {
-                var evaluation = evaluations[p.Document.SourcePath];
-                var frameworks = evaluation.Frameworks.Select(f => new TargetFramework(f.Framework.GetShortFolderName(),
-                    f.Packages.Values.Select(r => new PackageReference(r.Id, NuGetVersion.TryParse(r.Version ?? "", out var v)
-                        ? v.ToNormalizedString() : VersionRange.TryParse(r.Version ?? "", out var range) ? range.MinVersion?.ToNormalizedString() : null)).ToList()))
-                    .ToList();
-                return (p.Document.SourcePath, p.Marker.WithTargetFrameworks(frameworks));
-            }).ToList();
+            var projects = documents.Where(d => IsProjectFile(d.SourcePath) && d.Markers.FindFirst<MSBuildProject>() != null)
+                .Select(d => d.SourcePath.Replace('\\', '/')).ToList();
+            var evaluations = ProjectEvaluation.Evaluate(root, projects, failures);
+            lock (_lock) _evaluated = (documents, evaluations, failures);
+            return (evaluations, failures);
         }
         catch (Exception ex)
         {
-            Log.Debug("DotNetUpgradePlan: could not evaluate projects without a restored graph: {Error}", ex.Message);
-            return [];
+            Log.Debug("DotNetUpgradePlan: could not evaluate the captured projects: {Error}", ex.Message);
+            failures["*"] = ex.Message;
+            return (new Dictionary<string, ProjectEvaluation>(StringComparer.OrdinalIgnoreCase), failures);
         }
         finally
         {
@@ -252,7 +265,7 @@ public sealed class DotNetUpgradePlan
             Amending();
             if (framework.Package(id) is not { } package)
                 return;
-            if (package.OriginalVersion == null)
+            if (!package.Declared)
             {
                 framework.PackageMap.Remove(id);
                 return;
@@ -275,7 +288,7 @@ public sealed class DotNetUpgradePlan
             }
             else if (package.Action == PlannedPackageAction.Remove || action == PlannedPackageAction.Set)
             {
-                package.Action = package.OriginalVersion == null ? PlannedPackageAction.Add : action == PlannedPackageAction.Set
+                package.Action = !package.Declared ? PlannedPackageAction.Add : action == PlannedPackageAction.Set
                     ? PlannedPackageAction.Set : PlannedPackageAction.Raise;
                 package.Specs.Clear();
                 package.Specs.Add((version, by));
@@ -415,6 +428,13 @@ public sealed class DotNetUpgradePlan
     /// </summary>
     public static IReadOnlyList<string>? ResolvedTargetFrameworks(ExecutionContext ctx, string projectNameOrPath) =>
         Find(ctx)?.ForEditing().ProjectNamed(projectNameOrPath)?.TargetFrameworks;
+
+    /// <summary>
+    /// The project with this source path or name as the resolved plan leaves it, for a source recipe whose edit depends
+    /// on the plan's package changes taking effect. Null when the run has no plan or the plan does not know the project.
+    /// </summary>
+    public static ResolvedProject? ResolvedProject(ExecutionContext ctx, string projectNameOrPath) =>
+        Find(ctx)?.ForEditing().ProjectNamed(projectNameOrPath);
 
     /// <summary>
     /// The edit-phase visitor of a planning recipe: it gives each build file the final edits credited to
