@@ -25,7 +25,7 @@ namespace OpenRewrite.CSharp;
 /// <summary>
 /// A rule a recipe states for a family of packages, such as <c>Microsoft.EntityFrameworkCore*</c> at <c>10.0.x</c>.
 /// It raises the matching direct references. With <paramref name="CoversTransitive"/> it also covers packages a project
-/// only has transitively: one that nothing else brings to the rule's line gets a direct reference.
+/// only has transitively: one that the planned graph still brings in, but below the rule's line, gets a direct reference.
 /// </summary>
 /// <param name="Pattern">Package ids, with <c>*</c> as a wildcard.</param>
 /// <param name="Version">The version the packages should have at least.</param>

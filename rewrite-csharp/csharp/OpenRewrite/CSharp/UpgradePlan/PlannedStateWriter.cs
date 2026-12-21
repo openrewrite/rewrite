@@ -66,9 +66,11 @@ internal static class PlannedStateWriter
         IReadOnlyDictionary<string, ProjectEvaluation> evaluations, IEnumerable<ProjectTarget> targets)
     {
         var result = new WriteResult();
+        var targetList = targets.ToList();
+        var sharing = new Sharing(evaluations, targetList);
         var claims = new List<Claim>();
         var structural = new List<(string Project, BuildFileEdit Edit)>();
-        foreach (var target in targets)
+        foreach (var target in targetList)
         {
             var projectClaims = new List<Claim>();
             var projectEdits = new List<BuildFileEdit>();
@@ -76,7 +78,7 @@ internal static class PlannedStateWriter
             {
                 if (!evaluations.TryGetValue(target.SourcePath, out var evaluation))
                     throw new WriteException("MSBuild could not evaluate the project");
-                WriteProject(documents, evaluation, target, projectClaims, projectEdits);
+                WriteProject(documents, evaluation, target, sharing, projectClaims, projectEdits);
                 claims.AddRange(projectClaims);
                 structural.AddRange(projectEdits.Select(e => (target.SourcePath, e)));
             }
@@ -122,7 +124,7 @@ internal static class PlannedStateWriter
     }
 
     private static void WriteProject(IReadOnlyDictionary<string, Document> documents, ProjectEvaluation evaluation,
-        ProjectTarget target, List<Claim> claims, List<BuildFileEdit> edits)
+        ProjectTarget target, Sharing sharing, List<Claim> claims, List<BuildFileEdit> edits)
     {
         var project = target.SourcePath;
         var projectDocument = Document(documents, project);
@@ -151,7 +153,21 @@ internal static class PlannedStateWriter
             {
                 var source = reference.VersionSource ??
                              throw new WriteException($"the version of {package.Id} is not written in the repository's build files");
-                claims.Add(ClaimFor(documents, project, source, version, true, package.Recipe));
+                if (sharing.Isolated(source, version))
+                {
+                    claims.Add(ClaimFor(documents, project, source, version, true, package.Recipe));
+                    continue;
+                }
+                // A property or central version that other projects keep is left to them: this project's own item gets
+                // the version, as an override under Central Package Management.
+                if (reference.Element == null || !reference.InProjectFile)
+                    throw new WriteException($"the version of {package.Id} is shared with projects that keep it");
+                var item = Tag(documents, reference.Element);
+                var metadata = framework.CentralVersions ? "VersionOverride" : "Version";
+                var child = item.GetChildren().FirstOrDefault(c => BuildFileLocator.LocalName(c.Name).Equals(metadata, StringComparison.OrdinalIgnoreCase));
+                claims.Add(child != null
+                    ? new Claim(project, reference.Element.File, child.Id, null, version, true, package.Recipe)
+                    : new Claim(project, reference.Element.File, item.Id, metadata, version, true, package.Recipe));
                 continue;
             }
 
@@ -305,6 +321,45 @@ internal static class PlannedStateWriter
             edits.Add(new BuildFileEdit.Append(projectDocument.SourcePath, perFramework.First().Recipe, projectDocument.Root.Id,
                 $"<ItemGroup Condition=\"'$(TargetFramework)' == '{perFramework.Key}'\">\n{body}\n</ItemGroup>"));
         }
+    }
+
+    /// <summary>Which projects use each version location, and whether all of them plan the same version there.</summary>
+    private sealed class Sharing
+    {
+        private readonly Dictionary<(string, string, bool, int, string?), List<(string Project, string Framework, string Id)>> _consumers = new();
+        private readonly Dictionary<(string, string), List<(string Framework, string Version)>> _planned = new();
+
+        public Sharing(IReadOnlyDictionary<string, ProjectEvaluation> evaluations, IEnumerable<ProjectTarget> targets)
+        {
+            foreach (var (project, evaluation) in evaluations)
+            foreach (var framework in evaluation.Frameworks)
+            foreach (var reference in framework.Packages.Values)
+            {
+                if (reference.VersionSource is not { } source)
+                    continue;
+                var key = Key(source);
+                if (!_consumers.TryGetValue(key, out var list))
+                    _consumers[key] = list = [];
+                list.Add((project, framework.Framework.GetShortFolderName(), reference.Id));
+            }
+            foreach (var target in targets)
+            foreach (var package in target.Packages.Where(p => p.Version != null))
+            {
+                var key = (target.SourcePath.ToLowerInvariant(), package.Id.ToLowerInvariant());
+                if (!_planned.TryGetValue(key, out var list))
+                    _planned[key] = list = [];
+                list.Add((package.OriginalFramework, package.Version!.ToNormalizedString()));
+            }
+        }
+
+        /// <summary>Whether every project and framework that evaluates its version from <paramref name="source"/> plans <paramref name="version"/>.</summary>
+        public bool Isolated(ValueLocation source, string version) =>
+            !_consumers.TryGetValue(Key(source), out var consumers) || consumers.All(c =>
+                _planned.TryGetValue((c.Project.ToLowerInvariant(), c.Id.ToLowerInvariant()), out var planned) &&
+                planned.Any(p => p.Version == version && TargetFrameworkMatch.Matches(p.Framework, c.Framework)));
+
+        private static (string, string, bool, int, string?) Key(ValueLocation location) =>
+            (location.File.ToLowerInvariant(), location.ElementName.ToLowerInvariant(), location.IsItem, location.Ordinal, location.Metadata?.ToLowerInvariant());
     }
 
     private static EvaluatedFramework FrameworkOf(ProjectEvaluation evaluation, string originalFramework) =>

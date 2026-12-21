@@ -226,8 +226,9 @@ internal static class DotNetUpgradePlanResolver
                 }
                 foreach (var (root, rule, recipe) in ruleRoots)
                 {
+                    // Only a package something else still brings in: a rule keeps a family together, it adds no new dependency.
                     var others = graph.RequiredByOthers(root.Id);
-                    if (others == null || rule.Version.MinVersion is { } lineMin && others < lineMin)
+                    if (others != null && rule.Version.MinVersion is { } lineMin && others < lineMin)
                         changes[root.Id] = new Intent(root.Range.MinVersion, PlannedPackageAction.Add, recipe);
                 }
             }
