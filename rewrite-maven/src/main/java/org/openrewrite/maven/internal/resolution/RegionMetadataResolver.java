@@ -18,6 +18,7 @@ package org.openrewrite.maven.internal.resolution;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Checksum;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
@@ -40,6 +41,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -263,20 +267,43 @@ class RegionMetadataResolver implements MetadataResolver {
                 version == null || version.isEmpty() ? null : version);
     }
 
+    // Collector threads read these files while others materialize the same metadata, so a file is never rewritten in
+    // place: it is named after its content and appears complete, by an atomic move, or not at all.
     private static File materialize(Path scratch, MetadataRequest request, byte[] bytes) {
         Metadata m = request.getMetadata();
         String repoId = request.getRepository() == null ? "local" : request.getRepository().getId();
-        Path file = scratch.resolve("metadata").resolve(repoId)
+        Path dir = scratch.resolve("metadata").resolve(repoId)
                 .resolve(m.getGroupId()).resolve(m.getArtifactId())
-                .resolve(m.getVersion() == null || m.getVersion().isEmpty() ? "" : m.getVersion())
-                .resolve("maven-metadata.xml");
+                .resolve(m.getVersion() == null || m.getVersion().isEmpty() ? "" : m.getVersion());
+        Path file = dir.resolve("maven-metadata-" + sha256(bytes) + ".xml");
+        if (Files.isRegularFile(file)) {
+            return file.toFile();
+        }
         try {
-            Files.createDirectories(file.getParent());
-            Files.write(file, bytes);
+            Files.createDirectories(dir);
+            Path tmp = Files.createTempFile(dir, "maven-metadata", ".tmp");
+            try {
+                Files.write(tmp, bytes);
+                Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException e) {
+                if (!Files.isRegularFile(file)) {
+                    throw e;
+                }
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
         return file.toFile();
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return new Checksum("SHA-256", MessageDigest.getInstance("SHA-256").digest(bytes)).getHexValue();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // Writes a small maven-metadata.xml with only the fields the version resolver reads.
