@@ -152,6 +152,17 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         Set<String> gradlePropertiesKeys = new HashSet<>();
 
         /**
+         * Per module, the version variables its targeted dependencies read and the artifacts each one governs, so
+         * that the model of a module whose script is unchanged still follows a variable declared in another file.
+         */
+        Map<String, Map<String, Set<GroupArtifact>>> versionVariablesPerModule = new HashMap<>();
+
+        /**
+         * The literal values each variable is declared with, in a {@code gradle.properties} file or any script.
+         */
+        Map<String, Set<String>> versionVariableValues = new HashMap<>();
+
+        /**
          * BOMs imported by any script in the build, since {@code apply from:} scripts and a root {@code subprojects}
          * block import on behalf of a project whose own script says nothing.
          */
@@ -300,6 +311,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         }
                     }
                     acc.declaredExtProperties.addAll(SpringBomProperty.declaredProperties((JavaSourceFile) tree));
+                    new ExtraProperty.Matcher()
+                            .matchVariableDeclarations(true)
+                            .qualifiedNames(true)
+                            .asVisitor((prop, c) -> {
+                                acc.versionVariableValues.computeIfAbsent(prop.getName(), k -> new HashSet<>()).add(prop.getValue());
+                                return prop.getTree();
+                            })
+                            .visit(tree, ctx);
                 }
                 return super.visit(tree, ctx);
             }
@@ -447,8 +466,15 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // Recorded per module, since each module needs its own override written
                 recordBomCandidate(gradleDependency, ga, configName);
 
+                String versionVar = ExtraProperty.Matcher.referenceName(gradleDependency.getVersionVariable());
+                if (versionVar != null && gradleProject != null) {
+                    acc.versionVariablesPerModule
+                            .computeIfAbsent(getGradleProjectKey(gradleProject), k -> new HashMap<>())
+                            .computeIfAbsent(versionVar, k -> new HashSet<>())
+                            .add(ga);
+                }
+
                 if (!acc.gaToNewVersion.containsKey(ga)) {
-                    String versionVar = ExtraProperty.Matcher.referenceName(gradleDependency.getVersionVariable());
                     if (deferToProjectsBlock(ga, requestedVersion(ga, configName), configName)) {
                         if (versionVar != null) {
                             recordVersionProperty(versionVar, ga, configName);
@@ -536,10 +562,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof Properties.File) {
-                    // Only the keys matter: a BOM property defined here is updated in place rather than declared in the script
+                    // A BOM property defined here is updated in place rather than declared in the script
                     for (Properties.Content content : ((Properties.File) tree).getContent()) {
                         if (content instanceof Properties.Entry) {
-                            acc.gradlePropertiesKeys.add(((Properties.Entry) content).getKey());
+                            Properties.Entry entry = (Properties.Entry) content;
+                            acc.gradlePropertiesKeys.add(entry.getKey());
+                            acc.versionVariableValues.computeIfAbsent(entry.getKey(), k -> new HashSet<>()).add(entry.getValue().getText());
                         }
                     }
                     return tree;
@@ -593,12 +621,17 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         t = updateVersionCatalog.visitNonNull(t, ctx);
                     }
                     Optional<GradleProject> projectMarker = t.getMarkers().findFirst(GradleProject.class);
-                    if (tree != t && projectMarker.isPresent()) {
+                    // A version moved in another file, like gradle.properties or an applied script, leaves this one unchanged
+                    List<GroupArtifactVersion> variableUpgrades = tree == t && projectMarker.isPresent() ?
+                            versionVariableUpgrades(projectMarker.get(), ctx) : emptyList();
+                    if ((tree != t || !variableUpgrades.isEmpty()) && projectMarker.isPresent()) {
                         try {
                             GradleProject gradleProject = projectMarker.get();
                             Map<GroupArtifact, Set<String>> configurationsPerGa = acc.configurationPerGAPerModule.getOrDefault(getGradleProjectKey(gradleProject), emptyMap());
                             List<GroupArtifactVersion> upgrades = new ArrayList<>();
-                            if (acc.gaToNewVersion.isEmpty()) {
+                            if (!variableUpgrades.isEmpty()) {
+                                upgrades.addAll(variableUpgrades);
+                            } else if (acc.gaToNewVersion.isEmpty()) {
                                 DependencyMatcher matcher = new DependencyMatcher(groupId, artifactId, null);
                                 DependencyVersionSelector versionSelector = new DependencyVersionSelector(metadataFailures, gradleProject, null);
                                 for (GroupArtifact groupArtifact : configurationsPerGa.keySet()) {
@@ -625,6 +658,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                     .upgradeBuildscriptDirectDependencyVersions(upgrades, ctx), ctx);
                             if (projectMarker.get() != gradleProject) {
                                 t = t.withMarkers(t.getMarkers().setByType(gradleProject));
+                                if (!variableUpgrades.isEmpty()) {
+                                    JavaSourceSet.markDirty(ctx, gradleProject.getProjectName());
+                                }
                             }
                         } catch (MavenDownloadingException e) {
                             t = Markup.warn(t, e);
@@ -667,6 +703,37 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                 }
                 return constraints.isEmpty() ? gradleProject : gradleProject.addOrUpdateConstraints(constraints, ctx);
+            }
+
+            /**
+             * The upgrades of this module's dependencies whose version variable is declared with a literal value
+             * that this recipe moves, wherever that declaration lives.
+             */
+            private List<GroupArtifactVersion> versionVariableUpgrades(GradleProject gradleProject, ExecutionContext ctx) {
+                VersionComparator versionComparator = getVersionComparator();
+                if (versionComparator == null) {
+                    return emptyList();
+                }
+                List<GroupArtifactVersion> upgrades = new ArrayList<>();
+                for (Map.Entry<String, Set<GroupArtifact>> variable : acc.versionVariablesPerModule
+                        .getOrDefault(getGradleProjectKey(gradleProject), emptyMap()).entrySet()) {
+                    String name = variable.getKey();
+                    if (!acc.versionPropNameToGA.containsKey(name) || !scope.includesVersionVariable(name)) {
+                        continue;
+                    }
+                    for (String value : acc.versionVariableValues.getOrDefault(name, emptySet())) {
+                        String selected = safeUpdatedVersion(name, updateGradle.dependencyMatcher, acc, gradleProject, value, ctx);
+                        String upgraded = selected == null ? null :
+                                versionComparator.upgrade(value, singletonList(selected)).orElse(null);
+                        if (upgraded != null) {
+                            for (GroupArtifact ga : variable.getValue()) {
+                                upgrades.add(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), upgraded));
+                            }
+                            break;
+                        }
+                    }
+                }
+                return upgrades;
             }
         };
     }

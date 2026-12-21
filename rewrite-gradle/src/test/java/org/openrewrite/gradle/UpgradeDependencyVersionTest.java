@@ -1825,6 +1825,144 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/10447")
+    @Test
+    void updatesModelOfProjectWhoseVersionIsInPropertiesFile() {
+        rewriteRun(
+          properties(
+            """
+              guavaVersion=29.0-jre
+              """,
+            """
+              guavaVersion=30.1.1-jre
+              """,
+            spec -> spec.path("gradle.properties")
+          ),
+          buildGradle(
+            """
+              plugins {
+                id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                implementation "com.google.guava:guava:${guavaVersion}"
+              }
+              """,
+            spec -> spec.afterRecipe(after -> {
+                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+                assertThat(maybeGp).isPresent();
+                GradleDependencyConfiguration compileClasspath = maybeGp.get().getConfiguration("compileClasspath");
+                assertThat(compileClasspath).isNotNull();
+                assertThat(compileClasspath.getRequested())
+                  .as("the model should follow the upgraded property")
+                  .anySatisfy(dep -> {
+                      assertThat(dep.getArtifactId()).isEqualTo("guava");
+                      assertThat(dep.getVersion()).isEqualTo("30.1.1-jre");
+                  });
+                assertThat(compileClasspath.getResolved())
+                  .anySatisfy(dep -> {
+                      assertThat(dep.getArtifactId()).isEqualTo("guava");
+                      assertThat(dep.getVersion()).isEqualTo("30.1.1-jre");
+                  });
+            })
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10447")
+    @Test
+    void updatesModelOfProjectWhoseVersionIsInAppliedScript() {
+        rewriteRun(
+          buildGradle(
+            """
+              ext {
+                  guavaVersion = '29.0-jre'
+              }
+              """,
+            """
+              ext {
+                  guavaVersion = '30.1.1-jre'
+              }
+              """,
+            spec -> spec.path("gradle/dependencies.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              apply from: 'gradle/dependencies.gradle'
+
+              dependencies {
+                implementation "com.google.guava:guava:${guavaVersion}"
+              }
+              """,
+            spec -> spec.afterRecipe(after -> {
+                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+                assertThat(maybeGp).isPresent();
+                GradleDependencyConfiguration compileClasspath = maybeGp.get().getConfiguration("compileClasspath");
+                assertThat(compileClasspath).isNotNull();
+                assertThat(compileClasspath.getRequested())
+                  .as("the model should follow the upgraded variable of the applied script")
+                  .anySatisfy(dep -> {
+                      assertThat(dep.getArtifactId()).isEqualTo("guava");
+                      assertThat(dep.getVersion()).isEqualTo("30.1.1-jre");
+                  });
+                assertThat(compileClasspath.getResolved())
+                  .anySatisfy(dep -> {
+                      assertThat(dep.getArtifactId()).isEqualTo("guava");
+                      assertThat(dep.getVersion()).isEqualTo("30.1.1-jre");
+                  });
+            })
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10447")
+    @Test
+    void leavesModelOfProjectWhoseVersionVariableCannotBeUpgraded() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext.guavaVersion = ['29.0', 'jre'].join('-')
+
+              dependencies {
+                implementation "com.google.guava:guava:${guavaVersion}"
+              }
+              """,
+            spec -> spec.afterRecipe(after -> {
+                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+                assertThat(maybeGp).isPresent();
+                GradleDependencyConfiguration compileClasspath = maybeGp.get().getConfiguration("compileClasspath");
+                assertThat(compileClasspath).isNotNull();
+                assertThat(compileClasspath.getRequested())
+                  .as("the variable is computed, so neither it nor the model moves")
+                  .anySatisfy(dep -> {
+                      assertThat(dep.getArtifactId()).isEqualTo("guava");
+                      assertThat(dep.getVersion()).isEqualTo("29.0-jre");
+                  });
+            })
+          )
+        );
+    }
+
     @Test
     void versionInPropertiesFileNotUpdatedIfNoDependencyVariable() {
         rewriteRun(
