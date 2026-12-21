@@ -128,8 +128,7 @@ public class ReplaceStringLiteralWithConstant extends Recipe {
             // Prevent changing constant definition
             J.ClassDeclaration classDeclaration = getCursor().firstEnclosing(J.ClassDeclaration.class);
             if (classDeclaration != null &&
-                classDeclaration.getType() != null &&
-                owningType.equals(classDeclaration.getType().getFullyQualifiedName())) {
+                TypeUtils.isOfClassType(classDeclaration.getType(), owningType)) {
                 return super.visitLiteral(literal, ctx);
             }
 
