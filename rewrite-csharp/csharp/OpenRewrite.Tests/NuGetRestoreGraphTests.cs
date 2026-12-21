@@ -186,4 +186,36 @@ public class NuGetRestoreGraphTests : IDisposable
             firstLockFile.Libraries.Select(l => l.Name + "/" + l.Version).OrderBy(x => x).ToArray(),
             secondLockFile.Libraries.Select(l => l.Name + "/" + l.Version).OrderBy(x => x).ToArray());
     }
+
+    [Fact]
+    public async Task ProjectOpenedThroughSymlinkKeepsItsProjectReferences()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        WriteFile("Real/App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../Lib/Lib.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        WriteFile("Real/Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+        var link = Path.Combine(_tempDir, "Link");
+        Directory.CreateSymbolicLink(link, Path.Combine(_tempDir, "Real"));
+
+        var lockFile = await NuGetResolver.ResolveProjectLockFileAsync(
+            Path.Combine(link, "App", "App.csproj"), null, CancellationToken.None);
+
+        Assert.NotNull(lockFile);
+        Assert.Contains(lockFile.Libraries, l => l.Name == "Lib" && l.Type == "project");
+    }
 }

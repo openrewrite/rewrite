@@ -1212,14 +1212,17 @@ public static class NuGetResolver
     /// <summary>
     /// Resolves the LockFile for a single project on disk: packages.config projects go through
     /// the synthesized-spec path; everything else through in-process restore-graph generation.
-    /// Returns null when no graph could be produced.
+    /// Returns null when no graph could be produced. Symbolic links in
+    /// <paramref name="projectPath"/> are resolved first, so the project and the projects it
+    /// references, whose paths MSBuild resolves, meet in one restore graph.
     /// </summary>
     public static async Task<LockFile?> ResolveProjectLockFileAsync(
         string projectPath,
         IDictionary<string, string>? extraGlobalProperties,
         CancellationToken ct)
     {
-        var projectDir = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+        projectPath = PathUtil.ResolveLinks(projectPath);
+        var projectDir = Path.GetDirectoryName(projectPath)!;
         using var sourceFailures = NuGetSourceFailures.Begin(
             Path.GetFileName(projectPath), EnabledSourceUrls(projectDir));
         var packagesConfig = Path.Combine(projectDir, "packages.config");
