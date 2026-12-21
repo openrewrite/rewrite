@@ -137,10 +137,9 @@ internal static class PlannedStateWriter
             var reference = framework.Packages.GetValueOrDefault(package.Id);
             if (package.Version == null)
             {
-                if (reference?.Element == null)
+                // A reference declared elsewhere or under a condition is left alone: removing it is not the project's choice.
+                if (reference?.Element == null || !reference.InProjectFile || reference.Conditional)
                     continue;
-                if (!reference.InProjectFile || reference.Conditional || reference.HasOtherMetadata)
-                    throw new WriteException($"the reference to {package.Id} is not one the project file declares on its own");
                 var tag = Tag(documents, reference.Element);
                 if (removed.Add(tag.Id))
                     edits.Add(new BuildFileEdit.Remove(reference.Element.File, package.Recipe, tag.Id));
@@ -191,7 +190,7 @@ internal static class PlannedStateWriter
             else if (!reference.Add && present)
             {
                 if (location == null || !location.File.Equals(project.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
-                    throw new WriteException($"the framework reference {reference.Name} is not declared in the project file");
+                    continue;
                 var tag = Tag(documents, location);
                 if (removed.Add(tag.Id))
                     edits.Add(new BuildFileEdit.Remove(location.File, reference.Recipe, tag.Id));

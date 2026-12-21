@@ -32,14 +32,21 @@ namespace OpenRewrite.CSharp;
 /// <param name="CurrentVersions">When set, only packages whose planned version lies in this range.</param>
 /// <param name="AppliesTo">When set, only projects it accepts, by source path.</param>
 /// <param name="CoversTransitive">Whether the rule also covers packages the projects only have transitively.</param>
+/// <param name="TargetFramework">When set, only the planned target frameworks it names.</param>
+/// <param name="RaisesDirect">Whether the rule raises matching direct references; false for a rule about transitive packages only.</param>
 public sealed record PackageRule(
     string Pattern,
     PackageVersionSpec Version,
     VersionRange? CurrentVersions = null,
     Func<string, bool>? AppliesTo = null,
-    bool CoversTransitive = false)
+    bool CoversTransitive = false,
+    string? TargetFramework = null,
+    bool RaisesDirect = true)
 {
     public bool Matches(string packageId) => DotNetUpgradePlan.GlobMatches(packageId, Pattern);
+
+    public bool AppliesToFramework(string framework) =>
+        TargetFramework == null || TargetFrameworkMatch.Matches(TargetFramework, framework);
 }
 
 /// <summary>
@@ -77,14 +84,15 @@ public sealed class DotNetUpgradePlan
         lock (ctx)
         {
             var plan = Find(ctx);
-            if (plan == null || plan._phase != Phase.Scanning)
+            if (plan == null || plan._phase is Phase.Resolved or Phase.Abandoned)
             {
                 plan = new DotNetUpgradePlan();
                 ctx.PutMessage(ContextKey, plan);
             }
             lock (plan._lock)
             {
-                if (!plan._registered.Contains(recipe, ReferenceEqualityComparer.Instance))
+                // A recipe whose scan did not run gets its accumulator in the generate phase: it is too late to plan.
+                if (plan._phase == Phase.Scanning && !plan._registered.Contains(recipe, ReferenceEqualityComparer.Instance))
                     plan._registered.Add(recipe);
             }
             return plan;
@@ -249,9 +257,9 @@ public sealed class DotNetUpgradePlan
     }
 
     /// <summary>
-    /// States <paramref name="rule"/> for the run: raises the matching direct references it applies to now, and covers
-    /// matching transitive packages when the plan is resolved. A later rule for the same pattern replaces an earlier one
-    /// unless it would lower the version.
+    /// States <paramref name="rule"/> for the run: raises the matching direct references it applies to now and, when it
+    /// covers transitive packages, the matching transitive packages when the plan is resolved. Where several rules cover
+    /// a transitive package, the highest version wins.
     /// </summary>
     public void AddPackageRule(Recipe by, PackageRule rule, ExecutionContext ctx)
     {
@@ -259,17 +267,15 @@ public sealed class DotNetUpgradePlan
         {
             Amending();
             EnsureProjects(ctx);
-            var existing = _rules.FindIndex(r => string.Equals(r.Rule.Pattern, rule.Pattern, StringComparison.OrdinalIgnoreCase));
-            if (existing < 0)
-                _rules.Add((rule, by));
-            else if (rule.Version.IsLatest || rule.Version.MinVersion >= _rules[existing].Rule.Version.MinVersion)
-                _rules[existing] = (rule, by);
+            _rules.Add((rule, by));
         }
+        if (!rule.RaisesDirect)
+            return;
         foreach (var project in Projects(ctx))
         {
             if (rule.AppliesTo?.Invoke(project.SourcePath) == false)
                 continue;
-            foreach (var framework in project.Frameworks)
+            foreach (var framework in project.Frameworks.Where(f => rule.AppliesToFramework(f.Name)))
             foreach (var package in framework.Packages.ToList())
             {
                 if (!package.IsReferenced || !rule.Matches(package.Id))
@@ -307,6 +313,7 @@ public sealed class DotNetUpgradePlan
             resolved = ResolvedUpgradePlan.CheckFailed(this, ctx, "The plan could not be resolved: " + ex.Message);
         }
         resolved.Report(ctx);
+        resolved.UpdateBuildContext(ctx);
         lock (_lock)
         {
             _resolved = resolved;
@@ -351,16 +358,12 @@ public sealed class DotNetUpgradePlan
     }
 
     /// <summary>
-    /// The resolved target frameworks of the project with this source path or name, for a source recipe deciding
-    /// whether an API is available. Null when the run has no plan or the plan does not know the project.
+    /// The resolved target frameworks of the project with this source path or name, for a source recipe deciding in
+    /// the edit phase whether an API is available. Null when the run has no plan or the plan does not know the project,
+    /// as when the plan stayed unresolved.
     /// </summary>
-    public static IReadOnlyList<string>? ResolvedTargetFrameworks(ExecutionContext ctx, string projectNameOrPath)
-    {
-        var plan = Find(ctx);
-        if (plan == null)
-            return null;
-        return plan.Resolved.ProjectNamed(projectNameOrPath)?.TargetFrameworks;
-    }
+    public static IReadOnlyList<string>? ResolvedTargetFrameworks(ExecutionContext ctx, string projectNameOrPath) =>
+        Find(ctx)?.ForEditing().ProjectNamed(projectNameOrPath)?.TargetFrameworks;
 
     /// <summary>
     /// The edit-phase visitor of a planning recipe: it gives each build file the final edits credited to

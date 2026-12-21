@@ -89,6 +89,7 @@ internal static class DotNetUpgradePlanResolver
         if (context == null || candidates.Count == 0)
             return new ResolvedUpgradePlan(null, noChange, [], new Dictionary<string, (MSBuildProject, Recipe)>());
 
+        var timings = new Timings();
         var documents = context.DocumentSnapshot();
         using var workspace = new Workspace();
         var originalRoot = workspace.Create("original");
@@ -96,6 +97,7 @@ internal static class DotNetUpgradePlanResolver
 
         var evaluationFailures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var evaluations = ProjectEvaluation.Evaluate(originalRoot, projects.Select(p => p.SourcePath), evaluationFailures);
+        timings.Lap("evaluate");
         if (evaluationFailures.Count > 0)
         {
             var (path, error) = evaluationFailures.First();
@@ -124,13 +126,15 @@ internal static class DotNetUpgradePlanResolver
             notViable[path] = "the planned change cannot be written: " + reason;
         var plannedRoot = workspace.Create("planned");
         context.MaterializeAll(plannedRoot, planned.Edits);
+        timings.Lap("write");
 
         var specs = new Dictionary<string, DependencyGraphSpec>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (path, item) in work)
+        var toConfirm = work.Where(w => !notViable.ContainsKey(w.Key) && (w.Value.Upgraded || Covered(w.Value.Project))).Select(w => w.Key).ToList();
+        var plannedGraph = GraphOf(plannedRoot, toConfirm);
+        foreach (var path in toConfirm)
         {
-            if (notViable.ContainsKey(path) || !item.Upgraded && !Covered(item.Project))
-                continue;
-            var dgSpec = NuGetResolver.CreateDependencyGraphSpec(Path.Combine(plannedRoot, path));
+            var item = work[path];
+            var dgSpec = plannedGraph;
             var spec = dgSpec == null ? null : SpecOf(dgSpec, Path.Combine(plannedRoot, path));
             if (dgSpec == null || spec == null)
             {
@@ -145,7 +149,10 @@ internal static class DotNetUpgradePlanResolver
             specs[path] = dgSpec;
         }
 
+        timings.Lap("confirm");
+
         // 2 and 3. The package graph of each planned project, and the final references derived from it.
+        var removals = new List<(string Path, PlannedFramework Framework, string Id, Intent? Before)>();
         foreach (var (path, dgSpec) in specs)
         {
             var item = work[path];
@@ -162,20 +169,23 @@ internal static class DotNetUpgradePlanResolver
                 var roots = direct.Select(d => new WalkRoot(d.Name, d.LibraryRange.VersionRange!, WalkRootKind.Direct)).ToList();
                 roots.AddRange(ProjectRoots(dgSpec, spec, tfi, new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
                 var ruleRoots = new List<(WalkRoot Root, PackageRule Rule, Recipe Recipe)>();
-                foreach (var (rule, recipe) in plan.Rules)
+                foreach (var package in original?.ResolvedPackages ?? [])
                 {
-                    if (!rule.CoversTransitive || rule.AppliesTo?.Invoke(path) == false || original == null)
+                    if (framework == null || direct.Any(d => d.Name.Equals(package.Name, StringComparison.OrdinalIgnoreCase)) ||
+                        !NuGetVersion.TryParse(package.ResolvedVersion, out var resolved))
                         continue;
-                    foreach (var package in original.ResolvedPackages)
+                    (WalkRoot Root, PackageRule Rule, Recipe Recipe)? best = null;
+                    foreach (var (rule, recipe) in plan.Rules)
                     {
-                        if (!rule.Matches(package.Name) || direct.Any(d => d.Name.Equals(package.Name, StringComparison.OrdinalIgnoreCase)) ||
-                            ruleRoots.Any(r => r.Root.Id.Equals(package.Name, StringComparison.OrdinalIgnoreCase)) ||
-                            !NuGetVersion.TryParse(package.ResolvedVersion, out var resolved) ||
-                            rule.CurrentVersions != null && !rule.CurrentVersions.Satisfies(resolved))
+                        if (!rule.CoversTransitive || rule.AppliesTo?.Invoke(path) == false || !rule.AppliesToFramework(framework.Name) ||
+                            !rule.Matches(package.Name) || rule.CurrentVersions != null && !rule.CurrentVersions.Satisfies(resolved))
                             continue;
-                        if (await Pick(package.Name, rule.Version) is { } version && version > resolved)
-                            ruleRoots.Add((new WalkRoot(package.Name, new VersionRange(version), WalkRootKind.Rule), rule, recipe));
+                        if (await Pick(package.Name, rule.Version) is { } version && version > resolved &&
+                            (best == null || version > best.Value.Root.Range.MinVersion))
+                            best = (new WalkRoot(package.Name, new VersionRange(version), WalkRootKind.Rule), rule, recipe);
                     }
+                    if (best != null)
+                        ruleRoots.Add(best.Value);
                 }
                 roots.AddRange(ruleRoots.Select(r => r.Root));
 
@@ -229,9 +239,12 @@ internal static class DotNetUpgradePlanResolver
                 if (item.Project.OriginalFramework(framework)?.PackageReferences.Any(r => r.Include.Equals(id, StringComparison.OrdinalIgnoreCase)) != true)
                     continue;
                 var changes = item.Packages.TryGetValue(framework, out var existing) ? existing : item.Packages[framework] = new(StringComparer.OrdinalIgnoreCase);
+                removals.Add((path, framework, id, changes.GetValueOrDefault(id)));
                 changes[id] = new Intent(null, PlannedPackageAction.Remove, changes.GetValueOrDefault(id)?.Recipe ?? LastRecipe(plan));
             }
         }
+
+        timings.Lap("walk");
 
         // 4. The final state, restored once for the projects that are viable so far.
         var ties = Ties(projects, planned, originalRoot);
@@ -243,7 +256,30 @@ internal static class DotNetUpgradePlanResolver
         var editedFiles = final.Edits.Select(e => e.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var affected = Affected(projects, evaluations, editedFiles, ties);
         var finalLocks = await RestoreAsync(finalRoot, affected, ct);
+        timings.Lap("restore final");
         var originalLocks = await RestoreAsync(originalRoot, affected, ct);
+        timings.Lap("restore original");
+
+        // A reference is kept when the final restore shows fewer compile assemblies or build files without it: the
+        // feeds' metadata does not say which assets a dependency leaves out, so this is known only now.
+        var kept = removals.Where(r => finalLocks.TryGetValue(r.Path, out var finalLock) &&
+                                       LosesAssets(finalLock, originalLocks.GetValueOrDefault(r.Path), r.Id)).ToList();
+        if (kept.Count > 0)
+        {
+            foreach (var (path, framework, id, before) in kept)
+            {
+                if (before == null)
+                    work[path].Packages[framework].Remove(id);
+                else
+                    work[path].Packages[framework][id] = before;
+            }
+            final = WriteFinal(documents, evaluations, work, notViable, ties);
+            context.MaterializeAll(finalRoot = workspace.Create("final-kept"), final.Edits);
+            editedFiles = final.Edits.Select(e => e.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            affected = Affected(projects, evaluations, editedFiles, ties);
+            finalLocks = await RestoreAsync(finalRoot, affected, ct);
+            timings.Lap("restore kept");
+        }
         foreach (var path in affected)
         {
             if (!finalLocks.TryGetValue(path, out var finalLock))
@@ -252,7 +288,7 @@ internal static class DotNetUpgradePlanResolver
                 continue;
             }
             var project = projects.First(p => p.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase));
-            if (NewProblems(finalLock, originalLocks.GetValueOrDefault(path), project) is { } problem)
+            if (NewProblems(finalLock, originalLocks.GetValueOrDefault(path)) is { } problem)
                 notViable[path] = problem;
         }
         if (affected.Any(notViable.ContainsKey))
@@ -290,7 +326,26 @@ internal static class DotNetUpgradePlanResolver
             else
                 resolvedProjects[path] = ResolvedUpgradePlan.Unchanged(project, null);
         }
+        timings.Lap("markers");
+        Log.Information("DotNetUpgradePlan: resolved {Projects} projects, {Planned} planned, {Affected} restored, {NotViable} not viable in {Timings}",
+            projects.Count, work.Count, affected.Count, notViable.Count, timings);
         return new ResolvedUpgradePlan(null, resolvedProjects, final.Edits, markers);
+    }
+
+    private sealed class Timings
+    {
+        private readonly System.Diagnostics.Stopwatch _watch = System.Diagnostics.Stopwatch.StartNew();
+        private readonly List<string> _laps = [];
+        private long _last;
+
+        public void Lap(string step)
+        {
+            var now = _watch.ElapsedMilliseconds;
+            _laps.Add($"{step} {now - _last} ms");
+            _last = now;
+        }
+
+        public override string ToString() => $"{_watch.ElapsedMilliseconds} ms ({string.Join(", ", _laps)})";
     }
 
     private static Recipe LastRecipe(DotNetUpgradePlan plan) => plan.Registered[^1];
@@ -482,20 +537,32 @@ internal static class DotNetUpgradePlanResolver
         return affected.ToList();
     }
 
+    /// <summary>
+    /// The restore graph of <paramref name="projects"/> under <paramref name="root"/>, from one MSBuild evaluation of a
+    /// temporary solution that lists them, so that projects referenced by several are evaluated once.
+    /// </summary>
+    private static DependencyGraphSpec? GraphOf(string root, IReadOnlyCollection<string> projects)
+    {
+        if (projects.Count == 0)
+            return null;
+        var solution = Path.Combine(root, "openrewrite-plan-" + Tree.RandomId().ToString("N")[..8] + ".slnx");
+        File.WriteAllText(solution, new System.Xml.Linq.XElement("Solution",
+            projects.Select(p => new System.Xml.Linq.XElement("Project", new System.Xml.Linq.XAttribute("Path", p)))).ToString());
+        try
+        {
+            return NuGetResolver.CreateDependencyGraphSpec(solution);
+        }
+        finally
+        {
+            File.Delete(solution);
+        }
+    }
+
     private static async Task<Dictionary<string, LockFile>> RestoreAsync(string root, IReadOnlyCollection<string> projects, CancellationToken ct)
     {
-        var merged = new DependencyGraphSpec();
-        foreach (var path in projects)
-        {
-            var dgSpec = NuGetResolver.CreateDependencyGraphSpec(Path.Combine(root, path));
-            if (dgSpec == null)
-                continue;
-            foreach (var spec in dgSpec.Projects)
-                if (merged.GetProjectSpec(spec.RestoreMetadata?.ProjectUniqueName) == null)
-                    merged.AddProject(spec);
-            foreach (var restore in dgSpec.Restore)
-                merged.AddRestore(restore);
-        }
+        var merged = GraphOf(root, projects);
+        if (merged == null)
+            return new Dictionary<string, LockFile>(StringComparer.OrdinalIgnoreCase);
         var lockFiles = await NuGetResolver.RestoreAsync(merged, commit: false, ct);
         var result = new Dictionary<string, LockFile>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in projects)
@@ -505,10 +572,10 @@ internal static class DotNetUpgradePlanResolver
     }
 
     /// <summary>
-    /// What the final state's restore reports that the original's did not, or a package that loses its compile
-    /// assemblies; null when there is nothing new.
+    /// What the final state's restore reports that the original's did not, or a package that had compile assemblies
+    /// in the original restore and has none in the final one; null when there is nothing new.
     /// </summary>
-    private static string? NewProblems(LockFile final, LockFile? original, PlannedProject project)
+    private static string? NewProblems(LockFile final, LockFile? original)
     {
         var before = (original?.LogMessages ?? []).Select(m => (m.Code, m.LibraryId)).ToHashSet();
         var problems = final.LogMessages
@@ -517,17 +584,30 @@ internal static class DotNetUpgradePlanResolver
             .Distinct().ToList();
         if (problems.Count > 0)
             return string.Join("; ", problems);
+        static bool Compiles(LockFileTargetLibrary library) =>
+            library.CompileTimeAssemblies.Any(a => !a.Path.EndsWith("_._", StringComparison.Ordinal));
+        var compiledBefore = (original?.Targets ?? []).Where(t => string.IsNullOrEmpty(t.RuntimeIdentifier))
+            .SelectMany(t => t.Libraries).Where(l => l.Type == "package" && Compiles(l)).Select(l => l.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var target in final.Targets.Where(t => string.IsNullOrEmpty(t.RuntimeIdentifier)))
         {
-            foreach (var library in target.Libraries.Where(l => l.Type == "package" && !l.CompileTimeAssemblies.Any(a => !a.Path.EndsWith("/_._"))))
-            {
-                var had = project.OriginalMarker.TargetFrameworks.SelectMany(t => t.ResolvedPackages)
-                    .Any(p => p.Name.Equals(library.Name, StringComparison.OrdinalIgnoreCase) && p.CompileAssemblies.Count > 0);
-                if (had)
-                    return $"{library.Name} {library.Version} has no compile assemblies for {target.TargetFramework.GetShortFolderName()}";
-            }
+            foreach (var library in target.Libraries.Where(l => l.Type == "package" && !Compiles(l) && compiledBefore.Contains(l.Name ?? "")))
+                return $"{library.Name} {library.Version} has no compile assemblies for {target.TargetFramework.GetShortFolderName()}";
         }
         return null;
+    }
+
+    /// <summary>Whether <paramref name="id"/> has fewer compile assemblies or build files in the final restore than in the original.</summary>
+    private static bool LosesAssets(LockFile final, LockFile? original, string id)
+    {
+        static (int Compile, int Build) Assets(LockFile? lockFile, string id) => (lockFile?.Targets ?? [])
+            .Where(t => string.IsNullOrEmpty(t.RuntimeIdentifier))
+            .SelectMany(t => t.Libraries).Where(l => string.Equals(l.Name, id, StringComparison.OrdinalIgnoreCase))
+            .Aggregate((0, 0), (sum, l) => (sum.Item1 + l.CompileTimeAssemblies.Count(a => !a.Path.EndsWith("_._", StringComparison.Ordinal)),
+                sum.Item2 + l.Build.Count(a => !a.Path.EndsWith("_._", StringComparison.Ordinal))));
+        var before = Assets(original, id);
+        var after = Assets(final, id);
+        return after.Compile < before.Compile || after.Build < before.Build;
     }
 
     private static ResolvedProject Final(PlannedProject project, LockFile lockFile)

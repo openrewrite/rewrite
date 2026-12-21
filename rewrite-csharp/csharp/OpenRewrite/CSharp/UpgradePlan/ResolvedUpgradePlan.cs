@@ -143,6 +143,24 @@ public sealed class ResolvedUpgradePlan
         return result;
     }
 
+    /// <summary>
+    /// Gives the captured build files their final state, so that a later recipe outside the plan which restores a
+    /// project sees the final files.
+    /// </summary>
+    internal void UpdateBuildContext(ExecutionContext ctx)
+    {
+        if (DotNetBuildContext.Get(ctx) is not { } context || _edits.Count == 0 && _markers.Count == 0)
+            return;
+        foreach (var (path, document) in context.DocumentSnapshot())
+        {
+            var result = BuildFileEdit.Apply(document, _edits.Where(e => e.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase)));
+            if (_markers.TryGetValue(path, out var entry) && result.Markers.FindFirst<MSBuildProject>() is { } existing)
+                result = result.WithMarkers(result.Markers.Remove<MSBuildProject>().Add(entry.Marker.WithId(existing.Id)));
+            if (!ReferenceEquals(result, document))
+                context.CaptureIfBuildFile(result);
+        }
+    }
+
     internal void Report(ExecutionContext ctx)
     {
         foreach (var project in Projects.Values.Where(p => p.Upgraded || p.NotViable != null))
