@@ -76,6 +76,21 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
                 sourceFile.getMarkers().findFirst(MavenResolutionResult.class).isPresent();
     }
 
+    @Override
+    public @Nullable Xml preVisit(Xml tree, P p) {
+        if (resolutionResult == null && p instanceof ExecutionContext) {
+            Xml.Document doc = tree instanceof Xml.Document ?
+                    (Xml.Document) tree :
+                    getCursor().firstEnclosing(Xml.Document.class);
+            if (doc != null) {
+                doc.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(marker ->
+                        resolutionResult = MavenExecutionContextView.view((ExecutionContext) p)
+                                .getResolutionResult(marker));
+            }
+        }
+        return super.preVisit(tree, p);
+    }
+
     protected MavenResolutionResult getResolutionResult() {
         Iterator<Object> itr = getCursor()
                 .getPath(Xml.Document.class::isInstance);
@@ -130,11 +145,13 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
         for (Scope scope : Scope.values()) {
             if (dependencies.containsKey(scope)) {
                 for (ResolvedDependency resolvedDependency : dependencies.get(scope)) {
-                    if (matchesGlob(resolvedDependency.getGroupId(), groupId) && matchesGlob(resolvedDependency.getArtifactId(), artifactId)) {
-                        Dependency req = resolvedDependency.getRequested();
-                        ResolvedPom pom = getResolutionResult().getPom();
-                        String reqGroup = pom.getValue(req.getGroupId());
-                        String reqArtifact = pom.getValue(req.getArtifactId());
+                    // Match what the tag declares. A relocated dependency resolves to other coordinates.
+                    Dependency req = resolvedDependency.getRequested();
+                    ResolvedPom pom = getResolutionResult().getPom();
+                    String reqGroup = pom.getValue(req.getGroupId());
+                    String reqArtifact = pom.getValue(req.getArtifactId());
+                    if (matchesGlob(reqGroup == null ? resolvedDependency.getGroupId() : reqGroup, groupId) &&
+                            matchesGlob(reqArtifact, artifactId)) {
                         String tagGroupId = pom.getValue(tag.getChildValue("groupId").orElse(null));
                         String tagArtifactId = pom.getValue(tag.getChildValue("artifactId").orElse(null));
                         if ((reqGroup == null || reqGroup.equals(tagGroupId)) &&

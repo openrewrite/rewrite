@@ -1,0 +1,7 @@
+packages:
+  - x
+  - y
+packageExtensions:
+  m:
+    peerDependencies:
+      b: link:./b

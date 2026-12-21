@@ -150,6 +150,7 @@ class EffectiveMavenRepositoriesTest implements RewriteTest {
                   <groupId>org.openrewrite.example</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>module</module>
                   </modules>

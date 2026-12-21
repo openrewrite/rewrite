@@ -21,8 +21,8 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
-import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.marker.LineComment;
 import org.openrewrite.java.service.SourcePositionService;
 import org.openrewrite.java.service.Span.ColSpan;
 import org.openrewrite.java.style.IntelliJ;
@@ -31,7 +31,6 @@ import org.openrewrite.java.style.TabsAndIndentsStyle;
 import org.openrewrite.java.style.WrappingAndBracesStyle;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.style.NamedStyles;
-import org.openrewrite.style.Style;
 import org.openrewrite.style.StyleHelper;
 
 import java.util.ArrayList;
@@ -51,15 +50,10 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
     }
 
     public TabsAndIndentsVisitor(List<NamedStyles> styles, @Nullable Tree stopAfter) {
-        this(getStyle(TabsAndIndentsStyle.class, styles, IntelliJ::tabsAndIndents),
-                getStyle(SpacesStyle.class, styles, IntelliJ::spaces),
-                getStyle(WrappingAndBracesStyle.class, styles, IntelliJ::wrappingAndBraces),
+        this(StyleHelper.getStyle(TabsAndIndentsStyle.class, styles, (Supplier<TabsAndIndentsStyle>) IntelliJ::tabsAndIndents),
+                StyleHelper.getStyle(SpacesStyle.class, styles, (Supplier<SpacesStyle>) IntelliJ::spaces),
+                StyleHelper.getStyle(WrappingAndBracesStyle.class, styles, (Supplier<WrappingAndBracesStyle>) IntelliJ::wrappingAndBraces),
                 stopAfter);
-    }
-
-    @Deprecated
-    public TabsAndIndentsVisitor(TabsAndIndentsStyle style, SpacesStyle spacesStyle, WrappingAndBracesStyle wrappingStyle) {
-        this(style, spacesStyle, wrappingStyle, null);
     }
 
     public TabsAndIndentsVisitor(TabsAndIndentsStyle style, SpacesStyle spacesStyle, WrappingAndBracesStyle wrappingStyle, @Nullable Tree stopAfter) {
@@ -139,12 +133,6 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
             }
         }
         return super.visitEnumValue(enum_, p);
-    }
-
-    @Override
-    public J.ForEachLoop.Control visitForEachControl(J.ForEachLoop.Control control, P p) {
-        // FIXME fix formatting of control sections
-        return control;
     }
 
     @Override
@@ -345,6 +333,7 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                     case METHOD_DECLARATION_PARAMETER:
                     case RECORD_STATE_VECTOR:
                     case ARRAY_INDEX:
+                    case FOREACH_ITERABLE:
                     case PARENTHESES:
                     case TYPE_PARAMETER: {
                         elem = visitAndCast(elem, p);
@@ -360,6 +349,10 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                             getCursor().getParentOrThrow().putMessage("indentType", IndentType.ALIGN);
                         }
 
+                        after = visitSpace(right.getAfter(), loc.getAfterLocation(), p);
+                        break;
+                    case FOREACH_VARIABLE:
+                        elem = visitForEachVariable(elem, indent, p);
                         after = visitSpace(right.getAfter(), loc.getAfterLocation(), p);
                         break;
                     default:
@@ -404,6 +397,10 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                             }
                         }
                         elem = visitAndCast(elem, p);
+                        after = visitSpace(right.getAfter(), loc.getAfterLocation(), p);
+                        break;
+                    case FOREACH_VARIABLE:
+                        elem = visitForEachVariable(elem, indent, p);
                         after = visitSpace(right.getAfter(), loc.getAfterLocation(), p);
                         break;
                     default:
@@ -574,6 +571,15 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
         return literal;
     }
 
+    private J visitForEachVariable(J variable, int indent, P p) {
+        if (!variable.getPrefix().getLastWhitespace().contains("\n")) {
+            getCursor().putMessage("lastIndent", indent + style.getContinuationIndent());
+        }
+        J v = visitAndCast(variable, p);
+        getCursor().putMessage("lastIndent", indent);
+        return v;
+    }
+
     private Space indentTo(Space space, int column, Space.Location spaceLocation) {
         Space s = space;
         String whitespace = s.getWhitespace();
@@ -696,6 +702,8 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
             }
         } else if (comment instanceof Javadoc.DocComment) {
             final Javadoc.DocComment docComment = (Javadoc.DocComment) comment;
+            // A `/**` comment's later lines align their `*` under the first `*`; `///` lines align with the first `///`.
+            int marginColumn = docComment.getMarkers().findFirst(LineComment.class).isPresent() ? column : column + 1;
             return docComment.withBody(ListUtils.map(docComment.getBody(), (i, jdoc) -> {
                 if(!(jdoc instanceof Javadoc.LineBreak)) {
                     return jdoc;
@@ -707,7 +715,7 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 } else {
                     linebreak = "\n";
                 }
-                return lineBreak.withMargin(lineBreak.getMargin().replaceAll("^\\s+", indent(linebreak, column + 1)));
+                return lineBreak.withMargin(lineBreak.getMargin().replaceAll("^\\s+", indent(linebreak, marginColumn)));
             }));
         }
 
@@ -858,14 +866,5 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
             // Handle newly introduced method calls on style that are not part of lst yet
             return defaultValue;
         }
-    }
-
-    @ToBeRemoved(after = "2026-03-01", reason = "Replace me with org.openrewrite.style.StyleHelper.getStyle now available in parent runtime")
-    private static <S extends Style> S getStyle(Class<S> styleClass, List<NamedStyles> styles, Supplier<S> defaultStyle) {
-        S style = NamedStyles.merge(styleClass, styles);
-        if (style != null) {
-            return StyleHelper.merge(defaultStyle.get(), style);
-        }
-        return defaultStyle.get();
     }
 }

@@ -171,16 +171,6 @@ public class GitProvenance extends Reference implements Marker {
     }
 
     /**
-     * @param projectDir The project directory.
-     * @return A marker containing git provenance information.
-     * @deprecated Use {@link #fromProjectDirectory(Path, BuildEnvironment, GitRemote.Parser) instead}.
-     */
-    @Deprecated
-    public static @Nullable GitProvenance fromProjectDirectory(Path projectDir) {
-        return fromProjectDirectory(projectDir, null);
-    }
-
-    /**
      * @param projectDir  The project directory.
      * @param environment In detached head scenarios, the branch is best
      *                    determined from a {@link BuildEnvironment} marker if possible.

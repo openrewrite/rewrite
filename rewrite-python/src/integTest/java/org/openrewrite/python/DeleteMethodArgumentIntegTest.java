@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.java.DeleteMethodArgument;
 import org.openrewrite.python.rpc.PythonRewriteRpc;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.python.Assertions.python;
 
@@ -41,7 +40,6 @@ class DeleteMethodArgumentIntegTest implements RewriteTest {
     void deleteFirstArgumentFromStringSplit() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new DeleteMethodArgument("str split(..)", 0)),
           python(
             """
@@ -58,7 +56,6 @@ class DeleteMethodArgumentIntegTest implements RewriteTest {
     void deleteArgumentFromListAppend() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new DeleteMethodArgument("list append(..)", 0)),
           python(
             """
@@ -78,7 +75,6 @@ class DeleteMethodArgumentIntegTest implements RewriteTest {
         // str.split has optional maxsplit as second argument
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new DeleteMethodArgument("str split(..)", 1)),
           python(
             """
@@ -95,7 +91,6 @@ class DeleteMethodArgumentIntegTest implements RewriteTest {
     void noChangeWhenNoMatch() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new DeleteMethodArgument("str nonexistent(..)", 0)),
           python(
             """
@@ -111,7 +106,6 @@ class DeleteMethodArgumentIntegTest implements RewriteTest {
         // list.append should not match str pattern
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new DeleteMethodArgument("str append(..)", 0)),
           python(
             """

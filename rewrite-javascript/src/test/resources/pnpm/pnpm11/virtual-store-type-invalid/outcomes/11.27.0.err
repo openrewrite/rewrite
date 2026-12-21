@@ -1,0 +1,2 @@
+[ERROR] The "virtualStoreType" setting should be one of global, project, but got "bogus"
+For help, run: pnpm help install

@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.SourceFile;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.tree.GroupArtifact;
+import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.xml.XmlIsoVisitor;
 import org.openrewrite.xml.tree.Xml;
 
@@ -37,6 +38,18 @@ public class MavenDownloadingExceptions extends Exception {
      * dependency management dependencies.
      */
     private final List<MavenDownloadingException> exceptions = new ArrayList<>();
+
+    /**
+     * The resolution result with every scope that did resolve, when other scopes failed.
+     * Callers can keep this model along with the failure.
+     */
+    @Nullable
+    private MavenResolutionResult partialResult;
+
+    public MavenDownloadingExceptions setPartialResult(@Nullable MavenResolutionResult partialResult) {
+        this.partialResult = partialResult;
+        return this;
+    }
 
     public static MavenDownloadingExceptions append(@Nullable MavenDownloadingExceptions current,
                                                     MavenDownloadingException exception) {

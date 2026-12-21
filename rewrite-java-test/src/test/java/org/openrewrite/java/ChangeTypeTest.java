@@ -16,21 +16,31 @@
 package org.openrewrite.java;
 
 import org.intellij.lang.annotations.Language;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.search.FindTypes;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.NameTree;
+import org.openrewrite.java.tree.Statement;
+import org.openrewrite.java.tree.TypeTree;
 import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 import org.openrewrite.test.TypeValidation;
 
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+
 import static java.util.Collections.emptyList;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.openrewrite.java.Assertions.java;
@@ -38,7 +48,9 @@ import static org.openrewrite.java.Assertions.markSourceSetDirty;
 import static org.openrewrite.java.Assertions.mavenProject;
 import static org.openrewrite.java.Assertions.withSourceTypesOnClasspath;
 import static org.openrewrite.properties.Assertions.properties;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.test.SourceSpecs.text;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 import static org.openrewrite.yaml.Assertions.yaml;
 
@@ -284,6 +296,34 @@ class ChangeTypeTest implements RewriteTest {
         );
     }
 
+    @Test
+    void leaveTheSameNestedNameOfAnotherOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Foo$Builder", "b.Foo$Builder", true)),
+          java("package a; public class Foo { public static class Builder {} }"),
+          java("package b; public class Foo { public static class Builder {} }"),
+          java("package c; public class Foo { public static class Builder {} }"),
+          java(
+            """
+              import c.Foo;
+
+              class D {
+                  a.Foo.Builder x;
+                  Foo.Builder y;
+              }
+              """,
+            """
+              import c.Foo;
+
+              class D {
+                  b.Foo.Builder x;
+                  Foo.Builder y;
+              }
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/768")
     @Test
     void changeStaticFieldAccess() {
@@ -334,6 +374,379 @@ class ChangeTypeTest implements RewriteTest {
 
               class Test {
                   Map.Entry p;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.VariableDeclarations p = (J.VariableDeclarations) cu.getClasses().getFirst().getBody()
+                  .getStatements().getFirst();
+                J.FieldAccess entry = (J.FieldAccess) requireNonNull(p.getTypeExpression());
+                assertThat(TypeUtils.isOfClassType(entry.getName().getType(), "java.util.Map$Entry")).isTrue();
+                assertThat(TypeUtils.isOfClassType(entry.getTarget().getType(), "java.util.Map")).isTrue();
+            })
+          )
+        );
+    }
+
+    @Test
+    void qualifiedJavadocReferenceToNestedTargetAddsNoImport() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Old", "b.Outer$Inner", true)),
+          java(
+            """
+              package a;
+              public class Old {}
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              /**
+               * {@link a.Old}
+               */
+              class Qualified {
+              }
+              """,
+            """
+              /**
+               * {@link b.Outer.Inner}
+               */
+              class Qualified {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void javadocReferenceQualifiedForAnImportedNameAddsNoImport() {
+        rewriteRun(
+          // the second recipe imports `b.Outer` wherever it finds a name of that type
+          spec -> spec.recipes(
+            new ChangeType("a.Old", "b.Outer$Inner", true),
+            new ChangeType("d.Other", "b.Outer", true)
+          ),
+          java("package a; public class Old {}", SourceSpec::skip),
+          java("package c; public class Outer { public static class Inner {} }", SourceSpec::skip),
+          java("package d; public class Other {}", SourceSpec::skip),
+          java(
+            """
+              import a.Old;
+              import c.Outer.Inner;
+
+              /**
+               * {@link Old} and {@link d.Other}
+               */
+              class Test {
+                  Inner inner;
+              }
+              """,
+            """
+              import c.Outer.Inner;
+
+              /**
+               * {@link b.Outer.Inner} and {@link b.Outer}
+               */
+              class Test {
+                  Inner inner;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedTargetKeepsItsOuterClassWhereAnotherTypeHasItsSimpleName() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Old", "b.Outer$Inner", true)),
+          java("package a; public class Old<T> {}", SourceSpec::skip),
+          java("package b; public class Outer { public static class Inner<T> {} }", SourceSpec::skip),
+          java(
+            """
+              import a.Old;
+
+              class Test {
+                  static class Inner<T> {}
+                  Old<String> moved;
+                  Inner<String> local;
+              }
+              """,
+            """
+              import b.Outer;
+
+              class Test {
+                  static class Inner<T> {}
+                  Outer.Inner<String> moved;
+                  Inner<String> local;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedTargetIsWrittenThroughItsOuterClassHoweverTheOriginalWasWritten() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Old", "b.Outer$Inner", true)),
+          java("package a; public class Old<T> {}", SourceSpec::skip),
+          java("package b; public class Outer { public static class Inner<T> {} }", SourceSpec::skip),
+          java(
+            """
+              import a.Old;
+
+              class Test {
+                  Old<String> simple;
+                  a.Old<String> qualified;
+              }
+              """,
+            """
+              import b.Outer;
+
+              class Test {
+                  Outer.Inner<String> simple;
+                  Outer.Inner<String> qualified;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void replaceWithNestedTypeQualifyingStaticMember() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Old", "a.Holder$New", true)),
+          java(
+            """
+              package a;
+              public enum Old { X }
+              """
+          ),
+          java(
+            """
+              import a.Old;
+
+              class A {
+                  Object o = Old.X;
+              }
+              """,
+            """
+              import a.Holder;
+
+              class A {
+                  Object o = Holder.New.X;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void replaceNestedTypeQualifiedByItsOuterTypeWithNestedType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Serialize$Inclusion", "b.Include$Value", true)),
+          java(
+            """
+              package a;
+              public @interface Serialize {
+                  enum Inclusion { NON_NULL }
+              }
+              """
+          ),
+          java(
+            """
+              package b;
+              public @interface Include {
+                  enum Value { NON_NULL }
+              }
+              """
+          ),
+          java(
+            """
+              import a.Serialize;
+
+              class A {
+                  Object o = Serialize.Inclusion.NON_NULL;
+              }
+              """,
+            """
+              import b.Include;
+
+              class A {
+                  Object o = Include.Value.NON_NULL;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void replaceImportedNestedTypeWithNestedType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.A.B", "b.X.Y", true)),
+          java(
+            """
+              package a;
+              public class A {
+                  public static class B {}
+              }
+              """
+          ),
+          java(
+            """
+              import a.A.B;
+
+              class Test {
+                  B b;
+              }
+              """,
+            """
+              import b.X.Y;
+
+              class Test {
+                  Y b;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void moveNestedTypeImportedThroughItsOuterTypeToAnotherOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Strategy.Snake", "a.Strategies.Snake", true)),
+          java(
+            """
+              package a;
+              public class Strategy {
+                  public static class Snake {}
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+              public class Strategies {
+                  public static class Snake {}
+              }
+              """
+          ),
+          java(
+            """
+              import a.Strategy;
+
+              class A {
+                  Strategy.Snake s = new Strategy.Snake();
+              }
+              """,
+            """
+              import a.Strategies;
+
+              class A {
+                  Strategies.Snake s = new Strategies.Snake();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void moveNestedTypeKeepsAStarImportOfItsPackage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Strategy.Snake", "a.Strategies.Snake", true)),
+          java("package a; public class Strategy { public static class Snake {} }"),
+          java("package a; public class Strategies { public static class Snake {} }"),
+          java("package a; public class Other {}"),
+          java(
+            """
+              import a.*;
+
+              class A {
+                  Strategy.Snake s = new Strategy.Snake();
+                  Other o;
+              }
+              """,
+            """
+              import a.*;
+
+              class A {
+                  Strategies.Snake s = new Strategies.Snake();
+                  Other o;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void moveNestedTypeKeepsAnImportOfItsNewOuterTypeThatTheFileHad() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Strategy.Snake", "a.Strategies.Snake", true)),
+          java("package a; public class Strategy { public static class Snake {} }"),
+          java("package a; public class Strategies { public static class Snake {} }"),
+          java(
+            """
+              import a.Strategies;
+              import a.Strategy;
+
+              class A {
+                  Strategy.Snake s = new Strategy.Snake();
+              }
+              """,
+            """
+              import a.Strategies;
+
+              class A {
+                  Strategies.Snake s = new Strategies.Snake();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void renameNestedTypeWithinItsOuterTypeImportedThroughTheOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Strategy.Snake", "a.Strategy.Python", true)),
+          java("package a; public class Strategy { public static class Snake {} public static class Python {} }"),
+          java(
+            """
+              import a.Strategy;
+
+              class A {
+                  Strategy.Snake s = new Strategy.Snake();
+              }
+              """,
+            """
+              import a.Strategy;
+
+              class A {
+                  Strategy.Python s = new Strategy.Python();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void renameNestedTypeWithinItsOuterTypeKeepsAStarImportOfItsPackage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Strategy.Snake", "a.Strategy.Python", true)),
+          java("package a; public class Strategy { public static class Snake {} public static class Python {} }"),
+          java("package a; public class Other {}"),
+          java(
+            """
+              import a.*;
+
+              class A {
+                  Strategy.Snake s = new Strategy.Snake();
+                  Other o;
+              }
+              """,
+            """
+              import a.*;
+
+              class A {
+                  Strategy.Python s = new Strategy.Python();
+                  Other o;
               }
               """
           )
@@ -652,6 +1065,47 @@ class ChangeTypeTest implements RewriteTest {
         );
     }
 
+    @Test
+    void typeVariableBoundThatRefersToTheVariable() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Node", "a.Node2", true))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package a;
+                public interface Node<T extends Node<T>> {
+                }
+                """,
+              """
+                package a;
+                public interface Node2<T extends Node2<T>> {
+                }
+                """
+            )),
+          java(
+            """
+              import a.Node;
+
+              import java.util.List;
+
+              class Test {
+                  <T extends Node<T>> void sort(List<T> nodes) {
+                  }
+              }
+              """,
+            """
+              import a.Node2;
+
+              import java.util.List;
+
+              class Test {
+                  <T extends Node2<T>> void sort(List<T> nodes) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @SuppressWarnings({"EmptyTryBlock", "CatchMayIgnoreException"})
     @Test
     void multiCatch() {
@@ -790,6 +1244,136 @@ class ChangeTypeTest implements RewriteTest {
         );
     }
 
+    @Test
+    void typeVariableBoundedByItselfKeepsItsType() {
+        AtomicReference<JavaType> before = new AtomicReference<>();
+        rewriteRun(
+          java(a1),
+          java(a2),
+          java(
+            """
+              import a.A1;
+
+              import java.util.List;
+
+              class B {
+                  A1 a;
+
+                  <T extends Comparable<? super T>> void sort(List<T> list) {
+                  }
+              }
+              """,
+            """
+              import a.A2;
+
+              import java.util.List;
+
+              class B {
+                  A2 a;
+
+                  <T extends Comparable<? super T>> void sort(List<T> list) {
+                  }
+              }
+              """,
+            spec -> spec.beforeRecipe(cu -> before.set(firstParameterType(cu)))
+              .afterRecipe(cu -> assertThat(firstParameterType(cu)).isSameAs(before.get()))
+          )
+        );
+    }
+
+    private static @Nullable JavaType firstParameterType(J.CompilationUnit cu) {
+        J.MethodDeclaration method = (J.MethodDeclaration) cu.getClasses().getFirst().getBody().getStatements().get(1);
+        return ((J.VariableDeclarations) method.getParameters().getFirst()).getType();
+    }
+
+    @Test
+    void qualifiedNameWithoutTypeIsMatchedByItsText() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Foo$Builder", "b.Foo$Builder", true))
+            // neither a.Foo nor b.Foo is on the classpath, so nothing in D has a type
+            .typeValidationOptions(TypeValidation.none()),
+          java(
+            """
+              import a.Foo;
+              import a.Foo.Builder;
+
+              class D {
+                  Builder x;
+                  Foo.Builder y;
+              }
+              """,
+            """
+              import b.Foo;
+              import b.Foo.Builder;
+
+              class D {
+                  Builder x;
+                  Foo.Builder y;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void qualifiedNameWithoutTypeReplacedByTopLevelType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Foo$Builder", "b.Target", true))
+            // a.Foo is not on the classpath, so `Foo.Builder` has no type
+            .typeValidationOptions(TypeValidation.none())
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none().identifiers(true)).build()),
+          java(
+            """
+              import a.Foo;
+              import a.Foo.Builder;
+
+              class D {
+                  Foo.Builder y;
+              }
+              """,
+            """
+              import b.Target;
+
+              class D {
+                  Target y;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void typeArgumentsWithinTypeArguments() {
+        rewriteRun(
+          java(a1),
+          java(a2),
+          java(
+            """
+              import a.A1;
+
+              import java.util.List;
+
+              class B {
+                  List<List<A1>> nested;
+                  List<? extends List<A1>> bound;
+                  List<A1[]> array;
+              }
+              """,
+            """
+              import a.A2;
+
+              import java.util.List;
+
+              class B {
+                  List<List<A2>> nested;
+                  List<? extends List<A2>> bound;
+                  List<A2[]> array;
+              }
+              """
+          )
+        );
+    }
+
     @SuppressWarnings("RedundantCast")
     @Test
     void typeCast() {
@@ -888,6 +1472,108 @@ class ChangeTypeTest implements RewriteTest {
                   public void test() {
                       stat();
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void staticImportsNextToImportOfTheType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Old", "b.New", true)),
+          java("package a; public class Old { public static Old of() { return null; } public static final int MAX = 1; }", SourceSpec::skip),
+          java("package b; public class New { public static New of() { return null; } public static final int MAX = 1; }", SourceSpec::skip),
+          java(
+            """
+              import a.Old;
+
+              import static a.Old.MAX;
+              import static a.Old.of;
+
+              class Test {
+                  Old method = of();
+                  int field = MAX;
+              }
+              """,
+            """
+              import b.New;
+
+              import static b.New.MAX;
+              import static b.New.of;
+
+              class Test {
+                  New method = of();
+                  int field = MAX;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void declarationKeepsItsNameWhereAMoveKeepsTheSimpleNameAndTheFileHasAnother() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Foo", "b.Foo", false)),
+          java(
+            """
+              package a;
+
+              public class Foo {
+                  <Foo> void m(Foo t) {}
+              }
+              """,
+            """
+              package b;
+
+              public class Foo {
+                  <Foo> void m(Foo t) {}
+              }
+              """,
+            spec -> spec.path("a/Foo.java")
+          )
+        );
+    }
+
+    @Test
+    void staticImportOfAConstantOfANestedTarget() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Old$Typing", "b.New$Typing", true)),
+          java("package a; public class Old { public enum Typing { STATIC } }", SourceSpec::skip),
+          java("package b; public class New { public enum Typing { STATIC } }", SourceSpec::skip),
+          java(
+            """
+              import static a.Old.Typing.STATIC;
+
+              class Test {
+                  Object typing = STATIC;
+              }
+              """,
+            """
+              import static b.New.Typing.STATIC;
+
+              class Test {
+                  Object typing = STATIC;
+              }
+              """
+          ),
+          java(
+            """
+              import a.Old.Typing;
+
+              import static a.Old.Typing.STATIC;
+
+              class AlsoImportsTheType {
+                  Typing typing = STATIC;
+              }
+              """,
+            """
+              import b.New;
+
+              import static b.New.Typing.STATIC;
+
+              class AlsoImportsTheType {
+                  New.Typing typing = STATIC;
               }
               """
           )
@@ -1068,7 +1754,9 @@ class ChangeTypeTest implements RewriteTest {
     @Test
     void classToPrimitive() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeType("java.lang.Integer", "int", true)),
+          // ChangeType keeps the original class as the type of what it changes to a primitive or `String`
+          spec -> spec.recipe(new ChangeType("java.lang.Integer", "int", true))
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build()),
           java(
             """
               class A {
@@ -1093,7 +1781,9 @@ class ChangeTypeTest implements RewriteTest {
     @Test
     void classToStringKeyword() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeType("java.lang.CharSequence", "String", true)),
+          // ChangeType keeps the original class as the type of what it changes to a primitive or `String`
+          spec -> spec.recipe(new ChangeType("java.lang.CharSequence", "String", true))
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build()),
           java(
             """
               class A {
@@ -1200,6 +1890,31 @@ class ChangeTypeTest implements RewriteTest {
                   public String work2() {
                       return new OuterClass().toString();
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fileThatOnlyImportsANestedTypeOfTheOldType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.product.OuterClass", "com.acme.product.v2.OuterClass", true)),
+          java("package com.acme.product; public class OuterClass { public static class InnerClass {} }"),
+          java("package com.acme.product.v2; public class OuterClass { public static class InnerClass {} }"),
+          java(
+            """
+              import com.acme.product.OuterClass.InnerClass;
+
+              class A {
+                  InnerClass i = new InnerClass();
+              }
+              """,
+            """
+              import com.acme.product.v2.OuterClass.InnerClass;
+
+              class A {
+                  InnerClass i = new InnerClass();
               }
               """
           )
@@ -1439,7 +2154,6 @@ class ChangeTypeTest implements RewriteTest {
     @Test
     void fullyQualifiedJavadocLink() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeType("a.A1", "a.A2", true)),
           java(
             """
               package a;
@@ -1470,7 +2184,6 @@ class ChangeTypeTest implements RewriteTest {
     @Test
     void fullyQualifiedJavadocSee() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeType("a.A1", "a.A2", true)),
           java(
             """
               package a;
@@ -1501,7 +2214,6 @@ class ChangeTypeTest implements RewriteTest {
     @Test
     void fullyQualifiedJavadocMemberLink() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeType("a.A1", "a.A2", true)),
           java(
             """
               package a;
@@ -1552,6 +2264,17 @@ class ChangeTypeTest implements RewriteTest {
               public class V2Factory {
                   public static String getItem() {
                       return "V2Factory";
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              package com.acme.product.factory;
+
+              public class V1FactoryA {
+                  public static String getItem() {
+                      return "V1FactoryA";
                   }
               }
               """
@@ -1660,6 +2383,98 @@ class ChangeTypeTest implements RewriteTest {
         );
     }
 
+    @Test
+    void renameTopLevelTypeInAPackageWithACapitalizedName() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.MyCompany.Foo", "org.acme.Foo", false)),
+          java(
+            """
+              package com.MyCompany;
+
+              public class Foo {
+              }
+              """,
+            """
+              package org.acme;
+
+              public class Foo {
+              }
+              """,
+            spec -> spec.path("com/MyCompany/Foo.java").afterRecipe(cu ->
+              assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("org/acme/Foo.java"))
+          )
+        );
+    }
+
+    @Test
+    void moveTypeFromTheDefaultPackageIntoAPackage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("App", "b.App2", false)),
+          java(
+            """
+              /*
+               * License header
+               */
+
+              /**
+               * The application.
+               */
+              class App {
+              }
+              """,
+            """
+              /*
+               * License header
+               */
+
+              package b;
+
+              /**
+               * The application.
+               */
+              class App2 {
+              }
+              """,
+            spec -> spec.path("MyApp/src/main/java/App.java").afterRecipe(cu ->
+              assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString()))
+                .isEqualTo("MyApp/src/main/java/b/App2.java"))
+          )
+        );
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("App", "b.App2", false)),
+          java(
+            """
+              /*
+               * License header
+               */
+              import java.util.List;
+
+              /**
+               * The application.
+               */
+              class App {
+                  List<String> args;
+              }
+              """,
+            """
+              /*
+               * License header
+               */
+              package b;
+
+              import java.util.List;
+
+              /**
+               * The application.
+               */
+              class App2 {
+                  List<String> args;
+              }
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/1904")
     @Test
     void updateImportPrefixWithEmptyPackage() {
@@ -1705,6 +2520,66 @@ class ChangeTypeTest implements RewriteTest {
     }
 
     @Test
+    void firstImportKeepsItsCommentsWhenThePackageIsRemoved() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.b.Original", "Target", false)),
+          java(
+            """
+              /* License */
+              package a.b;
+
+              // why the list
+              import java.util.List;
+
+              class Original {
+                  List<String> l;
+              }
+              """,
+            """
+              /* License */
+              // why the list
+              import java.util.List;
+
+              class Target {
+                  List<String> l;
+              }
+              """,
+            spec -> spec.path("a/b/Original.java")
+          )
+        );
+    }
+
+    @Test
+    void classesKeepTheirPrefixWhenThePackageIsRemoved() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.b.Original", "Target", false)),
+          java(
+            """
+              package a.b;
+
+              /**
+               * The original.
+               */
+              class Original {
+                  static class Inner {
+                  }
+              }
+              """,
+            """
+              /**
+               * The original.
+               */
+              class Target {
+                  static class Inner {
+                  }
+              }
+              """,
+            spec -> spec.path("a/b/Original.java")
+          )
+        );
+    }
+
+    @Test
     void targetInDefaultPackageIsNeverImported() {
         rewriteRun(
           spec -> spec.recipe(new ChangeType("a.A1", "Target", true)),
@@ -1745,6 +2620,8 @@ class ChangeTypeTest implements RewriteTest {
               package a.b;
               public class C {
                   public static class Original {
+                      Original() {
+                      }
                   }
               }
               """,
@@ -1752,6 +2629,242 @@ class ChangeTypeTest implements RewriteTest {
               package a.b;
               public class C {
                   public static class Target {
+                      Target() {
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedTypeDefinitionStaysWhenItMovesToAnotherOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("foo.A$Builder", "bar.B$Builder", false)),
+          java("package bar; public class B { public static class Builder {} }"),
+          java(
+            """
+              package foo;
+
+              public class A {
+                  public static Builder builder() {
+                      return new Builder();
+                  }
+
+                  public static class Builder {
+                      Builder name(String name) {
+                          return this;
+                      }
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              import bar.B;
+
+              public class A {
+                  public static B.Builder builder() {
+                      return new B.Builder();
+                  }
+
+                  public static class Builder {
+                      Builder name(String name) {
+                          return this;
+                      }
+                  }
+              }
+              """,
+            spec -> spec.path("foo/A.java").afterRecipe(cu ->
+              assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("foo/A.java"))
+          )
+        );
+    }
+
+    @Test
+    void qualifyNestedTargetWhoseOuterClassNameIsTaken() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("foo.A$Builder", "bar.A$Builder", false)),
+          java("package bar; public class A { public static class Builder {} }"),
+          java(
+            """
+              package foo;
+
+              public class A {
+                  public static Builder builder() {
+                      return new Builder();
+                  }
+
+                  public static class Builder {
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              public class A {
+                  public static bar.A.Builder builder() {
+                      return new bar.A.Builder();
+                  }
+
+                  public static class Builder {
+                  }
+              }
+              """,
+            spec -> spec.path("foo/A.java")
+          ),
+          java(
+            """
+              package c;
+
+              import foo.A.Builder;
+
+              class C {
+                  static class A {
+                  }
+
+                  Builder b;
+              }
+              """,
+            """
+              package c;
+
+              class C {
+                  static class A {
+                  }
+
+                  bar.A.Builder b;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void shortenNestedTargetThroughTheOuterClassTheFileAlreadyUses() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("foo.A$Builder", "bar.A$Builder", true)),
+          java("package foo; public class A { public static class Builder {} }"),
+          java("package bar; public class A { public static class Builder {} }"),
+          java(
+            """
+              package c;
+
+              import bar.A;
+              import foo.A.Builder;
+
+              class D {
+                  A a;
+                  Builder b;
+              }
+              """,
+            """
+              package c;
+
+              import bar.A;
+
+              class D {
+                  A a;
+                  A.Builder b;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nameOfUnknownTypeImportedAsTheOriginalLeavesTheOuterClassNameFree() {
+        rewriteRun(
+          spec -> spec.recipes(
+              toRecipe(() -> new JavaIsoVisitor<>() {
+                  @Override
+                  public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                      // like a template that makes the method return the target's outer class, unattributed
+                      TypeTree returnType = method.getReturnTypeExpression();
+                      JavaType.Method methodType = method.getMethodType();
+                      if (returnType == null || methodType == null ||
+                          returnType.getType() instanceof JavaType.Unknown) {
+                          return method;
+                      }
+                      methodType = methodType.withReturnType(JavaType.ShallowClass.build("b.Response"));
+                      return method.withReturnTypeExpression(returnType.withType(JavaType.Unknown.getInstance()))
+                        .withMethodType(methodType)
+                        .withName(method.getName().withType(methodType));
+                  }
+              }),
+              new ChangeType("a.Response", "b.Response$Builder", true)
+            )
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none()).build()),
+          java("package a; public class Response {}"),
+          java("package b; public class Response { public static class Builder {} }"),
+          java(
+            """
+              import a.Response;
+
+              class Test {
+                  Response response() {
+                      return null;
+                  }
+
+                  Response builder = new Response();
+              }
+              """,
+            """
+              import b.Response;
+
+              class Test {
+                  Response response() {
+                      return null;
+                  }
+
+                  Response.Builder builder = new Response.Builder();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nameOfUnknownTypeThatNoImportExplainsTakesTheOuterClassName() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Old", "b.Response$Builder", true))
+            .typeValidationOptions(TypeValidation.none()),
+          java("package a; public class Old {}"),
+          // c.Response, like a class generated into package c, is on no classpath, so its name has an unknown type
+          java(
+            """
+              package c;
+
+              import a.Old;
+
+              class Test {
+                  Response response;
+                  Old old = new Old();
+              }
+              """,
+            """
+              package c;
+
+              class Test {
+                  Response response;
+                  b.Response.Builder old = new b.Response.Builder();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fileDeclaringANestedTypeThatStaysIsUnchanged() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("foo.A$Builder", "bar.A$Builder", false)),
+          java(
+            """
+              package foo;
+
+              public class A {
+                  public static class Builder {
                   }
               }
               """
@@ -1975,7 +3088,6 @@ class ChangeTypeTest implements RewriteTest {
     @Test
     void noChangeToVariableNameWithoutChangeToType() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeType("a.A1", "a.A2", true)),
           java(
             """
               package a;
@@ -2260,6 +3372,118 @@ class ChangeTypeTest implements RewriteTest {
     }
 
     @Test
+    void thrownTypeVariableBoundedByTheChangedType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.OldException", "b.NewException", true)),
+          java(
+            """
+              package a;
+              public class OldException extends Exception {
+              }
+              """
+          ),
+          java(
+            """
+              package b;
+              public class NewException extends Exception {
+              }
+              """
+          ),
+          java(
+            """
+              import a.OldException;
+
+              class A {
+                  <E extends OldException> void m() throws E {
+                  }
+              }
+              """,
+            """
+              import b.NewException;
+
+              class A {
+                  <E extends NewException> void m() throws E {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedTypeOfADottedOldNameInATypeArgument() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Outer.Inner", "b.Outer.Inner", true)),
+          java("package a; public class Outer { public static class Inner { public static class Deep {} } }"),
+          java("package b; public class Outer { public static class Inner { public static class Deep {} } }"),
+          java(
+            """
+              import a.Outer;
+
+              import java.util.List;
+
+              class C {
+                  Outer.Inner i;
+                  List<Outer.Inner.Deep> l;
+              }
+              """,
+            """
+              import b.Outer;
+
+              import java.util.List;
+
+              class C {
+                  Outer.Inner i;
+                  List<Outer.Inner.Deep> l;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.VariableDeclarations l = (J.VariableDeclarations) cu.getClasses().getFirst().getBody().getStatements().get(1);
+                assertThat(((JavaType.Parameterized) l.getType()).getTypeParameters().getFirst())
+                  .extracting(t -> TypeUtils.toFullyQualifiedName(((JavaType.FullyQualified) t).getFullyQualifiedName()))
+                  .isEqualTo("b.Outer.Inner.Deep");
+            })
+          )
+        );
+    }
+
+    @Test
+    void renameNestedTypeGivenWithDotsWithTheTypesNestedInIt() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Strategy.Snake", "a.Strategy.Python", false)),
+          java(
+            """
+              package a;
+
+              public class Strategy {
+                  public static class Snake {
+                      public static class Deep {
+                      }
+                  }
+              }
+              """,
+            """
+              package a;
+
+              public class Strategy {
+                  public static class Python {
+                      public static class Deep {
+                      }
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration python = (J.ClassDeclaration) cu.getClasses().getFirst().getBody().getStatements().getFirst();
+                J.ClassDeclaration deep = (J.ClassDeclaration) python.getBody().getStatements().getFirst();
+                assertThat(deep.getType())
+                  .extracting(t -> TypeUtils.toFullyQualifiedName(t.getFullyQualifiedName()))
+                  .isEqualTo("a.Strategy.Python.Deep");
+            })
+          )
+        );
+    }
+
+    @Test
     void doesNotModifyInnerClassesIfIgnoreDefinitionTrue() {
         rewriteRun(
           spec -> spec.recipe(new ChangeType("Test.InnerA", "Test.InnerB", true)),
@@ -2267,9 +3491,13 @@ class ChangeTypeTest implements RewriteTest {
             """
               public class Test {
                   private class InnerA {
+                      InnerA() {}
+                      void m() {}
+                      class Nested {}
                   }
 
                   private class InnerB {
+                      InnerB() {}
                   }
 
                   public void test(String s) {
@@ -2280,9 +3508,13 @@ class ChangeTypeTest implements RewriteTest {
             """
               public class Test {
                   private class InnerA {
+                      InnerA() {}
+                      void m() {}
+                      class Nested {}
                   }
 
                   private class InnerB {
+                      InnerB() {}
                   }
 
                   public void test(String s) {
@@ -2290,6 +3522,52 @@ class ChangeTypeTest implements RewriteTest {
                   }
               }
               """
+          )
+        );
+
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("p.Test$InnerA", "p.Test$InnerB", true)),
+          java(
+            """
+              package p;
+
+              public class Test {
+                  class InnerA {
+                      int f;
+
+                      class Nested {
+                      }
+                  }
+
+                  class InnerB {
+                  }
+
+                  InnerA a;
+              }
+              """,
+            """
+              package p;
+
+              public class Test {
+                  class InnerA {
+                      int f;
+
+                      class Nested {
+                      }
+                  }
+
+                  class InnerB {
+                  }
+
+                  Test.InnerB a;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration innerA = (J.ClassDeclaration) cu.getClasses().getFirst().getBody().getStatements().getFirst();
+                J.VariableDeclarations f = (J.VariableDeclarations) innerA.getBody().getStatements().getFirst();
+                assertThat(TypeUtils.asFullyQualified(f.getVariables().getFirst().getVariableType().getOwner()))
+                  .extracting(JavaType.FullyQualified::getFullyQualifiedName).isEqualTo("p.Test$InnerA");
+            })
           )
         );
 
@@ -2494,17 +3772,101 @@ class ChangeTypeTest implements RewriteTest {
           xml(
             """
               <?xml version="1.0" encoding="UTF-8"?>
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="abc" class="test.type.A"/>
               </beans>
               """,
             """
               <?xml version="1.0" encoding="UTF-8"?>
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="abc" class="test.type.B"/>
               </beans>
               """
           )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<!DOCTYPE beans PUBLIC '-//SPRING//DTD BEAN//EN' 'http://www.springframework.org/dtd/spring-beans.dtd'>",
+      "<!DOCTYPE beans PUBLIC '-//SPRING//DTD BEAN 2.0//EN' 'spring-beans-2.0.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'http://springframework.org/dtd/spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'classpath:org/springframework/beans/factory/xml/spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'C:\\schemas\\spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'https://example.com/dtd/custom-spring-beans-v3.dtd'>",
+      "<!DOCTYPE beans PUBLIC 'custom' 'spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM '../dtd/spring-beans-2.0.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'https://www.springframework.org/dtd/spring-beans-2.0.dtd'>"
+    })
+    void springBeansDtd(String doctype) {
+        rewriteRun(xml(doctype + "<beans><bean class='a.A1'/></beans>",
+                       doctype + "<beans><bean class='a.A2'/></beans>"));
+    }
+
+    @Test
+    void springPropertyValues() {
+        String source = """
+          <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
+            <bean class="a.A1">
+              <constructor-arg value="a.A1"/>
+              <property name="implementation" value="a.A1"/>
+              <property name="mapping">
+                <map><entry key="impl" value="a.A1"/></map>
+              </property>
+              <property name="options">
+                <props><prop key="implementation">a.A1</prop></props>
+              </property>
+              <property name="clazz"><value>a.A1</value></property>
+            </bean>
+          </beans>
+          """;
+        rewriteRun(xml(source, source.replace("a.A1", "a.A2")));
+    }
+
+    @Test
+    void prefixedSpringElements() {
+        String source = """
+          <beans:beans xmlns:beans="http://www.springframework.org/schema/beans">
+            <beans:bean class="a.A1">
+              <beans:constructor-arg type="a.A1" value="a.A1"/>
+              <beans:property value="a.A1"/>
+              <beans:property><beans:value>a.A1</beans:value></beans:property>
+              <beans:map key-type="a.A1" value-type="a.A1">
+                <beans:entry key="a.A1" value="a.A1"/>
+              </beans:map>
+              <beans:props><beans:prop key="a.A1">a.A1</beans:prop></beans:props>
+            </beans:bean>
+          </beans:beans>
+          """;
+        rewriteRun(xml(source, source.replace("a.A1", "a.A2")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"web-app", "web-fragment"})
+    void servletDeploymentDescriptor(String root) {
+        String source = """
+          <%1$s xmlns="https://jakarta.ee/xml/ns/jakartaee">
+            <filter><filter-class>a.A1</filter-class></filter>
+            <servlet><servlet-class>a.A1</servlet-class></servlet>
+            <listener><listener-class>a.A1</listener-class></listener>
+            <error-page><exception-type>a.A1</exception-type></error-page>
+          </%1$s>
+          """.formatted(root);
+        rewriteRun(xml(source, source.replace("a.A1", "a.A2"),
+          spec -> spec.path("web-app".equals(root) ? "WEB-INF/web.xml" : "META-INF/web-fragment.xml")));
+    }
+
+    @Test
+    void unrelatedDocuments() {
+        rewriteRun(
+          xml("<!DOCTYPE beans SYSTEM 'https://example.com/spring-beans/other.dtd'>" +
+              "<beans><bean class='a.A1'/></beans>"),
+          xml("<web-fragment><listener><listener-class>a.A1</listener-class></listener></web-fragment>",
+            spec -> spec.path("WEB-INF/web.xml")),
+          xml("<web-fragment><exception-type>a.A1</exception-type></web-fragment>",
+            spec -> spec.path("META-INF/web-fragment.xml")),
+          xml("<config><listener-class>a.A1</listener-class></config>", spec -> spec.path("web.xml"))
         );
     }
 
@@ -2713,20 +4075,16 @@ class ChangeTypeTest implements RewriteTest {
               import foo.A.Builder;
 
               class Test {
-                A test() {
-                    A.Builder b = A.builder();
-                    return b.build();
-                }
+                A a;
+                A.Builder b;
               }
               """,
                 """
               import foo.A;
 
               class Test {
-                A test() {
-                    bar.A.Builder b = A.builder();
-                    return b.build();
-                }
+                A a;
+                bar.A.Builder b;
               }
               """
           )
@@ -3063,12 +4421,20 @@ class ChangeTypeTest implements RewriteTest {
               public class Foo {
                   Foo self;
               }
+
+              class Other {
+                  Foo foo;
+              }
               """,
             """
               package a;
 
               public class Foo {
-                  b.Foo self;
+                  Foo self;
+              }
+
+              class Other {
+                  b.Foo foo;
               }
               """
           )
@@ -3084,7 +4450,7 @@ class ChangeTypeTest implements RewriteTest {
         rewriteRun(
           spec -> spec
             .recipe(new ChangeType("java.util.List", "java.util.Collection", null))
-            .typeValidationOptions(TypeValidation.none()),
+            .typeValidationOptions(TypeValidation.all().classDeclarations(false)),
           java(
             """
               import java.util.List;
@@ -3290,4 +4656,659 @@ class ChangeTypeTest implements RewriteTest {
         );
     }
 
+    @Test
+    void fieldNamedLikeTheTypeItHoldsKeepsItsName() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Outer$Inner", "a.Other$Inner", true)),
+          java("package a; public class Other { public static class Inner {} }"),
+          java(
+            """
+              package a;
+
+              public class Outer {
+                  public static class Inner {
+                  }
+
+                  public static final Inner Inner = new Inner();
+
+                  static Object read() {
+                      return Inner;
+                  }
+              }
+              """,
+            """
+              package a;
+
+              public class Outer {
+                  public static class Inner {
+                  }
+
+                  public static final Other.Inner Inner = new Other.Inner();
+
+                  static Object read() {
+                      return Inner;
+                  }
+              }
+              """
+          )
+        );
+
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Foo", "b.Bar", true)),
+          java("package a; public class Foo {}"),
+          java("package b; public class Bar {}"),
+          java(
+            """
+              package c;
+
+              import a.Foo;
+
+              class C {
+                  static final Foo Foo = new Foo();
+                  Object o = Foo;
+              }
+              """,
+            """
+              package c;
+
+              import b.Bar;
+
+              class C {
+                  static final Bar Foo = new Bar();
+                  Object o = Foo;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void qualifiedReadOfAFieldNamedLikeItsTypeIsLeftAlone() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Outer$Inner", "a.Other$Inner", true)),
+          java("package a; public class Other { public static class Inner {} }"),
+          java(
+            """
+              package a;
+
+              public class Outer {
+                  public static class Inner {
+                  }
+
+                  public static Inner Inner;
+              }
+              """,
+            """
+              package a;
+
+              public class Outer {
+                  public static class Inner {
+                  }
+
+                  public static Other.Inner Inner;
+              }
+              """
+          ),
+          java(
+            """
+              package c;
+
+              import a.Outer;
+
+              class C {
+                  Object o = Outer.Inner;
+                  Object p = a.Outer.Inner;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void renamedEnumAndTheTypesNestedInItKeepTheirKind() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Foo", "a.Bar", false)),
+          java(
+            """
+              package a;
+
+              public enum Foo {
+                  A, B;
+
+                  public interface Nested {
+                  }
+              }
+              """,
+            """
+              package a;
+
+              public enum Bar {
+                  A, B;
+
+                  public interface Nested {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void enumConstantNamedLikeItsEnumKeepsItsName() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Foo", "a.Bar", false)),
+          java(
+            """
+              package a;
+
+              public enum Foo {
+                  Foo, B
+              }
+              """,
+            """
+              package a;
+
+              public enum Bar {
+                  Foo, B
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepImportOfTheOuterClassWhenTheTypeMovesWithinIt() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Outer$Old", "a.Outer$New", null))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package a;
+
+                public class Outer {
+                    public static class Old {
+                    }
+
+                    public static class New {
+                    }
+                }
+                """
+            )),
+          java(
+            """
+              import a.Outer;
+
+              class Test {
+                  Outer.Old o;
+              }
+              """,
+            """
+              import a.Outer;
+
+              class Test {
+                  Outer.New o;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeAnnotationOnRecordComponentWhenBlankLinesPrecedePackage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("org.springframework.lang.Nullable", "org.jspecify.annotations.Nullable", null))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package org.springframework.lang;
+                public @interface Nullable {}
+                """,
+              """
+                package org.jspecify.annotations;
+                public @interface Nullable {}
+                """
+            )),
+          java(
+            """
+
+              package com.example;
+
+              import org.springframework.lang.Nullable;
+
+              record Pair(@Nullable String key, String value) {
+              }
+              """,
+            """
+
+              package com.example;
+
+              import org.jspecify.annotations.Nullable;
+
+              record Pair(@Nullable String key, String value) {
+              }
+              """,
+            SourceSpec::noTrim
+          )
+        );
+    }
+
+    @Test
+    void visitorChangesASubtreeToAnAttributedTarget() {
+        JavaType.FullyQualified linkedList = JavaParser.fromJavaVersion().build().findType("java.util.LinkedList");
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  if (!"changed".equals(method.getSimpleName())) {
+                      return method;
+                  }
+                  maybeAddImport("java.util.LinkedList");
+                  return (J.MethodDeclaration) ChangeType.visitor("java.util.ArrayList", linkedList, false)
+                    .visitNonNull(method, ctx, getCursor().getParentOrThrow());
+              }
+          })).afterRecipe(run -> {
+              var cu = (J.CompilationUnit) run.getChangeset().getAllResults().getFirst().getAfter();
+              var changed = (J.MethodDeclaration) cu.getClasses().getFirst().getBody().getStatements().getFirst();
+              assertThat(TypeUtils.isAssignableTo("java.util.Deque", ((J.VariableDeclarations) changed.getParameters().getFirst()).getType()))
+                .as("The parameter has the target's supertypes, which a type built from its name lacks")
+                .isTrue();
+          }),
+          java(
+            """
+              import java.util.ArrayList;
+
+              class Test {
+                  void changed(ArrayList<String> list) {
+                      Object o = list;
+                  }
+                  void kept(ArrayList<String> list) {
+                  }
+              }
+              """,
+            """
+              import java.util.ArrayList;
+              import java.util.LinkedList;
+
+              class Test {
+                  void changed(LinkedList<String> list) {
+                      Object o = list;
+                  }
+                  void kept(ArrayList<String> list) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void visitorReusedOnPartsOfTwoFiles() {
+        JavaVisitor<ExecutionContext> changeType = ChangeType.visitor("java.util.ArrayList",
+          JavaParser.fromJavaVersion().build().findType("java.util.LinkedList"), false);
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  return (J.MethodDeclaration) changeType.visitNonNull(method, ctx, getCursor().getParentOrThrow());
+              }
+          })),
+          java(
+            """
+              package a;
+
+              import java.util.ArrayList;
+
+              class A {
+                  void m(ArrayList<String> list) {
+                  }
+              }
+              class LinkedList {
+              }
+              """,
+            """
+              package a;
+
+              import java.util.ArrayList;
+
+              class A {
+                  void m(java.util.LinkedList<String> list) {
+                  }
+              }
+              class LinkedList {
+              }
+              """
+          ),
+          java(
+            """
+              import java.util.*;
+
+              class B {
+                  void m(ArrayList<String> list) {
+                  }
+              }
+              """,
+            """
+              import java.util.*;
+
+              class B {
+                  void m(LinkedList<String> list) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void visitorKeepsADefinitionInAPartWhenAsked() {
+        JavaType.FullyQualified linkedList = JavaParser.fromJavaVersion().build().findType("java.util.LinkedList");
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+                  return (J.ClassDeclaration) ChangeType.visitor("a.Old", linkedList, true)
+                    .visitNonNull(classDecl, ctx, getCursor().getParentOrThrow());
+              }
+          })),
+          java(
+            """
+              package a;
+
+              public class Old {
+                  Old copy() {
+                      return this;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeTypeInJsp() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          jsp(
+            """
+              <%@ page import="com.acme.model.Owner, com.acme.model.OwnerRepository, com.acme.model.*" %>
+              <html>
+              <jsp:useBean id="owner" class="com.acme.model.Owner" scope="request"/>
+              </html>
+              """,
+            """
+              <%@ page import="com.acme.domain.PetOwner, com.acme.model.OwnerRepository, com.acme.model.*" %>
+              <html>
+              <jsp:useBean id="owner" class="com.acme.domain.PetOwner" scope="request"/>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeTypeInTagFile() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          xml(
+            """
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.model.Owner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.model.Owner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.model.Owner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
+              """,
+            """
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.domain.PetOwner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.domain.PetOwner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.domain.PetOwner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
+              """,
+            spec -> spec.path("WEB-INF/tags/owner.tagx")
+          )
+        );
+    }
+
+    @Test
+    void newTypeThatExtendsTheOldTypeDoesNotBecomeItsOwnSupertype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.JobLauncher", "a.JobOperator", true)),
+          java(
+            """
+              package a;
+              public interface JobLauncher {
+                  void run();
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package a;
+              public interface JobOperator extends JobLauncher {
+                  void stop();
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              import a.JobLauncher;
+              import a.JobOperator;
+
+              class Test {
+                  JobLauncher launcher;
+                  JobOperator operator;
+              }
+              """,
+            """
+              import a.JobOperator;
+
+              class Test {
+                  JobOperator launcher;
+                  JobOperator operator;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
+                @Override
+                public @Nullable JavaType visitType(@Nullable JavaType type, Integer p) {
+                    JavaType.FullyQualified fq = TypeUtils.asFullyQualified(type);
+                    if (fq != null) {
+                        assertThat(fq.getInterfaces())
+                          .extracting(JavaType.FullyQualified::getFullyQualifiedName)
+                          .doesNotContain(fq.getFullyQualifiedName());
+                    }
+                    return type;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
+    void classBetweenTheOldAndTheNewTypeKeepsItsSupertype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "a.TaskOperator", true)),
+          java("package a; public class Launcher {}", SourceSpec::skip),
+          java("package a; public class SimpleOperator extends Launcher {}", SourceSpec::skip),
+          java("package a; public class TaskOperator extends SimpleOperator {}", SourceSpec::skip),
+          java("package a; public class OtherLauncher extends Launcher {}", SourceSpec::skip),
+          java(
+            """
+              package a;
+              public class Operators {
+                  public static TaskOperator[] all() {
+                      return null;
+                  }
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              import a.*;
+
+              class Test {
+                  SimpleOperator simple;
+                  OtherLauncher other;
+                  Launcher launcher;
+                  Object all = Operators.all();
+              }
+              """,
+            """
+              import a.*;
+
+              class Test {
+                  SimpleOperator simple;
+                  OtherLauncher other;
+                  TaskOperator launcher;
+                  Object all = Operators.all();
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(supertypeOfField(cu, 0)).isEqualTo("a.Launcher");
+                assertThat(supertypeOfField(cu, 1)).isEqualTo("a.TaskOperator");
+            })
+          )
+        );
+    }
+
+    @Test
+    void classThatTheDeclaredNewTypeExtendsKeepsItsSupertype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "a.TaskOperator", true)),
+          java("package a; public class Launcher {}", SourceSpec::skip),
+          java("package a; public class SimpleOperator extends Launcher {}", SourceSpec::skip),
+          java(
+            """
+              package a;
+
+              public class TaskOperator extends SimpleOperator {
+                  Launcher delegate;
+              }
+              """,
+            """
+              package a;
+
+              public class TaskOperator extends SimpleOperator {
+                  TaskOperator delegate;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.FullyQualified simple = requireNonNull(cu.getClasses().getFirst().getType()).getSupertype();
+                assertThat(supertypeOf(simple)).isEqualTo("a.Launcher");
+            })
+          )
+        );
+    }
+
+    @Test
+    void classBetweenKeepsItsSupertypeWhereOnlyAStaticFieldRefersToTheNewType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "a.TaskOperator", true)),
+          java("package a; public class Launcher {}", SourceSpec::skip),
+          java("package a; public class SimpleOperator extends Launcher {}", SourceSpec::skip),
+          java(
+            "package a; public class TaskOperator extends SimpleOperator { public static int MAX; }",
+            SourceSpec::skip
+          ),
+          java(
+            """
+              import a.Launcher;
+              import a.SimpleOperator;
+
+              import static a.TaskOperator.MAX;
+
+              class Test {
+                  SimpleOperator simple;
+                  Launcher launcher;
+                  int max = MAX;
+              }
+              """,
+            """
+              import a.SimpleOperator;
+              import a.TaskOperator;
+
+              import static a.TaskOperator.MAX;
+
+              class Test {
+                  SimpleOperator simple;
+                  TaskOperator launcher;
+                  int max = MAX;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(supertypeOfField(cu, 0)).isEqualTo("a.Launcher"))
+          )
+        );
+    }
+
+    @Test
+    void reusedVisitorLearnsTheSupertypesOfTheNewTypeFromEachFile() {
+        // given
+        List<SourceFile> sources = JavaParser.fromJavaVersion().build().parse(
+          "package a; public class Launcher {}",
+          "package a; public class SimpleOperator extends Launcher {}",
+          "package a; public class TaskOperator extends SimpleOperator {}",
+          "package a; class One { SimpleOperator simple; Launcher launcher; }",
+          "package a; class Two { SimpleOperator simple; Launcher launcher; TaskOperator operator; }"
+        ).toList();
+        JavaVisitor<ExecutionContext> visitor =
+          ChangeType.visitor("a.Launcher", JavaType.buildType("a.TaskOperator"), true);
+
+        // when
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        visitor.visit(sources.get(3), ctx);
+        J.CompilationUnit two = (J.CompilationUnit) visitor.visitNonNull(sources.get(4), ctx);
+
+        // then
+        assertThat(supertypeOfField(two, 0)).isEqualTo("a.Launcher");
+    }
+
+    @Test
+    void interfaceThatExtendsTheOldTypeIndirectly() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "b.Operator", true)),
+          java("package a; public interface Launcher {}", SourceSpec::skip),
+          java("package b; public interface Operator {}", SourceSpec::skip),
+          java("package a; public interface JobLauncher extends Launcher {}", SourceSpec::skip),
+          java("package a; public interface AsyncJobLauncher extends JobLauncher {}", SourceSpec::skip),
+          java(
+            """
+              import a.AsyncJobLauncher;
+              import a.Launcher;
+
+              class Test {
+                  AsyncJobLauncher async;
+                  Launcher launcher;
+              }
+              """,
+            """
+              import a.AsyncJobLauncher;
+              import b.Operator;
+
+              class Test {
+                  AsyncJobLauncher async;
+                  Operator launcher;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(TypeUtils.isAssignableTo("b.Operator", typeOfField(cu, 0))).isTrue();
+                assertThat(TypeUtils.isAssignableTo("a.Launcher", typeOfField(cu, 0))).isFalse();
+            })
+          )
+        );
+    }
+
+    private static String supertypeOfField(J.CompilationUnit cu, int index) {
+        return supertypeOf(typeOfField(cu, index));
+    }
+
+    private static String supertypeOf(JavaType.@Nullable FullyQualified type) {
+        return requireNonNull(requireNonNull(type).getSupertype()).getFullyQualifiedName();
+    }
+
+    private static JavaType.@Nullable FullyQualified typeOfField(J.CompilationUnit cu, int index) {
+        Statement field = cu.getClasses().getFirst().getBody().getStatements().get(index);
+        return ((J.VariableDeclarations) field).getTypeAsFullyQualified();
+    }
 }

@@ -16,15 +16,21 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.ruby.RubyParser;
+import org.openrewrite.ruby.marker.ExplicitThen;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 
 public class RescueTest implements RewriteTest {
 
@@ -372,5 +378,50 @@ public class RescueTest implements RewriteTest {
                 .rootCause()
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("at most one variable name in rescue");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "begin; work; rescue then retry; end",
+      "begin; work; rescue Error, Other => e then handle(e); end",
+      "begin; work; rescue then; end",
+      "begin; work; rescue Error # header\n then handle; end",
+      "begin; work; rescue then_method; handle; end"
+    })
+    void explicitThen(String source) {
+        rewriteRun(
+          ruby(source + "\n")
+        );
+    }
+
+    @Test
+    void editRescueThenBody() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+          })),
+          ruby(
+            """
+              begin
+                old_api()
+              rescue Error => e then old_api(e)
+              end
+              """,
+            """
+              begin
+                new_api()
+              rescue Error => e then new_api(e)
+              end
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements().getFirst())
+              .isInstanceOfSatisfying(Rb.Rescue.class, rescue ->
+                assertThat(rescue.getTry().getCatches().getFirst().getBody().getMarkers()
+                  .findFirst(ExplicitThen.class)).isPresent()))
+          )
+        );
     }
 }

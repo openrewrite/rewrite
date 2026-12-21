@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.StringJoiner;
+import java.util.function.Predicate;
 
 import static java.util.stream.Collectors.toList;
 
@@ -75,11 +76,6 @@ public class MethodMatcher {
                     "`*(..)` matches any method name with any number of arguments. <br/><br/>" +
                     "For more specific queries, like Guava's `ImmutableMap`, use " +
                     "`com.google.common.collect.ImmutableMap#*(..)` to narrow down the results.";
-    /**
-     * @deprecated Use {@link #METHOD_PATTERN_INVOCATIONS_DESCRIPTION} instead.
-     */
-    @Deprecated
-    public static final String METHOD_PATTERN_DESCRIPTION = METHOD_PATTERN_INVOCATIONS_DESCRIPTION;
 
     private TypeMatcher typeMatcher;
     private MethodNameMatcher methodNameMatcher;
@@ -88,10 +84,26 @@ public class MethodMatcher {
     private @Nullable String declaringTypeMatchPrefix;
 
     /**
-     * Whether to match overridden forms of the method on subclasses of {@link #typeMatcher}.
+     * Whether to also match a method declared on a subtype of the pattern's type. It matches when a supertype whose
+     * name the pattern matches has a method of that name and parameter count, declared or inherited. Constructors,
+     * {@link Object}'s methods and supertypes that list no methods, as a {@link JavaType.ShallowClass} does, match by
+     * the supertype's name alone. An {@link JavaType.Unknown} ancestor of that supertype counts as having the method.
      */
     @Getter
     private final boolean matchOverrides;
+
+    /**
+     * Whether the pattern names one type, so at most one supertype can match it.
+     */
+    private boolean exactTypeName;
+
+    /**
+     * Whether the pattern names exactly {@code java.lang.Object}, whose subtypes can only match its own methods.
+     */
+    private boolean namesObject;
+
+    // Held in a field so matching doesn't allocate a method reference per call.
+    private final Predicate<String> targetTypeName = this::matchesTargetTypeName;
 
     public MethodMatcher(String methodPattern, @Nullable Boolean matchOverrides) {
         this(methodPattern, Boolean.TRUE.equals(matchOverrides));
@@ -138,6 +150,9 @@ public class MethodMatcher {
         parser.parse();
 
         this.typeMatcher = parser.typeMatcher;
+        this.exactTypeName = typeMatcher instanceof StandardTypeMatcher &&
+                             ((StandardTypeMatcher) typeMatcher).nameMatcher instanceof ExactTypeNameMatcher;
+        this.namesObject = exactTypeName && typeMatcher.matchesQualifiedName("java.lang.Object");
         this.methodNameMatcher = parser.methodNameMatcher;
         this.argumentMatchers = parser.argumentMatchers;
         this.varArgsPosition = parser.varArgsPosition;
@@ -236,11 +251,120 @@ public class MethodMatcher {
             return TypeUtils.isOfTypeWithName(
                     (JavaType.FullyQualified) type,
                     matchOverrides,
-                    this::matchesTargetTypeName
+                    targetTypeName
             );
         }
 
         return false;
+    }
+
+    private boolean matchesTargetType(JavaType type, String name, int parameterCount) {
+        if (typeMatcher.matches(type)) {
+            return true;
+        }
+        if (!matchOverrides || !(type instanceof JavaType.FullyQualified)) {
+            return false;
+        }
+        // Every type has Object's methods, and `X <constructor>(..)` means the constructors of X's subtypes, which
+        // declare their own.
+        if (isObjectMethod(name, parameterCount) || "<constructor>".equals(name)) {
+            return TypeUtils.isOfTypeWithName((JavaType.FullyQualified) type, true, targetTypeName);
+        }
+        if (namesObject) {
+            return false;
+        }
+        return (supertypesHaveMethod((JavaType.FullyQualified) type, name, parameterCount, false) & HAS_METHOD) != 0;
+    }
+
+    private static boolean isObjectMethod(String name, int parameterCount) {
+        switch (name) {
+            case "hashCode":
+            case "toString":
+            case "getClass":
+            case "clone":
+            case "finalize":
+            case "notify":
+            case "notifyAll":
+                return parameterCount == 0;
+            case "equals":
+                return parameterCount == 1;
+            case "wait":
+                return parameterCount <= 2;
+            default:
+                return false;
+        }
+    }
+
+    // Bits of a walk result. SETTLED means the one supertype an exact pattern names lacks the method, which ends
+    // the walk.
+    private static final int HAS_METHOD = 1;
+    private static final int LISTS_METHODS = 2;
+    private static final int SETTLED = 4;
+
+    /**
+     * Walks the proper supertypes of {@code type} once. Below the first supertype whose name the pattern matches it
+     * only compares names, and from that supertype up it also looks for the method.
+     *
+     * @param aboveMatch whether a type between the declaring type and {@code type}, or {@code type} itself, matched
+     *                   the pattern's name
+     */
+    private int supertypesHaveMethod(JavaType.FullyQualified type, String name, int parameterCount,
+                                     boolean aboveMatch) {
+        int result = 0;
+        JavaType.FullyQualified supertype = type.getSupertype();
+        if (supertype != null) {
+            result = supertypeHasMethod(supertype, name, parameterCount, aboveMatch);
+            if ((result & (HAS_METHOD | SETTLED)) != 0) {
+                return result;
+            }
+        }
+        List<JavaType.FullyQualified> interfaces = type.getInterfaces();
+        for (int i = 0; i < interfaces.size(); i++) {
+            int interfaceResult = supertypeHasMethod(interfaces.get(i), name, parameterCount, aboveMatch);
+            if ((interfaceResult & (HAS_METHOD | SETTLED)) != 0) {
+                return interfaceResult;
+            }
+            result |= interfaceResult;
+        }
+        return result;
+    }
+
+    private int supertypeHasMethod(JavaType.FullyQualified supertype, String name, int parameterCount,
+                                   boolean aboveMatch) {
+        if (supertype instanceof JavaType.Unknown) {
+            // A type missing from the classpath may declare the method.
+            return aboveMatch ? HAS_METHOD : 0;
+        }
+        if ("java.lang.Object".equals(supertype.getFullyQualifiedName())) {
+            // isObjectMethod answers for Object's methods, and Object's own don't count as an ancestry listing
+            // methods.
+            return 0;
+        }
+        boolean named = matchesTargetTypeName(supertype.getFullyQualifiedName());
+        boolean lookForMethod = aboveMatch || named;
+        int result = 0;
+        if (lookForMethod) {
+            List<JavaType.Method> methods = supertype.getMethods();
+            for (int i = 0; i < methods.size(); i++) {
+                JavaType.Method method = methods.get(i);
+                // The name first, because getParameterTypes() allocates a list.
+                if (name.equals(method.getName()) && method.getParameterTypes().size() == parameterCount) {
+                    return HAS_METHOD;
+                }
+            }
+            if (!methods.isEmpty()) {
+                result = LISTS_METHODS;
+            }
+        }
+        result |= supertypesHaveMethod(supertype, name, parameterCount, lookForMethod);
+        if ((result & (HAS_METHOD | SETTLED)) != 0 || !named) {
+            return result;
+        }
+        if ((result & LISTS_METHODS) == 0) {
+            // A supertype whose ancestry lists no methods, such as a ShallowClass left by ChangeType, may have it.
+            return HAS_METHOD;
+        }
+        return exactTypeName ? result | SETTLED : result;
     }
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
@@ -304,23 +428,24 @@ public class MethodMatcher {
     }
 
     public boolean matches(JavaType.@Nullable Method type) {
-        if (type == null) {
+        if (type == null || type.getName() == null) {
             return false;
         }
         if (!matchesMethodName(type.getName())) {
             return false;
         }
 
-        // Early argument count check to avoid expensive type matching
-        if (!matchesParameterCount(type.getParameterTypes().size())) {
+        // Early argument count check to avoid expensive type matching. One list, since each call allocates one.
+        List<JavaType> parameterTypes = type.getParameterTypes();
+        if (!matchesParameterCount(parameterTypes.size())) {
             return false;
         }
 
-        if (!matchesTargetType(type.getDeclaringType())) {
+        if (!matchesTargetType(type.getDeclaringType(), type.getName(), parameterTypes.size())) {
             return false;
         }
 
-        return matchesParameterTypes(type.getParameterTypes());
+        return matchesParameterTypes(parameterTypes);
     }
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
@@ -340,11 +465,12 @@ public class MethodMatcher {
     }
 
     public boolean matches(J.MethodDeclaration method, J.ClassDeclaration enclosing) {
-        if (enclosing.getType() == null || !matchesTargetType(enclosing.getType())) {
+        JavaType.Method methodType = method.getMethodType();
+        if (enclosing.getType() == null || methodType != null && !matchesMethodName(methodType.getName())) {
             return false;
         }
-
-        if (method.getMethodType() != null && !matchesMethodName(method.getMethodType().getName())) {
+        if (methodType == null ? !matchesTargetType(enclosing.getType()) :
+                !matchesTargetType(enclosing.getType(), methodType.getName(), methodType.getParameterTypes().size())) {
             return false;
         }
 
@@ -360,15 +486,13 @@ public class MethodMatcher {
     }
 
     public boolean matches(J.MethodDeclaration method, J.NewClass enclosing) {
-        if (enclosing.getType() == null) {
+        JavaType.Method methodType = method.getMethodType();
+        if (enclosing.getType() == null || methodType != null && !matchesMethodName(methodType.getName())) {
             return false;
         }
-
-        if (!TypeUtils.isAssignableTo(this::matchesTargetType, enclosing.getType())) {
-            return false;
-        }
-
-        if (method.getMethodType() != null && !matchesMethodName(method.getMethodType().getName())) {
+        if (matchOverrides && methodType != null ?
+                !matchesTargetType(enclosing.getType(), methodType.getName(), methodType.getParameterTypes().size()) :
+                !TypeUtils.isAssignableTo(this::matchesTargetType, enclosing.getType())) {
             return false;
         }
 

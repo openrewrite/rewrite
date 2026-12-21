@@ -257,7 +257,9 @@ public class AddAnnotationProcessor extends ScanningRecipe<AddAnnotationProcesso
                     return null;
                 }
 
-                MavenResolutionResult mrr = tree.getMarkers().findFirst(MavenResolutionResult.class).orElse(null);
+                MavenResolutionResult mrr = tree.getMarkers().findFirst(MavenResolutionResult.class)
+                        .map(r -> MavenExecutionContextView.view(ctx).getResolutionResult(r))
+                        .orElse(null);
                 if (mrr == null) {
                     return tree;
                 }
@@ -330,7 +332,7 @@ public class AddAnnotationProcessor extends ScanningRecipe<AddAnnotationProcesso
                                             String lookupVersion = oldVersionUsesProperty ?
                                                     currentMrr.getPom().getValue(oldVersion.trim()) : oldVersion;
                                             VersionComparator comparator = Semver.validate(lookupVersion, null).getValue();
-                                            if (comparator.compare(version, lookupVersion) > 0) {
+                                            if (comparator.compare(null, version, lookupVersion) > 0) {
                                                 if (oldVersionUsesProperty) {
                                                     // A maven property is used here, update in properties section later
                                                     maybePropertyUpdate.set(new ChangePropertyValue(oldVersion, version, null, null).getVisitor());

@@ -18,18 +18,77 @@ package org.openrewrite.java.internal;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.Issue;
 import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.marker.SearchResult;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.LinkedHashSet;
 import java.util.Set;
 
+import static java.util.Collections.emptyList;
 import static java.util.Collections.emptySet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 @SuppressWarnings("ConstantConditions")
 class TypesInUseTest implements RewriteTest {
+
+    @Test
+    void changingMarkersKeepsTypesInUse() {
+        rewriteRun(
+          java(
+            "class A { java.util.List<String> l; }",
+            spec -> spec.afterRecipe(cu -> {
+                TypesInUse before = cu.getTypesInUse();
+                J.CompilationUnit marked = SearchResult.found(cu);
+
+                TypesInUse after = marked.getTypesInUse();
+                assertThat(after).isNotSameAs(before);
+                assertThat(after.getCu()).isSameAs(marked);
+                assertThat(after.getTypesInUse()).isSameAs(before.getTypesInUse());
+                assertThat(after.hasType("java.util.List", false)).isTrue();
+                assertThat(marked.withMarkers(marked.getMarkers())).isSameAs(marked);
+            })
+          )
+        );
+    }
+
+    @Test
+    void methodIndexIgnoresUnknownDeclaringTypes() {
+        rewriteRun(
+          java(
+            "class A { void known() {} }",
+            spec -> spec.afterRecipe(cu -> {
+                // Foreign-language method types can have no Java declaring type.
+                var unknown = new JavaType.Method(null, 0, null, "rubyCall", JavaType.Primitive.Void,
+                  emptyList(), emptyList(), emptyList(), emptyList(), null, emptyList()) {
+                    @Override
+                    public JavaType.FullyQualified getDeclaringType() {
+                        return null;
+                    }
+                };
+                var known = cu.getTypesInUse().getDeclaredMethods().stream()
+                  .filter(method -> "known".equals(method.getName())).findFirst().orElseThrow();
+                Set<JavaType.Method> methods = new LinkedHashSet<>();
+                methods.add(unknown);
+                methods.add(known);
+                TypesInUse types = TypesInUse.of(cu, emptySet(), methods, methods, emptySet());
+
+                assertThat(types.hasMethodUse(new MethodMatcher("java.lang.Runtime exec(..)"))).isFalse();
+                assertThat(types.declaresMethod(new MethodMatcher("java.lang.Runtime exec(..)"))).isFalse();
+                assertThat(types.hasMethodUse(new MethodMatcher("A known()"))).isTrue();
+                assertThat(types.declaresMethod(new MethodMatcher("A known()"))).isTrue();
+
+                methods.remove(known);
+                TypesInUse onlyUnknown = TypesInUse.of(cu, emptySet(), methods, methods, emptySet());
+                assertThat(onlyUnknown.hasMethodUse(new MethodMatcher("java.lang.Runtime exec(..)"))).isFalse();
+                assertThat(onlyUnknown.declaresMethod(new MethodMatcher("A known()"))).isFalse();
+            })
+          )
+        );
+    }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/617")
     @Test
@@ -176,6 +235,32 @@ class TypesInUseTest implements RewriteTest {
                 assertThat(tiu.getDeclaredMethods()).isSameAs(declaredMethods);
                 assertThat(tiu.getUsedMethods()).isSameAs(usedMethods);
                 assertThat(tiu.getVariables()).isSameAs(variables);
+            })
+          )
+        );
+    }
+
+    @Test
+    void stringLiteralBeforeStringClassKeepsStringSupertypes() {
+        rewriteRun(
+          java(
+            """
+              class A {
+                  String s() { return "s"; }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType stringClass = cu.getTypesInUse().getTypesInUse().stream()
+                  .filter(t -> TypeUtils.isOfClassType(t, "java.lang.String"))
+                  .findFirst().orElseThrow();
+                // `getTypesInUse()` is identity-hashed, so pin the order in which the literal comes first
+                Set<JavaType> types = new LinkedHashSet<>();
+                types.add(JavaType.Primitive.String);
+                types.add(stringClass);
+
+                TypesInUse tiu = TypesInUse.of(cu, types, emptySet(), emptySet(), emptySet());
+
+                assertThat(tiu.hasType("java.io.Serializable", false)).isTrue();
             })
           )
         );

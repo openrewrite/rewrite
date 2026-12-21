@@ -1,0 +1,45 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      pkg:
+        specifier: file:./pkgs/pkg
+        version: file:pkgs/pkg
+
+  a:
+    dependencies:
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  pc@1.0.0:
+    resolution: {integrity: sha512-vBQmZ614zkuYCWTKYaXjvWMVaIWUN/I5J5Pxq6vwV8IWV3gcd4SdJStFEdb6PxuI+9II3mqlRwGdr6l7hX/Iqw==}
+    peerDependencies:
+      x: '*'
+
+  pkg@file:pkgs/pkg:
+    resolution: {directory: pkgs/pkg, type: directory}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  pc@1.0.0(x@pkgs+x):
+    dependencies:
+      x: link:pkgs/x
+
+  pkg@file:pkgs/pkg:
+    dependencies:
+      pc: 1.0.0(x@pkgs+x)
+      x: link:pkgs/x
+
+  z@1.0.0: {}

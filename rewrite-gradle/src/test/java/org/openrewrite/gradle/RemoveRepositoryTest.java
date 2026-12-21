@@ -36,13 +36,17 @@ class RemoveRepositoryTest implements RewriteTest {
         rewriteRun(
           buildGradle(
             """
+              plugins {
+                  id 'java'
+              }
+
               repositories {
                   jcenter()
               }
               """,
             """
-              repositories {
-                 \s
+              plugins {
+                  id 'java'
               }
               """
           )
@@ -54,10 +58,118 @@ class RemoveRepositoryTest implements RewriteTest {
         rewriteRun(
           buildGradleKts(
             """
+              plugins {
+                  java
+              }
+
               repositories {
                   jcenter()
               }
               """,
+            """
+              plugins {
+                  java
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepRemainingRepositories() {
+        rewriteRun(
+          buildGradle(
+            """
+              repositories {
+                  mavenCentral()
+                  jcenter()
+              }
+              """,
+            """
+              repositories {
+                  mavenCentral()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepRemainingRepositoriesKotlin() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              repositories {
+                  jcenter()
+                  mavenCentral()
+              }
+              """,
+            """
+              repositories {
+                  mavenCentral()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeEmptiedNestedRepositories() {
+        rewriteRun(
+          buildGradle(
+            """
+              buildscript {
+                  repositories {
+                      jcenter()
+                  }
+                  dependencies {
+                      classpath 'com.example:plugin:1.0'
+                  }
+              }
+              allprojects {
+                  group = 'com.example'
+                  repositories {
+                      jcenter()
+                  }
+              }
+              """,
+            """
+              buildscript {
+                  dependencies {
+                      classpath 'com.example:plugin:1.0'
+                  }
+              }
+              allprojects {
+                  group = 'com.example'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepRepositoriesHoldingOnlyComments() {
+        rewriteRun(
+          buildGradle(
+            """
+              repositories {
+                  jcenter()
+                  // mavenLocal()
+              }
+              """,
+            """
+              repositories {
+                  // mavenLocal()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepAlreadyEmptyRepositories() {
+        rewriteRun(
+          buildGradle(
             """
               repositories {
               }

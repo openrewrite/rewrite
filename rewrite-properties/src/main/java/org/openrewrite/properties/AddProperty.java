@@ -97,6 +97,11 @@ public class AddProperty extends Recipe {
 
     String displayName = "Add a new property";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        return String.format("`%s=%s`", property, value);
+    }
+
     String description = "Adds a new property to a property file. " +
             "Attempts to place the new property in alphabetical order by the property keys. " +
             "Whitespace before and after the `=` must be included in the property and value.";

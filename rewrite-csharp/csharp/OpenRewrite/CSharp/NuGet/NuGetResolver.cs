@@ -15,6 +15,7 @@
  */
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Reflection;
 using System.Xml.Linq;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
@@ -118,7 +119,8 @@ internal static class MSBuildEnvironment
             var msbuild = FindSdkMSBuild();
             if (msbuild == null)
             {
-                Log.Debug("MSBuildEnvironment: no .NET SDK found; MSBuild evaluation may fail");
+                Log.Debug("MSBuildEnvironment: no SDK found that .NET {Version} can load; MSBuild evaluation may fail",
+                    Environment.Version);
                 return;
             }
 
@@ -157,19 +159,36 @@ internal static class MSBuildEnvironment
     {
         foreach (var root in CandidateDotnetRoots())
         {
-            var sdkRoot = Path.Combine(root, "sdk");
-            if (!Directory.Exists(sdkRoot))
-                continue;
-            var best = Directory.EnumerateDirectories(sdkRoot)
-                .Select(d => (Dir: d, File: Path.Combine(d, "MSBuild.dll")))
-                .Where(x => File.Exists(x.File))
-                .OrderByDescending(x => ParseVersion(Path.GetFileName(x.Dir)))
-                .Select(x => x.File)
-                .FirstOrDefault();
-            if (best != null)
-                return best;
+            var msbuild = FindSdkMSBuild(Path.Combine(root, "sdk"), Environment.Version.Major, NuGetVersion);
+            if (msbuild != null)
+                return msbuild;
         }
         return null;
+    }
+
+    /// <summary>
+    /// The MSBuild of the newest SDK this process can load. An SDK's tasks run in this process, so they need a .NET and a
+    /// NuGet as new as the SDK's. Where every SDK has a newer NuGet, it's the newest SDK's.
+    /// </summary>
+    internal static string? FindSdkMSBuild(string sdkRoot, int runtimeMajor, Version nuget)
+    {
+        if (!Directory.Exists(sdkRoot))
+            return null;
+        return Directory.EnumerateDirectories(sdkRoot)
+            .Select(d => (Dir: d, Version: ParseVersion(Path.GetFileName(d)), File: Path.Combine(d, "MSBuild.dll")))
+            .Where(x => x.Version.Major <= runtimeMajor && File.Exists(x.File))
+            .OrderByDescending(x => NuGetVersionOf(x.Dir) <= nuget)
+            .ThenByDescending(x => x.Version)
+            .Select(x => x.File)
+            .FirstOrDefault();
+    }
+
+    private static Version NuGetVersion => typeof(NuGetFramework).Assembly.GetName().Version!;
+
+    private static Version? NuGetVersionOf(string sdk)
+    {
+        var nuget = Path.Combine(sdk, "NuGet.Frameworks.dll");
+        return File.Exists(nuget) ? AssemblyName.GetAssemblyName(nuget).Version : null;
     }
 
     private static IEnumerable<string> CandidateDotnetRoots()
@@ -545,6 +564,45 @@ public static class NuGetResolver
         }
     }
 
+    /// <summary>The evaluated value of an MSBuild property and the full path of the file that set it.</summary>
+    /// <param name="Value">The evaluated value.</param>
+    /// <param name="DefinedIn">The file holding the property's final definition, or null when it was not set by a file.</param>
+    public sealed record EvaluatedProperty(string Value, string? DefinedIn);
+
+    /// <summary>
+    /// Evaluates <paramref name="projectPath"/> and returns those of <paramref name="names"/> that have a value,
+    /// or an empty dictionary when the project cannot be evaluated.
+    /// </summary>
+    public static IReadOnlyDictionary<string, EvaluatedProperty> EvaluateProperties(
+        string projectPath,
+        IEnumerable<string> names)
+    {
+        MSBuildEnvironment.Ensure();
+        var globalProps = DesignTimeProperties(null, null);
+        var properties = new Dictionary<string, EvaluatedProperty>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using (MSBuildEnvironment.EnterOperatingEnvironment())
+            {
+                using var projectCollection = new ProjectCollection(globalProps);
+                var project = new Project(projectPath, globalProps, null, projectCollection);
+                foreach (var name in names)
+                {
+                    var property = project.GetProperty(name);
+                    if (property == null || property.EvaluatedValue.Length == 0)
+                        continue;
+                    properties[name] = new EvaluatedProperty(property.EvaluatedValue,
+                        property.Xml?.ContainingProject.FullPath);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("NuGetResolver: could not evaluate properties of {Project}: {Error}", projectPath, ex.Message);
+        }
+        return properties;
+    }
+
     /// <summary>A target framework newer than the installed .NET SDK can build.</summary>
     /// <param name="TargetFramework">The target framework alias.</param>
     /// <param name="SdkVersion">The installed .NET SDK version.</param>
@@ -753,7 +811,7 @@ public static class NuGetResolver
                 return null;
             }
 
-            var dgSpec = WithoutUnresolvedPlatforms(DependencyGraphSpec.Load(outputPath));
+            var dgSpec = WithoutUnreadableFrameworks(WithoutUnresolvedPlatforms(DependencyGraphSpec.Load(outputPath)));
             return netCoreAppMaximum == null ? dgSpec : WithoutFrameworksNewerThan(dgSpec, netCoreAppMaximum);
         }
         catch (Exception ex)
@@ -781,6 +839,9 @@ public static class NuGetResolver
                 DisableInProcNode = false,
                 EnableNodeReuse = false,
                 MaxNodeCount = 1,
+                // Each build starts an in-proc node on a thread of its own, which by default waits for a next build
+                // that never reuses it. Every restore graph left a thread behind, until Linux refused the process one.
+                ShutdownInProcNodeOnBuildFinish = true,
                 Loggers = new Microsoft.Build.Framework.ILogger[] { buildLogger },
             };
             var requestData = new BuildRequestData(
@@ -879,6 +940,24 @@ public static class NuGetResolver
         return dgSpec;
     }
 
+    /// <summary>
+    /// Leaves out the target frameworks NuGet can't read, as a test fixture's <c>unknown</c> or a template's
+    /// <c>${CSHARP_APPLICATION_VERSION}</c> that its own build fills in. Restore refuses a graph holding one, and with
+    /// it every other project of the graph.
+    /// </summary>
+    private static DependencyGraphSpec WithoutUnreadableFrameworks(DependencyGraphSpec dgSpec)
+    {
+        foreach (var spec in dgSpec.Projects)
+        {
+            var unreadable = spec.TargetFrameworks.Where(tf => tf.FrameworkName.IsUnsupported).ToList();
+            RemoveTargetFrameworks(spec, unreadable);
+            if (unreadable.Count > 0)
+                Log.Debug("NuGetResolver: not restoring {Frameworks} of {Project}: NuGet does not read them as frameworks",
+                    string.Join(", ", unreadable.Select(f => f.TargetAlias)), spec.FilePath);
+        }
+        return dgSpec;
+    }
+
 
     #endregion
 
@@ -930,6 +1009,7 @@ public static class NuGetResolver
             .Select(p => Path.GetDirectoryName(p.RestoreMetadata?.ProjectPath ?? p.FilePath))
             .FirstOrDefault(d => d != null) ?? Directory.GetCurrentDirectory();
         var settings = LoadSettings(settingsRoot!);
+        LeaveOutUnreadableSources(restorable, settings);
 
         using var cacheContext = new SourceCacheContext { IgnoreFailedSources = true };
         var providerCache = new RestoreCommandProvidersCache();
@@ -975,12 +1055,34 @@ public static class NuGetResolver
             }
             if (pair.Result.LockFile != null)
                 PackageCompileAssets.RecordPackageFolders(pair.Result.LockFile);
-            if (projectPath != null && pair.Result.LockFile != null)
+            if (projectPath != null && pair.Result.LockFile != null &&
+                pair.SummaryRequest.Request.ProjectStyle != ProjectStyle.DotnetCliTool)
                 lockFiles[Path.GetFullPath(projectPath)] = pair.Result.LockFile;
         }
 
         Log.Debug("NuGetResolver: restored {Count} projects ({NoOp} up to date)", results.Count, noOpCount);
         return lockFiles;
+    }
+
+    /// <summary>
+    /// Leaves out of the restore the local package sources a nuget.config marks <c>protocolVersion="3"</c>, as one named
+    /// by a variable only the repository's own build sets, like Azure-Sentinel's <c>%VEEAM_NUGET_FEED%</c>. NuGet asks
+    /// such a source for a V3 service index, which only an HTTP source has, and the exception stops the restore of every
+    /// project. A package that only such a source has goes unresolved, as one that only an unreachable feed has does.
+    /// The protocol version comes from the settings, as NuGet takes it: the graph names each source by its path alone.
+    /// </summary>
+    private static void LeaveOutUnreadableSources(DependencyGraphSpec dgSpec, ISettings settings)
+    {
+        var unreadable = new PackageSourceProvider(settings).LoadPackageSources()
+            .Where(s => !s.IsHttp && s.ProtocolVersion == 3)
+            .Select(s => s.Source)
+            .ToHashSet(StringComparer.Ordinal);
+        if (unreadable.Count == 0)
+            return;
+        foreach (var metadata in dgSpec.Projects.Select(p => p.RestoreMetadata).OfType<ProjectRestoreMetadata>())
+            metadata.Sources = metadata.Sources.Where(s => !unreadable.Contains(s.Source)).ToList();
+        Log.Debug("NuGetResolver: not restoring from {Sources}: NuGet asks a local source marked protocolVersion 3 for a service index",
+            string.Join(", ", unreadable));
     }
 
     #endregion
@@ -1212,13 +1314,16 @@ public static class NuGetResolver
     /// <summary>
     /// Resolves the LockFile for a single project on disk: packages.config projects go through
     /// the synthesized-spec path; everything else through in-process restore-graph generation.
-    /// Returns null when no graph could be produced.
+    /// Returns null when no graph could be produced. A project reached through a symbolic link
+    /// is restored from its real location, because MSBuild resolves referenced projects there
+    /// and NuGet drops references whose paths do not match the entry project's.
     /// </summary>
     public static async Task<LockFile?> ResolveProjectLockFileAsync(
         string projectPath,
         IDictionary<string, string>? extraGlobalProperties,
         CancellationToken ct)
     {
+        projectPath = WithoutSymbolicLinks(projectPath);
         var projectDir = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
         using var sourceFailures = NuGetSourceFailures.Begin(
             Path.GetFileName(projectPath), EnabledSourceUrls(projectDir));
@@ -1234,6 +1339,32 @@ public static class NuGetResolver
             return null;
         var lockFiles = await RestoreAsync(dgSpec, commit: false, ct);
         return lockFiles.TryGetValue(Path.GetFullPath(projectPath), out var lockFile) ? lockFile : null;
+    }
+
+    private static string WithoutSymbolicLinks(string path, int depth = 0)
+    {
+        var full = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(full);
+        if (string.IsNullOrEmpty(root) || depth > 32)
+            return full;
+        var resolved = root;
+        var segments = full[root.Length..].Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < segments.Length; i++)
+        {
+            resolved = Path.Combine(resolved, segments[i]);
+            try
+            {
+                if (new FileInfo(resolved).ResolveLinkTarget(returnFinalTarget: true) is { } target)
+                    return WithoutSymbolicLinks(Path.Combine([target.FullName, ..segments[(i + 1)..]]), depth + 1);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return full;
+            }
+        }
+        return resolved;
     }
 
     /// <summary>

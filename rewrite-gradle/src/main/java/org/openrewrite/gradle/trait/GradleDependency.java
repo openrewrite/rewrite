@@ -48,6 +48,8 @@ import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.Tree.randomId;
 
+import org.openrewrite.maven.tree.Dependency;
+
 @Value
 public class GradleDependency implements Trait<J.MethodInvocation> {
 
@@ -739,19 +741,18 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 if (versionTree instanceof J.Identifier) {
                     return ((J.Identifier) versionTree).getSimpleName();
                 }
+                if (versionTree instanceof J.MethodInvocation) {
+                    String propName = extractPropertyNameFromMethodInvocation((J.MethodInvocation) versionTree);
+                    if (propName != null) {
+                        return propName;
+                    }
+                }
             }
         }
 
-        // Handle map notation: group: 'x', name: 'y', version: variableName
-        if (depArgs.size() >= 3) {
-            Expression versionExp = null;
-
-            if (depArgs.get(0) instanceof G.MapEntry && depArgs.get(1) instanceof G.MapEntry && depArgs.get(2) instanceof G.MapEntry) {
-                versionExp = ((G.MapEntry) depArgs.get(2)).getValue();
-            } else if (depArgs.get(0) instanceof J.Assignment && depArgs.get(1) instanceof J.Assignment && depArgs.get(2) instanceof J.Assignment) {
-                versionExp = ((J.Assignment) depArgs.get(2)).getAssignment();
-            }
-
+        // Handle map notation, with the version in any position: group: 'x', name: 'y', version: variableName
+        Expression versionExp = mapNotationVersion(depArgs);
+        if (versionExp != null) {
             if (versionExp instanceof J.Identifier) {
                 return ((J.Identifier) versionExp).getSimpleName();
             }
@@ -1753,10 +1754,29 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 return null;
             }
 
-            return org.openrewrite.maven.tree.Dependency.builder()
+            return Dependency.builder()
                     .gav(new GroupArtifactVersion(group, artifact, version))
                     .build();
         }
+    }
+
+    private static @Nullable Expression mapNotationVersion(List<Expression> depArgs) {
+        List<? extends Expression> entries = depArgs.get(0) instanceof G.MapLiteral ?
+                ((G.MapLiteral) depArgs.get(0)).getElements() : depArgs;
+        for (Expression entry : entries) {
+            if (entry instanceof G.MapEntry && isVersionKey(((G.MapEntry) entry).getKey())) {
+                return ((G.MapEntry) entry).getValue();
+            }
+            if (entry instanceof J.Assignment && isVersionKey(((J.Assignment) entry).getVariable())) {
+                return ((J.Assignment) entry).getAssignment();
+            }
+        }
+        return null;
+    }
+
+    private static boolean isVersionKey(Expression key) {
+        return key instanceof J.Literal && "version".equals(((J.Literal) key).getValue()) ||
+               key instanceof J.Identifier && "version".equals(((J.Identifier) key).getSimpleName());
     }
 
     /**

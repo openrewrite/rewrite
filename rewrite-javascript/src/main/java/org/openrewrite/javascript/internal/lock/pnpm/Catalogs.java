@@ -90,6 +90,15 @@ final class Catalogs {
 
     static Resolution resolveFromCatalog(Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
                                          String alias, String bareSpecifier) {
+        return resolveFromCatalog(catalogs, alias, bareSpecifier, PnpmRelease.PORTED);
+    }
+
+    /**
+     * {@code resolveFromCatalog}: a workspace-protocol entry is a misconfiguration before 11.26.0
+     * ({@link PnpmRelease#allowsAWorkspaceCatalogEntry}).
+     */
+    static Resolution resolveFromCatalog(Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+                                         String alias, String bareSpecifier, PnpmRelease release) {
         String catalogName = parseCatalogProtocol(bareSpecifier);
         if (catalogName == null) {
             return Resolution.unused();
@@ -109,7 +118,7 @@ final class Catalogs {
                     "' in catalog '" + catalogName + "' is invalid."));
         }
         String protocolOfLookup = lookup.split(":", -1)[0];
-        if ("workspace".equals(protocolOfLookup)) {
+        if ("workspace".equals(protocolOfLookup) && !release.allowsAWorkspaceCatalogEntry()) {
             return new Resolution("misconfiguration", catalogName, null, new PnpmError(
                     "CATALOG_ENTRY_INVALID_WORKSPACE_SPEC",
                     "The workspace protocol cannot be used as a catalog value. The entry for '" + alias +

@@ -1,0 +1,100 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  p1:
+    dependencies:
+      has:
+        specifier: 1.0.0
+        version: 1.0.0(carrier@1.0.0(user@1.0.0(y@1.0.0)))
+      y:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  p2:
+    dependencies:
+      carrier:
+        specifier: 1.0.0
+        version: 1.0.0(user@1.0.0(y@2.0.0))
+      has:
+        specifier: 1.0.0
+        version: 1.0.0(carrier@1.0.0(user@1.0.0(y@2.0.0)))
+      user:
+        specifier: 1.0.0
+        version: 1.0.0(y@2.0.0)
+      y:
+        specifier: 2.0.0
+        version: 2.0.0
+
+packages:
+
+  carrier@1.0.0:
+    resolution: {integrity: sha512-ppHhhUJNaTopWih1jFM1YpOGvs2+cMNNBag+7rpIftrQ881mn9uxtgpAedmt4drCHPF1tByEJ59VUDEZTvLCqg==}
+    peerDependencies:
+      user: ^1.0.0
+
+  has@1.0.0:
+    resolution: {integrity: sha512-dbLAe+0YuTYDCTvpsK0xvZD8FtpucVJZ8LE0yBfuXjYP5f6vEfsWvJNNgBpiyWNa747nN3O/WbBlIqC2A3f5tw==}
+    peerDependencies:
+      carrier: ^1.0.0
+    peerDependenciesMeta:
+      carrier:
+        optional: true
+
+  user@1.0.0:
+    resolution: {integrity: sha512-Vzmp4yk/G5MR+hSDCrNPecP07IWDE06/zOGO+Umd5qPt+iNfGN7hO0hGelUIffpgXSlko41nSrYHkSYTQYk/+Q==}
+    peerDependencies:
+      y: ^2.0.0
+
+  y@1.0.0:
+    resolution: {integrity: sha512-6V+l0ngPTof0qCuFr5u4Mm74fWY3fadBRA+GVRQOrbslRtNSmi87TwyiMCk//c7s8GOEx2VEdLqwD031AVYE7A==}
+
+  y@2.0.0:
+    resolution: {integrity: sha512-3BhagpFQ5tR+yI5otXtif3S1p5NlD9U4pyBJb7HUZ/MpHjmYOKmP9REfGw1IEp2InDwvNdQLAgrusS1jIFvfeg==}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  carrier@1.0.0(user@1.0.0(y@1.0.0)):
+    dependencies:
+      user: 1.0.0(y@1.0.0)
+    optional: true
+
+  carrier@1.0.0(user@1.0.0(y@2.0.0)):
+    dependencies:
+      user: 1.0.0(y@2.0.0)
+
+  has@1.0.0(carrier@1.0.0(user@1.0.0(y@1.0.0))):
+    optionalDependencies:
+      carrier: 1.0.0(user@1.0.0(y@1.0.0))
+
+  has@1.0.0(carrier@1.0.0(user@1.0.0(y@2.0.0))):
+    optionalDependencies:
+      carrier: 1.0.0(user@1.0.0(y@2.0.0))
+
+  user@1.0.0(y@1.0.0):
+    dependencies:
+      y: 1.0.0
+    optional: true
+
+  user@1.0.0(y@2.0.0):
+    dependencies:
+      y: 2.0.0
+
+  y@1.0.0: {}
+
+  y@2.0.0: {}
+
+  z@1.0.0: {}

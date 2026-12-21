@@ -90,6 +90,24 @@ describe('isObjectLiteral', () => {
         // then
         expect(answers).toEqual([true, false]);
     });
+
+    test('an enum member initializer is not one', async () => {
+        // given
+        const cu = await parse(`enum E { A = 1 }`, 'test.ts');
+        const newClasses: J.NewClass[] = [];
+        await new class extends JavaScriptVisitor<undefined> {
+            protected async visitNewClass(newClass: J.NewClass, p: undefined): Promise<J | undefined> {
+                newClasses.push(newClass);
+                return super.visitNewClass(newClass, p);
+            }
+        }().visit(cu, undefined);
+
+        // when
+        const answers = newClasses.map(isObjectLiteral);
+
+        // then
+        expect(answers).toEqual([false]);
+    });
 });
 
 describe('isFunctionOrClassExpression and functionExpressionOf', () => {

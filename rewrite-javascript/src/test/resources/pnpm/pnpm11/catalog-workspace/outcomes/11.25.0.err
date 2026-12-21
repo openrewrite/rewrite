@@ -1,0 +1,5 @@
+Scope: all 3 workspace projects
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 21ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_CATALOG_ENTRY_INVALID_WORKSPACE_SPEC] The workspace protocol cannot be used as a catalog value. The entry for 'foo' in catalog 'default' is invalid.

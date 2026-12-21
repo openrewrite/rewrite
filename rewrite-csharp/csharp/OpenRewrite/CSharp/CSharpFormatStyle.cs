@@ -102,6 +102,12 @@ public sealed class CSharpFormatStyle : Marker, IRpcCodec<CSharpFormatStyle>, IE
     private volatile OptionSet? _cachedOptionSet;
 
     /// <summary>
+    /// The last style <see cref="WithNewLine"/> made of this one, so that its option set is built once.
+    /// Transient — not part of RPC serialization or equality.
+    /// </summary>
+    private volatile CSharpFormatStyle? _withOtherNewLine;
+
+    /// <summary>
     /// Returns a cached Roslyn <see cref="OptionSet"/> built from this style.
     /// The <paramref name="baseOptions"/> is only used on first call to seed the option set;
     /// subsequent calls return the cached instance regardless of the argument.
@@ -267,6 +273,17 @@ public sealed class CSharpFormatStyle : Marker, IRpcCodec<CSharpFormatStyle>, IE
             ? this
             : new(Tree.RandomId(), useTabs ? _flags | 1L << BitUseTabs : _flags & ~(1L << BitUseTabs),
                 indentSize, tabSize, NewLine, LabelPositioning, SpacingAroundBinaryOperator);
+
+    /// <summary>This style, with the line ending given.</summary>
+    internal CSharpFormatStyle WithNewLine(string newLine)
+    {
+        if (newLine == NewLine)
+            return this;
+        if (_withOtherNewLine is { } cached && cached.NewLine == newLine)
+            return cached;
+        return _withOtherNewLine = new(Tree.RandomId(), _flags, IndentSize, TabSize, newLine, LabelPositioning,
+            SpacingAroundBinaryOperator);
+    }
 
     // ── RPC serialization: 6 fields instead of 52 ──
     public void RpcSend(CSharpFormatStyle after, RpcSendQueue q)

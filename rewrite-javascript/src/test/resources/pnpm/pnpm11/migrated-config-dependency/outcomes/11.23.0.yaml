@@ -1,0 +1,43 @@
+---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies:
+      cfg:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  cfg@1.0.0:
+    resolution: {integrity: sha512-51V7PHAeYlRV0hhuKXyzkQQaA/3oxZhjo3/0Vw/ztZMH5iATYQujAjgOUv8CUXQnuArNCgTKyLIaY6Z8Pf2dpw==, tarball: http://127.0.0.1:5062/cfg/-/cfg-1.0.0.tgz}
+
+snapshots:
+
+  cfg@1.0.0: {}
+
+---
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      a:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  a@1.0.0:
+    resolution: {integrity: sha512-LLdgMdeWXrkS9bWV5TXFT3qHVckwPDynvl8Sp5sGFqEXYh1i9pvWchedRL80kxU800vE1jeGgi2JsLMAaB/EuQ==}
+
+snapshots:
+
+  a@1.0.0: {}

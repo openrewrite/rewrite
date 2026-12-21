@@ -21,7 +21,8 @@ import org.openrewrite.javascript.semver.NodeSemver;
 import java.util.function.Supplier;
 
 /**
- * Port of pnpm/src syncEnvLockfile.ts (pnpm 11.2.2).
+ * Port of pnpm/src syncEnvLockfile.ts (pnpm 11.2.2), which the releases before 11.0.1 do not have
+ * ({@link PnpmRelease#syncsTheEnvDocument}).
  */
 final class SyncEnvLockfile {
 
@@ -51,11 +52,14 @@ final class SyncEnvLockfile {
         if ((locked == null || !hasLockedVersion) && !running.recordsTheReleaseAnEnvDocumentLacks()) {
             return null;
         }
+        // from 11.23.0 the locked release must also be resolved in full (PnpmRelease#syncsAnIncompleteEnvDocument)
         if (hasLockedVersion && running.underSemver(semver -> NodeSemver.satisfies(lockedVersion, version,
-                NodeSemver.Options.INCLUDE_PRERELEASE.release(semver)))) {
+                NodeSemver.Options.INCLUDE_PRERELEASE.release(semver))) &&
+            (EnvInstaller.isPackageManagerResolved(locked, Js.string(lockedVersion), running) ||
+             !running.syncsAnIncompleteEnvDocument())) {
             return null;
         }
-        return current;
+        return running.syncsTheEnvDocument() ? current : null;
     }
 
     /**
