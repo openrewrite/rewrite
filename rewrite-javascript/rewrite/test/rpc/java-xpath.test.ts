@@ -300,12 +300,28 @@ describeJavaRpc("XPathMatcher against the Java XPathMatcher", () => {
 
     testJavaRpc("both find the same tags among the top-level elements of a page with several", async ({javaRpc}) => {
         // given
-        const text = `<%@ page contentType="text/html" %>\n<jsp:useBean id="a" class="x.A"/>\n<div id="1"><p>x</p></div>\n` +
-            `text\n<div id="2"><p>y</p></div>\n<jsp:useBean id="b" class="x.B"/>\n`;
+        const text = `<%@ page contentType="text/html" %>
+            <jsp:useBean id="a" class="x.A"/>
+            <div id="1"><p>x</p></div>
+            text
+            <div id="2"><p>y</p></div>
+            <jsp:useBean id="b" class="x.B"/>
+        `;
         const [document] = await javaRpc.rpc.parse([{text, sourcePath: "page.jsp"}], Xml.Kind.Document) as Xml.Document[];
         const pageExpressions = [
-            "/div", "/div[2]", "/div[last()]", "/jsp:useBean[1]", "/div/p", "//p", "/*", "/*[3]",
-            "/div[count(/div) = 2]", "/div[p = /div/p]", "(/div)[last()]", "(/div)[2]/p", "(//p)[1]"
+            "/div",
+            "/div[2]",
+            "/div[last()]",
+            "/jsp:useBean[1]",
+            "/div/p",
+            "//p",
+            "/*",
+            "/*[3]",
+            "/div[count(/div) = 2]",
+            "/div[p = /div/p]",
+            "(/div)[last()]",
+            "(/div)[2]/p",
+            "(//p)[1]",
         ];
 
         // when

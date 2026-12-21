@@ -1167,7 +1167,12 @@ describe("XPathMatcher", () => {
 
     test("an absolute path considers every top-level element of a page with several", async () => {
         // given
-        const wrapped = await parse(`<page><div id="a"/>\n<p id="p">b</p>\ntext<div id="b"><x/></div></page>`);
+        const wrapped = await parse(`<page>
+            <div id="a"/>
+            <p id="p">b</p>
+            text
+            <div id="b"><x/></div>
+        </page>`);
         const document: Xml.Document = {...wrapped, roots: getRoot(wrapped)!.content!};
         const matched = async (xpath: string) => {
             const matcher = new XPathMatcher(xpath);
@@ -1183,14 +1188,7 @@ describe("XPathMatcher", () => {
             return ids;
         };
 
-        // when
-        const actual = Object.fromEntries(await Promise.all([
-            "/div", "/div[2]", "/div[3]", "/p[1]", "/div[last()]", "/div/x", "//div", "/page",
-            "/p[count(/div) = 2]", "/div[@id = /p]", "(/div)[last()]", "(/div)[1]/x", "(/div)[2]/x"
-        ].map(async xpath => [xpath, await matched(xpath)])));
-
-        // then
-        expect(actual).toEqual({
+        const expected = {
             "/div": ["a", "b"],
             "/div[2]": ["b"],
             "/div[3]": [],
@@ -1204,7 +1202,14 @@ describe("XPathMatcher", () => {
             "(/div)[last()]": ["b"],
             "(/div)[1]/x": [],
             "(/div)[2]/x": ["x"],
-        });
+        };
+
+        // when
+        const actual = Object.fromEntries(await Promise.all(
+            Object.keys(expected).map(async xpath => [xpath, await matched(xpath)])));
+
+        // then
+        expect(actual).toEqual(expected);
     });
 
     test("reject a parenthesized expression that is not a location path", async () => {
