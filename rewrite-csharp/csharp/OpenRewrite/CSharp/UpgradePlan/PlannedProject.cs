@@ -56,6 +56,9 @@ public sealed class PlannedPackage
     /// <summary>The recipe that last amended this entry.</summary>
     public Recipe? ChangedBy { get; internal set; }
 
+    /// <summary>Every spec asked for since the entry was last set, each with its recipe; the highest pick wins.</summary>
+    internal List<(PackageVersionSpec Spec, Recipe By)> Specs { get; } = [];
+
     public bool IsReferenced => Action != PlannedPackageAction.Remove && (OriginalVersion != null || Version != null);
 
     /// <summary>

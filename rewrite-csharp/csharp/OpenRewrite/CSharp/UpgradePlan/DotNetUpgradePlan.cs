@@ -142,11 +142,54 @@ public sealed class DotNetUpgradePlan
         var context = DotNetBuildContext.Get(ctx);
         if (context == null)
             return;
+        var unrestored = new List<(Document Document, MSBuildProject Marker)>();
         foreach (var document in context.Documents.Values.ToArray())
         {
-            if (IsProjectFile(document.SourcePath) &&
-                document.Markers.FindFirst<MSBuildProject>() is { TargetFrameworks.Count: > 0 } marker)
+            if (!IsProjectFile(document.SourcePath) || document.Markers.FindFirst<MSBuildProject>() is not { } marker)
+                continue;
+            if (marker.TargetFrameworks.Count > 0)
                 _projects[document.SourcePath] = new PlannedProject(document.SourcePath, marker);
+            else
+                unrestored.Add((document, marker));
+        }
+        foreach (var (path, marker) in EvaluatedMarkers(context, unrestored))
+            _projects[path] = new PlannedProject(path, marker);
+    }
+
+    /// <summary>
+    /// Markers for projects whose original restore produced no graph, from MSBuild evaluation of the captured build
+    /// files: their target frameworks and declared references, without resolved packages. A project that does not
+    /// restore today is one an upgrade may have to repair.
+    /// </summary>
+    private static IEnumerable<(string Path, MSBuildProject Marker)> EvaluatedMarkers(DotNetBuildContext context,
+        List<(Document Document, MSBuildProject Marker)> projects)
+    {
+        if (projects.Count == 0)
+            return [];
+        var root = Directory.CreateTempSubdirectory("openrewrite-plan-eval-").FullName;
+        try
+        {
+            root = NuGet.NuGetResolver.WithoutSymbolicLinks(root);
+            context.MaterializeAll(root);
+            var evaluations = ProjectEvaluation.Evaluate(root, projects.Select(p => p.Document.SourcePath), new Dictionary<string, string>());
+            return projects.Where(p => evaluations.ContainsKey(p.Document.SourcePath)).Select(p =>
+            {
+                var evaluation = evaluations[p.Document.SourcePath];
+                var frameworks = evaluation.Frameworks.Select(f => new TargetFramework(f.Framework.GetShortFolderName(),
+                    f.Packages.Values.Select(r => new PackageReference(r.Id, NuGetVersion.TryParse(r.Version ?? "", out var v)
+                        ? v.ToNormalizedString() : VersionRange.TryParse(r.Version ?? "", out var range) ? range.MinVersion?.ToNormalizedString() : null)).ToList()))
+                    .ToList();
+                return (p.Document.SourcePath, p.Marker.WithTargetFrameworks(frameworks));
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("DotNetUpgradePlan: could not evaluate projects without a restored graph: {Error}", ex.Message);
+            return [];
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { /* best effort */ }
         }
     }
 
@@ -227,17 +270,25 @@ public sealed class DotNetUpgradePlan
             Amending();
             if (framework.Package(id) is not { } package)
             {
-                framework.PackageMap[id] = new PlannedPackage(id, null) { Action = PlannedPackageAction.Add, Version = version, ChangedBy = by };
-                return;
+                package = framework.PackageMap[id] = new PlannedPackage(id, null) { Action = PlannedPackageAction.Add };
+                package.Specs.Add((version, by));
             }
-            if (package.Action == PlannedPackageAction.Remove || package.Version == null || action == PlannedPackageAction.Set ||
-                version.IsLatest || version.MinVersion >= package.Version.MinVersion)
+            else if (package.Action == PlannedPackageAction.Remove || action == PlannedPackageAction.Set)
             {
-                package.Action = package.OriginalVersion == null ? PlannedPackageAction.Add
-                    : action == PlannedPackageAction.Set ? PlannedPackageAction.Set : PlannedPackageAction.Raise;
-                package.Version = version;
-                package.ChangedBy = by;
+                package.Action = package.OriginalVersion == null ? PlannedPackageAction.Add : action == PlannedPackageAction.Set
+                    ? PlannedPackageAction.Set : PlannedPackageAction.Raise;
+                package.Specs.Clear();
+                package.Specs.Add((version, by));
             }
+            else
+            {
+                // Specs are compared once they are looked up: 8.x may well pick more than an earlier 8.0.32.
+                if (package.Action == PlannedPackageAction.Keep)
+                    package.Action = PlannedPackageAction.Raise;
+                package.Specs.Add((version, by));
+            }
+            package.Version = package.Specs.MaxBy(s => s.Spec.MinVersion)!.Spec;
+            package.ChangedBy = by;
         }
     }
 

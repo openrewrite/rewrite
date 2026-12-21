@@ -248,16 +248,27 @@ internal static class DotNetUpgradePlanResolver
 
         // 4. The final state, restored once for the projects that are viable so far.
         var ties = Ties(projects, planned, originalRoot);
+        var consumers = Consumers(projects, originalRoot);
         Exclude(notViable, ties);
         var final = WriteFinal(documents, evaluations, work, notViable, ties);
         var finalRoot = workspace.Create("final");
         context.MaterializeAll(finalRoot, final.Edits);
 
         var editedFiles = final.Edits.Select(e => e.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var affected = Affected(projects, evaluations, editedFiles, ties);
+        var affected = Affected(projects, evaluations, editedFiles, consumers);
         var finalLocks = await RestoreAsync(finalRoot, affected, ct);
         timings.Lap("restore final");
-        var originalLocks = await RestoreAsync(originalRoot, affected, ct);
+        Dictionary<string, LockFile> originalLocks;
+        try
+        {
+            originalLocks = await RestoreAsync(originalRoot, affected, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The original state is restored only to compare messages with; one that cannot be restored has none.
+            Log.Debug("DotNetUpgradePlan: the original state does not restore: {Error}", ex.Message);
+            originalLocks = new Dictionary<string, LockFile>(StringComparer.OrdinalIgnoreCase);
+        }
         timings.Lap("restore original");
 
         // A reference is kept when the final restore shows fewer compile assemblies or build files without it: the
@@ -276,7 +287,7 @@ internal static class DotNetUpgradePlanResolver
             final = WriteFinal(documents, evaluations, work, notViable, ties);
             context.MaterializeAll(finalRoot = workspace.Create("final-kept"), final.Edits);
             editedFiles = final.Edits.Select(e => e.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            affected = Affected(projects, evaluations, editedFiles, ties);
+            affected = Affected(projects, evaluations, editedFiles, consumers);
             finalLocks = await RestoreAsync(finalRoot, affected, ct);
             timings.Lap("restore kept");
         }
@@ -297,7 +308,7 @@ internal static class DotNetUpgradePlanResolver
             final = WriteFinal(documents, evaluations, work, notViable, ties);
             context.MaterializeAll(finalRoot = workspace.Create("final-viable"), final.Edits);
             editedFiles = final.Edits.Select(e => e.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            affected = Affected(projects, evaluations, editedFiles, ties).Where(p => !notViable.ContainsKey(p)).ToList();
+            affected = Affected(projects, evaluations, editedFiles, consumers).Where(p => !notViable.ContainsKey(p)).ToList();
         }
 
         var markers = new Dictionary<string, (MSBuildProject, Recipe)>(StringComparer.OrdinalIgnoreCase);
@@ -370,12 +381,19 @@ internal static class DotNetUpgradePlanResolver
                         changes[package.Id] = new Intent(null, package.Action, package.ChangedBy);
                     continue;
                 }
-                if (await pick(package.Id, package.Version!) is not { } picked)
+                NuGetVersion? picked = null;
+                Recipe? credited = package.ChangedBy;
+                foreach (var (spec, by) in package.Specs)
+                {
+                    if (await pick(package.Id, spec) is { } candidate && (picked == null || candidate > picked))
+                        (picked, credited) = (candidate, by);
+                }
+                if (picked == null)
                     continue;
                 var version = package.Action == PlannedPackageAction.Raise && package.OriginalVersion is { } original && original > picked
                     ? original : picked;
                 if (version != package.OriginalVersion)
-                    changes[package.Id] = new Intent(version, package.Action, package.ChangedBy);
+                    changes[package.Id] = new Intent(version, package.Action, credited);
             }
             work.Packages[framework] = changes;
             foreach (var (name, (referenced, recipe)) in framework.FrameworkReferenceMap)
@@ -487,6 +505,21 @@ internal static class DotNetUpgradePlanResolver
         return ties;
     }
 
+    /// <summary>For each project, the projects that reference it.</summary>
+    private static Dictionary<string, HashSet<string>> Consumers(IReadOnlyList<PlannedProject> projects, string root)
+    {
+        var consumers = projects.ToDictionary(p => p.SourcePath, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+        var byFullPath = projects.ToDictionary(p => Path.GetFullPath(Path.Combine(root, p.SourcePath)), p => p.SourcePath, StringComparer.OrdinalIgnoreCase);
+        foreach (var project in projects)
+        {
+            var directory = Path.GetDirectoryName(Path.Combine(root, project.SourcePath))!;
+            foreach (var reference in project.OriginalMarker.TargetFrameworks.SelectMany(t => t.ProjectReferences))
+                if (byFullPath.TryGetValue(Path.GetFullPath(Path.Combine(directory, reference.Include)), out var referenced))
+                    consumers[referenced].Add(project.SourcePath);
+        }
+        return consumers;
+    }
+
     /// <summary>Extends <paramref name="notViable"/> to every project tied to one in it.</summary>
     private static void Exclude(Dictionary<string, string> notViable, Dictionary<string, HashSet<string>> ties)
     {
@@ -516,9 +549,9 @@ internal static class DotNetUpgradePlanResolver
         }
     }
 
-    /// <summary>The projects whose inputs the final edits change, and those that reference them.</summary>
+    /// <summary>The projects whose inputs the final edits change, and those that reference them, directly or not.</summary>
     private static List<string> Affected(IReadOnlyList<PlannedProject> projects, IReadOnlyDictionary<string, ProjectEvaluation> evaluations,
-        HashSet<string> editedFiles, Dictionary<string, HashSet<string>> ties)
+        HashSet<string> editedFiles, Dictionary<string, HashSet<string>> consumers)
     {
         var affected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var project in projects)
@@ -530,9 +563,9 @@ internal static class DotNetUpgradePlanResolver
         var queue = new Queue<string>(affected);
         while (queue.TryDequeue(out var path))
         {
-            foreach (var tied in ties.GetValueOrDefault(path) ?? [])
-                if (affected.Add(tied))
-                    queue.Enqueue(tied);
+            foreach (var consumer in consumers.GetValueOrDefault(path) ?? [])
+                if (affected.Add(consumer))
+                    queue.Enqueue(consumer);
         }
         return affected.ToList();
     }

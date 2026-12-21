@@ -88,6 +88,27 @@ public class DotNetUpgradePlanTests
     }
 
     [Fact]
+    public void APackageThatRestoresWithoutCompileAssembliesLeavesTheProjectUnchanged()
+    {
+        var ctx = new ExecutionContext();
+        var results = Run([new Raise("Microsoft.AspNetCore.OpenApi", "10.0.0")], ctx,
+            ("Api/Api.csproj", Project("net8.0", ("Microsoft.AspNetCore.OpenApi", "8.0.0"))));
+
+        Assert.Empty(results);
+        Assert.Contains(Rows(ctx), r => r.Project == "Api/Api.csproj" && r.Result == "Not viable" &&
+                                         r.Reason.Contains("Microsoft.AspNetCore.OpenApi 10.0.0 has no compile assemblies for net8.0"));
+    }
+
+    [Fact]
+    public void AnAdvisoryWarningDoesNotMakeTheEndStateUnviable()
+    {
+        var results = Run([new Retarget("net8.0", "net10.0")],
+            ("App/App.csproj", Project("net8.0", ("System.Text.Json", "8.0.5"))));
+
+        Assert.Contains("<TargetFramework>net10.0</TargetFramework>", results["App/App.csproj"].Text);
+    }
+
+    [Fact]
     public void ARuleAddsAReferenceForATransitivePackageNothingElseRaises()
     {
         var results = Run(
