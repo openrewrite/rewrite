@@ -486,6 +486,9 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                 // a field can share the name of its type, so the text of a read can look like a type reference
                 return super.visitFieldAccess(fieldAccess, ctx);
             }
+            if (differsOnlyInArity(fieldAccess.getName().getType())) {
+                return super.visitFieldAccess(fieldAccess, ctx);
+            }
             if (fieldAccess.isFullyQualifiedClassReference(originalType.getFullyQualifiedName())) {
                 if (targetType instanceof JavaType.FullyQualified) {
                     JavaType.FullyQualified fqTarget = (JavaType.FullyQualified) targetType;
@@ -546,6 +549,17 @@ public class ChangeType extends Recipe implements RenamingRecipe {
             return super.visitFieldAccess(fieldAccess, ctx);
         }
 
+        private boolean differsOnlyInArity(@Nullable JavaType type) {
+            JavaType.FullyQualified fq = TypeUtils.asFullyQualified(type);
+            if (fq == null) {
+                return false;
+            }
+            String name = fq.getFullyQualifiedName();
+            String originalName = originalType.getFullyQualifiedName();
+            return !TypeUtils.fullyQualifiedNamesAreEqual(name, originalName) &&
+                   TypeUtils.fullyQualifiedNamesAreEqual(TypeUtils.withoutArity(name), TypeUtils.withoutArity(originalName));
+        }
+
         @Override
         public J visitIdentifier(J.Identifier ident, ExecutionContext ctx) {
             // if the ident's type is equal to the type we're looking for, and the classname of the type we're looking for is equal to the ident's string representation
@@ -575,6 +589,10 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                             ident = ident.withSimpleName(((JavaType.Primitive) targetType).getKeyword());
                         }
                     } else if (targetType instanceof JavaType.FullyQualified) {
+                        if (sf != null && originalType.getPackageName().isEmpty() &&
+                                service(ImportService.class).ignoresImports(getCursor())) {
+                            return qualifiedName((JavaType.FullyQualified) targetType, ident.getPrefix());
+                        }
                         if (((JavaType.FullyQualified) targetType).getOwningClass() != null) {
                             JavaType.FullyQualified target = (JavaType.FullyQualified) targetType;
                             return hasNoConflictingName(sf) || annotated ?

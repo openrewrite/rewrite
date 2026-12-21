@@ -333,6 +333,69 @@ public class SolutionParserTests : IDisposable
     }
 
     [Fact]
+    public async Task FilesAProjectListsThatAreNotOnDiskAreLeftOut()
+    {
+        // given
+        var csproj = WriteFile("Test.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="Generated.cs" />
+                <AdditionalFiles Include="missing.txt" />
+                <AdditionalFiles Include="present.txt" />
+                <EditorConfigFiles Include="$(MSBuildProjectDirectory)/missing/.editorconfig" />
+              </ItemGroup>
+            </Project>
+            """);
+        WriteFile("present.txt", "present");
+        WriteFile("HelloWorld.cs", "class HelloWorld { }\n");
+        var parser = new SolutionParser();
+
+        // when
+        var solution = await parser.LoadAsync(csproj);
+
+        // then
+        var project = Assert.Single(solution.Projects);
+        Assert.Contains(project.Documents, d => d.Name == "HelloWorld.cs");
+        Assert.Equal("present.txt", Assert.Single(project.AdditionalDocuments).Name);
+        Assert.All(project.Documents.Concat(project.AdditionalDocuments).Concat(project.AnalyzerConfigDocuments),
+            d => Assert.True(File.Exists(d.FilePath), d.FilePath));
+        Assert.Equal("HelloWorld.cs", Assert.Single(parser.ParseProject(solution, csproj, _tempDir)).SourcePath);
+    }
+
+    [Fact]
+    public void ReferencedProjectsAreCompiledOnceForTheSolution()
+    {
+        // given
+        const string library = "public class Shape { }";
+        const string app = "class User { Shape s; }";
+        using var workspace = new AdhocWorkspace();
+        var libraryId = ProjectId.CreateNewId();
+        var appId = ProjectId.CreateNewId();
+        var corlib = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        var solution = workspace.CurrentSolution
+            .AddProject(ProjectInfo.Create(libraryId, VersionStamp.Create(), "Library", "Library", LanguageNames.CSharp,
+                filePath: WriteFile("Library/Library.csproj", "<Project />"), metadataReferences: [corlib]))
+            .AddProject(ProjectInfo.Create(appId, VersionStamp.Create(), "App", "App", LanguageNames.CSharp,
+                filePath: WriteFile("App/App.csproj", "<Project />"), metadataReferences: [corlib],
+                projectReferences: [new Microsoft.CodeAnalysis.ProjectReference(libraryId)]))
+            .AddDocument(DocumentId.CreateNewId(libraryId), "Shape.cs", SourceText.From(library),
+                filePath: WriteFile("Library/Shape.cs", library))
+            .AddDocument(DocumentId.CreateNewId(appId), "User.cs", SourceText.From(app),
+                filePath: WriteFile("App/User.cs", app));
+        var parser = new SolutionParser();
+        var planned = parser.Plan(solution, _tempDir).Projects.Single(p => p.Variant == appId);
+
+        // when
+        Assert.Single(parser.Parse(solution, planned, _tempDir, true, []));
+
+        // then
+        Assert.True(solution.GetProject(libraryId)!.TryGetCompilation(out _));
+    }
+
+    [Fact]
     public async Task ParseMultipleFiles()
     {
         WriteFile("Multi.csproj", """
