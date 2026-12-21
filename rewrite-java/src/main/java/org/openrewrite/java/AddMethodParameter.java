@@ -20,7 +20,6 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
-import org.openrewrite.java.marker.Varargs;
 import org.openrewrite.java.search.DeclaresType;
 import org.openrewrite.java.service.ImportService;
 import org.openrewrite.java.tree.*;
@@ -110,35 +109,31 @@ public class AddMethodParameter extends Recipe {
 
         private J.MethodDeclaration addParameter(J.MethodDeclaration method, J.VariableDeclarations parameter) {
             List<Statement> originalParameters = method.getParameters();
-            Integer parameterIndex = AddMethodParameter.this.parameterIndex;
+            Integer index = parameterIndex == null && method.getMethodType() != null && method.getMethodType().hasFlags(Flag.Varargs) ?
+                    Integer.valueOf(originalParameters.size() - 1) : parameterIndex;
             if (method.getParameters().isEmpty() || method.getParameters().size() == 1 && method.getParameters().get(0) instanceof J.Empty) {
                 originalParameters = new ArrayList<>();
             } else {
-                Statement last = originalParameters.get(originalParameters.size() - 1);
-                if (parameterIndex == null && isVarargs(last)) {
-                    // A varargs parameter must stay last
-                    parameterIndex = originalParameters.size() - 1;
-                }
-                if (parameterIndex == null || parameterIndex != 0) {
+                if (index == null || index != 0) {
                     parameter = parameter.withPrefix(Space.SINGLE_SPACE);
                 } else {
                     originalParameters = ListUtils.mapFirst(originalParameters, p -> p.getPrefix().isEmpty() ? p.withPrefix(Space.SINGLE_SPACE) : p);
                 }
             }
 
-            if (parameterIndex == null) {
+            if (index == null) {
                 method = method.withParameters(ListUtils.concat(originalParameters, parameter));
             } else {
-                method = method.withParameters(ListUtils.insert(originalParameters, parameter, parameterIndex));
+                method = method.withParameters(ListUtils.insert(originalParameters, parameter, index));
             }
 
             JavaType.Method methodType = method.getMethodType();
             if (methodType != null) {
-                int index = parameterIndex == null ? methodType.getParameterNames().size() : parameterIndex;
+                int typeIndex = index == null ? methodType.getParameterNames().size() : index;
                 JavaType type = parameter.getType() == null ? JavaType.Unknown.getInstance() : parameter.getType();
                 methodType = methodType
-                        .withParameterNames(ListUtils.insert(methodType.getParameterNames(), parameterName, index))
-                        .withParameterTypes(ListUtils.insert(methodType.getParameterTypes(), type, index));
+                        .withParameterNames(ListUtils.insert(methodType.getParameterNames(), parameterName, typeIndex))
+                        .withParameterTypes(ListUtils.insert(methodType.getParameterTypes(), type, typeIndex));
                 method = method.withMethodType(methodType).withName(method.getName().withType(methodType));
             }
 
@@ -146,27 +141,6 @@ public class AddMethodParameter extends Recipe {
                 doAfterVisit(service(ImportService.class).shortenFullyQualifiedTypeReferencesIn(parameter.getTypeExpression()));
             }
             return method;
-        }
-
-        private boolean isVarargs(Statement parameter) {
-            if (!(parameter instanceof J.VariableDeclarations)) {
-                return false;
-            }
-            J.VariableDeclarations declarations = (J.VariableDeclarations) parameter;
-            if (declarations.getVarargs() != null) {
-                return true;
-            }
-            TypeTree typeTree = declarations.getTypeExpression();
-            while (typeTree instanceof J.AnnotatedType || typeTree instanceof J.ArrayType) {
-                if (typeTree instanceof J.AnnotatedType) {
-                    typeTree = ((J.AnnotatedType) typeTree).getTypeExpression();
-                } else if (typeTree.getMarkers().findFirst(Varargs.class).isPresent()) {
-                    return true;
-                } else {
-                    typeTree = ((J.ArrayType) typeTree).getElementType();
-                }
-            }
-            return false;
         }
 
         private J.VariableDeclarations createParameter(J.MethodDeclaration method) {
