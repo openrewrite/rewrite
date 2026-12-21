@@ -1238,6 +1238,58 @@ class KotlinTemplateTest implements RewriteTest {
     }
 
     @Test
+    void addAnnotationToMethodOfObjectExpressionPassedAsArgument() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+              @Override
+              public J visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  if ("target".equals(method.getSimpleName()) && method.getLeadingAnnotations().isEmpty()) {
+                      return KotlinTemplate.builder("@Suppress")
+                        .build()
+                        .apply(getCursor(), method.getCoordinates().addAnnotation(Comparator.comparing(J.Annotation::getSimpleName)));
+                  }
+                  return super.visitMethodDeclaration(method, ctx);
+              }
+          })),
+          kotlin(
+            """
+              open class Base
+              class Wrapper(val base: Base)
+              class Test {
+                  fun constructor(): Any {
+                      return Wrapper(object : Base() {
+                          fun target() {}
+                      })
+                  }
+                  fun function(): Any {
+                      return listOf(object : Base() {
+                          fun target() {}
+                      })
+                  }
+              }
+              """,
+            """
+              open class Base
+              class Wrapper(val base: Base)
+              class Test {
+                  fun constructor(): Any {
+                      return Wrapper(object : Base() {
+                          @Suppress
+                          fun target() {}
+                      })
+                  }
+                  fun function(): Any {
+                      return listOf(object : Base() {
+                          @Suppress
+                          fun target() {}
+                      })
+                  }
+              }
+              """
+          ));
+    }
+
+    @Test
     void insertAfterTopLevelScriptStatement() {
         rewriteRun(
           spec -> spec.recipe(insertAtTopLevel(false)),
