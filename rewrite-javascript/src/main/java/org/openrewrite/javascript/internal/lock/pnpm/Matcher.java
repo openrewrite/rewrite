@@ -25,7 +25,8 @@ import java.util.function.ToIntFunction;
 import java.util.regex.Pattern;
 
 /**
- * Port of @pnpm/config.matcher src/index.ts (pnpm 11.2.2).
+ * Port of @pnpm/config.matcher src/index.ts (pnpm 11.2.2), and as each release matches
+ * ({@link PnpmRelease#matchesASingleCharacterWildcard}).
  */
 final class Matcher {
 
@@ -36,17 +37,29 @@ final class Matcher {
         return createMatcher(Collections.singletonList(pattern));
     }
 
+    static Predicate<String> createMatcher(String pattern, PnpmRelease release) {
+        return createMatcher(Collections.singletonList(pattern), release);
+    }
+
     static Predicate<String> createMatcher(List<String> patterns) {
-        ToIntFunction<String> m = createMatcherWithIndex(patterns);
+        return createMatcher(patterns, PnpmRelease.PORTED);
+    }
+
+    static Predicate<String> createMatcher(List<String> patterns, PnpmRelease release) {
+        ToIntFunction<String> m = createMatcherWithIndex(patterns, release);
         return input -> m.applyAsInt(input) != -1;
     }
 
     static ToIntFunction<String> createMatcherWithIndex(List<String> patterns) {
+        return createMatcherWithIndex(patterns, PnpmRelease.PORTED);
+    }
+
+    static ToIntFunction<String> createMatcherWithIndex(List<String> patterns, PnpmRelease release) {
         switch (patterns.size()) {
             case 0:
                 return input -> -1;
             case 1:
-                return matcherWhenOnlyOnePatternWithIndex(patterns.get(0));
+                return matcherWhenOnlyOnePatternWithIndex(patterns.get(0), release);
         }
         List<MatcherFunction> matchArr = new ArrayList<>();
         boolean hasIgnore = false;
@@ -54,10 +67,10 @@ final class Matcher {
         for (String pattern : patterns) {
             if (isIgnorePattern(pattern)) {
                 hasIgnore = true;
-                matchArr.add(new MatcherFunction(matcherFromPattern(pattern.substring(1)), true));
+                matchArr.add(new MatcherFunction(matcherFromPattern(pattern.substring(1), release), true));
             } else {
                 hasInclude = true;
-                matchArr.add(new MatcherFunction(matcherFromPattern(pattern), false));
+                matchArr.add(new MatcherFunction(matcherFromPattern(pattern, release), false));
             }
         }
         if (!hasIgnore) {
@@ -112,16 +125,42 @@ final class Matcher {
         return matchedPatternIndex;
     }
 
-    private static Predicate<String> matcherFromPattern(String pattern) {
+    // from 11.28.4 a ? matches one character and the expression takes the su flags, which only a code point and a
+    // line terminator tell apart from V8's reading without them
+    private static Predicate<String> matcherFromPattern(String pattern, PnpmRelease release) {
         if ("*".equals(pattern)) {
             return input -> true;
         }
         String escapedPattern = escapeStringRegexp(pattern).replace("\\*", ".*");
+        if (release.matchesASingleCharacterWildcard()) {
+            escapedPattern = escapedPattern.replace("\\?", ".");
+        }
         if (escapedPattern.equals(pattern)) {
             return pattern::equals;
         }
-        Pattern regexp = V8RegExp.of("^" + escapedPattern + "$");
+        Pattern regexp = release.matchesASingleCharacterWildcard() ? wildcardPattern(pattern) :
+                V8RegExp.of("^" + escapedPattern + "$");
         return input -> regexp.matcher(input).find();
+    }
+
+    // new RegExp(`^${escapedPattern}$`, 'su'): Java's dot under DOTALL matches a code point, a line terminator too
+    private static Pattern wildcardPattern(String pattern) {
+        StringBuilder regexp = new StringBuilder("^");
+        int literal = 0;
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '*' || c == '?') {
+                if (literal < i) {
+                    regexp.append(Pattern.quote(pattern.substring(literal, i)));
+                }
+                regexp.append(c == '*' ? ".*" : ".");
+                literal = i + 1;
+            }
+        }
+        if (literal < pattern.length()) {
+            regexp.append(Pattern.quote(pattern.substring(literal)));
+        }
+        return Pattern.compile(regexp.append("$").toString(), Pattern.DOTALL);
     }
 
     // escape-string-regexp 5: | \ { } ( ) [ ] ^ $ + * ? . escaped, - as \x2d
@@ -144,16 +183,16 @@ final class Matcher {
         return !pattern.isEmpty() && pattern.charAt(0) == '!';
     }
 
-    private static ToIntFunction<String> matcherWhenOnlyOnePatternWithIndex(String pattern) {
-        Predicate<String> m = matcherWhenOnlyOnePattern(pattern);
+    private static ToIntFunction<String> matcherWhenOnlyOnePatternWithIndex(String pattern, PnpmRelease release) {
+        Predicate<String> m = matcherWhenOnlyOnePattern(pattern, release);
         return input -> m.test(input) ? 0 : -1;
     }
 
-    private static Predicate<String> matcherWhenOnlyOnePattern(String pattern) {
+    private static Predicate<String> matcherWhenOnlyOnePattern(String pattern, PnpmRelease release) {
         if (!isIgnorePattern(pattern)) {
-            return matcherFromPattern(pattern);
+            return matcherFromPattern(pattern, release);
         }
-        Predicate<String> m = matcherFromPattern(pattern.substring(1));
+        Predicate<String> m = matcherFromPattern(pattern.substring(1), release);
         return input -> !m.test(input);
     }
 }

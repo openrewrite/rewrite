@@ -17,9 +17,7 @@ package org.openrewrite.java.trait;
 
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
-import lombok.EqualsAndHashCode;
 import lombok.Getter;
-import lombok.ToString;
 import lombok.Value;
 import lombok.With;
 import org.jspecify.annotations.Nullable;
@@ -28,19 +26,20 @@ import org.openrewrite.Incubating;
 import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaIsoVisitor;
-import org.openrewrite.java.service.ScopeService;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.trait.Trait;
 
+import javax.lang.model.SourceVersion;
+
 import java.util.*;
 import java.util.function.Predicate;
+import java.util.function.ToLongFunction;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 /**
- * One lexical scope of the tree, asked about the names visible from a position inside it. The binding rules
- * come from the source file's {@link ScopeService}, so the same questions work for every language built on {@link J}
- * that supplies one.
+ * One lexical scope of the tree, asked about the names visible from a position inside it, by Java's binding rules.
  * <p>
  * Which question to ask:
  * <ul>
@@ -72,14 +71,13 @@ import java.util.stream.Stream;
  * at hand asks them only where it cannot.
  *
  * @deprecated Scope and binding analysis is moving to {@code rewrite-program-analysis}, which can answer these
- * questions more fully. Do not build new recipes or language services on this class.
+ * questions more fully. Do not build new recipes on this class.
  */
 @Deprecated
 @Incubating(since = "8.113.0")
 @Value
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class Scope implements Trait<J> {
-    private static final String SERVICE = ScopeService.class.getName();
     private static final String BINDINGS = Scope.class.getName() + ".bindings";
     private static final String REFERENCES = Scope.class.getName() + ".references";
     private static final String SPELLED = Scope.class.getName() + ".spelled";
@@ -97,31 +95,22 @@ public class Scope implements Trait<J> {
     Cursor position;
 
     /**
-     * The rules of the language of the source file the scope is in.
-     */
-    @Getter(AccessLevel.NONE)
-    @EqualsAndHashCode.Exclude
-    @ToString.Exclude
-    ScopeService service;
-
-    /**
      * The innermost scope holding the position.
      */
     public static Scope at(Cursor position) {
-        ScopeService service = service(position);
-        Cursor scope = enclosingScope(service, position);
+        Cursor scope = enclosingScope(position);
         if (scope == null) {
             throw new IllegalArgumentException("No scope encloses the cursor");
         }
-        return new Scope(scope, position, service);
+        return new Scope(scope, position);
     }
 
     /**
      * The scope around this one, asked from the same position.
      */
     public Optional<Scope> enclosing() {
-        Cursor scope = cursor.getParent() == null ? null : enclosingScope(service, cursor.getParent());
-        return scope == null ? Optional.empty() : Optional.of(new Scope(scope, position, service));
+        Cursor scope = cursor.getParent() == null ? null : enclosingScope(cursor.getParent());
+        return scope == null ? Optional.empty() : Optional.of(new Scope(scope, position));
     }
 
     /**
@@ -132,7 +121,7 @@ public class Scope implements Trait<J> {
         Map<Object, List<Binding>> bindings = perSourceFile(cursor).computeMessageIfAbsent(BINDINGS, k -> new IdentityHashMap<>());
         List<Binding> own = bindings.get(cursor.getValue());
         if (own == null) {
-            own = service.bindings(cursor);
+            own = bindings(cursor);
             bindings.put(cursor.getValue(), own);
         }
         return own;
@@ -147,7 +136,7 @@ public class Scope implements Trait<J> {
         List<Binding> visible = new ArrayList<>();
         for (Scope scope = this; scope != null; scope = scope.enclosing().orElse(null)) {
             for (Binding binding : scope.getBindings()) {
-                if (service.isVisibleAt(binding, position) && seen.add(binding.getNamespace() + " " + binding.getName())) {
+                if (isVisibleAt(binding, position) && seen.add(binding.getNamespace() + " " + binding.getName())) {
                     visible.add(binding);
                 }
             }
@@ -171,7 +160,7 @@ public class Scope implements Trait<J> {
         for (Scope scope = this; scope != null; scope = scope.enclosing().orElse(null)) {
             for (Binding binding : scope.getBindings()) {
                 if (binding.getNamespace() == namespace && binding.getName().equals(name) &&
-                    service.isVisibleAt(binding, position)) {
+                    isVisibleAt(binding, position)) {
                     return Optional.of(binding);
                 }
             }
@@ -183,14 +172,13 @@ public class Scope implements Trait<J> {
      * Whether a binding is in scope at the position.
      */
     public boolean isVisible(Binding binding) {
-        return service.isVisibleAt(binding, position);
+        return isVisibleAt(binding, position);
     }
 
     /**
      * Whether an identifier written at the position could refer to the binding by its simple name, in code the
      * language accepts. It could not where another binding shadows this one, where an instance member or a class's
-     * type parameter is named from a {@link ScopeService#isStaticContext(Cursor) static context}, where the
-     * member is {@link ScopeService#isUsedBeforeInitialized(Binding, Cursor) used before it is initialized},
+     * type parameter is named from a static context, where the member is used before it is initialized,
      * or where a local that is not effectively final is read from inside a lambda or a class body. Whether a local
      * declared without an initializer has been assigned by then is not checked.
      */
@@ -210,7 +198,7 @@ public class Scope implements Trait<J> {
                                 binding.cursor.getParentTreeCursor().getValue() instanceof J.TypeParameter;
         boolean needsInstance = (scopeTree instanceof J.ClassDeclaration || scopeTree instanceof J.NewClass) &&
                                 (binding.namespace == Namespace.TYPE ? typeParameter : !isStatic(binding));
-        return !service.isUsedBeforeInitialized(binding, position) &&
+        return !isUsedBeforeInitialized(binding, position) &&
                (!needsInstance || hasInstanceOf(binding.scope, !typeParameter));
     }
 
@@ -223,7 +211,7 @@ public class Scope implements Trait<J> {
         boolean captured = false;
         for (Cursor c = position; c != null && !isTree(c, local.scope); c = c.getParent()) {
             Object tree = c.getValue();
-            if (tree instanceof J.ClassDeclaration && service.isStaticContext(c)) {
+            if (tree instanceof J.ClassDeclaration && isStaticContext(c)) {
                 return false;
             }
             captured |= tree instanceof J.Lambda || tree instanceof J.ClassDeclaration ||
@@ -241,7 +229,7 @@ public class Scope implements Trait<J> {
         boolean constructorCall = false;
         for (Cursor c = position; c != null && !isTree(c, classScope); c = c.getParent()) {
             Object tree = c.getValue();
-            if (service.isStaticContext(c)) {
+            if (isStaticContext(c)) {
                 return false;
             } else if (tree instanceof J.ClassDeclaration) {
                 constructorCall = false;
@@ -268,7 +256,7 @@ public class Scope implements Trait<J> {
 
     /**
      * Whether the member needs no instance of the class binding it, going by its attributed flags or by a static
-     * context between its declaration and that class. A Kotlin companion object is such a context for its members.
+     * context between its declaration and that class.
      */
     private static boolean isStatic(Binding member) {
         if (member.type instanceof JavaType.Variable && ((JavaType.Variable) member.type).hasFlags(Flag.Static) ||
@@ -277,7 +265,7 @@ public class Scope implements Trait<J> {
         }
         if (member.getTree() instanceof J.Identifier) {
             for (Cursor c = member.cursor.getParent(); c != null && !isTree(c, member.scope); c = c.getParent()) {
-                if (member.service.isStaticContext(c)) {
+                if (isStaticContext(c)) {
                     return true;
                 }
             }
@@ -300,7 +288,7 @@ public class Scope implements Trait<J> {
             inScope = namesSpelledWithin(cursor);
             spelled.put(cursor.getValue(), inScope);
         }
-        if (service.isReserved(name) || inScope.contains(name)) {
+        if (SourceVersion.isKeyword(name) || inScope.contains(name)) {
             return false;
         }
         for (Binding binding : getBindings()) {
@@ -405,7 +393,7 @@ public class Scope implements Trait<J> {
         }
         Cursor around = position.getParentTreeCursor();
         Scope destination = at(around).withPosition(position);
-        Cursor into = enclosingScope(service, holder);
+        Cursor into = enclosingScope(holder);
         if (into == null) {
             return false;
         }
@@ -418,11 +406,11 @@ public class Scope implements Trait<J> {
             Binding met = destination.lookup(binding.name, binding.namespace).orElse(null);
             // The class body is looked for from the block, since the statement at the position may itself be a class
             if (met != null && (met.scope.<J>getValue().getId().equals(into.<J>getValue().getId()) ||
-                                met.isLocal() && !service.localMayShadowLocal() && !crossesClassBody(around, met.scope))) {
+                                met.isLocal() && !crossesClassBody(around, met.scope))) {
                 return false;
             }
         }
-        if (!service.localMayShadowLocal() && crossesClassBody(cursor, into)) {
+        if (crossesClassBody(cursor, into)) {
             // Inside the class body a local at any depth could shadow one outside it, which it cannot once moved.
             // One declared in a class body deeper still is refused too, though it could stay.
             for (Binding nested : (Iterable<Binding>) declaredWithin(cursor)::iterator) {
@@ -633,17 +621,16 @@ public class Scope implements Trait<J> {
     public static Stream<Binding> declaredWithin(Cursor region) {
         // Read from the region's own tree, which may be an edited copy its ancestors do not hold yet.
         J regionTree = region.getValue();
-        ScopeService service = service(region);
         Map<UUID, Binding> byIdentifier = new HashMap<>();
         List<Binding> onStatements = new ArrayList<>();
         new JavaIsoVisitor<Integer>() {
             @Override
             public @Nullable J preVisit(J tree, Integer p) {
-                boolean scope = service.isScope(getCursor());
+                boolean scope = isScope(getCursor());
                 if (tree == regionTree || scope) {
                     List<Binding> bindings = scope ?
-                            new Scope(getCursor(), getCursor(), service).getBindings() :
-                            service.bindings(getCursor());
+                            new Scope(getCursor(), getCursor()).getBindings() :
+                            bindings(getCursor());
                     for (Binding binding : bindings) {
                         J anchor = binding.getTree();
                         if (anchor instanceof J.Identifier) {
@@ -695,14 +682,13 @@ public class Scope implements Trait<J> {
      */
     private static Stream<Binding> referenced(Cursor region, @Nullable Set<String> names) {
         J regionTree = region.getValue();
-        ScopeService service = service(region);
         Set<String> seen = new HashSet<>();
         List<Binding> read = new ArrayList<>();
         new JavaIsoVisitor<List<Binding>>() {
             @Override
             public J.Identifier visitIdentifier(J.Identifier identifier, List<Binding> found) {
                 Namespace namespace = names == null || names.contains(identifier.getSimpleName()) ?
-                        service.namespaceOf(getCursor()) : null;
+                        VariableAccess.namespaceOf(getCursor()) : null;
                 if (namespace != null) {
                     at(getCursor()).lookup(identifier.getSimpleName(), namespace)
                             .filter(binding -> !isUnder(binding.getCursor(), regionTree))
@@ -713,6 +699,987 @@ public class Scope implements Trait<J> {
             }
         }.visit(regionTree, read, region.getParentOrThrow());
         return read.stream();
+    }
+
+    /**
+     * Whether the tree at the cursor opens a scope. A class body is not a scope. Its class is, since members are
+     * visible throughout the body.
+     */
+    private static boolean isScope(Cursor cursor) {
+        Object tree = cursor.getValue();
+        if (tree instanceof J.Block) {
+            Object parent = parentTree(cursor);
+            return !(parent instanceof J.ClassDeclaration || parent instanceof J.NewClass);
+        }
+        return tree instanceof JavaSourceFile ||
+               tree instanceof J.ClassDeclaration ||
+               tree instanceof J.NewClass && ((J.NewClass) tree).getBody() != null ||
+               tree instanceof J.MethodDeclaration ||
+               tree instanceof J.Lambda ||
+               tree instanceof J.ForLoop ||
+               tree instanceof J.ForEachLoop ||
+               tree instanceof J.Try ||
+               tree instanceof J.Try.Catch ||
+               tree instanceof J.Case;
+    }
+
+    /**
+     * The names the scope at the cursor binds, wherever in it they become visible. A local declared in a colon-style
+     * case belongs to the whole switch block, so the switch block binds it and the case does not. A class, method or
+     * local class binds its name in the scope around it. Attribution does not list a supertype's member types, so
+     * the inherited ones bound are those the source file uses.
+     */
+    private static List<Binding> bindings(Cursor scope) {
+        J scopeTree = scope.getValue();
+        List<Binding> bindings = new ArrayList<>();
+        if (scopeTree instanceof JavaSourceFile) {
+            imports(scope, (JavaSourceFile) scopeTree, bindings);
+        }
+        new JavaIsoVisitor<List<Binding>>() {
+            @Override
+            public @Nullable J preVisit(J tree, List<Binding> found) {
+                if (tree != scopeTree && isScope(getCursor())) {
+                    if (tree instanceof J.ClassDeclaration) {
+                        found.add(declared(new Cursor(getCursor(), ((J.ClassDeclaration) tree).getName()), scope, Namespace.TYPE));
+                    } else if (tree instanceof J.MethodDeclaration && !isConstructor((J.MethodDeclaration) tree)) {
+                        found.add(declared(new Cursor(getCursor(), ((J.MethodDeclaration) tree).getName()), scope, Namespace.METHOD));
+                    } else if (tree instanceof J.Case && isColonCase(tree)) {
+                        for (Statement statement : ((J.Case) tree).getStatements()) {
+                            if (statement instanceof J.VariableDeclarations) {
+                                Cursor declarations = new Cursor(getCursor(), statement);
+                                for (J.VariableDeclarations.NamedVariable variable : ((J.VariableDeclarations) statement).getVariables()) {
+                                    found.add(declared(new Cursor(new Cursor(declarations, variable), variable.getName()), scope, Namespace.VARIABLE));
+                                }
+                            }
+                        }
+                    }
+                    stopAfterPreVisit();
+                }
+                return tree;
+            }
+
+            @Override
+            public J.Identifier visitIdentifier(J.Identifier identifier, List<Binding> found) {
+                Cursor parent = getCursor().getParentTreeCursor();
+                Object owner = parent.getValue();
+                if (owner instanceof J.VariableDeclarations.NamedVariable && ((J.VariableDeclarations.NamedVariable) owner).getName() == identifier) {
+                    Object declarations = parentTree(parent);
+                    if (!(scopeTree instanceof J.Case && isColonCase(scopeTree) &&
+                          ((J.Case) scopeTree).getStatements().contains(declarations))) {
+                        found.add(declared(getCursor(), scope, Namespace.VARIABLE));
+                    }
+                } else if (owner instanceof J.InstanceOf && ((J.InstanceOf) owner).getPattern() == identifier ||
+                           owner instanceof J.EnumValue && ((J.EnumValue) owner).getName() == identifier) {
+                    found.add(declared(getCursor(), scope, Namespace.VARIABLE));
+                } else if (owner instanceof J.TypeParameter && ((J.TypeParameter) owner).getName() == identifier) {
+                    found.add(declared(getCursor(), scope, Namespace.TYPE));
+                }
+                return identifier;
+            }
+        }.visit(scopeTree, bindings, scope.getParentOrThrow());
+        JavaType.FullyQualified inheriting = null;
+        if (scopeTree instanceof J.ClassDeclaration) {
+            inheriting = ((J.ClassDeclaration) scopeTree).getType();
+        } else if (scopeTree instanceof J.NewClass && ((J.NewClass) scopeTree).getClazz() != null) {
+            inheriting = TypeUtils.asFullyQualified(((J.NewClass) scopeTree).getClazz().getType());
+        }
+        if (inheriting != null) {
+            // An anonymous class belongs to the file's package, whichever package its supertype is in
+            JavaSourceFile sourceFile = scope.firstEnclosing(JavaSourceFile.class);
+            String fromPackage = sourceFile == null ? inheriting.getPackageName() :
+                    sourceFile.getPackageDeclaration() == null ? "" : sourceFile.getPackageDeclaration().getPackageName();
+            inherited(scope, inheriting, fromPackage, scopeTree instanceof J.NewClass, bindings);
+            inheritedMemberTypes(scope, inheriting, fromPackage, scopeTree instanceof J.NewClass, bindings);
+        }
+        return bindings;
+    }
+
+    /**
+     * Whether the method is a constructor, which binds no name. Attribution tells where it is present, since a
+     * language may leave the return type off a method too.
+     */
+    private static boolean isConstructor(J.MethodDeclaration method) {
+        return method.getMethodType() != null ? method.getMethodType().isConstructor() : method.isConstructor();
+    }
+
+    /**
+     * Whether a binding is in scope at a position under the tree binding it. A local is visible from its declaration
+     * to the end of its block, a member throughout its class body, a type parameter throughout its declaration, and
+     * a pattern variable where it is definitely matched (JLS 6.3.1).
+     */
+    private static boolean isVisibleAt(Binding binding, Cursor position) {
+        J scopeTree = binding.getScope().getTree();
+        List<J> at = pathBelow(scopeTree, position);
+        if (at == null) {
+            return false;
+        }
+        if (scopeTree instanceof JavaSourceFile) {
+            return true;
+        }
+        if (!(binding.getTree() instanceof J.Identifier)) {
+            return !at.isEmpty() && isBody(scopeTree, at.get(0));
+        }
+        List<J> declaration = pathBelow(scopeTree, binding.getCursor());
+        if (declaration == null || declaration.isEmpty() || at.isEmpty()) {
+            return false;
+        }
+        if (declaration.size() >= 2 && declaration.get(declaration.size() - 2) instanceof J.TypeParameter) {
+            return true;
+        }
+        for (int i = declaration.size() - 1; i >= 0; i--) {
+            if (declaration.get(i) instanceof J.InstanceOf) {
+                return matchedAt(declaration, i, scopeTree, at);
+            }
+        }
+        if (scopeTree instanceof J.Block) {
+            return precedes(statementsOf((J.Block) scopeTree), declaration, at);
+        } else if (scopeTree instanceof J.ForLoop) {
+            J.ForLoop.Control control = ((J.ForLoop) scopeTree).getControl();
+            if (same(at.get(0), control) && at.size() > 1 && control.getInit().contains(at.get(1))) {
+                return precedes(new ArrayList<>(control.getInit()), declaration.subList(1, declaration.size()), at.subList(1, at.size()));
+            }
+            return true;
+        } else if (scopeTree instanceof J.Try) {
+            J.Try try_ = (J.Try) scopeTree;
+            if (same(at.get(0), try_.getBody())) {
+                return true;
+            }
+            List<J.Try.Resource> resources = try_.getResources() == null ? Collections.emptyList() : try_.getResources();
+            int declared = resources.indexOf(declaration.get(0));
+            int asked = resources.indexOf(at.get(0));
+            return declared >= 0 && asked > declared;
+        } else if (scopeTree instanceof J.Case) {
+            return !((J.Case) scopeTree).getCaseLabels().contains(at.get(0));
+        } else if (scopeTree instanceof J.MethodDeclaration && !isBody(scopeTree, at.get(0))) {
+            // Where a language gives parameters default values, one can read the parameters before it
+            List<Statement> parameters = ((J.MethodDeclaration) scopeTree).getParameters();
+            int declared = parameters.indexOf(declaration.get(0));
+            int asked = parameters.indexOf(at.get(0));
+            return declared >= 0 && asked > declared;
+        }
+        return isBody(scopeTree, at.get(0));
+    }
+
+    /**
+     * Whether the tree at the cursor is a static context (JLS 8.1.3), so that code under it runs with no instance
+     * of the class around it. An enum constant is one for its arguments and its body. A class or field an
+     * interface declares is one without the modifier (JLS 9.3 and 9.5), which its attribution tells.
+     */
+    private static boolean isStaticContext(Cursor cursor) {
+        Object tree = cursor.getValue();
+        if (tree instanceof J.ClassDeclaration) {
+            J.ClassDeclaration classDeclaration = (J.ClassDeclaration) tree;
+            return classDeclaration.hasModifier(J.Modifier.Type.Static) ||
+                   classDeclaration.getKind() != J.ClassDeclaration.Kind.Type.Class ||
+                   classDeclaration.getType() != null && classDeclaration.getType().hasFlags(Flag.Static);
+        }
+        return tree instanceof J.MethodDeclaration
+                && ((J.MethodDeclaration) tree).hasModifier(J.Modifier.Type.Static) ||
+               tree instanceof J.VariableDeclarations && isStaticField((J.VariableDeclarations) tree) ||
+               tree instanceof J.Block && ((J.Block) tree).isStatic() ||
+               tree instanceof J.EnumValue;
+    }
+
+    private static boolean isStaticField(J.VariableDeclarations declarations) {
+        if (declarations.hasModifier(J.Modifier.Type.Static)) {
+            return true;
+        }
+        for (J.VariableDeclarations.NamedVariable variable : declarations.getVariables()) {
+            if (variable.getVariableType() != null && variable.getVariableType().hasFlags(Flag.Static)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether code at the position uses the member of a class before the language has initialized it. Java's rules
+     * are those for a forward reference to a field (JLS 8.3.3) and for an enum's static field read while a constant
+     * is constructed (JLS 8.9.2).
+     */
+    private static boolean isUsedBeforeInitialized(Binding member, Cursor position) {
+        return isForwardReference(member, position) || isEnumFieldReadDuringConstruction(member, position);
+    }
+
+    /**
+     * Whether the use of the field at the position is a forward reference (JLS 8.3.3). It is one in an initializer
+     * of the field's own class that stands before the field's declaration or is the field's own, where both are
+     * static or neither is, unless the use is the target of an assignment. A class body between the two lifts the
+     * restriction.
+     */
+    private static boolean isForwardReference(Binding field, Cursor position) {
+        Cursor variable = field.getTree() instanceof J.Identifier ?
+                field.getCursor().getParentTreeCursor() : field.getCursor();
+        if (!(variable.getValue() instanceof J.VariableDeclarations.NamedVariable) || isAssignedAt(position)) {
+            return false;
+        }
+        Cursor declaration = variable.getParentTreeCursor();
+        Cursor body = declaration.getParentTreeCursor();
+        if (!(declaration.getValue() instanceof J.VariableDeclarations && body.getValue() instanceof J.Block)) {
+            return false;
+        }
+        J declarator = null;
+        J member = null;
+        Cursor memberAt = position;
+        for (Cursor c = position; c != null && !isTree(c, body); c = c.getParent()) {
+            if (c.getValue() instanceof J) {
+                if (c.getValue() instanceof J.ClassDeclaration ||
+                    c.getValue() instanceof J.NewClass && member == ((J.NewClass) c.getValue()).getBody()) {
+                    return false;
+                }
+                declarator = member;
+                member = c.getValue();
+                memberAt = c;
+            }
+        }
+        boolean initializesStatic;
+        if (member instanceof J.Block) {
+            initializesStatic = isStaticContext(memberAt);
+        } else if (member instanceof J.VariableDeclarations) {
+            initializesStatic = ((J.VariableDeclarations) member).hasModifier(J.Modifier.Type.Static);
+        } else if (member instanceof J.EnumValueSet) {
+            initializesStatic = true;
+        } else {
+            return false;
+        }
+        J.VariableDeclarations declared = declaration.getValue();
+        if (initializesStatic != declared.hasModifier(J.Modifier.Type.Static)) {
+            return false;
+        }
+        if (member.getId().equals(declared.getId())) {
+            return declarator instanceof J.VariableDeclarations.NamedVariable &&
+                   indexOf(declared.getVariables(), declarator) <=
+                   indexOf(declared.getVariables(), variable.getValue());
+        }
+        List<Statement> members = body.<J.Block>getValue().getStatements();
+        int at = indexOf(members, member);
+        return at >= 0 && at < indexOf(members, declared);
+    }
+
+    private static boolean isAssignedAt(Cursor position) {
+        if (!(position.getValue() instanceof J.Identifier)) {
+            return false;
+        }
+        Object parent = position.getParentTreeCursor().getValue();
+        return parent instanceof J.Assignment &&
+               ((J.Assignment) parent).getVariable().getId().equals(position.<J>getValue().getId());
+    }
+
+    /**
+     * Whether the position reads an enum's own static field while a constant of the enum is constructed, which is
+     * before the field is assigned (JLS 8.9.2). That is in a constructor, an instance initializer or an instance
+     * variable initializer of the enum or of the body of one of its constants, unless the field is a constant
+     * variable. Any other class body in between lifts the restriction.
+     */
+    private static boolean isEnumFieldReadDuringConstruction(Binding field, Cursor position) {
+        Cursor scope = field.getScope().getCursor();
+        if (field.getNamespace() != Namespace.VARIABLE || !(scope.getValue() instanceof J.ClassDeclaration)) {
+            return false;
+        }
+        J.ClassDeclaration enumClass = scope.getValue();
+        if (enumClass.getKind() != J.ClassDeclaration.Kind.Type.Enum || !isStatic(field, scope) ||
+            isConstantVariable(field)) {
+            return false;
+        }
+        // A field the body does not declare is the enum's own only where attribution says so
+        if (!(field.getTree() instanceof J.Identifier) && !(field.getType() instanceof JavaType.Variable &&
+              TypeUtils.isOfType(((JavaType.Variable) field.getType()).getOwner(), enumClass.getType()))) {
+            return false;
+        }
+        J member = null;
+        Cursor memberAt = position;
+        Cursor body = position;
+        while (!(body.getValue() instanceof J.Block && isClassBody(body))) {
+            if (body.getValue() instanceof J) {
+                member = body.getValue();
+                memberAt = body;
+            }
+            body = body.getParent();
+            if (body == null) {
+                return false;
+            }
+        }
+        Cursor constructed = body.getParentTreeCursor();
+        if (constructed.getValue() instanceof J.NewClass &&
+            constructed.getParentTreeCursor().getValue() instanceof J.EnumValue) {
+            constructed = constructed.dropParentUntil(J.ClassDeclaration.class::isInstance);
+        }
+        if (!isTree(constructed, scope)) {
+            return false;
+        }
+        return member instanceof J.MethodDeclaration && isConstructor((J.MethodDeclaration) member) ||
+               member instanceof J.Block && !isStaticContext(memberAt) ||
+               member instanceof J.VariableDeclarations &&
+               !((J.VariableDeclarations) member).hasModifier(J.Modifier.Type.Static);
+    }
+
+    /**
+     * Whether the member needs no instance of the class binding it, going by its attributed flags or by a static
+     * context between its declaration and that class.
+     */
+    private static boolean isStatic(Binding member, Cursor scope) {
+        JavaType type = member.getType();
+        if (type instanceof JavaType.Variable && ((JavaType.Variable) type).hasFlags(Flag.Static)) {
+            return true;
+        }
+        if (member.getTree() instanceof J.Identifier) {
+            for (Cursor c = member.getCursor().getParent(); c != null && !isTree(c, scope); c = c.getParent()) {
+                if (isStaticContext(c)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isClassBody(Cursor block) {
+        Object owner = block.getParentTreeCursor().getValue();
+        return owner instanceof J.ClassDeclaration || owner instanceof J.NewClass;
+    }
+
+    /**
+     * Whether the field is a constant variable (JLS 4.12.4): final, of a primitive type or {@code String}, and
+     * initialized with a constant expression. An initializer that names another constant is not taken for one.
+     */
+    private static boolean isConstantVariable(Binding field) {
+        Cursor variable = field.getDeclaration().orElse(null);
+        if (variable == null || !(variable.getValue() instanceof J.VariableDeclarations.NamedVariable)) {
+            return false;
+        }
+        Object declaration = variable.getParentTreeCursor().getValue();
+        J.VariableDeclarations.NamedVariable named = variable.getValue();
+        return declaration instanceof J.VariableDeclarations &&
+               ((J.VariableDeclarations) declaration).hasModifier(J.Modifier.Type.Final) &&
+               isConstantType(named.getType()) &&
+               named.getInitializer() != null && isConstantExpression(named.getInitializer());
+    }
+
+    private static boolean isConstantType(@Nullable JavaType type) {
+        return type instanceof JavaType.Primitive || TypeUtils.isString(type);
+    }
+
+    /**
+     * Whether the expression is a constant expression (JLS 15.29) that names no variable.
+     */
+    private static boolean isConstantExpression(J expression) {
+        if (expression instanceof J.Literal) {
+            return ((J.Literal) expression).getValue() != null;
+        } else if (expression instanceof J.Parentheses) {
+            return isConstantExpression(((J.Parentheses<?>) expression).getTree());
+        } else if (expression instanceof J.Unary) {
+            return isConstantExpression(((J.Unary) expression).getExpression());
+        } else if (expression instanceof J.Binary) {
+            J.Binary binary = (J.Binary) expression;
+            return isConstantExpression(binary.getLeft()) && isConstantExpression(binary.getRight());
+        } else if (expression instanceof J.Ternary) {
+            J.Ternary ternary = (J.Ternary) expression;
+            return isConstantExpression(ternary.getCondition()) && isConstantExpression(ternary.getTruePart()) &&
+                   isConstantExpression(ternary.getFalsePart());
+        } else if (expression instanceof J.TypeCast) {
+            J.TypeCast cast = (J.TypeCast) expression;
+            return isConstantType(cast.getType()) && isConstantExpression(cast.getExpression());
+        }
+        return false;
+    }
+
+    private static Binding declared(Cursor identifier, Cursor scope, Namespace namespace) {
+        J.Identifier ident = identifier.getValue();
+        return new Binding(identifier, ident.getSimpleName(), namespace, scope,
+                namespace == Namespace.VARIABLE ? ident.getFieldType() : ident.getType());
+    }
+
+    private static void imports(Cursor scope, JavaSourceFile cu, List<Binding> bindings) {
+        List<Binding> onDemand = new ArrayList<>();
+        for (J.Import anImport : cu.getImports()) {
+            Cursor importCursor = new Cursor(scope, anImport);
+            String name = anImport.getQualid().getSimpleName();
+            if (!anImport.isStatic()) {
+                if (!"*".equals(name)) {
+                    J.Identifier alias = anImport.getAlias();
+                    bindings.add(new Binding(importCursor, alias != null ? alias.getSimpleName() : name,
+                            Namespace.TYPE, scope, anImport.getQualid().getType()));
+                }
+                continue;
+            }
+            JavaType.FullyQualified owner = TypeUtils.asFullyQualified(anImport.getQualid().getTarget().getType());
+            if (owner == null) {
+                if (!"*".equals(name)) {
+                    for (Namespace namespace : Namespace.values()) {
+                        bindings.add(new Binding(importCursor, name, namespace, scope, null));
+                    }
+                }
+                continue;
+            }
+            List<Binding> imported = "*".equals(name) ? onDemand : bindings;
+            boolean found = false;
+            for (JavaType.Variable field : membersOf(owner, true, null, true, JavaType.FullyQualified::getMembers,
+                    JavaType.Variable::getFlagsBitMap, JavaType.Variable::getName)) {
+                if ("*".equals(name) || field.getName().equals(name)) {
+                    imported.add(new Binding(importCursor, field.getName(), Namespace.VARIABLE, scope,
+                            field));
+                    found = true;
+                }
+            }
+            for (JavaType.Method method : membersOf(owner, true, null, true, JavaType.FullyQualified::getMethods,
+                    JavaType.Method::getFlagsBitMap, JavaType.Method::getName)) {
+                if (!method.isConstructor() && ("*".equals(name) || method.getName().equals(name))) {
+                    imported.add(new Binding(importCursor, method.getName(), Namespace.METHOD, scope,
+                            method));
+                    found = true;
+                }
+            }
+            if (!found && !"*".equals(name)) {
+                // A static import of a name that is neither a field nor a method imports a member type.
+                bindings.add(new Binding(importCursor, name, Namespace.TYPE, scope, null));
+            }
+        }
+        // An import of one name shadows an on-demand import of it (JLS 6.4.1), so it is found first
+        bindings.addAll(onDemand);
+    }
+
+    /**
+     * Binds the fields and methods the class has without its body declaring them. Those of its supertypes come
+     * after the ones the class declares, so a lookup by name finds the declared one and {@code super} still reaches
+     * the inherited one it hides. A named class also has members only its attribution lists, as an enum's
+     * {@code values()}. An anonymous class is given by the type it extends, whose members it all inherits.
+     */
+    private static void inherited(Cursor scope, JavaType.FullyQualified type, String fromPackage, boolean anonymous,
+                                  List<Binding> bindings) {
+        if (!anonymous) {
+            Set<String> fields = new HashSet<>();
+            Set<String> methods = new HashSet<>();
+            for (Binding binding : bindings) {
+                (binding.getNamespace() == Namespace.METHOD ? methods : fields).add(binding.getName());
+            }
+            // A class reaches its own members whatever their access, as it does a private field an annotation
+            // processor generates
+            for (JavaType.Variable field : type.getMembers()) {
+                if (fields.add(field.getName())) {
+                    bindings.add(new Binding(scope, field.getName(), Namespace.VARIABLE, scope, field));
+                }
+            }
+            for (JavaType.Method method : type.getMethods()) {
+                if (!method.isConstructor() && methods.add(method.getName())) {
+                    bindings.add(new Binding(scope, method.getName(), Namespace.METHOD, scope, method));
+                }
+            }
+        }
+        for (JavaType.Variable field : membersOf(type, anonymous, fromPackage, false,
+                JavaType.FullyQualified::getMembers, JavaType.Variable::getFlagsBitMap, JavaType.Variable::getName)) {
+            bindings.add(new Binding(scope, field.getName(), Namespace.VARIABLE, scope, field));
+        }
+        for (JavaType.Method method : membersOf(type, anonymous, fromPackage, false,
+                JavaType.FullyQualified::getMethods, JavaType.Method::getFlagsBitMap, JavaType.Method::getName)) {
+            if (!method.isConstructor()) {
+                bindings.add(new Binding(scope, method.getName(), Namespace.METHOD, scope, method));
+            }
+        }
+    }
+
+    private static boolean isVisibleFrom(long flags, JavaType.FullyQualified owner, @Nullable String fromPackage) {
+        return Flag.hasFlags(flags, Flag.Public) || Flag.hasFlags(flags, Flag.Protected) ||
+               !Flag.hasFlags(flags, Flag.Private) && (fromPackage == null || fromPackage.equals(owner.getPackageName()));
+    }
+
+    private static void inheritedMemberTypes(Cursor scope, JavaType.FullyQualified type, String fromPackage,
+            boolean includeSelf,
+                                             List<Binding> bindings) {
+        JavaSourceFile sourceFile = scope.firstEnclosing(JavaSourceFile.class);
+        if (sourceFile == null) {
+            return;
+        }
+        Set<String> supertypes = new HashSet<>();
+        Deque<JavaType.FullyQualified> pending = new ArrayDeque<>();
+        if (includeSelf) {
+            pending.add(type);
+        } else {
+            if (type.getSupertype() != null) {
+                pending.add(type.getSupertype());
+            }
+            pending.addAll(type.getInterfaces());
+        }
+        while (!pending.isEmpty()) {
+            JavaType.FullyQualified next = pending.poll();
+            if (!(next instanceof JavaType.Unknown) && supertypes.add(next.getFullyQualifiedName())) {
+                if (next.getSupertype() != null) {
+                    pending.add(next.getSupertype());
+                }
+                pending.addAll(next.getInterfaces());
+            }
+        }
+        Set<String> declared = new HashSet<>();
+        for (Binding binding : bindings) {
+            if (binding.getNamespace() == Namespace.TYPE) {
+                declared.add(binding.getName());
+            }
+        }
+        for (JavaType used : sourceFile.getTypesInUse().getTypesInUse()) {
+            JavaType.FullyQualified member = TypeUtils.asFullyQualified(used);
+            JavaType.FullyQualified owner = member == null ? null : member.getOwningClass();
+            if (owner != null && supertypes.contains(owner.getFullyQualifiedName()) && !member.hasFlags(Flag.Private) &&
+                (member.hasFlags(Flag.Public) || member.hasFlags(Flag.Protected) || owner.getPackageName().equals(fromPackage))) {
+                String raw = member.getRawClassName();
+                String name = raw.substring(raw.lastIndexOf('$') + 1);
+                if (declared.add(name)) {
+                    bindings.add(new Binding(scope, name, Namespace.TYPE, scope, member));
+                }
+            }
+        }
+    }
+
+    /**
+     * The fields or methods of a type's supertypes, and of the type itself where {@code includeSelf} asks, that are
+     * visible from a package, or only the static ones where {@code onlyStatic} asks for those, one per name and
+     * nearest declaration first.
+     */
+    private static <M> List<M> membersOf(JavaType.FullyQualified type, boolean includeSelf, @Nullable String fromPackage,
+                                         boolean onlyStatic,
+                                         Function<JavaType.FullyQualified, List<M>> members,
+                                         ToLongFunction<M> flags, Function<M, String> name) {
+        List<M> found = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Deque<JavaType.FullyQualified> pending = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        pending.add(type);
+        while (!pending.isEmpty()) {
+            JavaType.FullyQualified next = pending.poll();
+            if (next instanceof JavaType.Unknown || !visited.add(next.getFullyQualifiedName())) {
+                continue;
+            }
+            for (M member : includeSelf || next != type ? members.apply(next) : Collections.<M>emptyList()) {
+                long bits = flags.applyAsLong(member);
+                if (isVisibleFrom(bits, next, fromPackage) && (!onlyStatic || Flag.hasFlags(bits, Flag.Static)) &&
+                    seen.add(name.apply(member))) {
+                    found.add(member);
+                }
+            }
+            if (next.getSupertype() != null) {
+                pending.add(next.getSupertype());
+            }
+            pending.addAll(next.getInterfaces());
+        }
+        return found;
+    }
+
+    /**
+     * Whether the {@code instanceof} at the cursor is known to have been true wherever the position is reached,
+     * which is where a pattern variable it declared would be in scope (JLS 6.3.1 and 6.3.2). The value tested may
+     * have been assigned since.
+     */
+    static boolean isMatchedAt(Cursor instanceOf, Cursor position) {
+        for (Cursor c = instanceOf.getParent(); c != null; c = c.getParent()) {
+            if (c.getValue() instanceof J && isScope(c)) {
+                J scopeTree = c.getValue();
+                List<J> tested = pathBelow(scopeTree, instanceOf);
+                List<J> at = pathBelow(scopeTree, position);
+                return tested != null && at != null && !tested.isEmpty() &&
+                       matchedAt(tested, tested.size() - 1, scopeTree, at);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a pattern variable declared by the {@code instanceof} at {@code declaration.get(instanceOf)} is
+     * definitely matched at the position {@code at}, following JLS 6.3.1 and 6.3.2.
+     */
+    private static boolean matchedAt(List<J> declaration, int instanceOf, J scopeTree, List<J> at) {
+        boolean whenTrue = true;
+        J child = declaration.get(instanceOf);
+        for (int i = instanceOf - 1; i >= -1; i--) {
+            J parent = i >= 0 ? declaration.get(i) : scopeTree;
+            if (parent instanceof J.Parentheses || parent instanceof J.ControlParentheses) {
+                child = parent;
+                continue;
+            }
+            if (parent instanceof J.Unary && ((J.Unary) parent).getOperator() == J.Unary.Type.Not) {
+                whenTrue = !whenTrue;
+            } else if (parent instanceof J.Binary && ((J.Binary) parent).getOperator() == J.Binary.Type.And) {
+                J.Binary and = (J.Binary) parent;
+                if (whenTrue && and.getLeft() == child && contains(at, and.getRight())) {
+                    return true;
+                }
+                if (!whenTrue) {
+                    return false;
+                }
+            } else if (parent instanceof J.Binary && ((J.Binary) parent).getOperator() == J.Binary.Type.Or) {
+                J.Binary or = (J.Binary) parent;
+                if (!whenTrue && or.getLeft() == child && contains(at, or.getRight())) {
+                    return true;
+                }
+                if (whenTrue) {
+                    return false;
+                }
+            } else if (parent instanceof J.Ternary) {
+                J.Ternary ternary = (J.Ternary) parent;
+                return ternary.getCondition() == child &&
+                       contains(at, whenTrue ? ternary.getTruePart() : ternary.getFalsePart());
+            } else if (parent instanceof J.If) {
+                J.If if_ = (J.If) parent;
+                if (if_.getIfCondition() != child) {
+                    return false;
+                }
+                if (contains(at, whenTrue ? if_.getThenPart() : if_.getElsePart() == null ? null : if_.getElsePart().getBody())) {
+                    return true;
+                }
+                boolean introduced;
+                if (if_.getElsePart() == null) {
+                    introduced = !whenTrue && !completesNormally(if_.getThenPart());
+                } else {
+                    boolean thenCompletes = completesNormally(if_.getThenPart());
+                    boolean elseCompletes = completesNormally(if_.getElsePart().getBody());
+                    introduced = whenTrue ? thenCompletes && !elseCompletes : !thenCompletes && elseCompletes;
+                }
+                return introduced && followedBy(declaration, i, scopeTree, at);
+            } else if (parent instanceof J.WhileLoop) {
+                J.WhileLoop loop = (J.WhileLoop) parent;
+                if (loop.getCondition() != child) {
+                    return false;
+                }
+                if (whenTrue) {
+                    return contains(at, loop.getBody());
+                }
+                return !breaksTo(declaration, i, loop.getBody()) && followedBy(declaration, i, scopeTree, at);
+            } else if (parent instanceof J.DoWhileLoop) {
+                J.DoWhileLoop loop = (J.DoWhileLoop) parent;
+                return loop.getWhileCondition() == child && !whenTrue && !breaksTo(declaration, i, loop.getBody()) &&
+                       followedBy(declaration, i, scopeTree, at);
+            } else if (parent instanceof J.ForLoop.Control) {
+                // The loop is its own scope, so a binding of it is never visible after the loop.
+                J.ForLoop.Control control = (J.ForLoop.Control) parent;
+                J.ForLoop loop = i - 1 >= 0 ? (J.ForLoop) declaration.get(i - 1) : (J.ForLoop) scopeTree;
+                return control.getCondition() == child && whenTrue &&
+                       (contains(at, loop.getBody()) || control.getUpdate().stream().anyMatch(u -> contains(at, u)));
+            } else if (parent instanceof J.Case) {
+                J.Case case_ = (J.Case) parent;
+                return case_.getGuard() == child && whenTrue &&
+                       (contains(at, case_.getBody()) || case_.getStatements().stream().anyMatch(s -> contains(at, s)));
+            } else {
+                return false;
+            }
+            child = parent;
+        }
+        return false;
+    }
+
+    /**
+     * Whether a {@code break} in the body of the loop at {@code declaration.get(loop)} targets that loop, unlabeled or
+     * by a label on it. JLS 6.3.2 counts one that a {@code finally} discards.
+     */
+    private static boolean breaksTo(List<J> declaration, int loop, Statement body) {
+        if (jumpsTo(body, null, J.Break.class, true)) {
+            return true;
+        }
+        for (int i = loop - 1; i >= 0 && declaration.get(i) instanceof J.Label; i--) {
+            if (jumpsTo(body, ((J.Label) declaration.get(i)).getLabel().getSimpleName(), J.Break.class, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the position is in a statement after the one at {@code declaration.get(statement)}, in the block or
+     * case holding it.
+     */
+    private static boolean followedBy(List<J> declaration, int statement, J scopeTree, List<J> at) {
+        J stated = declaration.get(statement);
+        int i = statement - 1;
+        while (i >= 0 && declaration.get(i) instanceof J.Label) {
+            stated = declaration.get(i--);
+        }
+        J holder = i >= 0 ? declaration.get(i) : scopeTree;
+        List<Statement> statements = holder instanceof J.Block ? ((J.Block) holder).getStatements() :
+                holder instanceof J.Case ? ((J.Case) holder).getStatements() : null;
+        if (statements == null) {
+            return false;
+        }
+        int index = statements.indexOf(stated);
+        for (int later = index + 1; later < statements.size() && index >= 0; later++) {
+            if (contains(at, statements.get(later))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a statement can complete normally (JLS 14.22), read from its shape alone. Only the literal
+     * {@code true}, parenthesized or not, counts as a constant loop condition, so a loop on {@code 1 == 1} is taken
+     * to complete.
+     */
+    static boolean completesNormally(@Nullable Statement statement) {
+        if (statement == null) {
+            return true;
+        } else if (statement instanceof J.Return || statement instanceof J.Throw || statement instanceof J.Break ||
+                   statement instanceof J.Continue || statement instanceof J.Yield) {
+            return false;
+        } else if (statement instanceof J.Block) {
+            for (Statement s : ((J.Block) statement).getStatements()) {
+                if (!completesNormally(s)) {
+                    return false;
+                }
+            }
+            return true;
+        } else if (statement instanceof J.If) {
+            J.If if_ = (J.If) statement;
+            return if_.getElsePart() == null || completesNormally(if_.getThenPart()) ||
+                   completesNormally(if_.getElsePart().getBody());
+        } else if (statement instanceof J.WhileLoop) {
+            J.WhileLoop loop = (J.WhileLoop) statement;
+            return !isTrue(loop.getCondition().getTree()) || jumpsTo(loop.getBody(), null, J.Break.class, false);
+        } else if (statement instanceof J.DoWhileLoop) {
+            J.DoWhileLoop loop = (J.DoWhileLoop) statement;
+            return jumpsTo(loop.getBody(), null, J.Break.class, false) || !isTrue(loop.getWhileCondition().getTree()) &&
+                   (completesNormally(loop.getBody()) || jumpsTo(loop.getBody(), null, J.Continue.class, false));
+        } else if (statement instanceof J.ForLoop) {
+            J.ForLoop loop = (J.ForLoop) statement;
+            Expression condition = loop.getControl().getCondition();
+            return !(condition instanceof J.Empty || isTrue(condition)) ||
+                   jumpsTo(loop.getBody(), null, J.Break.class, false);
+        } else if (statement instanceof J.Label) {
+            J.Label label = (J.Label) statement;
+            Statement labeled = label.getStatement();
+            String name = label.getLabel().getSimpleName();
+            if (completesNormally(labeled) || jumpsTo(labeled, name, J.Break.class, false)) {
+                return true;
+            }
+            if (labeled instanceof J.DoWhileLoop) {
+                J.DoWhileLoop loop = (J.DoWhileLoop) labeled;
+                return !isTrue(loop.getWhileCondition().getTree()) &&
+                       jumpsTo(loop.getBody(), name, J.Continue.class, false);
+            }
+            return false;
+        } else if (statement instanceof J.Try) {
+            J.Try try_ = (J.Try) statement;
+            boolean completes = completesNormally(try_.getBody());
+            for (J.Try.Catch catch_ : try_.getCatches()) {
+                completes |= completesNormally(catch_.getBody());
+            }
+            return completes && (try_.getFinally() == null || completesNormally(try_.getFinally()));
+        } else if (statement instanceof J.Synchronized) {
+            return completesNormally(((J.Synchronized) statement).getBody());
+        } else if (statement instanceof J.Switch) {
+            return switchCompletesNormally((J.Switch) statement);
+        }
+        return true;
+    }
+
+    private static boolean switchCompletesNormally(J.Switch switch_) {
+        List<Statement> cases = switch_.getCases().getStatements();
+        boolean hasDefault = false;
+        for (Statement statement : cases) {
+            if (!(statement instanceof J.Case)) {
+                return true;
+            }
+            J.Case case_ = (J.Case) statement;
+            for (J label : case_.getCaseLabels()) {
+                hasDefault |= label instanceof J.Identifier && "default".equals(((J.Identifier) label).getSimpleName());
+            }
+            if (case_.getType() == J.Case.Type.Rule) {
+                J body = case_.getBody();
+                if (!(body instanceof Statement) || completesNormally((Statement) body) ||
+                    jumpsTo((Statement) body, null, J.Break.class, false)) {
+                    return true;
+                }
+            } else {
+                for (Statement s : case_.getStatements()) {
+                    if (jumpsTo(s, null, J.Break.class, false)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        if (!hasDefault || cases.isEmpty()) {
+            return true;
+        }
+        J.Case last = (J.Case) cases.get(cases.size() - 1);
+        if (last.getType() == J.Case.Type.Rule) {
+            return false;
+        }
+        List<Statement> statements = last.getStatements();
+        return statements.isEmpty() || completesNormally(statements.get(statements.size() - 1));
+    }
+
+    /**
+     * Whether a {@code break} or {@code continue}, as {@code jump} says, in the body of a statement targets that
+     * statement (JLS 14.15 and 14.16). With no label given, that is an unlabeled one that targets no loop nested in
+     * the body, nor any switch when it is a {@code break}. With the statement's label, it is one naming that label.
+     * A {@code finally} that cannot complete normally discards a jump from its {@code try} block or catches, and such
+     * a jump counts only with {@code countDiscarded}.
+     */
+    private static boolean jumpsTo(Statement body, @Nullable String label, Class<? extends Statement> jump,
+                            boolean countDiscarded) {
+        boolean[] found = {false};
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public @Nullable J preVisit(J tree, Integer p) {
+                boolean takesUnlabeled = tree instanceof Loop || jump == J.Break.class &&
+                                         (tree instanceof J.Switch || tree instanceof J.SwitchExpression);
+                if (label == null && takesUnlabeled ||
+                    tree instanceof J.Lambda || tree instanceof J.ClassDeclaration ||
+                    tree instanceof J.NewClass && ((J.NewClass) tree).getBody() != null) {
+                    stopAfterPreVisit();
+                }
+                return tree;
+            }
+
+            @Override
+            public J.Try visitTry(J.Try try_, Integer p) {
+                if (!countDiscarded && try_.getFinally() != null && !completesNormally(try_.getFinally())) {
+                    visit(try_.getFinally(), p);
+                    return try_;
+                }
+                return super.visitTry(try_, p);
+            }
+
+            @Override
+            public J.Break visitBreak(J.Break breakStatement, Integer p) {
+                found[0] |= jump == J.Break.class && targets(breakStatement.getLabel());
+                return breakStatement;
+            }
+
+            @Override
+            public J.Continue visitContinue(J.Continue continueStatement, Integer p) {
+                found[0] |= jump == J.Continue.class && targets(continueStatement.getLabel());
+                return continueStatement;
+            }
+
+            private boolean targets(J.@Nullable Identifier target) {
+                return target == null ? label == null : target.getSimpleName().equals(label);
+            }
+        }.visit(body, 0);
+        return found[0];
+    }
+
+    private static boolean isTrue(@Nullable Expression condition) {
+        Expression unwrapped = Expression.unwrap(condition);
+        return unwrapped instanceof J.Literal && Boolean.TRUE.equals(((J.Literal) unwrapped).getValue());
+    }
+
+    private static boolean isColonCase(J tree) {
+        return tree instanceof J.Case && ((J.Case) tree).getType() == J.Case.Type.Statement;
+    }
+
+    private static boolean isBody(J scopeTree, J child) {
+        if (scopeTree instanceof J.ClassDeclaration) {
+            return same(((J.ClassDeclaration) scopeTree).getBody(), child);
+        } else if (scopeTree instanceof J.NewClass) {
+            return same(((J.NewClass) scopeTree).getBody(), child);
+        } else if (scopeTree instanceof J.MethodDeclaration) {
+            return same(((J.MethodDeclaration) scopeTree).getBody(), child);
+        } else if (scopeTree instanceof J.Lambda) {
+            return same(((J.Lambda) scopeTree).getBody(), child);
+        } else if (scopeTree instanceof J.ForEachLoop) {
+            return same(((J.ForEachLoop) scopeTree).getBody(), child);
+        } else if (scopeTree instanceof J.Try.Catch) {
+            return same(((J.Try.Catch) scopeTree).getBody(), child);
+        }
+        return false;
+    }
+
+    /**
+     * The statements of a block in source order, a switch block's cases each followed by its own statements.
+     */
+    private static List<J> statementsOf(J.Block block) {
+        List<J> statements = new ArrayList<>();
+        for (Statement statement : block.getStatements()) {
+            statements.add(statement);
+            if (isColonCase(statement)) {
+                statements.addAll(((J.Case) statement).getStatements());
+            }
+        }
+        return statements;
+    }
+
+    /**
+     * Whether the declaration comes before the position in a statement list, or is the declarator the position sits
+     * in or one to its left, since a local is in scope in its own initializer and those after it.
+     */
+    private static boolean precedes(List<J> statements, List<J> declaration, List<J> at) {
+        int declared = indexIn(statements, declaration);
+        int asked = indexIn(statements, at);
+        if (declared < 0 || asked < 0) {
+            return false;
+        }
+        if (asked != declared) {
+            return asked > declared;
+        }
+        J statement = statements.get(declared);
+        if (statement instanceof J.ClassDeclaration || statement instanceof J.MethodDeclaration) {
+            return true;
+        }
+        if (!(statement instanceof J.VariableDeclarations)) {
+            return false;
+        }
+        List<J.VariableDeclarations.NamedVariable> variables = ((J.VariableDeclarations) statement).getVariables();
+        int variable = -1;
+        int position = -1;
+        for (J j : declaration) {
+            variable = Math.max(variable, variables.indexOf(j));
+        }
+        for (J j : at) {
+            position = Math.max(position, variables.indexOf(j));
+        }
+        return variable >= 0 && position >= variable;
+    }
+
+    private static int indexIn(List<J> statements, List<J> path) {
+        int index = -1;
+        for (J j : path) {
+            int i = statements.indexOf(j);
+            if (i >= 0) {
+                index = i;
+            }
+        }
+        return index;
+    }
+
+    /**
+     * The trees on the path from just below {@code scopeTree} down to the cursor's own tree, or null where the cursor
+     * is not under it. Trees are matched by id, so a cursor holding an edited copy of a tree still finds it.
+     */
+    private static @Nullable List<J> pathBelow(J scopeTree, Cursor cursor) {
+        List<J> path = new ArrayList<>();
+        for (Cursor c = cursor; c != null; c = c.getParent()) {
+            Object value = c.getValue();
+            if (value instanceof J) {
+                if (((J) value).getId().equals(scopeTree.getId())) {
+                    Collections.reverse(path);
+                    return path;
+                }
+                path.add((J) value);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether the two are one tree, by id, since a cursor may hold an edited copy of a tree its scope has.
+     */
+    private static boolean same(@Nullable J a, @Nullable J b) {
+        return a != null && b != null && a.getId().equals(b.getId());
+    }
+
+    private static boolean contains(List<J> path, @Nullable J tree) {
+        if (tree == null) {
+            return false;
+        }
+        for (J j : path) {
+            if (j.getId().equals(tree.getId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static @Nullable Object parentTree(Cursor cursor) {
+        for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
+            if (c.getValue() instanceof Tree) {
+                return c.getValue();
+            }
+        }
+        return null;
     }
 
     /**
@@ -748,9 +1715,9 @@ public class Scope implements Trait<J> {
         return cursor;
     }
 
-    private static @Nullable Cursor enclosingScope(ScopeService service, Cursor from) {
+    private static @Nullable Cursor enclosingScope(Cursor from) {
         for (Cursor c = from; c != null; c = c.getParent()) {
-            if (c.getValue() instanceof J && service.isScope(c)) {
+            if (c.getValue() instanceof J && isScope(c)) {
                 return c;
             }
         }
@@ -807,37 +1774,6 @@ public class Scope implements Trait<J> {
     }
 
     /**
-     * The scope service of the source file above the cursor, looked up once per traversal of that file. A recipe
-     * that asks the service itself, as whether a statement {@link ScopeService#completesNormally completes
-     * normally}, gets it here, since a source file class from a release without the service refuses it and this
-     * then gives Java's rules.
-     */
-    public static ScopeService service(Cursor cursor) {
-        for (Cursor c = cursor; c != null; c = c.getParent()) {
-            if (c.getValue() instanceof JavaSourceFile) {
-                JavaSourceFile sourceFile = c.getValue();
-                return c.computeMessageIfAbsent(SERVICE, k -> serviceOf(sourceFile));
-            }
-        }
-        return new ScopeService();
-    }
-
-    /**
-     * The source file's own service, or Java's rules where the source file's class comes from a release that does
-     * not know the service and refuses it.
-     */
-    private static ScopeService serviceOf(JavaSourceFile sourceFile) {
-        try {
-            return sourceFile.service(ScopeService.class);
-        } catch (RuntimeException e) {
-            if (e instanceof UnsupportedOperationException || e.getCause() instanceof UnsupportedOperationException) {
-                return new ScopeService();
-            }
-            throw e;
-        }
-    }
-
-    /**
      * Every identifier under the region's tree, grouped by name in one walk.
      */
     private static References referencesWithin(Cursor region) {
@@ -849,7 +1785,7 @@ public class Scope implements Trait<J> {
                 return identifier;
             }
         }.visit(region.getValue(), 0, region.getParentOrThrow());
-        return new References(service(region), byName);
+        return new References(byName);
     }
 
     /**
@@ -858,8 +1794,6 @@ public class Scope implements Trait<J> {
      */
     @Value
     private static class References {
-        ScopeService service;
-
         @Getter(AccessLevel.NONE)
         Map<String, List<Cursor>> identifiers;
 
@@ -911,7 +1845,7 @@ public class Scope implements Trait<J> {
         }
 
         private @Nullable Reference resolve(String name, Cursor identifier) {
-            Namespace namespace = service.namespaceOf(identifier);
+            Namespace namespace = VariableAccess.namespaceOf(identifier);
             Binding binding = null;
             if (namespace != null) {
                 binding = at(identifier).lookup(name, namespace).orElse(null);
@@ -987,6 +1921,7 @@ public class Scope implements Trait<J> {
      */
     @Incubating(since = "8.113.0")
     @Value
+    @AllArgsConstructor(access = AccessLevel.PACKAGE)
     public static class Binding implements Trait<J> {
         Cursor cursor;
         String name;
@@ -1003,15 +1938,8 @@ public class Scope implements Trait<J> {
         @Nullable
         JavaType type;
 
-        /**
-         * The service that made the binding, whose rules its scope goes by.
-         */
-        @Getter(AccessLevel.NONE)
-        @ToString.Exclude
-        ScopeService service;
-
         public Scope getScope() {
-            return new Scope(scope, scope, service);
+            return new Scope(scope, scope);
         }
 
         /**
@@ -1118,7 +2046,7 @@ public class Scope implements Trait<J> {
                 }
             }
             for (Cursor reference : (Iterable<Cursor>) references()::iterator) {
-                if (service.namespaceOf(reference) != null &&
+                if (VariableAccess.namespaceOf(reference) != null &&
                     at(reference).lookup(newName, namespace).filter(nearer -> isUnder(nearer.scope, scope.getValue())).isPresent()) {
                     return false;
                 }
@@ -1127,8 +2055,8 @@ public class Scope implements Trait<J> {
             new JavaIsoVisitor<Integer>() {
                 @Override
                 public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
-                    if (safe[0] && identifier.getSimpleName().equals(newName) && service.namespaceOf(getCursor()) == namespace &&
-                        service.isVisibleAt(Binding.this, getCursor()) &&
+                    if (safe[0] && identifier.getSimpleName().equals(newName) && VariableAccess.namespaceOf(getCursor()) == namespace &&
+                        isVisibleAt(Binding.this, getCursor()) &&
                         !at(getCursor()).lookup(newName, namespace).filter(read -> isUnder(read.scope, scope.getValue())).isPresent()) {
                         safe[0] = false;
                     }
@@ -1138,7 +2066,7 @@ public class Scope implements Trait<J> {
             if (!safe[0]) {
                 return false;
             }
-            if (namespace == Namespace.VARIABLE && isLocal() && !service.localMayShadowLocal()) {
+            if (namespace == Namespace.VARIABLE && isLocal()) {
                 // A local may not share its name with a local declared inside its scope or visible where it is
                 // declared, unless a class body lies between the two
                 return !at(cursor).lookup(newName).filter(outer -> outer.isLocal() && !crossesClassBody(cursor, outer.scope)).isPresent() &&
@@ -1391,11 +2319,10 @@ public class Scope implements Trait<J> {
          * The binding an identifier declares, looked for in each scope around the cursor.
          */
         private static @Nullable Binding declaredBy(Cursor from, J.Identifier identifier) {
-            ScopeService service = service(from);
-            for (Cursor scope = enclosingScope(service, from);
+            for (Cursor scope = enclosingScope(from);
                  scope != null;
-                 scope = scope.getParent() == null ? null : enclosingScope(service, scope.getParent())) {
-                for (Binding binding : new Scope(scope, scope, service).getBindings()) {
+                 scope = scope.getParent() == null ? null : enclosingScope(scope.getParent())) {
+                for (Binding binding : new Scope(scope, scope).getBindings()) {
                     if (binding.getTree() instanceof J.Identifier && binding.getTree().getId().equals(identifier.getId())) {
                         return binding;
                     }

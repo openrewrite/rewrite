@@ -156,6 +156,18 @@ public class CommentInMarkerRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture
             """,
             m => m.Prefix);
 
+    [Fact]
+    public void DocCommentBeforeConstraintParenthesis() =>
+        AssertRoundTrip<ConstraintParentheses>(
+            """
+            class Test<T> where T : new
+                /// <summary>any</summary>
+                ( )
+            {
+            }
+            """,
+            m => m.Prefix);
+
     private static void AssertRoundTrip<TMarker>(string source, Func<TMarker, Space> space, bool docComment = true)
         where TMarker : Marker =>
         AssertRoundTrip(new CSharpParser().Parse(source, sourcePath: "Test.cs"), source, space, docComment);

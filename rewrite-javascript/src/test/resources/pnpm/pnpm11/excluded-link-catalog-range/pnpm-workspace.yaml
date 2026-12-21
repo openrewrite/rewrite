@@ -1,0 +1,5 @@
+packages: [a, b]
+excludeLinksFromLockfile: true
+linkWorkspacePackages: true
+catalog:
+  b: ^1.0.0

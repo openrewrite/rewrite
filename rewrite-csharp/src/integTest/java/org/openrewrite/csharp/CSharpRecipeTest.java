@@ -558,6 +558,31 @@ class CSharpRecipeTest implements RewriteTest {
     }
 
     @Test
+    void changeTypeOfAUnionsCase() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("Zoo.Cat", "Zoo.Lion", false)),
+          csharp(
+            """
+              namespace Zoo
+              {
+                  class Cat { }
+                  class Dog { }
+                  union Pet(Dog, Cat);
+              }
+              """,
+            """
+              namespace Zoo
+              {
+                  class Lion { }
+                  class Dog { }
+                  union Pet(Dog, Lion);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void changeType() {
         rewriteRun(
           spec -> spec

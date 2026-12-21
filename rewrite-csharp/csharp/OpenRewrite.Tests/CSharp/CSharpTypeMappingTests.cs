@@ -82,6 +82,73 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
+    public async Task DynamicIsObject()
+    {
+        var cu = await ParseWithSemanticModelAsync("""
+            class Test
+            {
+                void M(dynamic value)
+                {
+                    System.Collections.Generic.List<dynamic> list = null;
+                }
+            }
+            """);
+
+        var value = Assert.IsType<JavaType.Variable>(FindVariableDeclaration(cu, "value")!.Variables[0].Element.Type);
+        Assert.Equal("System.Object", TypeUtils.GetFullyQualifiedName(value.Type));
+        var method = Assert.IsType<JavaType.Method>(value.Owner);
+        Assert.Equal("System.Object", TypeUtils.GetFullyQualifiedName(Assert.Single(method.ParameterTypes)));
+        var list = Assert.IsType<JavaType.Parameterized>(
+            Assert.IsType<JavaType.Variable>(FindVariableDeclaration(cu, "list")!.Variables[0].Element.Type).Type);
+        Assert.Equal("System.Object", TypeUtils.GetFullyQualifiedName(Assert.Single(list.TypeParameters)));
+    }
+
+    [Fact]
+    public async Task AnExplicitImplementationIsNamedWithItsInterfacesArity()
+    {
+        var cu = await ParseWithSemanticModelAsync("""
+            namespace N
+            {
+                interface IBox<T>
+                {
+                    T Value { get; }
+                    void Put(T value);
+                    event System.Action Emptied;
+                }
+
+                class IntBox : IBox<int>
+                {
+                    int IBox<int>.Value => 0;
+                    void IBox<int>.Put(int value) { }
+                    event System.Action IBox<int>.Emptied { add { } remove { } }
+                    public void Plain() { }
+                }
+            }
+            """);
+
+        var finder = new ClassFinder("IntBox");
+        finder.Visit(cu, 0);
+        var box = Assert.IsType<JavaType.Class>(finder.Found);
+        // As the interface is named, where the compiler writes N.IBox<System.Int32>.Put
+        Assert.Contains("N.IBox`1.Put", box.Methods!.Select(m => m.Name));
+        Assert.Contains("Plain", box.Methods!.Select(m => m.Name));
+        Assert.Contains("N.IBox`1.Value", box.Members!.Select(m => m.Name));
+        Assert.Contains("N.IBox`1.Emptied", box.Members!.Select(m => m.Name));
+    }
+
+    private class ClassFinder(string name) : CSharpVisitor<int>
+    {
+        public JavaType? Found { get; private set; }
+
+        public override J VisitClassDeclaration(ClassDeclaration classDeclaration, int p)
+        {
+            if (classDeclaration.Name.SimpleName == name)
+                Found = classDeclaration.Type;
+            return base.VisitClassDeclaration(classDeclaration, p);
+        }
+    }
+
+    [Fact]
     public async Task GenericTypesAreNamedWithTheirArity()
     {
         var cu = await ParseWithSemanticModelAsync("""

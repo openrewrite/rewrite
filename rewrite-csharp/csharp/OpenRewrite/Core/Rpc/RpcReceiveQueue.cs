@@ -584,12 +584,16 @@ public class RpcReceiveQueue
                 typeof(Implicit),
             "org.openrewrite.csharp.marker.Struct" =>
                 typeof(Struct),
+            "org.openrewrite.csharp.marker.Union" =>
+                typeof(Union),
             "org.openrewrite.csharp.marker.RecordClass" =>
                 typeof(RecordClass),
             "org.openrewrite.csharp.marker.ExpressionBodied" =>
                 typeof(ExpressionBodied),
             "org.openrewrite.csharp.marker.SemicolonPrefix" =>
                 typeof(SemicolonPrefix),
+            "org.openrewrite.csharp.marker.ConstraintParentheses" =>
+                typeof(ConstraintParentheses),
             "org.openrewrite.java.marker.OmitParentheses" =>
                 typeof(OmitParentheses),
             "org.openrewrite.java.marker.TrailingComma" =>
@@ -606,6 +610,7 @@ public class RpcReceiveQueue
             // DotNetProject marker
             "org.openrewrite.csharp.marker.CSharpLanguageVersion$TargetFrameworkVersion" => typeof(CSharpLanguageVersion.TargetFrameworkVersion),
             "org.openrewrite.csharp.marker.CSharpLanguageVersion" => typeof(CSharpLanguageVersion),
+            "org.openrewrite.csharp.marker.GeneratedCodeOption" => typeof(GeneratedCodeOption),
             "org.openrewrite.csharp.marker.DotNetProject" =>
                 typeof(DotNetProject),
 

@@ -24,6 +24,8 @@ import org.jspecify.annotations.Nullable;
 public class Parent {
     public static final String DEFAULT_RELATIVE_PATH = "../pom.xml";
 
+    private static final String ILLEGAL_RELATIVE_PATH_CHARS = ":\"<>|?*";
+
     GroupArtifactVersion gav;
 
     @Nullable
@@ -39,5 +41,19 @@ public class Parent {
 
     public String getVersion() {
         return gav.getVersion();
+    }
+
+    /**
+     * Whether a {@code <relativePath>} contains a character that Maven rejects there on every platform (MNG-8129),
+     * because it is not allowed in a Windows path. Such a value is usually a {@code groupId:artifactId} entered in place
+     * of a path, so it cannot point to a parent pom.
+     */
+    public static boolean hasIllegalRelativePathCharacter(String relativePath) {
+        for (int i = 0; i < relativePath.length(); i++) {
+            if (ILLEGAL_RELATIVE_PATH_CHARS.indexOf(relativePath.charAt(i)) >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 }

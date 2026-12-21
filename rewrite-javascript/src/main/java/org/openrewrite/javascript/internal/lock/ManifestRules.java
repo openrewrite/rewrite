@@ -162,6 +162,13 @@ public interface ManifestRules {
     }
 
     /**
+     * Whether an install may drop from the workspace settings file {@code text} what its lock no longer holds.
+     */
+    default boolean mayPruneWorkspaceSettings(String text) {
+        return false;
+    }
+
+    /**
      * The release that installs the root {@code rootManifest} beside its workspace settings, where the recipes' writes
      * depend on it; null where they do not. Throws {@link CannotKnow} where the host does not say which runs.
      */
@@ -184,6 +191,15 @@ public interface ManifestRules {
     default Saved added(String alias, String specifier, @Nullable Map<String, @Nullable Object> workspace,
                         @Nullable String release) {
         return added(alias, specifier, workspace);
+    }
+
+    /**
+     * Why its add of {@code alias} to {@code field} under the workspace settings, as {@code release} adds (null where
+     * its add does not depend on it), is no edit the recipes write; null where it is.
+     */
+    default @Nullable String declinedAdd(String alias, String field, @Nullable Map<String, @Nullable Object> workspace,
+                                         @Nullable String release) {
+        return null;
     }
 
     /**

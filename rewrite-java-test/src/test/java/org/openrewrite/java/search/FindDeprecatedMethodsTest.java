@@ -68,7 +68,7 @@ class FindDeprecatedMethodsTest implements RewriteTest {
     @Test
     void matchOnMethod() {
         rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedMethods("java.lang.* *(..)", false)),
+          spec -> spec.recipe(new FindDeprecatedMethods("Test test(int)", false)),
           java(
             """
               class Test {

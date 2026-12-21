@@ -17,6 +17,7 @@ package org.openrewrite.maven.tree;
 
 import lombok.AccessLevel;
 import lombok.Data;
+import lombok.ToString;
 import lombok.experimental.FieldDefaults;
 
 import java.util.Collection;
@@ -26,6 +27,8 @@ import java.util.Collection;
 public class MavenRepositoryCredentials {
     String id;
     String username;
+
+    @ToString.Exclude
     String password;
 
     public boolean matches(MavenRepository repository) {

@@ -39,6 +39,9 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
 
   private val binaryNames = new java.util.IdentityHashMap[Symbols.Symbol, String]()
 
+  /** The method whose type parameters a [[PolyType]] binds, since a [[TypeParamRef]] has no symbol to own it. */
+  private val polyTypeOwners = new java.util.IdentityHashMap[Type, Symbols.Symbol]()
+
   def signature(tpe: Type): String = {
     if (tpe == null) return "{undefined}"
     if (typeVariableNameStack != null && !typeVariableNameStack.isEmpty) return describe(tpe)
@@ -120,7 +123,7 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
   private def typeRefSignature(tr: TypeRef): String = {
     val sym = tr.symbol
     if (!sym.exists) return tr.show
-    if (sym.isTypeParam) return typeVariableSignature(sym.name.toString, tr.underlying)
+    if (sym.isTypeParam) return typeVariableSignature(sym.name.toString + shadowedOwnerSuffix(sym.owner, sym.name), tr.underlying)
 
     mapScalaFqnToJava(binaryName(sym))
   }
@@ -141,8 +144,32 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
     base + tj.toString
   }
 
-  private def genericSignature(tp: TypeParamRef): String =
-    typeVariableSignature(tp.paramName.toString, tp.underlying)
+  private def genericSignature(tp: TypeParamRef): String = {
+    val owner = polyTypeOwners.get(tp.binder)
+    typeVariableSignature(tp.paramName.toString + (if (owner == null) "" else shadowedOwnerSuffix(owner, tp.paramName)), tp.underlying)
+  }
+
+  /**
+   * Type variables are cached by signature, so a type variable that shadows a same-named one from an enclosing
+   * declaration names its owner to avoid becoming the same `JavaType.GenericTypeVariable`. A constructor's type
+   * parameters are those of its class.
+   */
+  private def shadowedOwnerSuffix(owner: Symbols.Symbol, name: Names.Name): String = {
+    if (owner.isConstructor) return shadowedOwnerSuffix(owner.owner, name)
+    if (!(owner.isClass || owner.is(Flags.Method))) return ""
+    var enclosing = owner.owner
+    while (enclosing.exists && !enclosing.is(Flags.Package)) {
+      if (declaresTypeParam(enclosing, name)) {
+        return "@" + (if (owner.isClass) binaryName(owner) else binaryName(owner.enclosingClass) + "#" + owner.name)
+      }
+      enclosing = enclosing.owner
+    }
+    ""
+  }
+
+  private def declaresTypeParam(sym: Symbols.Symbol, name: Names.Name): Boolean =
+    if (sym.isClass) sym.typeParams.exists(_.name == name)
+    else sym.is(Flags.Method) && sym.paramSymss.exists(_.exists(p => p.isType && p.name == name))
 
   private def typeVariableSignature(name: String, bounds: Type): String = {
     if (typeVariableNameStack == null)
@@ -184,6 +211,7 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
 
   /** The signature of the method with the given parameter and result types, as instantiated at a call. */
   def methodSignature(sym: Symbols.Symbol, info: Type): String = {
+    registerTypeParameterOwner(sym, info)
     val owner = classFqn(sym.owner)
     val name = if (sym.isConstructor) "<constructor>" else sym.name.toString
     val returnType = info.finalResultType match {
@@ -204,6 +232,18 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
     sb.append(",parameters=").append(paramTypes)
     sb.append("}")
     sb.toString()
+  }
+
+  /**
+   * Records the method as the owner of the type parameters its type binds, which an extension method declares in more
+   * than one clause. A type parameter described before its method is registered can't name its owner.
+   */
+  def registerTypeParameterOwner(sym: Symbols.Symbol, info: Type): Unit = info match {
+    case pt: PolyType =>
+      polyTypeOwners.put(pt, sym)
+      registerTypeParameterOwner(sym, pt.resultType)
+    case mt: MethodType => registerTypeParameterOwner(sym, mt.resultType)
+    case _ =>
   }
 
   /** The type of a parameter of the method as the JVM sees it: a repeated parameter is an array of a Java method, a `Seq` otherwise. */

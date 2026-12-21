@@ -145,8 +145,7 @@ public class XmlVisitor<P> extends TreeVisitor<Xml, P> {
         Xml.Prolog pl = prolog;
         pl = pl.withMarkers(visitMarkers(pl.getMarkers(), p));
         pl = pl.withXmlDecl(visitAndCast(prolog.getXmlDecl(), p));
-        pl = pl.withMisc(ListUtils.map(pl.getMisc(), m -> visitAndCast(m, p)));
-        return pl.withJspDirectives(ListUtils.map(pl.getJspDirectives(), m -> visitAndCast(m, p)));
+        return pl.withMisc(ListUtils.map(pl.getMisc(), m -> visitAndCast(m, p)));
     }
 
     public Xml visitIdent(Xml.Ident ident, P p) {

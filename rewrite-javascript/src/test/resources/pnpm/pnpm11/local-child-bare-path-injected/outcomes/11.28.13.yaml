@@ -1,0 +1,44 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+  injectWorkspacePackages: true
+
+importers:
+
+  .: {}
+
+  child: {}
+
+  deep/a:
+    dependencies:
+      lib:
+        specifier: workspace:*
+        version: file:lib
+
+  lib:
+    dependencies:
+      child:
+        specifier: ../child
+        version: link:../child
+      k:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  k@1.0.0:
+    resolution: {integrity: sha512-BsxfoTO5XsrfF2WiEbbQC30z2dMJv40ksuh0ravEu3a35P6R0OJlxqnF9+wCy1ammq9lsxal9rdC9IHGvANiqg==}
+
+  lib@file:lib:
+    resolution: {directory: lib, type: directory}
+
+snapshots:
+
+  k@1.0.0: {}
+
+  lib@file:lib:
+    dependencies:
+      child: link:child
+      k: 1.0.0

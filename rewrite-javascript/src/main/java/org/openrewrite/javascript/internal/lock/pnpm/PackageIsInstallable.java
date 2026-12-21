@@ -83,14 +83,20 @@ final class PackageIsInstallable {
                                                   @Nullable Object nodeVersion, boolean optional,
                                                   @Nullable Object supportedArchitectures, Host host,
                                                   PnpmRelease release) {
-        PnpmError warn = checkPackage(pkgId, pkg, nodeVersion, null, supportedArchitectures, host, release);
+        // before 9.0.4 the running pnpm's own version (PnpmRelease#ignoresTheEnginesPnpmOfDependencies)
+        String pnpmVersion = Js.truthy(property(pkg.get("engines"), "pnpm")) &&
+                             !release.ignoresTheEnginesPnpmOfDependencies() ? release.version() : null;
+        PnpmError warn = checkPackage(pkgId, pkg, nodeVersion, pnpmVersion, supportedArchitectures, host, release);
         // from 11.6.0 an optional package that does not declare its whole platform takes the rest from its name
         // (PnpmRelease#infersAnOptionalPackagesPlatformFromItsName), asked where that makes it installable otherwise
+        // and from 11.28.12 one that declares none of it only where its name is a binary's
+        // (PnpmRelease#infersAPlatformOnlyFromTheNameOfABinary)
         Map<String, @Nullable Object> effective = optional ? effectivePlatform(pkg) : null;
         if (effective != null) {
-            PnpmError inferred = checkPackage(pkgId, effective, nodeVersion, null, supportedArchitectures, host,
+            PnpmError inferred = checkPackage(pkgId, effective, nodeVersion, pnpmVersion, supportedArchitectures, host,
                     release);
-            if ((inferred == null) != (warn == null) && release.infersAnOptionalPackagesPlatformFromItsName()) {
+            if ((inferred == null) != (warn == null) && release.infersAnOptionalPackagesPlatformFromItsName() &&
+                (declaresItsPlatformOrNamesABinary(pkg) || !release.infersAPlatformOnlyFromTheNameOfABinary())) {
                 warn = inferred;
             }
         }
@@ -128,6 +134,16 @@ final class PackageIsInstallable {
         effective.put("cpu", isPresent(cpu) ? cpu : inferred.get("cpu"));
         effective.put("libc", isPresent(libc) ? libc : inferred.get("libc"));
         return effective;
+    }
+
+    // effectivePlatform's pkgDeclaresPlatform and namesBinaryTarget (11.28.12)
+    private static boolean declaresItsPlatformOrNamesABinary(Map<String, @Nullable Object> pkg) {
+        if (isPresent(pkg.get("os")) || isPresent(pkg.get("cpu")) || isPresent(pkg.get("libc"))) {
+            return true;
+        }
+        Map<String, List<String>> inferred = inferPlatformFromPackageName(pkg.get("name"));
+        return inferred != null && inferred.containsKey("os") &&
+               (inferred.containsKey("cpu") || inferred.containsKey("libc"));
     }
 
     // `value != null`, which undefined fails too
@@ -215,6 +231,13 @@ final class PackageIsInstallable {
         String pnpmVersion = engines instanceof Map && ((Map<?, ?>) engines).containsKey("pnpm") ?
                 release.version() : PNPM_VERSION;
         PnpmError err = checkPackage(pkgPath, pkg, nodeVersion, pnpmVersion, supportedArchitectures, host, release);
+        if (err instanceof UnsupportedPlatformError && Js.truthy(engines)) {
+            PnpmError engineErr = checkEngine(pkgPath, engines, nodeVersion != null ? nodeVersion :
+                    host.getNodeVersion(), pnpmVersion, release);
+            if (engineErr != null && release.checksAProjectsEnginesApartFromItsPlatform()) {
+                err = engineErr;
+            }
+        }
         if (err instanceof UnsupportedEngineError &&
             (((UnsupportedEngineError) err).getWanted().containsKey("pnpm") || engineStrict)) {
             throw err;
@@ -344,9 +367,9 @@ final class PackageIsInstallable {
         return null;
     }
 
-    // checkList over the host's values, null where the host does not report them: what does not depend on them is
-    // answered all the same, and the rest as a match
-    private static boolean checkList(@Nullable List<@Nullable Object> values, @Nullable Object wanted,
+    // checkList over the host's values: what does not depend on an UNREPORTED one is answered all the same, and the
+    // rest as a match
+    private static boolean checkList(List<@Nullable Object> values, @Nullable Object wanted,
                                      PnpmRelease release) {
         List<@Nullable Object> list;
         if (wanted instanceof String) {
@@ -374,7 +397,7 @@ final class PackageIsInstallable {
         if (list.size() == 1 && "any".equals(list.get(0))) {
             return true;
         }
-        if (values == null) {
+        if (values.contains(UNREPORTED)) {
             for (Object entry : list) {
                 if (entry == null || entry == Js.UNDEFINED) {
                     throw new JsError(JsError.ERROR, "Cannot read properties of " + Js.string(entry) +
@@ -390,7 +413,7 @@ final class PackageIsInstallable {
                                          Js.string(entry) + " after a negation the host may match");
                 }
             }
-            return true;
+            return negations(list) < list.size() || acceptsNegations(values, list, release);
         }
         boolean match = false;
         for (Object value : values) {
@@ -408,24 +431,38 @@ final class PackageIsInstallable {
                 }
             }
         }
-        if (match) {
-            return true;
-        }
+        return match || acceptsNegations(values, list, release);
+    }
+
+    // whether a list none of whose entries decided is accepted, before 11.0.2 by the negations counted for every value
+    // (PnpmRelease#acceptsNegationsForAnyNumberOfValues)
+    private static boolean acceptsNegations(List<@Nullable Object> values, List<@Nullable Object> list,
+                                            PnpmRelease release) {
+        int negations = negations(list);
+        boolean onlyNegations = negations == list.size();
+        boolean asManyAsEntries = negations * values.size() == list.size();
+        return onlyNegations == asManyAsEntries || release.acceptsNegationsForAnyNumberOfValues() ? onlyNegations :
+                asManyAsEntries;
+    }
+
+    private static int negations(List<@Nullable Object> list) {
+        int negations = 0;
         for (Object entry : list) {
-            if (!negation(entry)) {
-                return false;
+            if (negation(entry)) {
+                negations++;
             }
         }
-        return true;
+        return negations;
     }
 
     private static boolean negation(@Nullable Object entry) {
         return entry instanceof String && ((String) entry).startsWith("!");
     }
 
-    // null when a `current` names what the host does not report
-    private static @Nullable List<@Nullable Object> dedupeCurrent(@Nullable String current,
-                                                                  @Nullable Object supported) {
+    // what a `current` names that the host does not report
+    private static final Object UNREPORTED = new Object();
+
+    private static List<@Nullable Object> dedupeCurrent(@Nullable String current, @Nullable Object supported) {
         List<?> list = supported == null ? Collections.singletonList("current") : null;
         if (supported instanceof List) {
             list = (List<?>) supported;
@@ -435,10 +472,7 @@ final class PackageIsInstallable {
         List<@Nullable Object> values = new ArrayList<>();
         for (Object value : list) {
             if ("current".equals(value)) {
-                if (current == null) {
-                    return null;
-                }
-                values.add(current);
+                values.add(current == null ? UNREPORTED : current);
             } else {
                 values.add(value);
             }

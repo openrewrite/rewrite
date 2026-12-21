@@ -153,6 +153,54 @@ class CSharpGenericArityRecipeTest implements RewriteTest {
     }
 
     @Test
+    void changeTypeWithoutArityLeavesQualifiedGenericNamesakeAlone() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("Old.Box", "New.Crate", true)),
+          csproj(PROJECT),
+          csharp(
+            """
+              namespace New {
+                  class Crate {
+                  }
+              }
+              namespace Old {
+                  class Box {
+                  }
+                  class Box<T> {
+                      public static int Count;
+                  }
+              }
+              class Foo {
+                  Old.Box plain;
+                  Old.Box<int> generic;
+                  Old.Box<Old.Box> nested;
+                  int count = Old.Box<int>.Count;
+              }
+              """,
+            """
+              namespace New {
+                  class Crate {
+                  }
+              }
+              namespace Old {
+                  class Box {
+                  }
+                  class Box<T> {
+                      public static int Count;
+                  }
+              }
+              class Foo {
+                  New.Crate plain;
+                  Old.Box<int> generic;
+                  Old.Box<New.Crate> nested;
+                  int count = Old.Box<int>.Count;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void changeTypeTargetWithoutArityTakesTheArityOfTheTypeItReplaces() {
         rewriteRun(
           spec -> spec.recipe(new ChangeType("N.Box`1", "N.Crate", false)),
@@ -210,9 +258,8 @@ class CSharpGenericArityRecipeTest implements RewriteTest {
     }
 
     /**
-     * The parser writes the qualifier of {@code Outer<int>.Inner} as one identifier, {@code Outer<int>}, with no type,
-     * so ChangeType leaves its text, as it does a non-generic {@code Plain.Inner}'s. The nested type's name follows the
-     * outer type, arity and all.
+     * The qualifier of {@code Outer<int>.Inner} is the outer type with its type arguments, so ChangeType renames it as it
+     * does the declaration. The nested type's name follows the outer type, arity and all.
      */
     @Test
     void changeTypeOfGenericOuterTypeMovesItsNestedType() {
@@ -239,7 +286,7 @@ class CSharpGenericArityRecipeTest implements RewriteTest {
                       }
                   }
                   class Foo {
-                      void Test(Outer<int>.Inner inner) {
+                      void Test(Shell<int>.Inner inner) {
                       }
                   }
               }

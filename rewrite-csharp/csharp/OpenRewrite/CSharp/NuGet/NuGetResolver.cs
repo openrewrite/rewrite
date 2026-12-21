@@ -15,6 +15,7 @@
  */
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Reflection;
 using System.Xml.Linq;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
@@ -118,7 +119,8 @@ internal static class MSBuildEnvironment
             var msbuild = FindSdkMSBuild();
             if (msbuild == null)
             {
-                Log.Debug("MSBuildEnvironment: no .NET SDK found; MSBuild evaluation may fail");
+                Log.Debug("MSBuildEnvironment: no SDK found that .NET {Version} can load; MSBuild evaluation may fail",
+                    Environment.Version);
                 return;
             }
 
@@ -157,19 +159,36 @@ internal static class MSBuildEnvironment
     {
         foreach (var root in CandidateDotnetRoots())
         {
-            var sdkRoot = Path.Combine(root, "sdk");
-            if (!Directory.Exists(sdkRoot))
-                continue;
-            var best = Directory.EnumerateDirectories(sdkRoot)
-                .Select(d => (Dir: d, File: Path.Combine(d, "MSBuild.dll")))
-                .Where(x => File.Exists(x.File))
-                .OrderByDescending(x => ParseVersion(Path.GetFileName(x.Dir)))
-                .Select(x => x.File)
-                .FirstOrDefault();
-            if (best != null)
-                return best;
+            var msbuild = FindSdkMSBuild(Path.Combine(root, "sdk"), Environment.Version.Major, NuGetVersion);
+            if (msbuild != null)
+                return msbuild;
         }
         return null;
+    }
+
+    /// <summary>
+    /// The MSBuild of the newest SDK this process can load. An SDK's tasks run in this process, so they need a .NET and a
+    /// NuGet as new as the SDK's. Where every SDK has a newer NuGet, it's the newest SDK's.
+    /// </summary>
+    internal static string? FindSdkMSBuild(string sdkRoot, int runtimeMajor, Version nuget)
+    {
+        if (!Directory.Exists(sdkRoot))
+            return null;
+        return Directory.EnumerateDirectories(sdkRoot)
+            .Select(d => (Dir: d, Version: ParseVersion(Path.GetFileName(d)), File: Path.Combine(d, "MSBuild.dll")))
+            .Where(x => x.Version.Major <= runtimeMajor && File.Exists(x.File))
+            .OrderByDescending(x => NuGetVersionOf(x.Dir) <= nuget)
+            .ThenByDescending(x => x.Version)
+            .Select(x => x.File)
+            .FirstOrDefault();
+    }
+
+    private static Version NuGetVersion => typeof(NuGetFramework).Assembly.GetName().Version!;
+
+    private static Version? NuGetVersionOf(string sdk)
+    {
+        var nuget = Path.Combine(sdk, "NuGet.Frameworks.dll");
+        return File.Exists(nuget) ? AssemblyName.GetAssemblyName(nuget).Version : null;
     }
 
     private static IEnumerable<string> CandidateDotnetRoots()
@@ -1036,7 +1055,8 @@ public static class NuGetResolver
             }
             if (pair.Result.LockFile != null)
                 PackageCompileAssets.RecordPackageFolders(pair.Result.LockFile);
-            if (projectPath != null && pair.Result.LockFile != null)
+            if (projectPath != null && pair.Result.LockFile != null &&
+                pair.SummaryRequest.Request.ProjectStyle != ProjectStyle.DotnetCliTool)
                 lockFiles[Path.GetFullPath(projectPath)] = pair.Result.LockFile;
         }
 

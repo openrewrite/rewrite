@@ -1,0 +1,50 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+  peersSuffixMaxLength: 5
+
+importers:
+
+  .:
+    dependencies:
+      b:
+        specifier: http://127.0.0.1:5424/b/-/b-1.0.0.tgz
+        version: http://127.0.0.1:5424/b/-/b-1.0.0.tgz
+      x:
+        specifier: 1.0.0
+        version: 1.0.0(40fb48d79ee996fe59f97aa464cc2593)
+      y:
+        specifier: 1.0.0
+        version: 1.0.0(9f6549b2fca264538ef76f6e307f733d)
+
+packages:
+
+  b@http://127.0.0.1:5424/b/-/b-1.0.0.tgz:
+    resolution: {integrity: sha512-bbZTiDFIN45kEuZObOpCxSj79q99YNdXM0XhhTIX5QOKF4ehm65ixMpNNSlXxGLHrT2yB0f7r6tk6JbmxPtRSA==, tarball: http://127.0.0.1:5424/b/-/b-1.0.0.tgz}
+    version: 1.0.0
+
+  x@1.0.0:
+    resolution: {integrity: sha512-moKQ1e5Jm86BBt4PvADaoOsDxBQrrLsTmwjc5tSH2MgkxTkZV6VALIJ6dnIIwXAGLimYDwA3YCm//kCbNP2vUQ==}
+    peerDependencies:
+      b: '*'
+      y: '*'
+
+  y@1.0.0:
+    resolution: {integrity: sha512-zGKFqZ11xmc8HqFke3e/Cwkgxzgcw9ToJni7Cg/NOTkxKp+zNMS2UxTwImG0mJq2WWHBcfVMUXIwyJ+Y2QYrRA==}
+    peerDependencies:
+      x: '*'
+
+snapshots:
+
+  b@http://127.0.0.1:5424/b/-/b-1.0.0.tgz: {}
+
+  x@1.0.0(40fb48d79ee996fe59f97aa464cc2593):
+    dependencies:
+      b: http://127.0.0.1:5424/b/-/b-1.0.0.tgz
+      y: 1.0.0(9f6549b2fca264538ef76f6e307f733d)
+
+  y@1.0.0(9f6549b2fca264538ef76f6e307f733d):
+    dependencies:
+      x: 1.0.0(40fb48d79ee996fe59f97aa464cc2593)

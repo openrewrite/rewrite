@@ -1388,6 +1388,10 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             // plain struct
             p.Append("struct");
         }
+        else if (classDecl.Markers.FindFirst<Union>() != null)
+        {
+            p.Append("union");
+        }
         else
         {
             p.Append(GetClassKindString(classDecl.ClassKind.Type));
@@ -1412,6 +1416,9 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 }
             }
         }
+
+        // Print a union's case types (C# 15), the only Permits a C# type has
+        VisitContainer("(", classDecl.Permits, ",", ")", p);
 
         // Print primary constructor (C# 12) if present
         // Find the synthesized MethodDeclaration marked with PrimaryConstructor in the body
@@ -2644,7 +2651,12 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
     public override J VisitConstructorConstraint(ConstructorConstraint cc, PrintOutputCapture<P> p)
     {
         BeforeSyntax(cc, p);
-        p.Append("new()");
+        var parentheses = cc.Markers.FindFirst<ConstraintParentheses>();
+        p.Append("new");
+        VisitSpace(parentheses?.Prefix ?? Space.Empty, p);
+        p.Append("(");
+        VisitSpace(parentheses?.Inside ?? Space.Empty, p);
+        p.Append(")");
         AfterSyntax(cc, p);
         return cc;
     }
@@ -3118,6 +3130,10 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             {
                 // Structured /// XML documentation comment — print via its own printer.
                 new CsDocCommentPrinter<P>().Visit(docComment, p);
+            }
+            else if (comment is DirectiveComment directiveComment)
+            {
+                Visit(directiveComment.Directive, p);
             }
             else
             {
@@ -4094,6 +4110,17 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             OperatorDeclaration.OperatorKind.Caret => "^",
             OperatorDeclaration.OperatorKind.True => "true",
             OperatorDeclaration.OperatorKind.False => "false",
+            OperatorDeclaration.OperatorKind.PlusEquals => "+=",
+            OperatorDeclaration.OperatorKind.MinusEquals => "-=",
+            OperatorDeclaration.OperatorKind.StarEquals => "*=",
+            OperatorDeclaration.OperatorKind.DivisionEquals => "/=",
+            OperatorDeclaration.OperatorKind.PercentEquals => "%=",
+            OperatorDeclaration.OperatorKind.AmpersandEquals => "&=",
+            OperatorDeclaration.OperatorKind.BarEquals => "|=",
+            OperatorDeclaration.OperatorKind.CaretEquals => "^=",
+            OperatorDeclaration.OperatorKind.LeftShiftEquals => "<<=",
+            OperatorDeclaration.OperatorKind.RightShiftEquals => ">>=",
+            OperatorDeclaration.OperatorKind.UnsignedRightShiftEquals => ">>>=",
             _ => throw new InvalidOperationException($"Unknown operator kind: {kind}")
         };
     }

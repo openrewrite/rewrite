@@ -627,7 +627,7 @@ public abstract class Recipe implements Cloneable {
             for (Map.Entry<String, Object> option : options.entrySet()) {
                 OptionDescriptor optionDescriptor = optionDescriptors.get(option.getKey());
                 if (optionDescriptor != null && option.getValue() instanceof String &&
-                    optionDescriptor.getType().equals("List")) {
+                    takesManyValues(optionDescriptor)) {
                     m.remove(option.getKey());
                     m.put(optionDescriptor.getName(), Arrays.asList(((String) option.getValue()).split(",")));
                 }
@@ -639,6 +639,18 @@ public abstract class Recipe implements Cloneable {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private boolean takesManyValues(OptionDescriptor optionDescriptor) {
+        for (Class<?> c = getClass(); c != null && c != Recipe.class; c = c.getSuperclass()) {
+            try {
+                Class<?> type = c.getDeclaredField(optionDescriptor.getName()).getType();
+                return type.isArray() || Collection.class.isAssignableFrom(type);
+            } catch (NoSuchFieldException ignored) {
+                // an option declared on a getter or a constructor parameter
+            }
+        }
+        return "List".equals(optionDescriptor.getType());
     }
 
     @Incubating(since = "8.31.0")

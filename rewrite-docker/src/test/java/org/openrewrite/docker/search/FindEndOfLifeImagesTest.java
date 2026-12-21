@@ -136,7 +136,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apk update
               """,
             """
-              ~~(EOL: alpine:3.14 (ended 2023-05-01, suggest 3.24 or 3.23))~~>FROM alpine:3.14
+              ~~(EOL: alpine:3.14 (ended 2023-05-01, suggest 3.25 or 3.24))~~>FROM alpine:3.14
               RUN apk update
               """
           )
@@ -210,7 +210,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
     // Every tag here has to be one eol-images.yaml does not list; a release reaching EOL is added to
     // that file, at which point it belongs among the flagged cases above and a newer tag replaces it.
     @ParameterizedTest
-    @ValueSource(strings = {"debian:trixie", "ubuntu:24.04", "alpine:3.21", "python:3.12", "node:22"})
+    @ValueSource(strings = {"debian:trixie", "ubuntu:24.04", "alpine:3.23", "python:3.12", "node:22"})
     void currentImageNotFlagged(String image) {
         rewriteRun(
           docker(

@@ -20,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.openrewrite.Cursor;
 import org.openrewrite.PrintOutputCapture;
+import org.openrewrite.csharp.marker.ConstraintParentheses;
 import org.openrewrite.csharp.marker.RecordClass;
 import org.openrewrite.csharp.marker.SemicolonPrefix;
 import org.openrewrite.csharp.marker.Struct;
@@ -82,7 +83,9 @@ class CSharpMarkerSpaceRpcTest {
         NULL_SAFE(s -> new NullSafe(randomId(), s), m -> ((NullSafe) m).getDotPrefix()),
         STRUCT(s -> new Struct(randomId(), s), m -> ((Struct) m).getPrefix()),
         RECORD_CLASS(s -> new RecordClass(randomId(), s), m -> ((RecordClass) m).getPrefix()),
-        SEMICOLON_PREFIX(s -> new SemicolonPrefix(randomId(), s), m -> ((SemicolonPrefix) m).getPrefix());
+        SEMICOLON_PREFIX(s -> new SemicolonPrefix(randomId(), s), m -> ((SemicolonPrefix) m).getPrefix()),
+        CONSTRAINT_PARENTHESES_PREFIX(s -> new ConstraintParentheses(randomId(), s, Space.EMPTY), m -> ((ConstraintParentheses) m).getPrefix()),
+        CONSTRAINT_PARENTHESES_INSIDE(s -> new ConstraintParentheses(randomId(), Space.EMPTY, s), m -> ((ConstraintParentheses) m).getInside());
 
         final Function<Space, Marker> marker;
         final Function<Marker, Space> space;

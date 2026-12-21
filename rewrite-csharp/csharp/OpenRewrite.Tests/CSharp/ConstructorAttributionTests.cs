@@ -174,6 +174,78 @@ public class ConstructorAttributionTests
         Assert.Same(method, mapping.VariableType(declaration.ParameterList.Parameters.Single())!.Owner);
     }
 
+    [Fact]
+    public async Task AnAttributeCarriesTheConstructorItsArgumentsChoose()
+    {
+        const string source = """
+            using System;
+            [AttributeUsage(AttributeTargets.All, AllowMultiple = true)]
+            class TagAttribute : Attribute
+            {
+                public TagAttribute() { }
+                public TagAttribute(string name) { }
+                public int Order { get; set; }
+            }
+            [Tag]
+            [Tag("x", Order = 1)]
+            [System.Obsolete("old")]
+            class C { }
+            """;
+        var refs = await Assemblies.Net90.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
+        var syntax = CSharpSyntaxTree.ParseText(source);
+        var compilation = CSharpCompilation.Create("Attributes", [syntax], refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        var cu = new CSharpParser().Parse(source, semanticModel: compilation.GetSemanticModel(syntax));
+        Assert.Equal(source, new CSharpPrinter<object>().Print(cu));
+        var tag = cu.Members.Select(m => m.Element is AnnotatedStatement annotated ? annotated.Statement : m.Element)
+            .OfType<ClassDeclaration>().First();
+        var constructors = tag.Body.Statements.Select(s => s.Element).OfType<MethodDeclaration>()
+            .Select(m => m.MethodType).ToList();
+
+        var visitor = new AttributeVisitor();
+        visitor.Visit(cu, 0);
+
+        var called = visitor.Attributes
+            .Select(a => Assert.Single(a.Markers.MarkerList.OfType<CalledMethod>()).MethodType)
+            .ToList();
+        Assert.Equal(4, called.Count);
+        var usage = Assert.IsType<JavaType.Method>(called[0]);
+        Assert.Equal("System.AttributeUsageAttribute", Assert.IsType<JavaType.Class>(usage.DeclaringType).FullyQualifiedName);
+        Assert.Equal(["System.AttributeTargets"],
+            usage.ParameterTypes.Select(t => Assert.IsType<JavaType.Class>(t).FullyQualifiedName));
+        // The arguments choose among the attribute's own constructors. A named property plays no part.
+        Assert.Same(constructors[0], called[1]);
+        Assert.Same(constructors[1], called[2]);
+        var obsolete = Assert.IsType<JavaType.Method>(called[3]);
+        Assert.Equal(".ctor", obsolete.Name);
+        Assert.Equal("System.ObsoleteAttribute", Assert.IsType<JavaType.Class>(obsolete.DeclaringType).FullyQualifiedName);
+    }
+
+    [Fact]
+    public void AnAttributeWithoutASemanticModelCarriesNoConstructor()
+    {
+        const string source = "[Tag(\"x\")] class C { }";
+        var cu = new CSharpParser().Parse(source);
+        Assert.Equal(source, new CSharpPrinter<object>().Print(cu));
+
+        var visitor = new AttributeVisitor();
+        visitor.Visit(cu, 0);
+
+        Assert.Empty(Assert.Single(visitor.Attributes).Markers.MarkerList.OfType<CalledMethod>());
+    }
+
+    private class AttributeVisitor : CSharpVisitor<int>
+    {
+        public List<Annotation> Attributes { get; } = [];
+
+        public override J VisitAnnotation(Annotation annotation, int p)
+        {
+            Attributes.Add(annotation);
+            return base.VisitAnnotation(annotation, p);
+        }
+    }
+
     private class ConstructorVisitor : CSharpVisitor<int>
     {
         public int Constructors;

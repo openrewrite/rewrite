@@ -69,6 +69,7 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
 
             Set<String> methodsAndFieldsUsed = new HashSet<>();
             Set<String> otherMethodsAndFieldsInTypeUsed = new TreeSet<>();
+            Set<String> nestedTypesUsed = new HashSet<>();
             Set<String> originalImports = new HashSet<>();
             boolean starImportOfOwner = false;
             boolean memberImportOfType = false;
@@ -132,6 +133,11 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
             for (JavaType javaType : cu.getTypesInUse().getTypesInUse()) {
                 if (javaType instanceof JavaType.FullyQualified) {
                     JavaType.FullyQualified fullyQualified = (JavaType.FullyQualified) javaType;
+                    JavaType.FullyQualified owningClass = fullyQualified.getOwningClass();
+                    if (owningClass != null && TypeUtils.fullyQualifiedNamesAreEqual(owningClass.getFullyQualifiedName(), type)) {
+                        String className = fullyQualified.getClassName();
+                        nestedTypesUsed.add(className.substring(className.lastIndexOf('.') + 1));
+                    }
                     if (TypeUtils.fullyQualifiedNamesAreEqual(fullyQualified.getFullyQualifiedName(), type)) {
                         typeInUse = true;
                     } else if (TypeUtils.fullyQualifiedNamesAreEqual(fullyQualified.getFullyQualifiedName(), owner) ||
@@ -192,7 +198,8 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                             methodsAndFieldsUsed.addAll(otherMethodsAndFieldsInTypeUsed);
                             return unfoldStarImport(import_, methodsAndFieldsUsed, cu);
                         }
-                    } else if (TypeUtils.fullyQualifiedNamesAreEqual(typeName, type) && !methodsAndFieldsUsed.contains(imported)) {
+                    } else if (TypeUtils.fullyQualifiedNamesAreEqual(typeName, type) && !methodsAndFieldsUsed.contains(imported) &&
+                            !nestedTypesUsed.contains(imported)) {
                         // e.g. remove java.util.Collections.emptySet when type is java.util.Collections
                         spaceForNextImport.set(import_.getPrefix());
                         return null;

@@ -1,0 +1,91 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      p2:
+        specifier: ^1.0.0
+        version: 1.0.0(p0@2.0.0)(p3@1.0.0)
+
+  a:
+    dependencies:
+      p3:
+        specifier: ^1.0.0
+        version: 1.0.0(p0@2.0.0)(p1@2.0.0)(p2@2.0.0)
+
+packages:
+
+  p0@2.0.0:
+    resolution: {integrity: sha512-p2/q8wJWn2FzASLf6xqHpDGlozQ5YA1jd4srNb2Km9xuIXz3Q9AxgJlnCctFtvnLF4Nv36IqYCTLBK1YqiKHxA==}
+    peerDependencies:
+      p2: '*'
+    peerDependenciesMeta:
+      p2:
+        optional: true
+
+  p1@2.0.0:
+    resolution: {integrity: sha512-W2uYSFTy6pNOp1xpY6I86dv0gGws2a3UhxXpRTgxyANUvfRjTGt6zzSVyiA2daATDi5eHxZ+9Y8LthRfKd71UQ==}
+
+  p2@1.0.0:
+    resolution: {integrity: sha512-LRo2hAEYhvEyEzl9JxcKu5Gdfu6ZWp8pxbOIIxWPOyyJ2hR2/6n0khlrByA5RaXQL/LZGiIWnKlzoXLfbZqAYg==}
+    peerDependencies:
+      p3: '*'
+
+  p2@2.0.0:
+    resolution: {integrity: sha512-5l7j3TFZj5DWrRzsVTHkRKljnb+CUAwQ6CcLVdkVLMAZDK4jdkSOah5vhnyUPogNucBHT7NLUAFF8PosuAJoJw==}
+    peerDependencies:
+      p0: ^2.0.0
+
+  p3@1.0.0:
+    resolution: {integrity: sha512-AhJxgwpc6HJfFkBQTtbwxlzr7bZnsIH4tR8iQ/3GxZWChJ0eOPsNakmKUwPvJe2rdrv53Kkz9HZL7OgXuRN/TQ==}
+    peerDependencies:
+      p1: '*'
+
+snapshots:
+
+  p0@2.0.0(p2@1.0.0):
+    optionalDependencies:
+      p2: 1.0.0(p0@2.0.0)(p3@1.0.0)
+
+  p0@2.0.0(p2@2.0.0):
+    optionalDependencies:
+      p2: 2.0.0(p0@2.0.0)
+
+  p1@2.0.0: {}
+
+  p2@1.0.0(p0@2.0.0)(p3@1.0.0):
+    dependencies:
+      p3: 1.0.0(p0@2.0.0)(p1@2.0.0)(p2@1.0.0)
+    transitivePeerDependencies:
+      - p0
+
+  p2@2.0.0(p0@2.0.0):
+    dependencies:
+      p0: 2.0.0(p2@2.0.0)
+
+  p2@2.0.0(p0@2.0.0)(p2@1.0.0):
+    dependencies:
+      p0: 2.0.0(p2@1.0.0)
+    transitivePeerDependencies:
+      - p2
+
+  p3@1.0.0(p0@2.0.0)(p1@2.0.0)(p2@1.0.0):
+    dependencies:
+      p1: 2.0.0
+      p2: 2.0.0(p0@2.0.0)(p2@1.0.0)
+    transitivePeerDependencies:
+      - p0
+      - p2
+
+  p3@1.0.0(p0@2.0.0)(p1@2.0.0)(p2@2.0.0):
+    dependencies:
+      p1: 2.0.0
+      p2: 2.0.0(p0@2.0.0)
+    transitivePeerDependencies:
+      - p0
+      - p2

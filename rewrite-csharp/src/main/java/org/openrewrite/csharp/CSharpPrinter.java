@@ -1082,6 +1082,8 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             p.append("class");
         } else if (struct != null) {
             p.append("struct");
+        } else if (classDecl.getMarkers().findFirst(Union.class).isPresent()) {
+            p.append("union");
         } else {
             switch (classDecl.getKind()) {
                 case Interface:
@@ -1114,6 +1116,9 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
                 visitImplicitTypeParameter(typeParameter, p);
             }
         }
+
+        // a union's case types, the only permits a C# type has
+        visitContainer("(", classDecl.getPadding().getPermits(), ",", ")", p);
 
         for (Statement statement : classDecl.getBody().getStatements()) {
             if (isPrimaryConstructor(statement)) {
@@ -2095,7 +2100,12 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
     @Override
     public J visitConstructorConstraint(Cs.ConstructorConstraint constructorConstraint, PrintOutputCapture<P> p) {
         beforeSyntax(constructorConstraint, p);
-        p.append("new()");
+        ConstraintParentheses parentheses = constructorConstraint.getMarkers().findFirst(ConstraintParentheses.class).orElse(null);
+        p.append("new");
+        visitSpace(parentheses == null ? Space.EMPTY : parentheses.getPrefix(), p);
+        p.append('(');
+        visitSpace(parentheses == null ? Space.EMPTY : parentheses.getInside(), p);
+        p.append(')');
         afterSyntax(constructorConstraint, p);
         return constructorConstraint;
     }
@@ -3183,6 +3193,39 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
                 break;
             case False:
                 p.append("false");
+                break;
+            case PlusEquals:
+                p.append("+=");
+                break;
+            case MinusEquals:
+                p.append("-=");
+                break;
+            case StarEquals:
+                p.append("*=");
+                break;
+            case DivisionEquals:
+                p.append("/=");
+                break;
+            case PercentEquals:
+                p.append("%=");
+                break;
+            case AmpersandEquals:
+                p.append("&=");
+                break;
+            case BarEquals:
+                p.append("|=");
+                break;
+            case CaretEquals:
+                p.append("^=");
+                break;
+            case LeftShiftEquals:
+                p.append("<<=");
+                break;
+            case RightShiftEquals:
+                p.append(">>=");
+                break;
+            case UnsignedRightShiftEquals:
+                p.append(">>>=");
                 break;
         }
 

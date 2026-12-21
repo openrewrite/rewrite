@@ -60,6 +60,31 @@ class UpdateJavaCompatibilityTest implements RewriteTest {
         );
     }
 
+     @Test
+     void setterCalls() {
+         rewriteRun(
+           spec -> spec.recipe(new UpdateJavaCompatibility(11, null, null, null, null)),
+           buildGradle(
+             """
+               plugins {
+                   id "java"
+               }
+
+               setSourceCompatibility(1.8)
+               setTargetCompatibility(1.8)
+               """,
+             """
+               plugins {
+                   id "java"
+               }
+
+               setSourceCompatibility(11)
+               setTargetCompatibility(11)
+               """
+           )
+         );
+     }
+
     @CsvSource(textBlock = """
       1.8,1.8,11,11
       '1.8','1.8','11','11'

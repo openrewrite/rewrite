@@ -1,0 +1,32 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+overrides:
+  ms@^1.0.0: 2.0.0
+  ms@*: 2.1.1
+
+importers:
+
+  .:
+    dependencies:
+      ms:
+        specifier: 2.1.1
+        version: 2.1.1
+
+  a:
+    dependencies:
+      ms:
+        specifier: 2.1.1
+        version: 2.1.1
+
+packages:
+
+  ms@2.1.1:
+    resolution: {integrity: sha512-lyH/9nNIYGSpBJyOK8xziOKonzwLOYq0qxyunjaorYYN6uR4s4wyMgcxoJZiX5fwKuse4sURYJGDySgHhHYmsA==}
+
+snapshots:
+
+  ms@2.1.1: {}

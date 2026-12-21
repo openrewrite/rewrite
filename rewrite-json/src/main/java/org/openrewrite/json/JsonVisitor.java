@@ -105,6 +105,13 @@ public class JsonVisitor<P> extends TreeVisitor<Json, P> {
         return i.withMarkers(visitMarkers(i.getMarkers(), p));
     }
 
+    public Json visitLines(Json.Lines lines, P p) {
+        Json.Lines l = lines;
+        l = l.withPrefix(visitSpace(l.getPrefix(), p));
+        l = l.withMarkers(visitMarkers(l.getMarkers(), p));
+        return l.getPadding().withRecords(ListUtils.map(l.getPadding().getRecords(), r -> visitRightPadded(r, p)));
+    }
+
     public Json visitLiteral(Json.Literal literal, P p) {
         Json.Literal l = literal;
         l = l.withPrefix(visitSpace(l.getPrefix(), p));

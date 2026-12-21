@@ -1786,8 +1786,9 @@ class AddDependencyTest implements RewriteTest {
         );
     }
 
-    @Test
-    void addDependencyUpgradesVersionVariable() {
+    @ParameterizedTest
+    @ValueSource(strings = {"${guavaVersion}", "${project.guavaVersion}"})
+    void addDependencyUpgradesVersionVariable(String versionRef) {
         rewriteRun(
           spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
           mavenProject("project",
@@ -1809,9 +1810,9 @@ class AddDependencyTest implements RewriteTest {
                 }
 
                 dependencies {
-                    implementation "com.google.guava:guava:${guavaVersion}"
+                    implementation "com.google.guava:guava:%s"
                 }
-                """,
+                """.formatted(versionRef),
               """
                 plugins {
                     id 'java-library'
@@ -1826,9 +1827,9 @@ class AddDependencyTest implements RewriteTest {
                 }
 
                 dependencies {
-                    implementation "com.google.guava:guava:${guavaVersion}"
+                    implementation "com.google.guava:guava:%s"
                 }
-                """
+                """.formatted(versionRef)
             )
           )
         );
@@ -2717,6 +2718,55 @@ class AddDependencyTest implements RewriteTest {
 
                     dependencies {
                         implementation "org.apache.logging.log4j:log4j-core:2.22.1"
+                    }
+
+                    testing {
+                        suites {
+                            integrationTest(JvmTestSuite) {
+                                dependencies {
+                                    implementation "com.google.guava:guava:29.0-jre"
+                                }
+                            }
+                        }
+                    }
+                    """
+                )));
+        }
+
+        @Test
+        void versionSelectorIsResolvedInJvmTestSuite() {
+            rewriteRun(
+              spec -> spec.recipe(new AddDependency("com.google.guava", "guava", "29.x", "-jre", null, null, null, null, null, null)),
+              mavenProject("project",
+                srcMainJava(
+                  java(usingGuavaIntMath, sourceSpecs -> sourceSet(sourceSpecs, "integrationTest"))),
+                buildGradle(
+                  //language=groovy
+                  """
+                    plugins {
+                        id "java-library"
+                        id 'jvm-test-suite'
+                    }
+
+                    repositories {
+                        mavenCentral()
+                    }
+
+                    testing {
+                        suites {
+                            integrationTest(JvmTestSuite) {
+                            }
+                        }
+                    }
+                    """,
+                  """
+                    plugins {
+                        id "java-library"
+                        id 'jvm-test-suite'
+                    }
+
+                    repositories {
+                        mavenCentral()
                     }
 
                     testing {

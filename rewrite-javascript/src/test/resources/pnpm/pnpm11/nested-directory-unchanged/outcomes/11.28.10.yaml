@@ -1,0 +1,55 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+overrides:
+  mid>bar: file:./vendor/bar
+
+importers:
+
+  .:
+    dependencies:
+      foo:
+        specifier: 1.0.0
+        version: 1.0.0(is-odd@3.0.1)
+
+packages:
+
+  bar@file:vendor/bar:
+    resolution: {directory: vendor/bar, type: directory}
+    peerDependencies:
+      foo: '1'
+      is-odd: ^3.0.0
+
+  foo@1.0.0:
+    resolution: {integrity: sha512-BPE3brtsbphzlnvUealsj7woh+fXUr6ke8DbM0QBv42g84A5KbKQ58Q2MDUBcrhI/lwCgR1YmLXQK7tlzi5hrA==}
+
+  is-odd@3.0.1:
+    resolution: {integrity: sha512-3DntRf/0SrVryWQ2ADmAzYqbx1phspYEn+tns85vMTIUiXAQYzgG1SNgc7wVvtWC9tSBEgp9GcInJEI7qcd+PQ==}
+
+  mid@1.0.0:
+    resolution: {integrity: sha512-ivs6bxuJElKoeA0wngPMjjkP0WODWgff3O05foLccwSbQ0J83kXXf3wAddFFCV1PiXQ0I5l7WIfDUgGPzh1C4A==}
+
+snapshots:
+
+  bar@file:vendor/bar(foo@1.0.0(is-odd@3.0.1))(is-odd@3.0.1):
+    dependencies:
+      foo: 1.0.0(is-odd@3.0.1)
+      is-odd: 3.0.1
+
+  foo@1.0.0(is-odd@3.0.1):
+    dependencies:
+      mid: 1.0.0(foo@1.0.0(is-odd@3.0.1))(is-odd@3.0.1)
+    transitivePeerDependencies:
+      - is-odd
+
+  is-odd@3.0.1: {}
+
+  mid@1.0.0(foo@1.0.0(is-odd@3.0.1))(is-odd@3.0.1):
+    dependencies:
+      bar: file:vendor/bar(foo@1.0.0(is-odd@3.0.1))(is-odd@3.0.1)
+    transitivePeerDependencies:
+      - foo
+      - is-odd

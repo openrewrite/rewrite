@@ -105,13 +105,13 @@ class ScalaTemplateTest implements RewriteTest {
           scala(
             """
               class Test {
-                  val x = 1
+                val x = 1
               }
               """,
             """
               class Test {
-                  val x = 1
-                  val  added = true
+                val x = 1
+                val added = true
               }
               """
           ));
@@ -397,6 +397,92 @@ class ScalaTemplateTest implements RewriteTest {
                     return method;
                 }
             }.visit(cu, 0))
+          ));
+    }
+
+    @Test
+    void keepSpacesOfSubstitutedInfixArgument() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  if ("wrap".equals(method.getSimpleName())) {
+                      return ScalaTemplate.apply("Option(#{any()})", getCursor(), method.getCoordinates().replace(), method.getArguments().get(0));
+                  }
+                  return super.visitMethodInvocation(method, ctx);
+              }
+          })),
+          scala(
+            """
+              object A { def wrap(o: Option[Int]) = o; val a = Option(1); val b = Option(2); val r = wrap(a orElse b) }
+              """,
+            """
+              object A { def wrap(o: Option[Int]) = o; val a = Option(1); val b = Option(2); val r = Option(a orElse b) }
+              """
+          ));
+    }
+
+    @Test
+    void substitutePlaceholderLambda() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  if ("filter".equals(method.getSimpleName())) {
+                      return ScalaTemplate.apply("#{any()}.count(#{any()})", getCursor(), method.getCoordinates().replace(),
+                        method.getSelect(), method.getArguments().get(0));
+                  }
+                  return super.visitMethodInvocation(method, ctx);
+              }
+          })),
+          scala(
+            """
+              object A { val xs = List(1); val r = xs.filter(_ > 0) }
+              """,
+            """
+              object A { val xs = List(1); val r = xs.count(_ > 0) }
+              """,
+            spec -> spec.afterRecipe(cu -> new ScalaIsoVisitor<Integer>() {
+                @Override
+                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                    if ("count".equals(method.getSimpleName())) {
+                        assertThat(method.getMethodType()).isNotNull();
+                        assertThat(method.getMethodType().getName()).isEqualTo("count");
+                    }
+                    return super.visitMethodInvocation(method, p);
+                }
+            }.visit(cu, 0))
+          ));
+    }
+
+    @Test
+    void replaceStatementKeepsIndentation() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+              @Override
+              public J visitDoWhileLoop(J.DoWhileLoop doWhileLoop, ExecutionContext ctx) {
+                  return ScalaTemplate.apply("println(1)", getCursor(), doWhileLoop.getCoordinates().replace());
+              }
+          })),
+          scala(
+            """
+              object A {
+                def f(): Unit = {
+                  var i = 0
+                  do {
+                    i += 1
+                  } while (i < 10)
+                }
+              }
+              """,
+            """
+              object A {
+                def f(): Unit = {
+                  var i = 0
+                  println(1)
+                }
+              }
+              """
           ));
     }
 }

@@ -1,0 +1,4 @@
+packages:
+  - .
+overrides:
+  'p>b': link:./b
