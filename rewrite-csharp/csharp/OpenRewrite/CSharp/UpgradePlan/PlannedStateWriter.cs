@@ -137,8 +137,8 @@ internal static class PlannedStateWriter
             var reference = framework.Packages.GetValueOrDefault(package.Id);
             if (package.Version == null)
             {
-                // A reference declared elsewhere or under a condition is left alone: removing it is not the project's choice.
-                if (reference?.Element == null || !reference.InProjectFile || reference.Conditional)
+                // A reference declared in an import is left alone: removing it is not the project's choice.
+                if (reference?.Element == null || !reference.InProjectFile)
                     continue;
                 var tag = Tag(documents, reference.Element);
                 if (removed.Add(tag.Id))
@@ -285,15 +285,15 @@ internal static class PlannedStateWriter
             if (evaluation.PackageReferenceGroup is { } first &&
                 first.File.Equals(projectDocument.SourcePath.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
                 group = BuildFileLocator.Parent(projectDocument, Tag(documents, first).Id)?.Id;
-            if (group is { } groupId)
+            // Package references join the project's package references; anything else gets an item group of its own.
+            var joining = group == null ? [] : everywhere.Where(a => a.Item.StartsWith("<PackageReference ", StringComparison.Ordinal)).ToList();
+            foreach (var addition in joining)
+                edits.Add(new BuildFileEdit.Append(projectDocument.SourcePath, addition.Recipe, group!.Value, addition.Item));
+            var own = everywhere.Except(joining).ToList();
+            if (own.Count > 0)
             {
-                foreach (var addition in everywhere)
-                    edits.Add(new BuildFileEdit.Append(projectDocument.SourcePath, addition.Recipe, groupId, addition.Item));
-            }
-            else
-            {
-                var body = string.Join("\n", everywhere.Select(a => "  " + a.Item));
-                edits.Add(new BuildFileEdit.Append(projectDocument.SourcePath, everywhere[0].Recipe, projectDocument.Root.Id,
+                var body = string.Join("\n", own.Select(a => "  " + a.Item));
+                edits.Add(new BuildFileEdit.Append(projectDocument.SourcePath, own[0].Recipe, projectDocument.Root.Id,
                     $"<ItemGroup>\n{body}\n</ItemGroup>"));
             }
         }

@@ -572,30 +572,44 @@ internal static class DotNetUpgradePlanResolver
     }
 
     /// <summary>
-    /// What the final state's restore reports that the original's did not, or a package that had compile assemblies
-    /// in the original restore and has none in the final one; null when there is nothing new.
+    /// What the final state's restore reports that the original's did not, or a package that had compile assets in the
+    /// original restore and has none for the framework in the final one; null when there is nothing new.
     /// </summary>
     private static string? NewProblems(LockFile final, LockFile? original)
     {
         var before = (original?.LogMessages ?? []).Select(m => (m.Code, m.LibraryId)).ToHashSet();
         var problems = final.LogMessages
-            .Where(m => m.Level is LogLevel.Error or LogLevel.Warning && !before.Contains((m.Code, m.LibraryId)))
+            .Where(m => m.Level is LogLevel.Error or LogLevel.Warning && !Advisory(m.Code) && !before.Contains((m.Code, m.LibraryId)))
             .Select(m => $"{m.Code}: {m.Message}")
             .Distinct().ToList();
         if (problems.Count > 0)
             return string.Join("; ", problems);
-        static bool Compiles(LockFileTargetLibrary library) =>
-            library.CompileTimeAssemblies.Any(a => !a.Path.EndsWith("_._", StringComparison.Ordinal));
+        // An empty list means the package has nothing for the framework. A "_._" placeholder means the framework
+        // itself supplies the assemblies, as for System.* packages that later .NET ships in-box.
+        static bool Compiles(LockFileTargetLibrary library) => library.CompileTimeAssemblies.Count > 0;
         var compiledBefore = (original?.Targets ?? []).Where(t => string.IsNullOrEmpty(t.RuntimeIdentifier))
             .SelectMany(t => t.Libraries).Where(l => l.Type == "package" && Compiles(l)).Select(l => l.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A package with assemblies for other frameworks only does not support this one; one with no lib or ref
+        // folder at all, such as an analyzer package, is not meant to be compiled against.
+        var hasAssemblies = final.Libraries.Where(l => l.Type == "package" && l.Files.Any(f =>
+                f.StartsWith("lib/", StringComparison.OrdinalIgnoreCase) || f.StartsWith("ref/", StringComparison.OrdinalIgnoreCase)))
+            .Select(l => l.Name + "/" + l.Version).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var target in final.Targets.Where(t => string.IsNullOrEmpty(t.RuntimeIdentifier)))
         {
-            foreach (var library in target.Libraries.Where(l => l.Type == "package" && !Compiles(l) && compiledBefore.Contains(l.Name ?? "")))
+            foreach (var library in target.Libraries.Where(l => l.Type == "package" && !Compiles(l) && compiledBefore.Contains(l.Name ?? "") &&
+                                                                hasAssemblies.Contains(l.Name + "/" + l.Version)))
                 return $"{library.Name} {library.Version} has no compile assemblies for {target.TargetFramework.GetShortFolderName()}";
         }
         return null;
     }
+
+    /// <summary>
+    /// Warnings that advise rather than say the restore is broken: a reference the framework already provides (NU1510)
+    /// and known vulnerabilities (NU1900 to NU1905).
+    /// </summary>
+    private static bool Advisory(NuGetLogCode code) =>
+        code == NuGetLogCode.NU1510 || code is >= NuGetLogCode.NU1900 and <= NuGetLogCode.NU1905;
 
     /// <summary>Whether <paramref name="id"/> has fewer compile assemblies or build files in the final restore than in the original.</summary>
     private static bool LosesAssets(LockFile final, LockFile? original, string id)
