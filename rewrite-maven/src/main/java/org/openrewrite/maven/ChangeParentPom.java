@@ -33,7 +33,6 @@ import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.tree.Xml;
 
-import java.lang.ref.SoftReference;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -168,19 +167,6 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
          * The new parent of each pom whose {@code <parent>} is being changed, keyed by that pom's resolved GAV.
          */
         final Map<ResolvedGroupArtifactVersion, Parent> newParentByPom = new ConcurrentHashMap<>();
-
-        /**
-         * Each changed pom resolved against its new parent, which descendants are re-parented onto in the edit
-         * phase. Held softly and resolved again once collected, as a pom's model is too heavy to pin for the cycle.
-         */
-        final Map<ResolvedGroupArtifactVersion, SoftReference<ResolvedPom>> updatedByPom = new ConcurrentHashMap<>();
-
-        /**
-         * The same poms as {@link #updatedByPom}, but also declaring the dependency management that the edit
-         * phase restores in the changed pom. Descendants resolve against this view; filled on demand in the edit
-         * phase, as it depends on the new parent's own model.
-         */
-        final Map<ResolvedGroupArtifactVersion, SoftReference<ResolvedPom>> restoredByPom = new ConcurrentHashMap<>();
     }
 
     @Override
@@ -256,17 +242,12 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                                 return document;
                             }
 
-                            // Re-resolve this changed pom against its new parent and record it keyed by GAV.
-                            // Only the poms actually being changed are recorded (not every pom in the run);
-                            // descendants are re-parented onto these in the edit phase. Keying by GAV lets
-                            // multiple changed poms - e.g. one root per repository in a multi-repo run - each
-                            // propagate independently.
                             Parent updatedParentRef = new Parent(
                                     new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion.get()),
                                     targetRelativePath);
-                            ResolvedPom updatedResolvedPom = resolveAgainst(mrr, updatedParentRef, ctx);
+                            // Descendants can inherit the change only if this pom resolves against its new parent.
+                            resolveAgainst(mrr, updatedParentRef, ctx);
                             acc.newParentByPom.put(mrr.getPom().getGav(), updatedParentRef);
-                            acc.updatedByPom.put(mrr.getPom().getGav(), new SoftReference<>(updatedResolvedPom));
                         }
                     } catch (MavenDownloadingException e) {
                         // The edit-phase visitor re-attempts the download for the changed pom and surfaces
@@ -516,7 +497,7 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                 return null;
             }
         } else {
-            updatedParent = withRestoredManagement(parent, parent.withPom(updatedParentPom), acc, ctx);
+            updatedParent = restoreManagement(parent, parent.withPom(updatedParentPom), ctx);
         }
         return mrr.withParent(updatedParent);
     }
@@ -525,22 +506,15 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
      * The pom resolved against its new parent, or null when its parent isn't being changed or can't be resolved.
      */
     private static @Nullable ResolvedPom updatedPom(MavenResolutionResult mrr, Accumulator acc, ExecutionContext ctx) {
-        ResolvedGroupArtifactVersion gav = mrr.getPom().getGav();
-        Parent newParent = acc.newParentByPom.get(gav);
+        Parent newParent = acc.newParentByPom.get(mrr.getPom().getGav());
         if (newParent == null || newParent.equals(mrr.getPom().getRequested().getParent())) {
             return null;
         }
-        SoftReference<ResolvedPom> cached = acc.updatedByPom.get(gav);
-        ResolvedPom updated = cached == null ? null : cached.get();
-        if (updated == null) {
-            try {
-                updated = resolveAgainst(mrr, newParent, ctx);
-            } catch (MavenDownloadingException e) {
-                return null;
-            }
-            acc.updatedByPom.put(gav, new SoftReference<>(updated));
+        try {
+            return resolveAgainst(mrr, newParent, ctx);
+        } catch (MavenDownloadingException e) {
+            return null;
         }
-        return updated;
     }
 
     private static ResolvedPom resolveAgainst(MavenResolutionResult mrr, Parent newParent,
@@ -556,18 +530,6 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
      * dependency management that the edit phase restores in it. A descendant resolved against the unrestored
      * view would find no version at all for a dependency it declares without one.
      */
-    private static MavenResolutionResult withRestoredManagement(MavenResolutionResult original, MavenResolutionResult withNewParent,
-                                                                Accumulator acc, ExecutionContext ctx) {
-        ResolvedGroupArtifactVersion gav = withNewParent.getPom().getGav();
-        SoftReference<ResolvedPom> cached = acc.restoredByPom.get(gav);
-        ResolvedPom restored = cached == null ? null : cached.get();
-        if (restored == null) {
-            restored = restoreManagement(original, withNewParent, ctx).getPom();
-            acc.restoredByPom.put(gav, new SoftReference<>(restored));
-        }
-        return withNewParent.withPom(restored);
-    }
-
     private static MavenResolutionResult restoreManagement(MavenResolutionResult original, MavenResolutionResult withNewParent, ExecutionContext ctx) {
         Parent parentRef = withNewParent.getPom().getRequested().getParent();
         if (parentRef == null) {
