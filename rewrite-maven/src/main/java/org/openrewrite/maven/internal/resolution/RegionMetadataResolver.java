@@ -301,7 +301,8 @@ class RegionMetadataResolver implements MetadataResolver {
     // 64 bits are plenty for the few contents one directory sees, and keep the path short on Windows
     private static String contentHash(byte[] bytes) {
         try {
-            return new Checksum("SHA-256", MessageDigest.getInstance("SHA-256").digest(bytes)).getHexValue().substring(0, 16);
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+            return new Checksum("SHA-256", digest).getHexValue().substring(0, 16);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
