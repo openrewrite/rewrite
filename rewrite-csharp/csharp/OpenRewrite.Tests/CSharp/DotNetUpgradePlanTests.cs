@@ -1,0 +1,291 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+using System.Text.RegularExpressions;
+using NuGet.Versioning;
+using OpenRewrite.Core;
+using OpenRewrite.CSharp;
+using OpenRewrite.Xml;
+using ExecutionContext = OpenRewrite.Core.ExecutionContext;
+
+namespace OpenRewrite.Tests.CSharp;
+
+/// <summary>
+/// Recipes amend one plan of target frameworks and packages; the last one resolves it against MSBuild and NuGet, and only
+/// the final changes reach the project files. These tests restore against nuget.org.
+/// </summary>
+[Collection(ProcessEnvironmentCollection.Name)]
+public class DotNetUpgradePlanTests
+{
+    private const string Ext = "Microsoft.Extensions.";
+
+    [Fact]
+    public void ARetargetIsSeenByThePackageUpgradeAfterIt()
+    {
+        var results = Run(
+            [new Retarget("net8.0", "net9.0"), new Rule(Ext + "*", "9.0.x")],
+            ("App/App.csproj", Project("net8.0", (Ext + "Logging.Abstractions", "8.0.0"))));
+
+        var app = results["App/App.csproj"];
+        Assert.Contains("<TargetFramework>net9.0</TargetFramework>", app.Text);
+        Assert.Matches(@"Logging.Abstractions"" Version=""9\.0\.\d+""", app.Text);
+        Assert.Equal(["net9.0"], app.Marker!.TargetFrameworks.Select(t => t.TargetFrameworkMoniker));
+    }
+
+    [Fact]
+    public void RedundantReferencesOfAnUpgradedProjectAreRemoved()
+    {
+        var results = Run(
+            [new Retarget("net8.0", "net9.0"), new Raise(Ext + "Http.Polly", "9.0.0")],
+            ("App/App.csproj", Project("net8.0", (Ext + "Http.Polly", "8.0.0"), (Ext + "Http", "8.0.0"), (Ext + "Diagnostics", "8.0.1"))));
+
+        var app = results["App/App.csproj"].Text;
+        Assert.Contains(@"Http.Polly"" Version=""9.0.0""", app);
+        Assert.DoesNotContain(@"""Microsoft.Extensions.Http""", app);
+        Assert.DoesNotContain("Diagnostics", app);
+    }
+
+    [Fact]
+    public void AReferenceBelowTheGraphsVersionIsRaised()
+    {
+        var results = Run(
+            [new Raise(Ext + "Http.Polly", "9.0.0")],
+            ("App/App.csproj", Project("net9.0", (Ext + "Http.Polly", "8.0.0"), (Ext + "Diagnostics", "8.0.1") ,
+                ("Microsoft.Extensions.Logging.Abstractions", "8.0.0"))));
+
+        var app = results["App/App.csproj"].Text;
+        Assert.Contains(@"Http.Polly"" Version=""9.0.0""", app);
+        Assert.DoesNotContain("Diagnostics", app);
+        Assert.DoesNotContain("Logging.Abstractions", app);
+    }
+
+    [Fact]
+    public void APackageThatDoesNotAllowThePlannedVersionLeavesTheProjectUnchanged()
+    {
+        var ctx = new ExecutionContext();
+        var results = Run(
+            [new Retarget("net9.0", "net10.0"), new Rule("Microsoft.EntityFrameworkCore*", "10.0.x", coversTransitive: true)],
+            ctx,
+            ("Data/Data.csproj", Project("net9.0", ("Microsoft.EntityFrameworkCore", "9.0.0"), ("Pomelo.EntityFrameworkCore.MySql", "9.0.0"))),
+            ("App/App.csproj", Project("net9.0", [], ["../Data/Data.csproj"])));
+
+        Assert.Empty(results);
+        var rows = Rows(ctx);
+        Assert.Contains(rows, r => r.Project == "Data/Data.csproj" && r.Result == "Not viable" && r.Reason.Contains("NU1608"));
+        Assert.Contains(rows, r => r.Project == "App/App.csproj" && r.Result == "Not viable");
+    }
+
+    [Fact]
+    public void ARuleAddsAReferenceForATransitivePackageNothingElseRaises()
+    {
+        var results = Run(
+            [new Rule(Ext + "Logging", "9.0.x", coversTransitive: true)],
+            ("App/App.csproj", Project("net9.0", ("Serilog.Extensions.Logging", "8.0.0"))));
+
+        var app = results["App/App.csproj"].Text;
+        Assert.Matches(@"Include=""Microsoft.Extensions.Logging"" Version=""9\.0\.\d+""", app);
+        Assert.DoesNotContain("Logging.Abstractions", app);
+    }
+
+    [Fact]
+    public void CentralVersionsAndSharedPropertiesAreEditedWhereTheyAreDefined()
+    {
+        var results = Run(
+            [new Retarget("net8.0", "net9.0"), new Rule(Ext + "*", "9.0.x")],
+            ("Directory.Build.props",
+                """
+                <Project>
+                  <PropertyGroup>
+                    <TargetFramework>net8.0</TargetFramework>
+                    <ExtensionsVersion>8.0.0</ExtensionsVersion>
+                  </PropertyGroup>
+                </Project>
+                """),
+            ("Directory.Packages.props",
+                """
+                <Project>
+                  <PropertyGroup>
+                    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(ExtensionsVersion)" />
+                  </ItemGroup>
+                </Project>
+                """),
+            ("App/App.csproj",
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <ItemGroup>
+                    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+                  </ItemGroup>
+                </Project>
+                """));
+
+        Assert.Matches(@"<TargetFramework>net9.0</TargetFramework>\s*<ExtensionsVersion>9\.0\.\d+</ExtensionsVersion>",
+            results["Directory.Build.props"].Text);
+        Assert.False(results.ContainsKey("Directory.Packages.props"));
+        Assert.Equal(["net9.0"], results["App/App.csproj"].Marker!.TargetFrameworks.Select(t => t.TargetFrameworkMoniker));
+    }
+
+    [Fact]
+    public void ConditionsOnTheReplacedFrameworkMoveWithIt()
+    {
+        var results = Run(
+            [new Retarget("net8.0", "net9.0")],
+            ("App/App.csproj",
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>
+                  </PropertyGroup>
+                  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
+                    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
+                  </ItemGroup>
+                </Project>
+                """));
+
+        var app = results["App/App.csproj"].Text;
+        Assert.Contains("<TargetFrameworks>net9.0;netstandard2.0</TargetFrameworks>", app);
+        Assert.Contains("Condition=\"'$(TargetFramework)' == 'net9.0'\"", app);
+    }
+
+    [Fact]
+    public void ReadingTheResolvedPlanBeforeItIsResolvedIsAnError()
+    {
+        var ctx = new ExecutionContext();
+        var plan = DotNetUpgradePlan.Register(ctx, new Retarget("net8.0", "net9.0"));
+        Assert.Throws<InvalidOperationException>(() => plan.Resolved);
+    }
+
+    [Fact]
+    public void APlanWhoseLastGenerateDidNotRunChangesNothing()
+    {
+        var ctx = new ExecutionContext();
+        var first = new Retarget("net8.0", "net9.0");
+        var last = new Retarget("net9.0", "net10.0");
+        var documents = new CsprojParser().ParseAll([(Project("net8.0"), "App/App.csproj")]);
+        DotNetBuildContext.GetOrCreate(ctx).CaptureIfBuildFile(documents[0]);
+        DotNetUpgradePlan.Register(ctx, first);
+        DotNetUpgradePlan.Register(ctx, last);
+        first.Generate(DotNetUpgradePlan.Find(ctx)!, ctx);
+
+        var edited = DotNetUpgradePlan.Editor(first).Visit(documents[0], ctx);
+        Assert.Same(documents[0], edited);
+        Assert.Equal("The plan was not resolved.", DotNetUpgradePlan.Find(ctx)!.Resolved.CheckFailure);
+    }
+
+    [Fact]
+    public void ANewCycleStartsANewPlan()
+    {
+        var ctx = new ExecutionContext();
+        var recipe = new Retarget("net8.0", "net9.0");
+        var first = DotNetUpgradePlan.Register(ctx, recipe);
+        first.Generated(recipe, ctx);
+        Assert.NotSame(first, DotNetUpgradePlan.Register(ctx, recipe));
+    }
+
+    private sealed record Output(string Text, MSBuildProject? Marker);
+
+    private static Dictionary<string, Output> Run(OpenRewrite.Core.Recipe[] recipes, params (string Path, string Text)[] files) =>
+        Run(recipes, new ExecutionContext(), files);
+
+    private static Dictionary<string, Output> Run(OpenRewrite.Core.Recipe[] recipes, ExecutionContext ctx, params (string Path, string Text)[] files)
+    {
+        var documents = new CsprojParser().ParseAll(files.Select(f => (f.Text, f.Path)).ToList());
+        var results = RecipeScheduler.Run(new Composite(recipes), documents.Cast<SourceFile>().ToList(), ctx);
+        return results.Where(r => r.After is Document).ToDictionary(
+            r => ((Document)r.After!).SourcePath,
+            r => new Output(XmlParser.Print((Document)r.After!), ((Document)r.After!).Markers.FindFirst<MSBuildProject>()));
+    }
+
+    private static List<DotNetUpgradeResults.Row> Rows(ExecutionContext ctx) =>
+        ctx.GetMessage<IDataTableStore>(DataTable<object>.DataTableStoreKey)!
+            .GetRows(DotNetUpgradeResults.Instance.Name, DotNetUpgradeResults.Instance.InstanceName).Cast<DotNetUpgradeResults.Row>().ToList();
+
+    private static string Project(string framework, params (string Id, string Version)[] packages) =>
+        Project(framework, packages, []);
+
+    private static string Project(string framework, (string Id, string Version)[] packages, string[] projects) =>
+        $"""
+         <Project Sdk="Microsoft.NET.Sdk">
+           <PropertyGroup>
+             <TargetFramework>{framework}</TargetFramework>
+           </PropertyGroup>
+           <ItemGroup>
+         {string.Join("\n", packages.Select(p => $"    <PackageReference Include=\"{p.Id}\" Version=\"{p.Version}\" />")
+             .Concat(projects.Select(p => $"    <ProjectReference Include=\"{p}\" />")))}
+           </ItemGroup>
+         </Project>
+         """;
+
+    private sealed class Composite(OpenRewrite.Core.Recipe[] recipes) : OpenRewrite.Core.Recipe
+    {
+        public override string DisplayName => "Plan";
+        public override string Description => "Planning recipes.";
+        public override List<OpenRewrite.Core.Recipe> GetRecipeList() => recipes.ToList();
+    }
+
+    private abstract class Planning : ScanningRecipe<DotNetUpgradePlan>
+    {
+        public override string Description => "A planning recipe of the test.";
+        public override DotNetUpgradePlan GetInitialValue(ExecutionContext ctx) => DotNetUpgradePlan.Register(ctx, this);
+        public override ITreeVisitor<ExecutionContext> GetScanner(DotNetUpgradePlan acc) => new BuildContextScanner();
+        public override ITreeVisitor<ExecutionContext> GetVisitor(DotNetUpgradePlan acc) => DotNetUpgradePlan.Editor(this);
+
+        public override IEnumerable<SourceFile> Generate(DotNetUpgradePlan acc, ExecutionContext ctx)
+        {
+            Amend(acc, ctx);
+            acc.Generated(this, ctx);
+            return [];
+        }
+
+        protected abstract void Amend(DotNetUpgradePlan plan, ExecutionContext ctx);
+    }
+
+    private sealed class Retarget(string from, string to) : Planning
+    {
+        public override string DisplayName => $"Retarget {from} to {to}";
+
+        protected override void Amend(DotNetUpgradePlan plan, ExecutionContext ctx)
+        {
+            foreach (var project in plan.Projects(ctx))
+            foreach (var framework in project.Frameworks)
+                if (TargetFrameworkMatch.Matches(from, framework.Name))
+                    plan.ReplaceTargetFramework(this, framework, to, (condition, targets, target) =>
+                        targets.Aggregate(condition, (c, t) => Regex.Replace(c, "'" + Regex.Escape(t) + "'", "'" + target + "'", RegexOptions.IgnoreCase)));
+        }
+    }
+
+    private sealed class Raise(string id, string version) : Planning
+    {
+        public override string DisplayName => $"Raise {id} to {version}";
+
+        protected override void Amend(DotNetUpgradePlan plan, ExecutionContext ctx)
+        {
+            foreach (var project in plan.Projects(ctx))
+            foreach (var framework in project.Frameworks)
+                if (framework.Package(id) != null)
+                    plan.RaisePackage(this, framework, id, PackageVersionSpec.Parse(version)!);
+        }
+    }
+
+    private sealed class Rule(string pattern, string version, bool coversTransitive = false) : Planning
+    {
+        public override string DisplayName => $"Rule {pattern} at {version}";
+
+        protected override void Amend(DotNetUpgradePlan plan, ExecutionContext ctx) =>
+            plan.AddPackageRule(this, new PackageRule(pattern, PackageVersionSpec.Parse(version)!, CoversTransitive: coversTransitive), ctx);
+    }
+}

@@ -191,7 +191,32 @@ public class DotNetBuildContext
     /// </summary>
     /// <param name="rootDir">The directory to write files into.</param>
     /// <param name="exclude">Optional path to exclude (e.g., the .csproj already written by the caller).</param>
-    public void MaterializeAll(string rootDir, string? exclude = null)
+    public void MaterializeAll(string rootDir, string? exclude = null) => MaterializeAll(rootDir, exclude, null);
+
+    /// <summary>Writes all captured files to <paramref name="rootDir"/>, the LST documents with <paramref name="edits"/> applied.</summary>
+    internal void MaterializeAll(string rootDir, IReadOnlyCollection<BuildFileEdit> edits)
+    {
+        var bySource = edits.GroupBy(e => e.SourcePath, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        MaterializeAll(rootDir, null, document =>
+            bySource.TryGetValue(document.SourcePath.Replace('\\', '/'), out var forDocument)
+                ? BuildFileEdit.Apply(document, forDocument)
+                : document);
+    }
+
+    /// <summary>The captured LST documents, keyed by their source path with forward slashes.</summary>
+    internal IReadOnlyDictionary<string, Document> DocumentSnapshot()
+    {
+        lock (_lock)
+        {
+            var snapshot = new Dictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (path, document) in Documents)
+                snapshot[path.Replace('\\', '/')] = document;
+            return snapshot;
+        }
+    }
+
+    private void MaterializeAll(string rootDir, string? exclude, Func<Document, Document>? transform)
     {
         Dictionary<string, Document> lstFiles;
         Dictionary<string, string> diskFiles;
@@ -230,7 +255,7 @@ public class DotNetBuildContext
 
         foreach (var (destination, content, document) in pending)
         {
-            WriteFile(destination, document == null ? content! : XmlParser.Print(document));
+            WriteFile(destination, document == null ? content! : XmlParser.Print(transform == null ? document : transform(document)));
         }
     }
 

@@ -657,7 +657,7 @@ public static class NuGetResolver
         }
     }
 
-    private static Dictionary<string, string> DesignTimeProperties(
+    internal static Dictionary<string, string> DesignTimeProperties(
         string? targetFramework,
         IDictionary<string, string>? extraGlobalProperties)
     {
@@ -1341,7 +1341,7 @@ public static class NuGetResolver
         return lockFiles.TryGetValue(Path.GetFullPath(projectPath), out var lockFile) ? lockFile : null;
     }
 
-    private static string WithoutSymbolicLinks(string path, int depth = 0)
+    internal static string WithoutSymbolicLinks(string path, int depth = 0)
     {
         var full = Path.GetFullPath(path);
         var root = Path.GetPathRoot(full);

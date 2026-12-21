@@ -1,0 +1,566 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+using NuGet.Common;
+using NuGet.Frameworks;
+using NuGet.LibraryModel;
+using NuGet.ProjectModel;
+using NuGet.Versioning;
+using OpenRewrite.Core;
+using OpenRewrite.CSharp.NuGet;
+using OpenRewrite.Xml;
+using Serilog;
+using ExecutionContext = OpenRewrite.Core.ExecutionContext;
+
+namespace OpenRewrite.CSharp;
+
+/// <summary>
+/// Resolves a <see cref="DotNetUpgradePlan"/> in a fixed sequence with one restore at the end:
+/// <list type="number">
+/// <item>write the planned state to a temporary copy of the build files and confirm by evaluation that each edit gives
+/// the planned value;</item>
+/// <item>walk the package graph of each planned project and target framework, without a restore;</item>
+/// <item>derive the final direct references from that graph: remove the redundant ones, raise the ones below the
+/// graph's version, and add those a rule covers that nothing else brings to the rule's line;</item>
+/// <item>restore the final state of the projects that are viable so far, which gives the final markers.</item>
+/// </list>
+/// A project whose end state cannot be made to work, and the projects tied to it, stay unchanged.
+/// </summary>
+internal static class DotNetUpgradePlanResolver
+{
+    private sealed class CheckFailedException(string message) : Exception(message);
+
+    /// <summary>The planned or final version of one direct reference, with the recipe credited with it.</summary>
+    private sealed record Intent(NuGetVersion? Version, PlannedPackageAction Action, Recipe? Recipe);
+
+    private sealed class ProjectWork(PlannedProject project)
+    {
+        public PlannedProject Project { get; } = project;
+        public List<FrameworkTarget> Frameworks { get; } = [];
+        public List<FrameworkReferenceTarget> FrameworkReferences { get; } = [];
+
+        /// <summary>Per planned framework, the direct references to change, by package id.</summary>
+        public Dictionary<PlannedFramework, Dictionary<string, Intent>> Packages { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public bool Upgraded => Frameworks.Any(f => f.OriginalName == null || f.Name == null ||
+                                                    !string.Equals(f.OriginalName, f.Name, StringComparison.OrdinalIgnoreCase)) ||
+                                Packages.Values.Any(p => p.Count > 0) || FrameworkReferences.Count > 0;
+
+        public ProjectTarget Target() => new(Project.SourcePath, Frameworks,
+            Packages.SelectMany(fw => fw.Value.Select(p => new PackageTarget(fw.Key.OriginalName!, fw.Key.Name, p.Key, p.Value.Version, p.Value.Recipe)))
+                .ToList(),
+            FrameworkReferences);
+    }
+
+    internal static ResolvedUpgradePlan Resolve(DotNetUpgradePlan plan, ExecutionContext ctx)
+    {
+        try
+        {
+            return ResolveAsync(plan, ctx, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch (CheckFailedException ex)
+        {
+            Log.Warning("DotNetUpgradePlan: the planned end state could not be checked, so no project file is changed: {Reason}", ex.Message);
+            return ResolvedUpgradePlan.CheckFailed(plan, ctx, ex.Message);
+        }
+    }
+
+    private static async Task<ResolvedUpgradePlan> ResolveAsync(DotNetUpgradePlan plan, ExecutionContext ctx, CancellationToken ct)
+    {
+        var projects = plan.Projects(ctx);
+        var context = DotNetBuildContext.Get(ctx);
+        var noChange = projects.ToDictionary(p => p.SourcePath, p => ResolvedUpgradePlan.Unchanged(p, null), StringComparer.OrdinalIgnoreCase);
+        var transitiveRules = plan.Rules.Where(r => r.Rule.CoversTransitive).ToList();
+        bool Covered(PlannedProject project) => transitiveRules.Any(r => r.Rule.AppliesTo?.Invoke(project.SourcePath) != false &&
+            project.OriginalMarker.TargetFrameworks.SelectMany(t => t.ResolvedPackages).Any(p => r.Rule.Matches(p.Name)));
+        var candidates = projects.Where(p => p.IsChanged || Covered(p)).ToList();
+        if (context == null || candidates.Count == 0)
+            return new ResolvedUpgradePlan(null, noChange, [], new Dictionary<string, (MSBuildProject, Recipe)>());
+
+        var documents = context.DocumentSnapshot();
+        using var workspace = new Workspace();
+        var originalRoot = workspace.Create("original");
+        context.MaterializeAll(originalRoot);
+
+        var evaluationFailures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var evaluations = ProjectEvaluation.Evaluate(originalRoot, projects.Select(p => p.SourcePath), evaluationFailures);
+        if (evaluationFailures.Count > 0)
+        {
+            var (path, error) = evaluationFailures.First();
+            throw new CheckFailedException($"MSBuild cannot evaluate {path}: {error}");
+        }
+
+        using var walk = new PackageGraphWalk(NuGetResolver.LoadSettings(originalRoot));
+        var versions = new Dictionary<string, IReadOnlyCollection<NuGetVersion>>(StringComparer.OrdinalIgnoreCase);
+        async Task<NuGetVersion?> Pick(string id, PackageVersionSpec spec)
+        {
+            if (spec.Exact != null)
+                return spec.Exact;
+            if (!versions.TryGetValue(id, out var available))
+                versions[id] = available = await walk.ListVersionsAsync(id, ct);
+            return spec.Pick(available);
+        }
+
+        // 1. The planned state, written and confirmed.
+        var notViable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var work = new Dictionary<string, ProjectWork>(StringComparer.OrdinalIgnoreCase);
+        foreach (var project in candidates)
+            work[project.SourcePath] = await PlannedWork(project, Pick);
+
+        var planned = PlannedStateWriter.Write(documents, evaluations, work.Values.Select(w => w.Target()));
+        foreach (var (path, reason) in planned.Failures)
+            notViable[path] = "the planned change cannot be written: " + reason;
+        var plannedRoot = workspace.Create("planned");
+        context.MaterializeAll(plannedRoot, planned.Edits);
+
+        var specs = new Dictionary<string, DependencyGraphSpec>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, item) in work)
+        {
+            if (notViable.ContainsKey(path) || !item.Upgraded && !Covered(item.Project))
+                continue;
+            var dgSpec = NuGetResolver.CreateDependencyGraphSpec(Path.Combine(plannedRoot, path));
+            var spec = dgSpec == null ? null : SpecOf(dgSpec, Path.Combine(plannedRoot, path));
+            if (dgSpec == null || spec == null)
+            {
+                notViable[path] = "MSBuild cannot evaluate the planned project";
+                continue;
+            }
+            if (Unconfirmed(item, spec) is { } mismatch)
+            {
+                notViable[path] = "the planned change does not take effect: " + mismatch;
+                continue;
+            }
+            specs[path] = dgSpec;
+        }
+
+        // 2 and 3. The package graph of each planned project, and the final references derived from it.
+        foreach (var (path, dgSpec) in specs)
+        {
+            var item = work[path];
+            var spec = SpecOf(dgSpec, Path.Combine(plannedRoot, path))!;
+            var evaluation = evaluations[path];
+            var removable = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            foreach (var tfi in spec.TargetFrameworks)
+            {
+                var framework = item.Project.Frameworks.FirstOrDefault(f => TargetFrameworkMatch.Matches(f.Name, tfi.FrameworkName.GetShortFolderName()) ||
+                                                                            TargetFrameworkMatch.Matches(f.Name, tfi.TargetAlias));
+                var original = framework == null ? null : item.Project.OriginalFramework(framework);
+                var direct = tfi.Dependencies.Where(d => !d.AutoReferenced && d.LibraryRange.VersionRange != null &&
+                                                         d.LibraryRange.TypeConstraintAllows(LibraryDependencyTarget.Package)).ToList();
+                var roots = direct.Select(d => new WalkRoot(d.Name, d.LibraryRange.VersionRange!, WalkRootKind.Direct)).ToList();
+                roots.AddRange(ProjectRoots(dgSpec, spec, tfi, new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
+                var ruleRoots = new List<(WalkRoot Root, PackageRule Rule, Recipe Recipe)>();
+                foreach (var (rule, recipe) in plan.Rules)
+                {
+                    if (!rule.CoversTransitive || rule.AppliesTo?.Invoke(path) == false || original == null)
+                        continue;
+                    foreach (var package in original.ResolvedPackages)
+                    {
+                        if (!rule.Matches(package.Name) || direct.Any(d => d.Name.Equals(package.Name, StringComparison.OrdinalIgnoreCase)) ||
+                            ruleRoots.Any(r => r.Root.Id.Equals(package.Name, StringComparison.OrdinalIgnoreCase)) ||
+                            !NuGetVersion.TryParse(package.ResolvedVersion, out var resolved) ||
+                            rule.CurrentVersions != null && !rule.CurrentVersions.Satisfies(resolved))
+                            continue;
+                        if (await Pick(package.Name, rule.Version) is { } version && version > resolved)
+                            ruleRoots.Add((new WalkRoot(package.Name, new VersionRange(version), WalkRootKind.Rule), rule, recipe));
+                    }
+                }
+                roots.AddRange(ruleRoots.Select(r => r.Root));
+
+                var graph = await walk.WalkAsync(tfi.FrameworkName, roots, ct);
+                if (graph.Unresolved.Count > 0)
+                {
+                    if (walk.FailedSources.Count > 0)
+                        throw new CheckFailedException(
+                            $"a package feed is unreachable ({string.Join(", ", walk.FailedSources)}) and {string.Join(", ", graph.Unresolved)} could not be resolved");
+                    notViable[path] = $"NU1101/NU1102: no feed has {string.Join(", ", graph.Unresolved)} for {tfi.TargetAlias}";
+                    break;
+                }
+                if (graph.Conflicts.Count > 0)
+                {
+                    notViable[path] = $"NU1608: {string.Join("; ", graph.Conflicts)} ({tfi.TargetAlias})";
+                    break;
+                }
+                if (framework == null)
+                    continue;
+
+                var changes = item.Packages.TryGetValue(framework, out var existing) ? existing : item.Packages[framework] = new(StringComparer.OrdinalIgnoreCase);
+                foreach (var dependency in direct)
+                {
+                    var plannedVersion = dependency.LibraryRange.VersionRange!.MinVersion;
+                    if (plannedVersion == null || !graph.Selected.TryGetValue(dependency.Name, out var selected))
+                        continue;
+                    var others = graph.RequiredByOthers(dependency.Name);
+                    var facts = evaluation.Frameworks.FirstOrDefault(f => original != null &&
+                        TargetFrameworkMatch.Matches(original.TargetFrameworkMoniker, f.Framework.GetShortFolderName()))?.Packages.GetValueOrDefault(dependency.Name);
+                    var canRemove = item.Upgraded && others != null && others >= plannedVersion && facts is { InProjectFile: true, Conditional: false, HasOtherMetadata: false } &&
+                                    !HasBuildAssets(original, dependency.Name);
+                    removable[dependency.Name] = removable.GetValueOrDefault(dependency.Name, true) && canRemove;
+                    if (selected > plannedVersion && !canRemove)
+                    {
+                        var recipe = changes.GetValueOrDefault(dependency.Name)?.Recipe ?? LastRecipe(plan);
+                        changes[dependency.Name] = new Intent(selected, PlannedPackageAction.Raise, recipe);
+                    }
+                }
+                foreach (var (root, rule, recipe) in ruleRoots)
+                {
+                    var others = graph.RequiredByOthers(root.Id);
+                    if (others == null || rule.Version.MinVersion is { } lineMin && others < lineMin)
+                        changes[root.Id] = new Intent(root.Range.MinVersion, PlannedPackageAction.Add, recipe);
+                }
+            }
+            if (notViable.ContainsKey(path))
+                continue;
+            foreach (var (id, canRemove) in removable.Where(r => r.Value))
+            foreach (var framework in item.Project.Frameworks)
+            {
+                if (item.Project.OriginalFramework(framework)?.PackageReferences.Any(r => r.Include.Equals(id, StringComparison.OrdinalIgnoreCase)) != true)
+                    continue;
+                var changes = item.Packages.TryGetValue(framework, out var existing) ? existing : item.Packages[framework] = new(StringComparer.OrdinalIgnoreCase);
+                changes[id] = new Intent(null, PlannedPackageAction.Remove, changes.GetValueOrDefault(id)?.Recipe ?? LastRecipe(plan));
+            }
+        }
+
+        // 4. The final state, restored once for the projects that are viable so far.
+        var ties = Ties(projects, planned, originalRoot);
+        Exclude(notViable, ties);
+        var final = WriteFinal(documents, evaluations, work, notViable, ties);
+        var finalRoot = workspace.Create("final");
+        context.MaterializeAll(finalRoot, final.Edits);
+
+        var editedFiles = final.Edits.Select(e => e.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var affected = Affected(projects, evaluations, editedFiles, ties);
+        var finalLocks = await RestoreAsync(finalRoot, affected, ct);
+        var originalLocks = await RestoreAsync(originalRoot, affected, ct);
+        foreach (var path in affected)
+        {
+            if (!finalLocks.TryGetValue(path, out var finalLock))
+            {
+                notViable[path] = "the final state does not restore";
+                continue;
+            }
+            var project = projects.First(p => p.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase));
+            if (NewProblems(finalLock, originalLocks.GetValueOrDefault(path), project) is { } problem)
+                notViable[path] = problem;
+        }
+        if (affected.Any(notViable.ContainsKey))
+        {
+            Exclude(notViable, ties);
+            final = WriteFinal(documents, evaluations, work, notViable, ties);
+            context.MaterializeAll(finalRoot = workspace.Create("final-viable"), final.Edits);
+            editedFiles = final.Edits.Select(e => e.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            affected = Affected(projects, evaluations, editedFiles, ties).Where(p => !notViable.ContainsKey(p)).ToList();
+        }
+
+        var markers = new Dictionary<string, (MSBuildProject, Recipe)>(StringComparer.OrdinalIgnoreCase);
+        var registered = plan.Registered.ToList();
+        foreach (var path in affected)
+        {
+            if (notViable.ContainsKey(path) || !finalLocks.TryGetValue(path, out var finalLock) || !documents.TryGetValue(path, out var document))
+                continue;
+            var projectDirectory = Path.GetDirectoryName(Path.Combine(finalRoot, path))!;
+            var marker = MSBuildProjectHelper.CreateMarker(BuildFileEdit.Apply(document, final.Edits.Where(e => e.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase))),
+                finalLock, projectDirectory);
+            var credited = final.Edits.Where(e => e.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase) && e.Recipe != null)
+                .Select(e => e.Recipe!).ToList();
+            var owner = credited.Count > 0 ? credited.MaxBy(r => registered.IndexOf(r))! : registered[0];
+            markers[path] = (marker, owner);
+        }
+
+        var resolvedProjects = new Dictionary<string, ResolvedProject>(StringComparer.OrdinalIgnoreCase);
+        foreach (var project in projects)
+        {
+            var path = project.SourcePath;
+            if (notViable.TryGetValue(path, out var reason))
+                resolvedProjects[path] = ResolvedUpgradePlan.Unchanged(project, reason);
+            else if (work.TryGetValue(path, out var item) && item.Upgraded && final.FilesByProject.ContainsKey(path) && finalLocks.TryGetValue(path, out var finalLock))
+                resolvedProjects[path] = Final(project, finalLock);
+            else
+                resolvedProjects[path] = ResolvedUpgradePlan.Unchanged(project, null);
+        }
+        return new ResolvedUpgradePlan(null, resolvedProjects, final.Edits, markers);
+    }
+
+    private static Recipe LastRecipe(DotNetUpgradePlan plan) => plan.Registered[^1];
+
+    private static async Task<ProjectWork> PlannedWork(PlannedProject project, Func<string, PackageVersionSpec, Task<NuGetVersion?>> pick)
+    {
+        var work = new ProjectWork(project);
+        foreach (var framework in project.FrameworkList)
+        {
+            work.Frameworks.Add(new FrameworkTarget(framework.OriginalName, framework.Removed ? null : framework.Name,
+                framework.ChangedBy, framework.ConditionRewriter));
+            if (framework.Removed || framework.OriginalName == null)
+                continue;
+            var changes = new Dictionary<string, Intent>(StringComparer.OrdinalIgnoreCase);
+            foreach (var package in framework.Packages)
+            {
+                if (package.Action == PlannedPackageAction.Keep)
+                    continue;
+                if (package.Action == PlannedPackageAction.Remove)
+                {
+                    if (package.OriginalVersion != null)
+                        changes[package.Id] = new Intent(null, package.Action, package.ChangedBy);
+                    continue;
+                }
+                if (await pick(package.Id, package.Version!) is not { } picked)
+                    continue;
+                var version = package.Action == PlannedPackageAction.Raise && package.OriginalVersion is { } original && original > picked
+                    ? original : picked;
+                if (version != package.OriginalVersion)
+                    changes[package.Id] = new Intent(version, package.Action, package.ChangedBy);
+            }
+            work.Packages[framework] = changes;
+            foreach (var (name, (referenced, recipe)) in framework.FrameworkReferenceMap)
+                work.FrameworkReferences.Add(new FrameworkReferenceTarget(framework.OriginalName, framework.Name, name, referenced, recipe));
+        }
+        return work;
+    }
+
+    private static PackageSpec? SpecOf(DependencyGraphSpec dgSpec, string projectPath)
+    {
+        var full = Path.GetFullPath(projectPath);
+        return dgSpec.Projects.FirstOrDefault(p =>
+            string.Equals(Path.GetFullPath(p.RestoreMetadata?.ProjectPath ?? p.FilePath ?? ""), full, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>What the planned project's evaluation disagrees with in the plan, or null when each edit took effect.</summary>
+    private static string? Unconfirmed(ProjectWork work, PackageSpec spec)
+    {
+        var evaluated = spec.TargetFrameworks.Select(t => t.FrameworkName.GetShortFolderName()).ToList();
+        var plannedNames = work.Project.TargetFrameworks;
+        foreach (var name in plannedNames)
+            if (!spec.TargetFrameworks.Any(t => TargetFrameworkMatch.Matches(name, t.FrameworkName.GetShortFolderName()) || TargetFrameworkMatch.Matches(name, t.TargetAlias)))
+                return $"target framework {name} is missing (evaluated: {string.Join(";", evaluated)})";
+        if (spec.TargetFrameworks.Count != plannedNames.Count)
+            return $"the project targets {string.Join(";", evaluated)}, not {string.Join(";", plannedNames)}";
+        foreach (var (framework, changes) in work.Packages)
+        {
+            var tfi = spec.TargetFrameworks.FirstOrDefault(t => TargetFrameworkMatch.Matches(framework.Name, t.FrameworkName.GetShortFolderName()) ||
+                                                                TargetFrameworkMatch.Matches(framework.Name, t.TargetAlias));
+            if (tfi == null)
+                continue;
+            foreach (var (id, intent) in changes)
+            {
+                var dependency = tfi.Dependencies.FirstOrDefault(d => d.Name.Equals(id, StringComparison.OrdinalIgnoreCase));
+                var actual = dependency?.LibraryRange.VersionRange?.MinVersion;
+                var ok = intent.Version == null
+                    ? dependency == null
+                    : actual != null && (intent.Action == PlannedPackageAction.Raise ? actual >= intent.Version : actual == intent.Version);
+                if (!ok)
+                    return $"{id} is {actual?.ToNormalizedString() ?? "absent"} for {tfi.TargetAlias}, planned {intent.Version?.ToNormalizedString() ?? "removed"}";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The references a project gets from the projects it references, each walked as a root of its own.</summary>
+    private static IEnumerable<WalkRoot> ProjectRoots(DependencyGraphSpec dgSpec, PackageSpec spec, TargetFrameworkInformation tfi, HashSet<string> visited)
+    {
+        var metadata = spec.RestoreMetadata?.TargetFrameworks.FirstOrDefault(t => t.TargetAlias == tfi.TargetAlias)
+                       ?? spec.RestoreMetadata?.TargetFrameworks.FirstOrDefault(t => t.FrameworkName == tfi.FrameworkName);
+        foreach (var reference in metadata?.ProjectReferences ?? [])
+        {
+            if (reference.PrivateAssets == LibraryIncludeFlags.All || !visited.Add(reference.ProjectUniqueName))
+                continue;
+            var referenced = dgSpec.GetProjectSpec(reference.ProjectUniqueName);
+            if (referenced == null)
+                continue;
+            var nearest = NuGetFrameworkUtility.GetNearest(referenced.TargetFrameworks, tfi.FrameworkName, t => t.FrameworkName);
+            if (nearest == null)
+                continue;
+            foreach (var dependency in nearest.Dependencies)
+            {
+                if (!dependency.AutoReferenced && dependency.SuppressParent != LibraryIncludeFlags.All && dependency.LibraryRange.VersionRange != null &&
+                    dependency.LibraryRange.TypeConstraintAllows(LibraryDependencyTarget.Package))
+                    yield return new WalkRoot(dependency.Name, dependency.LibraryRange.VersionRange, WalkRootKind.Project);
+            }
+            foreach (var root in ProjectRoots(dgSpec, referenced, nearest, visited))
+                yield return root;
+        }
+    }
+
+    /// <summary>
+    /// Whether the package has build files from its <c>build</c> folder: those reach only the project that references
+    /// the package directly, so removing the reference would lose them.
+    /// </summary>
+    private static bool HasBuildAssets(TargetFramework? original, string id)
+    {
+        var package = original?.ResolvedPackages.FirstOrDefault(p => p.Name.Equals(id, StringComparison.OrdinalIgnoreCase));
+        return package != null && package.BuildFiles.Concat(package.BuildMultiTargetingFiles)
+            .Any(f => f.Replace('\\', '/').StartsWith("build/", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The projects each project is tied to: those it references or that reference it, and those whose planned edits
+    /// change the same build file.
+    /// </summary>
+    private static Dictionary<string, HashSet<string>> Ties(IReadOnlyList<PlannedProject> projects, WriteResult planned, string root)
+    {
+        var ties = projects.ToDictionary(p => p.SourcePath, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+        var byFullPath = projects.ToDictionary(p => Path.GetFullPath(Path.Combine(root, p.SourcePath)), p => p.SourcePath, StringComparer.OrdinalIgnoreCase);
+        foreach (var project in projects)
+        {
+            var directory = Path.GetDirectoryName(Path.Combine(root, project.SourcePath))!;
+            foreach (var reference in project.OriginalMarker.TargetFrameworks.SelectMany(t => t.ProjectReferences))
+            {
+                if (byFullPath.TryGetValue(Path.GetFullPath(Path.Combine(directory, reference.Include)), out var other))
+                {
+                    ties[project.SourcePath].Add(other);
+                    ties[other].Add(project.SourcePath);
+                }
+            }
+        }
+        foreach (var (project, files) in planned.FilesByProject)
+        foreach (var (other, otherFiles) in planned.FilesByProject)
+        {
+            if (!project.Equals(other, StringComparison.OrdinalIgnoreCase) && files.Overlaps(otherFiles) && ties.ContainsKey(project) && ties.ContainsKey(other))
+                ties[project].Add(other);
+        }
+        return ties;
+    }
+
+    /// <summary>Extends <paramref name="notViable"/> to every project tied to one in it.</summary>
+    private static void Exclude(Dictionary<string, string> notViable, Dictionary<string, HashSet<string>> ties)
+    {
+        var queue = new Queue<string>(notViable.Keys);
+        while (queue.TryDequeue(out var path))
+        {
+            foreach (var tied in ties.GetValueOrDefault(path) ?? [])
+            {
+                if (notViable.TryAdd(tied, $"tied to {path}, which is not viable: {notViable[path]}"))
+                    queue.Enqueue(tied);
+            }
+        }
+    }
+
+    private static WriteResult WriteFinal(IReadOnlyDictionary<string, Document> documents, IReadOnlyDictionary<string, ProjectEvaluation> evaluations,
+        Dictionary<string, ProjectWork> work, Dictionary<string, string> notViable, Dictionary<string, HashSet<string>> ties)
+    {
+        while (true)
+        {
+            var result = PlannedStateWriter.Write(documents, evaluations,
+                work.Where(w => !notViable.ContainsKey(w.Key) && w.Value.Upgraded).Select(w => w.Value.Target()));
+            if (result.Failures.Count == 0)
+                return result;
+            foreach (var (path, reason) in result.Failures)
+                notViable[path] = "the final change cannot be written: " + reason;
+            Exclude(notViable, ties);
+        }
+    }
+
+    /// <summary>The projects whose inputs the final edits change, and those that reference them.</summary>
+    private static List<string> Affected(IReadOnlyList<PlannedProject> projects, IReadOnlyDictionary<string, ProjectEvaluation> evaluations,
+        HashSet<string> editedFiles, Dictionary<string, HashSet<string>> ties)
+    {
+        var affected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var project in projects)
+        {
+            if (editedFiles.Contains(project.SourcePath.Replace('\\', '/')) ||
+                evaluations.TryGetValue(project.SourcePath, out var evaluation) && evaluation.Imports.Overlaps(editedFiles))
+                affected.Add(project.SourcePath);
+        }
+        var queue = new Queue<string>(affected);
+        while (queue.TryDequeue(out var path))
+        {
+            foreach (var tied in ties.GetValueOrDefault(path) ?? [])
+                if (affected.Add(tied))
+                    queue.Enqueue(tied);
+        }
+        return affected.ToList();
+    }
+
+    private static async Task<Dictionary<string, LockFile>> RestoreAsync(string root, IReadOnlyCollection<string> projects, CancellationToken ct)
+    {
+        var merged = new DependencyGraphSpec();
+        foreach (var path in projects)
+        {
+            var dgSpec = NuGetResolver.CreateDependencyGraphSpec(Path.Combine(root, path));
+            if (dgSpec == null)
+                continue;
+            foreach (var spec in dgSpec.Projects)
+                if (merged.GetProjectSpec(spec.RestoreMetadata?.ProjectUniqueName) == null)
+                    merged.AddProject(spec);
+            foreach (var restore in dgSpec.Restore)
+                merged.AddRestore(restore);
+        }
+        var lockFiles = await NuGetResolver.RestoreAsync(merged, commit: false, ct);
+        var result = new Dictionary<string, LockFile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in projects)
+            if (lockFiles.TryGetValue(Path.GetFullPath(Path.Combine(root, path)), out var lockFile))
+                result[path] = lockFile;
+        return result;
+    }
+
+    /// <summary>
+    /// What the final state's restore reports that the original's did not, or a package that loses its compile
+    /// assemblies; null when there is nothing new.
+    /// </summary>
+    private static string? NewProblems(LockFile final, LockFile? original, PlannedProject project)
+    {
+        var before = (original?.LogMessages ?? []).Select(m => (m.Code, m.LibraryId)).ToHashSet();
+        var problems = final.LogMessages
+            .Where(m => m.Level is LogLevel.Error or LogLevel.Warning && !before.Contains((m.Code, m.LibraryId)))
+            .Select(m => $"{m.Code}: {m.Message}")
+            .Distinct().ToList();
+        if (problems.Count > 0)
+            return string.Join("; ", problems);
+        foreach (var target in final.Targets.Where(t => string.IsNullOrEmpty(t.RuntimeIdentifier)))
+        {
+            foreach (var library in target.Libraries.Where(l => l.Type == "package" && !l.CompileTimeAssemblies.Any(a => !a.Path.EndsWith("/_._"))))
+            {
+                var had = project.OriginalMarker.TargetFrameworks.SelectMany(t => t.ResolvedPackages)
+                    .Any(p => p.Name.Equals(library.Name, StringComparison.OrdinalIgnoreCase) && p.CompileAssemblies.Count > 0);
+                if (had)
+                    return $"{library.Name} {library.Version} has no compile assemblies for {target.TargetFramework.GetShortFolderName()}";
+            }
+        }
+        return null;
+    }
+
+    private static ResolvedProject Final(PlannedProject project, LockFile lockFile)
+    {
+        var spec = lockFile.PackageSpec;
+        var frameworks = spec.TargetFrameworks.Select(t => t.FrameworkName.GetShortFolderName()).ToList();
+        var packages = spec.TargetFrameworks.ToDictionary(t => t.FrameworkName.GetShortFolderName(),
+            t => (IReadOnlyDictionary<string, string>)t.Dependencies
+                .Where(d => !d.AutoReferenced && d.LibraryRange.VersionRange?.MinVersion != null)
+                .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().LibraryRange.VersionRange!.MinVersion!.ToNormalizedString(), StringComparer.OrdinalIgnoreCase),
+            StringComparer.OrdinalIgnoreCase);
+        return new ResolvedProject(project.SourcePath, frameworks, packages, true, null);
+    }
+
+    /// <summary>Temporary copies of the build files, removed when the plan is resolved.</summary>
+    private sealed class Workspace : IDisposable
+    {
+        private readonly string _root = NuGetResolver.WithoutSymbolicLinks(
+            Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "openrewrite-plan-" + Tree.RandomId().ToString("N")[..8])).FullName);
+
+        public string Create(string name) => Directory.CreateDirectory(Path.Combine(_root, name)).FullName;
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(_root, true);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug("DotNetUpgradePlan: could not remove {Root}: {Error}", _root, ex.Message);
+            }
+        }
+    }
+}
