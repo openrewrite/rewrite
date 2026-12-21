@@ -8,13 +8,6 @@ plugins {
 // Maven Resolver and Maven's model builder are bundled as resources, not dependencies, and MavenResolverClassLoader loads
 // them. Maven exports its own versions of these classes to every plugin and drops them from plugin dependencies.
 val mavenResolver: Configuration by configurations.creating
-configurations.matching { it.name.startsWith("test") }.configureEach {
-    resolutionStrategy.dependencySubstitution {
-        substitute(module("net.jpountz.lz4:lz4"))
-            .using(module("at.yawk.lz4:lz4-java:1.16.0"))
-            .because("CVE-2025-12183 and CVE-2025-66566: mapdb still brings the abandoned net.jpountz.lz4:lz4 1.3.0")
-    }
-}
 configurations.named("compileOnly").configure { extendsFrom(mavenResolver) }
 configurations.named("testImplementation").configure { extendsFrom(mavenResolver) }
 
@@ -111,10 +104,9 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver:4.+")
     testImplementation("com.squareup.okhttp3:okhttp-tls:4.+")
     testImplementation("com.squareup.okio:okio-jvm:3.9.1")
-    testImplementation("org.mapdb:mapdb:latest.release")
+    testImplementation("com.google.guava:guava:latest.release")
 
     testRuntimeOnly("org.slf4j:jul-to-slf4j:latest.release")
-    testRuntimeOnly("org.mapdb:mapdb:latest.release")
     testRuntimeOnly(project(":rewrite-java-25"))
     testRuntimeOnly("org.rocksdb:rocksdbjni:10.2.1")
 }
