@@ -325,6 +325,55 @@ class GradleDependencyTest implements RewriteTest {
     }
 
     @Test
+    void versionVariableOfMapNotationInAnyPosition() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().asVisitor(dep ->
+              SearchResult.found(dep.getTree(), dep.getVersionVariable())))),
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext {
+                  guavaVersion = "28.2-jre"
+                  failureaccessVersion = "1.0.1"
+              }
+
+              dependencies {
+                  implementation version: guavaVersion, group: "com.google.guava", name: "guava"
+                  implementation([group: "com.google.guava", name: "failureaccess", version: failureaccessVersion])
+              }
+              """,
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext {
+                  guavaVersion = "28.2-jre"
+                  failureaccessVersion = "1.0.1"
+              }
+
+              dependencies {
+                  /*~~(guavaVersion)~~>*/implementation version: guavaVersion, group: "com.google.guava", name: "guava"
+                  /*~~(failureaccessVersion)~~>*/implementation([group: "com.google.guava", name: "failureaccess", version: failureaccessVersion])
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void platform() {
         rewriteRun(
           spec -> spec.beforeRecipe(withToolingApi()),
