@@ -40,6 +40,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -272,7 +273,10 @@ class RegionMetadataResolver implements MetadataResolver {
                 .resolve("maven-metadata.xml");
         try {
             Files.createDirectories(file.getParent());
-            Files.write(file, bytes);
+            // Sibling dependencies are collected in parallel, and a reader must never see this file half written.
+            Path tmp = Files.createTempFile(file.getParent(), "maven-metadata", ".tmp");
+            Files.write(tmp, bytes);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
