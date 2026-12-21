@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.marker.SearchResult;
+import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
@@ -128,19 +129,6 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                 "Only what the project uses is retained: a managed version is copied in only for a dependency that this pom or one of its modules declares without a version, " +
                 "and a property only when the pom references it. " +
                 "Removes redundant dependency versions already managed by the new parent.";
-
-    @Deprecated
-    public ChangeParentPom(String oldGroupId,
-                           @Nullable String newGroupId,
-                           String oldArtifactId,
-                           @Nullable String newArtifactId,
-                           String newVersion,
-                           @Nullable String oldRelativePath,
-                           @Nullable String newRelativePath,
-                           @Nullable String versionPattern,
-                           @Nullable Boolean allowVersionDowngrades) {
-        this(oldGroupId, newGroupId, oldArtifactId, newArtifactId, newVersion, oldRelativePath, newRelativePath, versionPattern, allowVersionDowngrades, null);
-    }
 
     @JsonCreator
     public ChangeParentPom(String oldGroupId,
@@ -283,6 +271,9 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                     } catch (MavenDownloadingException e) {
                         // The edit-phase visitor re-attempts the download for the changed pom and surfaces
                         // any failure there; nothing needs to be recorded for descendants in that case.
+                    } catch (MavenParsingException e) {
+                        // The new parent may not manage versions this pom needs, so the model is invalid here.
+                        // The edit visitor copies those managed versions in after it changes the parent.
                     }
                 }
                 return document;
@@ -300,6 +291,9 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
             public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
                 MavenResolutionResult mrr = getResolutionResult();
                 while (mrr != null) {
+                    if (acc.newParentByPom.containsKey(mrr.getPom().getGav())) {
+                        return SearchResult.found(document);
+                    }
                     Parent parent = mrr.getPom().getRequested().getParent();
                     if (parent != null &&
                         matchesGlob(parent.getArtifactId(), oldArtifactId) &&
@@ -533,7 +527,7 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
     private static @Nullable ResolvedPom updatedPom(MavenResolutionResult mrr, Accumulator acc, ExecutionContext ctx) {
         ResolvedGroupArtifactVersion gav = mrr.getPom().getGav();
         Parent newParent = acc.newParentByPom.get(gav);
-        if (newParent == null) {
+        if (newParent == null || newParent.equals(mrr.getPom().getRequested().getParent())) {
             return null;
         }
         SoftReference<ResolvedPom> cached = acc.updatedByPom.get(gav);

@@ -32,6 +32,7 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.test.RewriteTest;
 
+import javax.tools.ToolProvider;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -2919,6 +2920,247 @@ class KotlinTypeMappingTest {
                 })
               )
             );
+        }
+
+        @Test
+        void innerClassTypeVariableShadowingOuterClassTypeVariableIsItsOwnType() {
+            rewriteRun(
+              kotlin(
+                """
+                  import java.util.function.Supplier
+
+                  class Outer<T, V : List<T>> {
+                      inner class Inner<T> : Supplier<V> {
+                          override fun get(): V = TODO()
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    Map<String, JavaType.FullyQualified> classes = declaredClassTypes(cu);
+                    JavaType outerT = classes.get("Outer").getTypeParameters().get(0);
+                    JavaType.GenericTypeVariable outerV = (JavaType.GenericTypeVariable) classes.get("Outer").getTypeParameters().get(1);
+                    JavaType innerT = classes.get("Inner").getTypeParameters().get(0);
+
+                    assertThat(innerT).isNotSameAs(outerT);
+                    assertThat(((JavaType.Parameterized) outerV.getBounds().get(0)).getTypeParameters().get(0)).isSameAs(outerT);
+                    assertThat(innerT).hasToString("Generic{T}");
+                })
+              )
+            );
+        }
+
+        @Test
+        void functionTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+            rewriteRun(
+              kotlin(
+                """
+                  class Test<T> {
+                      fun <T> method(t: T) {
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    JavaType classT = declaredClassTypes(cu).get("Test").getTypeParameters().get(0);
+                    JavaType methodT = declaredMethodTypes(cu).get("method").getParameterTypes().get(0);
+
+                    assertThat(methodT).isNotSameAs(classT);
+                })
+              )
+            );
+        }
+
+        @Test
+        void localClassTypeVariableShadowingFunctionTypeVariableIsItsOwnType() {
+            rewriteRun(
+              kotlin(
+                """
+                  class Test {
+                      fun <T> method(t: T) {
+                          class Local<T>
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    JavaType methodT = declaredMethodTypes(cu).get("method").getParameterTypes().get(0);
+                    JavaType localT = declaredClassTypes(cu).get("Local").getTypeParameters().get(0);
+
+                    assertThat(localT).isNotSameAs(methodT);
+                })
+              )
+            );
+        }
+
+        @Test
+        void localFunctionTypeVariableShadowingFunctionTypeVariableIsItsOwnType() {
+            rewriteRun(
+              kotlin(
+                """
+                  fun <T> outer(t: T) {
+                      fun <T> inner(t: T) {
+                          fun <T> innermost(t: T) {
+                          }
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    Map<String, JavaType.Method> methods = declaredMethodTypes(cu);
+                    JavaType outerT = methods.get("outer").getParameterTypes().get(0);
+                    JavaType innerT = methods.get("inner").getParameterTypes().get(0);
+                    JavaType innermostT = methods.get("innermost").getParameterTypes().get(0);
+
+                    assertThat(innerT).isNotSameAs(outerT);
+                    assertThat(innermostT).isNotSameAs(outerT).isNotSameAs(innerT);
+                    assertThat(innerT).hasToString("Generic{T}");
+                })
+              )
+            );
+        }
+
+        @Test
+        void localFunctionTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+            rewriteRun(
+              kotlin(
+                """
+                  class Test<T> {
+                      fun method() {
+                          fun <T> local(t: T) {
+                          }
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    JavaType classT = declaredClassTypes(cu).get("Test").getTypeParameters().get(0);
+                    JavaType localT = declaredMethodTypes(cu).get("local").getParameterTypes().get(0);
+
+                    assertThat(localT).isNotSameAs(classT);
+                })
+              )
+            );
+        }
+
+        @Test
+        void anonymousObjectFunctionTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+            rewriteRun(
+              kotlin(
+                """
+                  class Test<T> {
+                      val o = object {
+                          fun <T> member(t: T) {
+                          }
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    JavaType classT = declaredClassTypes(cu).get("Test").getTypeParameters().get(0);
+                    JavaType memberT = declaredMethodTypes(cu).get("member").getParameterTypes().get(0);
+
+                    assertThat(memberT).isNotSameAs(classT);
+                })
+              )
+            );
+        }
+
+        @Test
+        void localFunctionTypeVariableNotShadowingKeepsItsName() {
+            rewriteRun(
+              kotlin(
+                """
+                  fun <T> top(t: T) {
+                  }
+                  fun method() {
+                      fun <T> local(t: T) {
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    Map<String, JavaType.Method> methods = declaredMethodTypes(cu);
+
+                    assertThat(methods.get("local").getParameterTypes().get(0))
+                      .isSameAs(methods.get("top").getParameterTypes().get(0));
+                })
+              )
+            );
+        }
+
+        @Test
+        void nestedClassTypeVariableDoesNotShadowOuterClassTypeVariable() {
+            rewriteRun(
+              kotlin(
+                """
+                  class Outer<T> {
+                      class Nested<T>
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    Map<String, JavaType.FullyQualified> classes = declaredClassTypes(cu);
+
+                    assertThat(classes.get("Nested").getTypeParameters().get(0))
+                      .isSameAs(classes.get("Outer").getTypeParameters().get(0));
+                })
+              )
+            );
+        }
+
+        @Test
+        void javaInnerClassTypeVariableShadowingOuterClassTypeVariableIsItsOwnType(@TempDir Path dir) throws IOException {
+            Path source = dir.resolve("p/JOuter.java");
+            Files.createDirectories(source.getParent());
+            Files.writeString(source, """
+              package p;
+              public class JOuter<T> {
+                  public T outer() { return null; }
+                  public class JInner<T> {
+                      public T inner() { return null; }
+                  }
+              }
+              """);
+            Path classes = Files.createDirectories(dir.resolve("classes"));
+            assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.toString(), source.toString())).isZero();
+            rewriteRun(
+              spec -> spec.parser(KotlinParser.builder().classpath(List.of(classes))),
+              kotlin(
+                """
+                  import p.JOuter
+
+                  fun f(o: JOuter<String>, i: JOuter<String>.JInner<Int>) {
+                      o.outer()
+                      i.inner()
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    Map<String, JavaType.Method> calls = new KotlinIsoVisitor<Map<String, JavaType.Method>>() {
+                        @Override
+                        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Map<String, JavaType.Method> acc) {
+                            acc.put(method.getSimpleName(), method.getMethodType());
+                            return super.visitMethodInvocation(method, acc);
+                        }
+                    }.reduce(cu, new HashMap<>());
+
+                    assertThat(calls.get("inner").getDeclaringType().getTypeParameters().get(0))
+                      .isNotSameAs(calls.get("outer").getDeclaringType().getTypeParameters().get(0));
+                })
+              )
+            );
+        }
+
+        private static Map<String, JavaType.FullyQualified> declaredClassTypes(K.CompilationUnit cu) {
+            return new KotlinIsoVisitor<Map<String, JavaType.FullyQualified>>() {
+                @Override
+                public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, Map<String, JavaType.FullyQualified> acc) {
+                    acc.put(classDecl.getSimpleName(), classDecl.getType());
+                    return super.visitClassDeclaration(classDecl, acc);
+                }
+            }.reduce(cu, new HashMap<>());
+        }
+
+        private static Map<String, JavaType.Method> declaredMethodTypes(K.CompilationUnit cu) {
+            return new KotlinIsoVisitor<Map<String, JavaType.Method>>() {
+                @Override
+                public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, Map<String, JavaType.Method> acc) {
+                    acc.put(method.getSimpleName(), method.getMethodType());
+                    return super.visitMethodDeclaration(method, acc);
+                }
+            }.reduce(cu, new HashMap<>());
         }
 
         private static Map<String, Set<String>> fieldOwnersByName(K.CompilationUnit cu) {

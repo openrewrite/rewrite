@@ -858,6 +858,13 @@ class TraitClassDeclarationTest implements RewriteTest {
         );
     }
 
+    @Test
+    void fieldAfterSupplementaryCharactersOnTheSameLine() {
+        rewriteRun(
+          groovy("trait T { String a = '🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉'; String b; def m() { 1 } }")
+        );
+    }
+
     private static List<String> annotationTypes(J cu) {
         List<String> types = new ArrayList<>();
         new JavaIsoVisitor<List<String>>() {

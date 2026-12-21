@@ -18,6 +18,7 @@ package org.openrewrite.groovy.tree;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.Issue;
 import org.openrewrite.groovy.GroovyIsoVisitor;
+import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
 
@@ -400,19 +401,19 @@ class AnnotationTest implements RewriteTest {
                 new GroovyIsoVisitor<Integer>() {
                     @Override
                     public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, Integer p) {
-                        annotations.add(classDecl.getSimpleName() + " " + names(classDecl.getAllAnnotations()));
+                        annotations.add(classDecl.getSimpleName() + " " + names(service(AnnotationService.class).getAllAnnotations(getCursor())));
                         return super.visitClassDeclaration(classDecl, p);
                     }
 
                     @Override
                     public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, Integer p) {
-                        annotations.add(method.getSimpleName() + " " + names(method.getAllAnnotations()));
+                        annotations.add(method.getSimpleName() + " " + names(service(AnnotationService.class).getAllAnnotations(getCursor())));
                         return super.visitMethodDeclaration(method, p);
                     }
 
                     @Override
                     public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, Integer p) {
-                        annotations.add(multiVariable.getVariables().getFirst().getSimpleName() + " " + names(multiVariable.getAllAnnotations()));
+                        annotations.add(multiVariable.getVariables().getFirst().getSimpleName() + " " + names(service(AnnotationService.class).getAllAnnotations(getCursor())));
                         return super.visitVariableDeclarations(multiVariable, p);
                     }
 

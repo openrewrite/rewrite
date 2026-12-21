@@ -24,6 +24,7 @@ import (
 
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/matcher"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/parser"
+	"github.com/openrewrite/rewrite/rewrite-go/pkg/printer"
 	rwtest "github.com/openrewrite/rewrite/rewrite-go/pkg/test"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/java"
@@ -291,6 +292,135 @@ func k(dst, src []byte) {
 		}
 	}
 	assert.Equal(t, []string{"copy", "len", "append"}, marked)
+}
+
+type constantIdentifiers struct {
+	visitor.GoVisitor
+	byName map[string][]*java.Identifier
+}
+
+func (v *constantIdentifiers) VisitIdentifier(id *java.Identifier, p any) java.J {
+	v.byName[id.Name] = append(v.byName[id.Name], id)
+	return v.GoVisitor.VisitIdentifier(id, p)
+}
+
+func identifiersIn(cu *golang.CompilationUnit) map[string][]*java.Identifier {
+	v := visitor.Init(&constantIdentifiers{byName: make(map[string][]*java.Identifier)})
+	v.Visit(cu, nil)
+	return v.byName
+}
+
+func TestPredeclaredReferencesRetainTheirBinding(t *testing.T) {
+	const src = `package p
+const count = iota
+var _ = []any{true, false, nil, int(1), len("x")}
+`
+	cu := parseAttribution(t, src)
+	ids := identifiersIn(cu)
+	for _, name := range []string{"true", "false", "iota", "nil", "int", "len"} {
+		require.NotEmpty(t, ids[name], name)
+		for _, id := range ids[name] {
+			assert.Nil(t, java.FindMarker[golang.Builtin](id.Markers), name)
+		}
+	}
+	for _, name := range []string{"true", "false", "iota"} {
+		binding := ids[name][0].FieldType
+		require.NotNil(t, binding, name)
+		assert.Equal(t, name, binding.Name)
+		assert.NotZero(t, binding.FlagsBitMap&16, "constants are final")
+		owner, ok := binding.Owner.(java.FullyQualified)
+		require.True(t, ok, name)
+		assert.Equal(t, "builtin", owner.GetFullyQualifiedName())
+	}
+	assert.Equal(t, src, printer.Print(cu))
+}
+
+func TestShadowedPredeclaredConstantsRetainTheirOwnBindings(t *testing.T) {
+	const src = `package p
+const true = 1 == 0
+const false = 1 == 1
+func f(len func(string) int) int { if true { return 0 }; return len("x") }
+var _ = false
+`
+	cu := parseAttribution(t, src)
+	ids := identifiersIn(cu)
+	for _, name := range []string{"true", "false", "len"} {
+		require.NotEmpty(t, ids[name], name)
+		for _, id := range ids[name] {
+			assert.Nil(t, java.FindMarker[golang.Builtin](id.Markers), name)
+			require.NotNil(t, id.FieldType, name)
+			if name != "len" {
+				assert.Equal(t, "p", matcher.GetFullyQualifiedName(id.FieldType.Owner))
+			}
+		}
+	}
+	assert.Equal(t, src, printer.Print(cu))
+}
+
+func TestPackageConstantBindingIsSharedAcrossFiles(t *testing.T) {
+	gp := parser.NewGoParser()
+	inputs := []parser.FileInput{
+		{Path: "defs.go", Content: "package p\nconst Answer = 42\n"},
+		{Path: "use.go", Content: "package p\nfunc f() int { return Answer }\n"},
+	}
+	cus, err := gp.ParsePackage(inputs)
+	require.NoError(t, err)
+	require.Len(t, cus, 2)
+	for i, cu := range cus {
+		assert.Equal(t, inputs[i].Content, printer.Print(cu))
+	}
+	declared := identifiersIn(cus[0])["Answer"]
+	used := identifiersIn(cus[1])["Answer"]
+	require.Len(t, declared, 1)
+	require.Len(t, used, 1)
+	require.NotNil(t, declared[0].FieldType)
+	assert.Same(t, declared[0].FieldType, used[0].FieldType)
+	assert.Equal(t, "Answer", declared[0].FieldType.Name)
+	assert.NotZero(t, declared[0].FieldType.FlagsBitMap&16)
+	assert.NotZero(t, declared[0].FieldType.FlagsBitMap&8)
+}
+
+func TestParseOnlyDoesNotGuessBuiltinBindings(t *testing.T) {
+	gp := parser.NewGoParser()
+	gp.ParseOnly = true
+	const src = "package p\nvar _ = true\n"
+	cu, err := gp.Parse("p.go", src)
+	require.NoError(t, err)
+	ids := identifiersIn(cu)["true"]
+	require.Len(t, ids, 1)
+	assert.Nil(t, java.FindMarker[golang.Builtin](ids[0].Markers))
+	assert.Nil(t, ids[0].FieldType)
+	assert.Equal(t, src, printer.Print(cu))
+}
+
+func TestPackageVariablesAndConstantsAreStatic(t *testing.T) {
+	const src = `package p
+var Exported, hidden int
+const Answer, answer = 42, 42
+type T struct { Field int }
+func f(param int) {
+	var local int
+	const Local = 1
+	_, _, _, _, _, _, _ = Exported, hidden, Answer, answer, param, local, Local
+}
+`
+	cu := parseAttribution(t, src)
+	ids := identifiersIn(cu)
+	for _, tc := range []struct {
+		name  string
+		flags int64
+	}{
+		{"Exported", 1 | 8}, {"hidden", 2 | 8},
+		{"Answer", 1 | 8 | 16}, {"answer", 2 | 8 | 16},
+		{"Field", 1}, {"param", 0}, {"local", 0}, {"Local", 16},
+	} {
+		require.NotEmpty(t, ids[tc.name], tc.name)
+		for _, id := range ids[tc.name] {
+			require.NotNil(t, id.FieldType, tc.name)
+			assert.Equal(t, tc.flags, id.FieldType.FlagsBitMap, tc.name)
+		}
+	}
+	assert.Equal(t, src, printer.Print(cu))
 }
 
 // Go resolves a predeclared function to a *types.Builtin, whose own type is

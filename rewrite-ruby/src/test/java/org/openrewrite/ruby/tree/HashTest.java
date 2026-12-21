@@ -18,9 +18,23 @@ package org.openrewrite.ruby.tree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.Tree;
+import org.openrewrite.java.tree.Expression;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Space;
+import org.openrewrite.marker.Markers;
+import org.openrewrite.ruby.RubyIsoVisitor;
+import org.openrewrite.ruby.marker.ImplicitValue;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 
 /**
  * See <a href="https://stackoverflow.com/a/8198831">this explanation</a> for why
@@ -169,4 +183,127 @@ public class HashTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void shorthandValues() {
+        rewriteRun(
+          ruby(
+            """
+              café = 1
+              {café:, session:, Object: , # after omitted value
+               π: }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<Expression> values = new ArrayList<>();
+                new RubyIsoVisitor<List<Expression>>() {
+                    @Override
+                    public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue pair, List<Expression> found) {
+                        found.add(pair.getValue());
+                        assertThat(pair.getMarkers().findFirst(ImplicitValue.class)).isPresent();
+                        return super.visitKeyValue(pair, found);
+                    }
+                }.visit(cu, values);
+                assertThat(values).hasSize(4);
+                assertThat(values.get(0)).isInstanceOf(J.Identifier.class);
+                assertThat(values.get(1)).isInstanceOf(J.Identifier.class);
+                assertThat(values.get(2)).isInstanceOf(J.Identifier.class);
+                assertThat(values.get(3)).isInstanceOf(J.Identifier.class);
+            })
+          )
+        );
+    }
+
+    @Test
+    void renamedValueUsesRecipeWhitespace() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  if (!(pair.getValue() instanceof J.Identifier)) {
+                      return pair;
+                  }
+                  return pair.withValue(((J.Identifier) pair.getValue()).withSimpleName("y").withPrefix(Space.SINGLE_SPACE));
+              }
+          })),
+          ruby(
+            """
+              x = 1; y = 2; {x:}
+              """,
+            """
+              x = 1; y = 2; {x: y}
+              """
+          )
+        );
+    }
+
+    @Test
+    void renamedKeyPreservesOriginalValue() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  Rb.Symbol key = (Rb.Symbol) pair.getKey();
+                  return pair.withKey(key.withName(((J.Identifier) key.getName()).withSimpleName("token")))
+                    .withValue(pair.getValue().withPrefix(Space.SINGLE_SPACE));
+              }
+          })),
+          ruby(
+            """
+              {session:}
+              """,
+            """
+              {token: session}
+              """
+          )
+        );
+    }
+
+    @Test
+    void quotingHashKeyMakesValueExplicit() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  return pair.withKey(((Rb.Symbol) pair.getKey()).withDelimiter("\""));
+              }
+          })),
+          ruby(
+            """
+              a = 1; {a:}
+              """,
+            """
+              a = 1; {"a":a}
+              """
+          )
+        );
+    }
+
+    @Test
+    void replacementValueRetainsItsWhitespace() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  if (!(pair.getValue() instanceof J.Identifier)) {
+                      return pair;
+                  }
+                  return pair.withValue(new J.Literal(Tree.randomId(), Space.format("  "), Markers.EMPTY,
+                    null, "nil", null, JavaType.Primitive.Null));
+              }
+          })),
+          ruby(
+            """
+              {session:}
+              """,
+            """
+              {session:  nil}
+              """
+          )
+        );
+    }
+
 }

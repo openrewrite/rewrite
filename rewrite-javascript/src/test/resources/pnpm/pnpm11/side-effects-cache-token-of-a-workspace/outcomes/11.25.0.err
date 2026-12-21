@@ -1,0 +1,2 @@
+[ERROR] sideEffectsCache.remote.token cannot be set by a workspace
+Set it in the global config file (pnpm config set --location=global sideEffectsCache.remote.token ...) or in the environment instead.

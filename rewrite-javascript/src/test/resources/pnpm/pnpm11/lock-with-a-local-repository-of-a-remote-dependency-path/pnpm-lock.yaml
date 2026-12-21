@@ -1,0 +1,23 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      b:
+        specifier: ^1.0.0
+        version: git+https://example.com/repo.git#0123456789abcdef0123456789abcdef01234567
+
+packages:
+
+  b@git+https://example.com/repo.git#0123456789abcdef0123456789abcdef01234567:
+    resolution: {commit: 0123456789abcdef0123456789abcdef01234567, repo: file:///tmp/repo, type: git}
+    version: 1.0.0
+
+snapshots:
+
+  b@git+https://example.com/repo.git#0123456789abcdef0123456789abcdef01234567: {}

@@ -167,27 +167,6 @@ public class Pom {
     }
 
     /**
-     * "[activeByDefault] profile will automatically be active for all builds unless another profile in the same POM is
-     * activated using one of the previously described methods. All profiles that are active by default are automatically
-     * deactivated when a profile in the POM is activated on the command line or through its activation config."
-     *
-     * @param explicitActiveProfiles Any profiles explicitly activated on the command line.
-     * @return the effective profiles, given the explicitly active profiles, or failing that those active by default.
-     */
-    List<Profile> effectiveProfiles(Iterable<String> explicitActiveProfiles) {
-        List<Profile> pomActivatedProfiles = profiles.stream()
-                .filter(p -> p.isActive(explicitActiveProfiles))
-                .collect(toList());
-        if (!pomActivatedProfiles.isEmpty()) {
-            return pomActivatedProfiles;
-        }
-        return profiles.stream()
-                .filter(p -> p.getActivation() != null && Boolean.TRUE.equals(p.getActivation().getActiveByDefault()) &&
-                             !ProfileActivation.isDeactivated(p.getId(), explicitActiveProfiles))
-                .collect(toList());
-    }
-
-    /**
      * @param downloader A POM downloader to download dependencies and parents.
      * @param ctx        An execution context containing any maven-specific requirements.
      * @return A new instance with dependencies resolved.
@@ -199,13 +178,33 @@ public class Pom {
         return resolve(activeProfiles, downloader, emptyList(), ctx);
     }
 
+    /**
+     * @param mavenVersion The Maven version that builds the project, which picks the super POM. Null when unknown.
+     * @see #resolve(Iterable, MavenPomDownloader, ExecutionContext)
+     */
+    public ResolvedPom resolve(Iterable<String> activeProfiles,
+                               @Nullable String mavenVersion,
+                               MavenPomDownloader downloader,
+                               ExecutionContext ctx) throws MavenDownloadingException {
+        return resolve(activeProfiles, mavenVersion, downloader, emptyList(), ctx);
+    }
+
     public ResolvedPom resolve(Iterable<String> activeProfiles,
                                MavenPomDownloader downloader,
                                List<MavenRepository> initialRepositories,
                                ExecutionContext ctx) throws MavenDownloadingException {
+        return resolve(activeProfiles, null, downloader, initialRepositories, ctx);
+    }
+
+    private ResolvedPom resolve(Iterable<String> activeProfiles,
+                                @Nullable String mavenVersion,
+                                MavenPomDownloader downloader,
+                                List<MavenRepository> initialRepositories,
+                                ExecutionContext ctx) throws MavenDownloadingException {
         return new ResolvedPom(
                 this,
                 activeProfiles,
+                mavenVersion,
                 properties,
                 emptyList(),
                 true,

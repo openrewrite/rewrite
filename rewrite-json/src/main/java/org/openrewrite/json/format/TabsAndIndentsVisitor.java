@@ -63,6 +63,11 @@ public class TabsAndIndentsVisitor<P> extends JsonIsoVisitor<P> {
     }
 
     @Override
+    public Json.Lines visitLines(Json.Lines lines, P p) {
+        return lines;
+    }
+
+    @Override
     public @Nullable Json postVisit(Json tree, P p) {
         if (stopAfter != null && stopAfter.isScope(tree)) {
             getCursor().putMessageOnFirstEnclosing(Json.Document.class, "stop", true);

@@ -42,4 +42,10 @@ class ParseSolution implements RpcRequest {
      * Options to pass to the C# side, such as whether to require print-equals-input validation.
      */
     Map<String, Object> options;
+
+    /**
+     * Whether the response holds the project files alone, and each source file follows from
+     * {@link ParseSolutionNext}, parsed as it is asked for. A server that predates it answers with every file.
+     */
+    boolean stream;
 }

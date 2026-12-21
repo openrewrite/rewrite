@@ -61,7 +61,7 @@ func TestEnumeratePackageFlagsPackageLevelVariablesPublic(t *testing.T) {
 	for _, member := range pkgClass.Members {
 		flags[member.Name] = member.FlagsBitMap
 	}
-	assert.Equal(t, map[string]int64{"V": 1, "C": 1}, flags)
+	assert.Equal(t, map[string]int64{"V": 1 | 8, "C": 1 | 8 | 16}, flags)
 }
 
 func TestImporterEnumeratesTheAPIOfAFullCheck(t *testing.T) {

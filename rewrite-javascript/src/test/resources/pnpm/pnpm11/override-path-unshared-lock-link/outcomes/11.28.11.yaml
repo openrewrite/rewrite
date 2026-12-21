@@ -1,0 +1,16 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+overrides:
+  is-odd: link:./vendor/is-odd
+
+importers:
+
+  .:
+    dependencies:
+      is-odd:
+        specifier: link:../../vendor/is-odd
+        version: link:../../vendor/is-odd

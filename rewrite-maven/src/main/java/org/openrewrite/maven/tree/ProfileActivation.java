@@ -98,7 +98,7 @@ public class ProfileActivation {
         }
 
         try {
-            return version.equals(VersionRequirement.fromVersion(jdk, 0).resolve(() -> singletonList(version)));
+            return version.equals(VersionRequirement.fromVersion(jdk).resolve(() -> singletonList(version)));
         } catch (MavenDownloadingException e) {
             // unreachable
             return false;

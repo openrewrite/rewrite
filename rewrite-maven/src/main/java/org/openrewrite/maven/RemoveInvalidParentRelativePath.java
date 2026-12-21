@@ -20,14 +20,13 @@ import org.apache.commons.text.StringEscapeUtils;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.maven.tree.Parent;
 import org.openrewrite.xml.XPathMatcher;
 import org.openrewrite.xml.tree.Xml;
 
 public class RemoveInvalidParentRelativePath extends Recipe {
 
     private static final XPathMatcher PARENT_RELATIVE_PATH_MATCHER = new XPathMatcher("/project/parent/relativePath");
-
-    private static final String ILLEGAL_RELATIVE_PATH_CHARS = ":\"<>|?*";
 
     @Getter
     final String displayName = "Remove invalid parent `relativePath`";
@@ -45,14 +44,10 @@ public class RemoveInvalidParentRelativePath extends Recipe {
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 Xml.Tag t = super.visitTag(tag, ctx);
                 if (PARENT_RELATIVE_PATH_MATCHER.matches(getCursor()) &&
-                    t.getValue().map(StringEscapeUtils::unescapeXml).filter(this::isInvalid).isPresent()) {
+                    t.getValue().map(StringEscapeUtils::unescapeXml).filter(Parent::hasIllegalRelativePathCharacter).isPresent()) {
                     return Xml.Tag.build("<relativePath/>").withPrefix(t.getPrefix());
                 }
                 return t;
-            }
-
-            private boolean isInvalid(String relativePath) {
-                return relativePath.chars().anyMatch(c -> ILLEGAL_RELATIVE_PATH_CHARS.indexOf(c) >= 0);
             }
         };
     }

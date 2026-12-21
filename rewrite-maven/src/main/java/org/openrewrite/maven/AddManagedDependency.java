@@ -113,20 +113,6 @@ public class AddManagedDependency extends ScanningRecipe<AddManagedDependency.Sc
     @Nullable
     String because;
 
-    @Deprecated
-    public AddManagedDependency(String groupId,
-                                String artifactId,
-                                String version,
-                                @Nullable String scope,
-                                @Nullable String type,
-                                @Nullable String classifier,
-                                @Nullable String versionPattern,
-                                @Nullable Boolean releasesOnly,
-                                @Nullable String onlyIfUsing,
-                                @Nullable Boolean addToRootPom) {
-        this(groupId, artifactId, version, scope, type, classifier, versionPattern, releasesOnly, onlyIfUsing, addToRootPom, null);
-    }
-
     @JsonCreator
     public AddManagedDependency(String groupId,
                                 String artifactId,
@@ -197,11 +183,9 @@ public class AddManagedDependency extends ScanningRecipe<AddManagedDependency.Sc
         return Preconditions.check(acc.usingType || (!StringUtils.isNullOrEmpty(onlyIfUsing) && onlyIfUsing.contains(":")), new MavenIsoVisitor<ExecutionContext>() {
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                document.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(mavenResolutionResult -> {
-                    if (mavenResolutionResult.getParent() == null) {
-                        acc.rootPoms.add(document.getId());
-                    }
-                });
+                if (getResolutionResult().getParent() == null) {
+                    acc.rootPoms.add(document.getId());
+                }
                 if (acc.usingType) {
                     return document;
                 }

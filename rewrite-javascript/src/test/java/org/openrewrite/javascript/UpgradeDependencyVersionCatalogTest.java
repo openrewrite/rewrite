@@ -22,6 +22,8 @@ import org.openrewrite.Recipe;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.table.NodeDependencyEditsDeclined;
 import org.openrewrite.javascript.table.NodeDependencyProtocolsSkipped;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,6 +38,12 @@ import static org.openrewrite.yaml.Assertions.yaml;
  * in the recordings under {@code lock/catalogs/}; a value that is no version range is left alone and recorded.
  */
 class UpgradeDependencyVersionCatalogTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+    }
 
     @ParameterizedTest(name = "{0}/{1}")
     @CsvSource(delimiter = '|', textBlock = """
@@ -194,13 +202,13 @@ class UpgradeDependencyVersionCatalogTest implements RewriteTest {
         );
     }
 
-    // pnpm 10.0.0 reads no overrides from pnpm-workspace.yaml and rejects one without packages (pnpm-releases)
+    // pnpm 10.5.0's writer of pnpm-workspace.yaml fails, so no recording covers it
     @Test
     void aCatalogEntryOfAReleaseNoRecordingCoversIsDeclined() {
         String manifest = """
           {
             "name": "consumer",
-            "packageManager": "pnpm@10.0.0",
+            "packageManager": "pnpm@10.5.0",
             "dependencies": {
               "acme-logger": "catalog:"
             }
@@ -210,7 +218,7 @@ class UpgradeDependencyVersionCatalogTest implements RewriteTest {
           spec -> spec.recipe(new UpgradeDependencyVersion("acme-logger", null, "~1.5.0"))
             .dataTable(NodeDependencyEditsDeclined.Row.class, rows -> assertThat(rows).singleElement()
               .extracting(NodeDependencyEditsDeclined.Row::getReason).isEqualTo("acme-logger's catalog entry was not " +
-                "upgraded: pnpm 10.0.0 is not a release whose writes are recorded (" +
+                "upgraded: pnpm 10.5.0 is not a release whose writes are recorded (" +
                 org.openrewrite.javascript.internal.PnpmRelease.recorded() + ")")),
           packageJson(manifest, null, nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "1.4.1")),
             s -> s.noTrim()),

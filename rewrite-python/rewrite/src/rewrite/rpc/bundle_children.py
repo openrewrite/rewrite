@@ -65,9 +65,11 @@ class BundleChildren:
         for child in self._children.values():
             child.request("SetDataTableStore", params)
 
-    def broadcast_evict(self, params: dict) -> None:
-        for child in self._children.values():
-            child.request("Evict", params)
+    def evict(self, bundles, params: dict) -> None:
+        for bundle in bundles:
+            child = self._children.get(bundle)
+            if child is not None:
+                child.request("Evict", params)
 
     def broadcast_reset(self, params: dict) -> None:
         for child in self._children.values():
@@ -98,7 +100,14 @@ class BundleChildren:
         # A forced install replaces the files even when the version stays the same.
         if force or (version, attribution_name) != running:
             self._close_child(bundle_dist)
-        return self._load(bundle_dist, version)
+        try:
+            return self._load(bundle_dist, version)
+        except BaseException:
+            if bundle_dist not in self._descriptors:
+                self._forget(bundle_dist)
+            elif getattr(self._children.get(bundle_dist), "broken", False):
+                self._close_child(bundle_dist)
+            raise
 
     def attach(self, bundle_dist: str, venv: str, attribution_name: str):
         """Spawn the bundle's child on ``venv``, a venv the caller built and keeps current.
@@ -135,8 +144,9 @@ class BundleChildren:
             self._forget(key)
 
     def _load(self, key: str, version):
+        rows = self._discover(key)
         self._versions[key] = version
-        self._descriptors[key] = self._discover(key)
+        self._descriptors[key] = rows
         self._claim_owners()
         return self._descriptors[key]
 
@@ -166,8 +176,8 @@ class BundleChildren:
         return self._hosted is not None
 
     def hosts_every_bundle(self) -> bool:
-        """True when the hosted bundle is the only one installed, so no request needs routing."""
-        return self._descriptors.keys() == {self._hosted}
+        """True when no installed bundle runs behind a child, so no request needs routing."""
+        return self._descriptors.keys() <= {self._hosted}
 
     def _claim_owners(self) -> None:
         self._owner = {}

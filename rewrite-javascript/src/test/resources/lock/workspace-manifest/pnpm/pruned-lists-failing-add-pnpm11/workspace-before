@@ -1,0 +1,8 @@
+packages:
+  - packages/*
+minimumReleaseAge: 99999999
+minimumReleaseAgeExcludePrune: true
+minimumReleaseAgeExclude:
+  - is-number
+  - ms
+  - wrappy

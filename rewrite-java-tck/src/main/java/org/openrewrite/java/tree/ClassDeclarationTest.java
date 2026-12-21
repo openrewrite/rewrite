@@ -26,6 +26,7 @@ import org.openrewrite.java.MinimumJava17;
 import org.openrewrite.java.MinimumJava25;
 import org.openrewrite.test.RewriteTest;
 
+import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
@@ -96,6 +97,32 @@ class ClassDeclarationTest implements RewriteTest {
                   public double length, width;
               }
               """
+          )
+        );
+    }
+
+    @MinimumJava17
+    @Test
+    void sealedAndNonSealedFlagsSurviveClassTypeCopies() {
+        rewriteRun(
+          java(
+            """
+              sealed interface Shape permits Circle {
+                  double area();
+              }
+              non-sealed class Circle implements Shape {
+                  public double area() { return 0; }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Class shape = (JavaType.Class) cu.getClasses().get(0).getType();
+                assertThat(shape.getFlags()).contains(Flag.Sealed).doesNotContain(Flag.PotentiallyAmbiguous);
+                assertThat(shape.withMethods(emptyList()).getFlags()).contains(Flag.Sealed);
+
+                JavaType.Class circle = (JavaType.Class) cu.getClasses().get(1).getType();
+                assertThat(circle.getFlags()).contains(Flag.NonSealed);
+                assertThat(circle.withInterfaces(emptyList()).getFlags()).contains(Flag.NonSealed);
+            })
           )
         );
     }

@@ -22,6 +22,7 @@ import org.openrewrite.Incubating;
 import org.openrewrite.java.trait.Scope;
 import org.openrewrite.java.tree.*;
 
+import javax.lang.model.SourceVersion;
 import java.text.Normalizer;
 import java.util.*;
 
@@ -74,7 +75,7 @@ public class VariableNameUtils {
 
             baseName = baseName.substring(0, baseName.length() - postFix.length());
             int count = postFix.length() == 0 ? 0 : Integer.parseInt(postFix.reverse().toString());
-            while (namesInScope.contains(newName) || JavaKeywordUtils.isReservedKeyword(newName) || JavaKeywordUtils.isReservedLiteral(newName)) {
+            while (namesInScope.contains(newName) || SourceVersion.isKeyword(newName)) {
                 newName = baseName + (count += 1);
             }
         }

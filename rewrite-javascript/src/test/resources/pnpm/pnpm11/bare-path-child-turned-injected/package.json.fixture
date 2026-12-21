@@ -1,0 +1,1 @@
+{"name": "root", "version": "1.0.0", "dependencies": {"lib": "file:./lib", "x": "^1.0.0"}}

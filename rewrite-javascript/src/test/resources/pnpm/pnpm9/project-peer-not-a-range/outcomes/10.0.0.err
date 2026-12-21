@@ -1,0 +1,3 @@
+ ERR_PNPM_INVALID_PEER_DEPENDENCY_SPECIFICATION  The peerDependencies field named 'is-positive' of package 'p' has an invalid value: 'latest'
+
+The values in peerDependencies should be either a valid semver range, a `workspace:` spec, or a `catalog:` spec

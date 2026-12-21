@@ -1993,8 +1993,8 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
                   repositories { mavenCentral() }
                   dependencies {
                       constraints {
-                          pitest('org.apache.commons:commons-lang3:3.14.0')
                           testImplementation('org.apache.commons:commons-lang3:3.14.0')
+                          pitest('org.apache.commons:commons-lang3:3.14.0')
                       }
 
                       testImplementation 'org.apache.activemq:artemis-jakarta-server:2.28.0'

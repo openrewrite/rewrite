@@ -605,10 +605,11 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
             }
         }
 
+        int anchor = ref.memberName == null ? ref.signature.indexOf("##") : -1;
         if (ref.qualifierExpression != null) {
             qualifier = (TypedTree) javaVisitor.scan(ref.qualifierExpression, Space.EMPTY);
             qualifierType = qualifier.getType();
-            if (ref.memberName != null) {
+            if (ref.memberName != null || anchor >= 0) {
                 cursor++; // skip #
             }
         } else {
@@ -621,22 +622,31 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
             }
         }
 
-        if (ref.memberName != null) {
+        if (ref.memberName != null || anchor >= 0) {
+            // JavadocJavaPrinter emits the first '#'. Keep the second with the URI fragment.
+            String referenceName;
+            if (anchor >= 0) {
+                referenceName = uriFragment(ref, anchor);
+            } else {
+                referenceName = ref.memberName.toString();
+                cursor += referenceName.length();
+            }
             J.Identifier name = new J.Identifier(
                     randomId(),
                     Space.EMPTY,
                     Markers.EMPTY,
                     emptyList(),
-                    ref.memberName.toString(),
+                    referenceName,
                     null,
                     null
             );
 
-            cursor += ref.memberName.toString().length();
-
             JavaType.Method methodRefType;
             JavaType.Variable fieldRefType;
-            if (ref.paramTypes != null) {
+            if (anchor >= 0) {
+                methodRefType = null;
+                fieldRefType = null;
+            } else if (ref.paramTypes != null) {
                 // Has parentheses -> must be a method reference
                 methodRefType = methodReferenceType(ref, qualifierType);
                 fieldRefType = null;
@@ -646,7 +656,7 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
                 methodRefType = fieldRefType == null ? methodReferenceType(ref, qualifierType) : null;
             }
 
-            if (ref.paramTypes != null) {
+            if (anchor < 0 && ref.paramTypes != null) {
                 JContainer<Expression> paramContainer;
                 sourceBeforeAsString("(");
                 if (ref.paramTypes.isEmpty()) {
@@ -716,6 +726,23 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
 
         assert qualifier != null;
         return qualifier;
+    }
+
+    private String uriFragment(DCTree.DCReference ref, int anchor) {
+        int end = ref.paramTypes == null ?
+                cursor + ref.signature.length() - anchor - 1 :
+                source.indexOf(')', cursor) + 1;
+        // A fragment like `##a(int,\n * int)` can span lines. Only whitespace replays margins on print, so inline them here.
+        StringBuilder fragment = new StringBuilder(end - cursor);
+        for (; cursor < end; cursor++) {
+            Javadoc.LineBreak lineBreak = source.charAt(cursor) == '\n' ? lineBreaks.remove(cursor + 1) : null;
+            if (lineBreak == null) {
+                fragment.append(source.charAt(cursor));
+            } else {
+                fragment.append(lineBreak.getMargin());
+            }
+        }
+        return fragment.toString();
     }
 
     private JavaType.@Nullable Method methodReferenceType(DCTree.DCReference ref, @Nullable JavaType type) {

@@ -25,9 +25,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
-import java.net.URISyntaxException;
-import java.net.URL;
-import java.security.CodeSource;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -45,7 +42,7 @@ final class RecipeFields {
     private static final ClassValue<List<Field>> FIELDS = new ClassValue<List<Field>>() {
         @Override
         protected List<Field> computeValue(Class<?> type) {
-            if (!underTest(type)) {
+            if (!CompositeOrder.fromModuleUnderTest(type)) {
                 return emptyList();
             }
             Field[] declared;
@@ -147,8 +144,9 @@ final class RecipeFields {
                  "they keep for each source file adds up over a large repository. Keep what one source file needs " +
                  "in the fields of the visitor that getVisitor() creates for it, and what is needed across source " +
                  "files in a ScanningRecipe's accumulator, as values such as paths and ids. Moving a static field " +
-                 "to another class, such as a visitor's, keeps the same objects in memory and is not a fix. When " +
-                 "what the recipe keeps doesn't grow with the number of source files, opt out with " +
+                 "to another class, such as a visitor's, keeps the same objects in memory and is not a fix, and " +
+                 "neither is a soft or weak reference, which makes what the recipe does depend on the heap size. " +
+                 "When what the recipe keeps doesn't grow with the number of source files, opt out with " +
                  "RecipeQualityValidation.builder().lightweightRecipeFields(false).");
         }
     }
@@ -199,19 +197,6 @@ final class RecipeFields {
         } catch (IllegalAccessException | RuntimeException | LinkageError ignored) {
             // a field that can't be read, or whose class fails to initialize, can't be walked
             return null;
-        }
-    }
-
-    private static boolean underTest(Class<?> c) {
-        CodeSource source = c.getProtectionDomain().getCodeSource();
-        URL location = source == null ? null : source.getLocation();
-        if (location == null) {
-            return false;
-        }
-        try {
-            return CompositeOrder.fromModuleUnderTest(location.toURI());
-        } catch (URISyntaxException ignored) {
-            return !location.getPath().endsWith(".jar");
         }
     }
 

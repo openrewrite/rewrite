@@ -1,0 +1,2 @@
+patchedDependencies:
+  foo@1.0.0: patches/foo@1.0.0.patch

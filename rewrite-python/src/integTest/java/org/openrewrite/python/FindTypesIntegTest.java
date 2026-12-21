@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.java.search.FindTypes;
 import org.openrewrite.python.rpc.PythonRewriteRpc;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.python.Assertions.python;
 
@@ -43,7 +42,6 @@ class FindTypesIntegTest implements RewriteTest {
         // Find references to the str type
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindTypes("str", false)),
           python(
             """
@@ -59,7 +57,6 @@ class FindTypesIntegTest implements RewriteTest {
         // Find references to the list type
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindTypes("list", false)),
           python(
             """
@@ -75,7 +72,6 @@ class FindTypesIntegTest implements RewriteTest {
         // Find references to the dict type
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindTypes("dict", false)),
           python(
             """
