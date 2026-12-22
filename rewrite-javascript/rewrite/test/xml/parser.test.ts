@@ -463,7 +463,7 @@ describe("XML parsing", () => {
         const document = await parseDocument(`<root><v>Orders &amp; Returns</v><v> 1 &lt; 2 &gt; 0 </v><v>&lt; &gt;</v><v>&amp;</v><v><![CDATA[&lt;]]></v><v><![CDATA[&lt;]]> x</v></root>`);
 
         // then
-        expect(getChildren(document.root!, "v").map(getValue)).toEqual(["Orders & Returns", "1 < 2 > 0", "< >", "&", "&lt;", "&lt; x"]);
+        expect(getChildren(getRoot(document)!, "v").map(getValue)).toEqual(["Orders & Returns", "1 < 2 > 0", "< >", "&", "&lt;", "&lt; x"]);
     });
 
     test("HTML void elements only in HTML-like files", async () => {
