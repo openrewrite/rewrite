@@ -38,6 +38,7 @@ import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.VersionRequirement;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
@@ -47,6 +48,8 @@ import java.io.Serializable;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.*;
 import static java.util.Objects.requireNonNull;
@@ -60,6 +63,8 @@ import static java.util.stream.Collectors.toMap;
 @Builder
 public class GradleDependencyConfiguration implements Heavyweight, Serializable, Attributed {
     private static final String LATEST_STATUS_PREFIX = "latest.";
+    private static final Pattern VERSION_RANGE = Pattern.compile(
+            "[\\[(\\]]\\s*(?:[\\w.+-]+|[\\w.+-]*\\s*,\\s*(?<upper>[\\w.+-]*))\\s*[\\])\\[]");
 
     /**
      * The name of the dependency configuration. Unique within a given project.
@@ -272,14 +277,19 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                 // A platform/BOM dependency manages the versions of every other dependency here, so
                 // selectors are resolved for the whole list rather than only for the dependency being
                 // resolved. One that resolves to nothing is dropped; the failure is recorded when that
-                // dependency's own turn in the loop below throws again.
-                List<Dependency> requestedConcrete = ListUtils.map(requested, dep -> {
+                // dependency's own turn in the loop below throws again. Without a platform declared with a range the
+                // other dependencies would resolve to versions it does not manage, so its failure is theirs as well.
+                List<Dependency> requestedConcrete = new ArrayList<>(requested.size());
+                MavenDownloadingException unresolvedPlatform = null;
+                for (Dependency dep : requested) {
                     try {
-                        return withConcreteVersion(dep, mpd, repositories);
-                    } catch (MavenDownloadingException ignored) {
-                        return null;
+                        requestedConcrete.add(withConcreteVersion(dep, mpd, repositories));
+                    } catch (MavenDownloadingException e) {
+                        if (isPlatformVersionRange(dep)) {
+                            unresolvedPlatform = e;
+                        }
                     }
-                });
+                }
                 List<ResolvedDependency> newResolved = new ArrayList<>(requested.size());
                 Map<GroupArtifact, ResolvedDependency> gaToOriginalDirectResolved = null;
                 for (Dependency dep : requested) {
@@ -293,6 +303,9 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                                     .build();
                             newResolved.add(resolved);
                         } else {
+                            if (unresolvedPlatform != null) {
+                                throw unresolvedPlatform;
+                            }
                             Pom singlePom = singleDependencyPom(withConcreteVersion(dep, mpd, repositories), requestedConcrete, repositories, ctx);
                             ResolvedPom singleDependencyResolved = singlePom.resolve(emptyList(), mpd, ctx);
                             List<ResolvedDependency> resolvedList = resolveTransitives
@@ -788,15 +801,42 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
 
     /**
      * Whether a declared version is one of Gradle's dynamic version notations. Maven does not know these, so
-     * {@link #withConcreteVersion} picks a version for them first. Bracketed version ranges such as
-     * {@code [1.0,2.0)} are included: Maven resolves a range on a dependency itself, but not on an imported BOM,
-     * where the range would otherwise be placed verbatim in the POM's download URL. {@code LATEST}/{@code RELEASE}
-     * are left to Maven's metadata lookup.
+     * {@link #withConcreteVersion} picks a version for them first. Maven resolves {@code LATEST}/{@code RELEASE} from
+     * metadata, so those are left to it.
      */
     private static boolean isGradleDynamicVersion(String version) {
         return version.regionMatches(true, 0, LATEST_STATUS_PREFIX, 0, LATEST_STATUS_PREFIX.length()) ||
-               version.startsWith("[") || version.startsWith("(") ||
                XRange.build(version, null).isValid();
+    }
+
+    /**
+     * Whether a dependency is a platform declared with a version range. Maven resolves a range on a dependency
+     * itself, but not on an imported BOM, where it would be placed verbatim in the POM's download URL.
+     */
+    private static boolean isPlatformVersionRange(Dependency dep) {
+        return dep.getVersion() != null && VERSION_RANGE.matcher(dep.getVersion()).matches() &&
+               dep.findAttribute(Category.class).filter(Category::isBom).isPresent();
+    }
+
+    private static List<String> publishedVersions(GroupArtifact ga, MavenPomDownloader mpd, List<MavenRepository> repositories) throws MavenDownloadingException {
+        MavenMetadata metadata = mpd.downloadMetadata(ga, null, repositories);
+        //noinspection ConstantValue
+        return metadata.getVersioning() == null ? emptyList() : metadata.getVersioning().getVersions();
+    }
+
+    private static @Nullable String highestInRange(String range, List<String> versions) throws MavenDownloadingException {
+        // Gradle also writes an exclusive bound as a bracket facing away from the range, as in "]1.0,2.0["
+        String mavenRange = (range.startsWith("]") ? "(" : range.substring(0, 1)) +
+                            range.substring(1, range.length() - 1) +
+                            (range.endsWith("[") ? ")" : range.substring(range.length() - 1));
+        Matcher matcher = VERSION_RANGE.matcher(range);
+        String upper = matcher.matches() ? matcher.group("upper") : null;
+        if (StringUtils.isNotEmpty(upper) && mavenRange.endsWith(")")) {
+            // Unlike Maven, Gradle keeps pre-releases of an exclusive upper bound out of the range
+            versions = ListUtils.filter(versions, v -> !v.startsWith(upper + "-") && !v.startsWith(upper + "."));
+        }
+        List<String> candidates = versions;
+        return VersionRequirement.fromVersion(mavenRange).resolve(() -> candidates);
     }
 
     /**
@@ -809,17 +849,24 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
      */
     private static Dependency withConcreteVersion(Dependency dep, MavenPomDownloader mpd, List<MavenRepository> repositories) throws MavenDownloadingException {
         String declaredVersion = dep.getVersion();
-        if (declaredVersion == null || dep.getGroupId() == null || !isGradleDynamicVersion(declaredVersion)) {
+        if (declaredVersion == null || dep.getGroupId() == null) {
+            return dep;
+        }
+        boolean platformRange = isPlatformVersionRange(dep);
+        if (!platformRange && !isGradleDynamicVersion(declaredVersion)) {
             return dep;
         }
         GroupArtifact ga = dep.getGav().asGroupArtifact();
         String version = null;
-        // Gradle accepts any status after "latest.", including statuses no comparator models. Such a
-        // selector is unresolvable, so not even metadata is requested for it.
-        Validated<VersionComparator> selector = Semver.validate(declaredVersion, null);
-        if (selector.isValid()) {
-            MavenMetadata metadata = mpd.downloadMetadata(ga, null, repositories);
-            version = requireNonNull(selector.getValue()).maxSatisfying(metadata.getVersioning().getVersions()).orElse(null);
+        if (platformRange) {
+            version = highestInRange(declaredVersion, publishedVersions(ga, mpd, repositories));
+        } else {
+            // Gradle accepts any status after "latest.", including statuses no comparator models. Such a
+            // selector is unresolvable, so not even metadata is requested for it.
+            Validated<VersionComparator> selector = Semver.validate(declaredVersion, null);
+            if (selector.isValid()) {
+                version = requireNonNull(selector.getValue()).maxSatisfying(publishedVersions(ga, mpd, repositories)).orElse(null);
+            }
         }
         if (version == null) {
             throw new MavenDownloadingException("Unable to resolve the dynamic version \"" + declaredVersion +

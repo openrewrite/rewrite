@@ -18,6 +18,7 @@ package org.openrewrite.gradle.marker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
@@ -79,7 +80,8 @@ class GradleDependencyConfigurationResolutionTest {
       "RELEASE,2.0.0",
       "1.+,1.3.0",
       "1.x,1.3.0",
-      "'[1.0,2.0)',1.3.0"
+      "'[1.0,2.0)',1.3.0",
+      "'[1.0-rc1,2.0)',1.3.0"
     })
     @ParameterizedTest
     void dynamicVersionIsResolvedBeforeAnyPomIsRequested(String declaredVersion, String expectedVersion) {
@@ -124,9 +126,17 @@ class GradleDependencyConfigurationResolutionTest {
      * Maven resolves a version range on a dependency, but not on an imported BOM, so a platform declared with a
      * range such as {@code [5.0.0,5.1.0)} used to have the range placed verbatim in the POM's download URL.
      */
-    @Test
-    void platformDeclaredWithVersionRangeIsResolvedBeforeAnyPomIsRequested() {
-        List<ResolvedDependency> resolved = resolveWithPlatform("[5.0.0,5.1.0)");
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "[5.0.0,5.1.0)",
+      "[5.0.0,5.1.0[",
+      "]5.0.0,5.1.0[",
+      "]5.0.0,5.0.3]",
+      "[5.0.3]",
+      "[5.0.0-RC1,5.1.0)"
+    })
+    void platformDeclaredWithVersionRangeIsResolvedBeforeAnyPomIsRequested(String range) {
+        List<ResolvedDependency> resolved = resolveWithPlatform(range);
 
         assertThat(requestedUrls)
           .as("no URL may contain the unresolved range")
@@ -153,16 +163,41 @@ class GradleDependencyConfigurationResolutionTest {
           });
     }
 
-    private List<ResolvedDependency> resolveWithPlatform(String bomVersion) {
-        Dependency bom = Dependency.builder()
-          .gav(new GroupArtifactVersion("com.example.platform", "example-bom", bomVersion))
+    @CsvSource({
+      "example-bom,'[6.0.0,7.0.0)'",
+      "unversioned-bom,'[5.0.0,5.1.0)'"
+    })
+    @ParameterizedTest
+    void unresolvablePlatformRangeKeepsPreviouslyResolvedDependencies(String bomArtifactId, String range) {
+        Dependency requested = Dependency.builder()
+          .gav(new GroupArtifactVersion("com.google.code.findbugs", "jsr305", "3.0.2"))
           .scope("implementation")
-          .type("pom")
-          .attributes(Map.of(Category.key(), "platform"))
           .build();
+        ResolvedDependency previouslyResolved = ResolvedDependency.builder()
+          .gav(requested.getGav().asResolved())
+          .requested(requested)
+          .build();
+
+        List<ResolvedDependency> resolved = resolveWithPlatform(bomArtifactId, range, requested, singletonList(previouslyResolved));
+
+        assertThat(resolved).singleElement().isSameAs(previouslyResolved);
+    }
+
+    private List<ResolvedDependency> resolveWithPlatform(String bomVersion) {
         Dependency managed = Dependency.builder()
           .gav(new GroupArtifactVersion("com.google.code.findbugs", "jsr305", null))
           .scope("implementation")
+          .build();
+        return resolveWithPlatform("example-bom", bomVersion, managed, emptyList());
+    }
+
+    private List<ResolvedDependency> resolveWithPlatform(String bomArtifactId, String bomVersion, Dependency managed,
+                                                         List<ResolvedDependency> previouslyResolved) {
+        Dependency bom = Dependency.builder()
+          .gav(new GroupArtifactVersion("com.example.platform", bomArtifactId, bomVersion))
+          .scope("implementation")
+          .type("pom")
+          .attributes(Map.of(Category.key(), "platform"))
           .build();
         GradleDependencyConfiguration configuration = GradleDependencyConfiguration.builder()
           .name("implementation")
@@ -170,7 +205,7 @@ class GradleDependencyConfigurationResolutionTest {
           .isCanBeResolved(true)
           .extendsFrom(emptyList())
           .requested(asList(bom, managed))
-          .directResolved(emptyList())
+          .directResolved(previouslyResolved)
           .build();
 
         ExecutionContext ctx = new InMemoryExecutionContext();
@@ -185,25 +220,58 @@ class GradleDependencyConfigurationResolutionTest {
         requestedUrls.add(url);
         if (url.endsWith("example-bom/maven-metadata.xml")) {
             return body(request, """
-              <metadata><groupId>com.example.platform</groupId><artifactId>example-bom</artifactId>
-              <versioning><latest>5.1.0</latest><release>5.1.0</release>
-              <versions><version>5.0.0</version><version>5.0.3</version><version>5.1.0</version></versions>
-              <lastUpdated>20240101000000</lastUpdated></versioning></metadata>
+              <metadata>
+                  <groupId>com.example.platform</groupId>
+                  <artifactId>example-bom</artifactId>
+                  <versioning>
+                      <latest>5.1.0</latest>
+                      <release>5.1.0</release>
+                      <versions>
+                          <version>5.0.0</version>
+                          <version>5.0.3</version>
+                          <version>5.1.0-RC1</version>
+                          <version>5.1.0</version>
+                      </versions>
+                      <lastUpdated>20240101000000</lastUpdated>
+                  </versioning>
+              </metadata>
+              """);
+        }
+        if (url.endsWith("unversioned-bom/maven-metadata.xml")) {
+            return body(request, """
+              <metadata>
+                  <groupId>com.example.platform</groupId>
+                  <artifactId>unversioned-bom</artifactId>
+              </metadata>
               """);
         }
         if (url.endsWith("example-bom-5.0.3.pom")) {
             return body(request, """
-              <project><modelVersion>4.0.0</modelVersion>
-              <groupId>com.example.platform</groupId><artifactId>example-bom</artifactId><version>5.0.3</version><packaging>pom</packaging>
-              <dependencyManagement><dependencies><dependency>
-              <groupId>com.google.code.findbugs</groupId><artifactId>jsr305</artifactId><version>3.0.2</version>
-              </dependency></dependencies></dependencyManagement></project>
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example.platform</groupId>
+                  <artifactId>example-bom</artifactId>
+                  <version>5.0.3</version>
+                  <packaging>pom</packaging>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.google.code.findbugs</groupId>
+                              <artifactId>jsr305</artifactId>
+                              <version>3.0.2</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
               """);
         }
         if (url.endsWith("jsr305-3.0.2.pom")) {
             return body(request, """
-              <project><modelVersion>4.0.0</modelVersion>
-              <groupId>com.google.code.findbugs</groupId><artifactId>jsr305</artifactId><version>3.0.2</version></project>
+              <project>
+                  <groupId>com.google.code.findbugs</groupId>
+                  <artifactId>jsr305</artifactId>
+                  <version>3.0.2</version>
+              </project>
               """);
         }
         return new MockHttpSender(404).send(request);
