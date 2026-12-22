@@ -36,7 +36,6 @@ dependencies {
     testImplementation(project(":rewrite-test"))
     testImplementation("io.moderne:jsonrpc:latest.integration")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.+")
-    testImplementation("org.junit-pioneer:junit-pioneer:latest.release")
     testRuntimeOnly(project(":rewrite-java-25"))
 }
 
