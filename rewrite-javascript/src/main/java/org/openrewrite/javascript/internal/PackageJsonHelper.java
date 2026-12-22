@@ -79,6 +79,12 @@ public class PackageJsonHelper {
          * them, with this recipe's edits.
          */
         PackageJsonFacts edit(ExecutionContext ctx, Path path, PackageJsonFacts facts);
+
+        /**
+         * Whether this recipe left its edits of the file at {@code path} for the next cycle, so that the file in hand
+         * does not hold them yet.
+         */
+        boolean waits(Path path);
     }
 
     private static final String FILE_EDITORS = "org.openrewrite.javascript.packageManagerFileEditors";
@@ -129,6 +135,57 @@ public class PackageJsonHelper {
             facts = earlier.edit(ctx, path, facts);
         }
         return facts;
+    }
+
+    /**
+     * {@code inHand}, the facts of the manifest at {@code path} as visited, with the edits of the editors added this
+     * cycle before {@code editor} that left theirs for the next cycle.
+     */
+    public static PackageJsonFacts waitingBefore(ExecutionContext ctx, FileEditor editor, Path path,
+                                                 PackageJsonFacts inHand) {
+        PackageJsonFacts facts = inHand;
+        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+            if (earlier == editor) {
+                break;
+            }
+            if (earlier.waits(path)) {
+                facts = earlier.edit(ctx, path, facts);
+            }
+        }
+        return facts;
+    }
+
+    /**
+     * {@code inHand}, the text of the package-manager file at {@code path} as visited, with the edits of the editors
+     * added this cycle before {@code editor} that left theirs for the next cycle.
+     */
+    public static String waitingBefore(ExecutionContext ctx, FileEditor editor, Path path, String inHand) {
+        String text = inHand;
+        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+            if (earlier == editor) {
+                break;
+            }
+            if (earlier.waits(path)) {
+                text = earlier.edit(ctx, path, text);
+            }
+        }
+        return text;
+    }
+
+    /**
+     * Whether an editor added this cycle before {@code editor} left its edits of the file at {@code path} for the next
+     * cycle.
+     */
+    public static boolean waitedBefore(ExecutionContext ctx, FileEditor editor, Path path) {
+        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+            if (earlier == editor) {
+                return false;
+            }
+            if (earlier.waits(path)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<FileEditor> fileEditors(ExecutionContext ctx) {
@@ -534,8 +591,17 @@ public class PackageJsonHelper {
             default:
                 return pkg; // unsupported PM
         }
-        LockFileParser.ParseResult parsed = LockFileParser.parse(npmV3);
+        return overlayResolvedDeps(pkg, LockFileParser.parse(npmV3));
+    }
 
+    /**
+     * {@code pkg} with its marker's dependencies relinked into {@code parsed}, a regenerated lock's packages.
+     */
+    static SourceFile overlayResolvedDeps(SourceFile pkg, LockFileParser.ParseResult parsed) {
+        NodeResolutionResult marker = pkg.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
+        if (marker == null) {
+            return pkg;
+        }
         // Relink declared deps into the parsed graph; the graph itself is
         // already fully linked (transitive deps included) by LockFileParser.
         NodeResolutionResult updated = marker
@@ -1210,6 +1276,63 @@ public class PackageJsonHelper {
     }
 
     // installs: the package manager that installs the manifest where its marker names another; null for the marker's
+    /**
+     * The packages a regenerated lock resolves, parsed once for every manifest it installs, or why they cannot be.
+     */
+    @Value
+    static class Resolved {
+        LockFileParser.@Nullable ParseResult parsed;
+        @Nullable String error;
+    }
+
+    /**
+     * What {@link #withResolvedDeps(SourceFile, Resolved)} reads of {@code regen} for {@code refreshed}; null when
+     * it leaves the manifest as it is.
+     */
+    static @Nullable Resolved resolved(SourceFile refreshed, LockFileRegeneration.@Nullable Result regen,
+                                       NodeResolutionResult.@Nullable PackageManager installs) {
+        if (regen == null || !regen.isSuccess() || regen.getLockFileContent() == null) {
+            return null;
+        }
+        NodeResolutionResult marker = refreshed.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
+        NodeResolutionResult.PackageManager pm = installs != null || marker == null ? installs :
+                marker.getPackageManager();
+        if (marker == null || pm == null || !isOverlaySupported(pm)) {
+            return null;
+        }
+        try {
+            return new Resolved(LockFileParser.parse(npmV3(regen.getLockFileContent(), pm)), null);
+        } catch (RuntimeException e) {
+            return new Resolved(null, e.getMessage());
+        }
+    }
+
+    static SourceFile withResolvedDeps(SourceFile refreshed, @Nullable Resolved resolved) {
+        if (resolved == null) {
+            return refreshed;
+        }
+        if (resolved.getParsed() == null) {
+            return Markup.markup(refreshed,
+                    new Markup.Warn(Tree.randomId(), "lock parse failed: " + resolved.getError(), null));
+        }
+        return overlayResolvedDeps(refreshed, resolved.getParsed());
+    }
+
+    private static String npmV3(String lockContent, NodeResolutionResult.PackageManager pm) {
+        switch (pm) {
+            case Bun:
+                return BunLockAdapter.toNpmV3(lockContent);
+            case YarnClassic:
+                return YarnClassicLockAdapter.toNpmV3(lockContent);
+            case YarnBerry:
+                return YarnBerryLockAdapter.toNpmV3(lockContent);
+            case Pnpm:
+                return PnpmLockAdapter.toNpmV3(lockContent);
+            default:
+                return lockContent;
+        }
+    }
+
     static SourceFile withResolvedDeps(SourceFile refreshed, LockFileRegeneration.@Nullable Result regen,
                                        NodeResolutionResult.@Nullable PackageManager installs) {
         if (regen == null || !regen.isSuccess()) {

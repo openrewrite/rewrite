@@ -67,7 +67,7 @@ public final class NodeDependencyScan {
     public static final class Accumulator {
         public final Map<Path, ProjectState> projects = new TreeMap<>();
         public final Map<Path, Path> lockToPackage = new HashMap<>();
-        public final Map<Path, String> locks = new HashMap<>();
+        public final Map<Path, LockFacts> locks = new HashMap<>();
         public final Map<Path, String> packageManagerFiles = new HashMap<>();
         /** Every file the scan visited: what the host holds of the repository. */
         public final Set<Path> paths = new HashSet<>();
@@ -193,7 +193,18 @@ public final class NodeDependencyScan {
 
     public static final class ProjectState {
         public @Nullable Manifest capturedPackageJson;
-        public @Nullable String capturedLockContent;
+    }
+
+    /**
+     * What the recipes keep of a lock in place of its text, which they read only from the lock in hand at its visit.
+     */
+    @Value
+    public static class LockFacts {
+        /** The package managers that write a lock of its name holding what it holds. */
+        Set<PackageManager> writtenBy;
+
+        /** A digest of its text as scanned, to tell whether a verdict made from it still stands. */
+        String digest;
     }
 
     /**
@@ -363,7 +374,15 @@ public final class NodeDependencyScan {
     public static void captureLock(Accumulator acc, SourceFile lock) {
         Path packagePath = PackageJsonHelper.correspondingPackageJsonPath(lock.getSourcePath());
         acc.projects.computeIfAbsent(packagePath, k -> new ProjectState());
-        acc.locks.put(lock.getSourcePath(), PackageJsonHelper.printed(lock));
+        String text = PackageJsonHelper.printed(lock);
+        String name = String.valueOf(lock.getSourcePath().getFileName());
+        Set<PackageManager> writtenBy = new HashSet<>();
+        for (LockFileRegeneration regeneration : LockFileRegeneration.ALL) {
+            if (name.equals(regeneration.getLockFile()) && regeneration.writes(text)) {
+                writtenBy.add(regeneration.getPackageManager());
+            }
+        }
+        acc.locks.put(lock.getSourcePath(), new LockFacts(writtenBy, digest(text)));
         acc.lockToPackage.put(lock.getSourcePath(), packagePath);
     }
 
@@ -378,7 +397,6 @@ public final class NodeDependencyScan {
         Set<Path> written = new HashSet<>();
         for (Map.Entry<Path, ProjectState> project : acc.projects.entrySet()) {
             Path lock = lockFor(acc, project.getKey());
-            project.getValue().capturedLockContent = lock == null ? null : acc.locks.get(lock);
             if (lock != null) {
                 written.add(lock);
             }
@@ -520,8 +538,8 @@ public final class NodeDependencyScan {
         for (LockFileRegeneration regeneration : Arrays.asList(LockFileRegeneration.NPM, LockFileRegeneration.BUN,
                 LockFileRegeneration.PNPM, LockFileRegeneration.YARN_BERRY, LockFileRegeneration.YARN_CLASSIC)) {
             Path lock = lockBeside(acc, packageJsonPath, regeneration);
-            String text = lock == null ? null : acc.locks.get(lock);
-            if (text != null && regeneration.writes(text)) {
+            LockFacts facts = lock == null ? null : acc.locks.get(lock);
+            if (facts != null && facts.getWrittenBy().contains(regeneration.getPackageManager())) {
                 return regeneration.getPackageManager();
             }
         }
@@ -543,7 +561,8 @@ public final class NodeDependencyScan {
                 regeneration.getPackageManager());
         return regeneration.installRoot(LockFileRegeneration.Request.builder()
                 .packageJson(manifest)
-                .lock(lock == null ? null : acc.locks.get(lock))
+                // where it installs depends only on whether there is a lock
+                .lock(lock == null ? null : "")
                 .marker(captured.marker())
                 .runtime(captured.getRuntime())
                 .packageJsonPath(packageJsonPath)
@@ -647,19 +666,22 @@ public final class NodeDependencyScan {
         }
         Path root = directory(manifests.isEmpty() ? packageJsonPath : manifests.keySet().iterator().next());
         Path edited = directory(packageJsonPath);
-        for (Map.Entry<Path, String> lock : acc.locks.entrySet()) {
-            if (regeneration != null && directory(lock.getKey()).equals(root) &&
-                regeneration.writesBesideLock(String.valueOf(lock.getKey().getFileName()))) {
-                String text = before.apply(lock.getKey());
-                files.put(lock.getKey(), text == null ? lock.getValue() : text);
+        // another lock is read only in hand, so a port that reads one not in hand finds it held but unread
+        for (Path lock : acc.locks.keySet()) {
+            if (regeneration != null && directory(lock).equals(root) &&
+                regeneration.writesBesideLock(String.valueOf(lock.getFileName()))) {
+                String text = before.apply(lock);
+                if (text != null) {
+                    files.put(lock, text);
+                }
             }
         }
         if (regeneration != null && regeneration.readsOtherLocks()) {
             Path own = root.resolve(regeneration.getLockFile());
-            for (Map.Entry<Path, String> lock : acc.locks.entrySet()) {
-                if (!lock.getKey().equals(own) &&
-                    regeneration.getLockFile().equals(String.valueOf(lock.getKey().getFileName()))) {
-                    files.put(lock.getKey(), lock.getValue());
+            for (Path lock : acc.locks.keySet()) {
+                String text = lock.equals(own) ? null : before.apply(lock);
+                if (text != null && regeneration.getLockFile().equals(String.valueOf(lock.getFileName()))) {
+                    files.put(lock, text);
                 }
             }
         }

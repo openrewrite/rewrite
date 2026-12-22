@@ -236,7 +236,8 @@ final class CatalogRecording {
     }
 
     private List<SourceFile> run(List<SourceFile> sources, Recipe... recipes) {
-        RecipeRun run = new CompositeRecipe(Arrays.asList(recipes)).run(new InMemoryLargeSourceSet(sources), ctx(), 1);
+        // a manifest visited before its lock is written in the second cycle, once the lock's visit tried its edit
+        RecipeRun run = new CompositeRecipe(Arrays.asList(recipes)).run(new InMemoryLargeSourceSet(sources), ctx(), 2);
         Map<Path, SourceFile> edited = new HashMap<>();
         for (Result result : run.getChangeset().getAllResults()) {
             if (result.getBefore() != null && result.getAfter() != null) {
