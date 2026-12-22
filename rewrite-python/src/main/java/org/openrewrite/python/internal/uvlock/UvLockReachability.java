@@ -17,11 +17,11 @@ package org.openrewrite.python.internal.uvlock;
 
 import static java.util.Objects.requireNonNull;
 import java.util.Objects;
-import org.openrewrite.python.internal.uvlock.marker.MarkerTree;
-import org.openrewrite.python.internal.uvlock.marker.MarkerParser;
-import org.openrewrite.python.internal.uvlock.marker.Ranges;
+import org.openrewrite.python.internal.uvlock.markers.MarkerTree;
+import org.openrewrite.python.internal.uvlock.markers.MarkerParser;
+import org.openrewrite.python.internal.uvlock.markers.Ranges;
 import org.openrewrite.python.internal.pep440.PythonVersion;
-import org.openrewrite.python.internal.uvlock.marker.MarkerInterner;
+import org.openrewrite.python.internal.uvlock.markers.MarkerInterner;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.LockFileRegeneration.Kind;

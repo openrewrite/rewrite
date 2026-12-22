@@ -13,23 +13,23 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.openrewrite.python.internal.uvlock.marker;
+package org.openrewrite.python.internal.uvlock.markers;
 
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.pep440.PythonVersion;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.Operator;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.Specifier;
-import org.openrewrite.python.internal.uvlock.marker.MarkerInterner.Edge;
-import org.openrewrite.python.internal.uvlock.marker.MarkerInterner.Edges;
-import org.openrewrite.python.internal.uvlock.marker.MarkerInterner.Node;
-import org.openrewrite.python.internal.uvlock.marker.MarkerInterner.Variable;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.Operator;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.Specifier;
+import org.openrewrite.python.internal.uvlock.markers.MarkerInterner.Edge;
+import org.openrewrite.python.internal.uvlock.markers.MarkerInterner.Edges;
+import org.openrewrite.python.internal.uvlock.markers.MarkerInterner.Node;
+import org.openrewrite.python.internal.uvlock.markers.MarkerInterner.Variable;
 
 import java.util.*;
 
-import static org.openrewrite.python.internal.uvlock.marker.MarkerExpression.onlyReleaseTrimmed;
-import static org.openrewrite.python.internal.uvlock.marker.MarkerExpression.releaseVersion;
-import static org.openrewrite.python.internal.uvlock.marker.MarkerInterner.*;
+import static org.openrewrite.python.internal.uvlock.markers.MarkerExpression.onlyReleaseTrimmed;
+import static org.openrewrite.python.internal.uvlock.markers.MarkerExpression.releaseVersion;
+import static org.openrewrite.python.internal.uvlock.markers.MarkerInterner.*;
 
 /**
  * A marker tree rendered as the disjunctive normal form uv prints, ported from uv-pep508

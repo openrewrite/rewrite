@@ -13,17 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.openrewrite.python.internal.uvlock.marker;
+package org.openrewrite.python.internal.uvlock.markers;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.pep440.PythonVersion;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.ListKey;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.Operator;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.Specifier;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.StringKey;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.VersionKey;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.ListKey;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.Operator;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.Specifier;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.StringKey;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.VersionKey;
 
 import java.util.ArrayList;
 import java.util.List;
