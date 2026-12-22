@@ -25,10 +25,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.gradle.marker.SpringDependencyManagementPlugin;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
 import org.openrewrite.maven.cache.MavenPomCache;
+import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenMetadata;
 import org.openrewrite.maven.tree.MavenRepository;
@@ -43,6 +45,8 @@ import org.openrewrite.text.PlainTextParser;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -57,8 +61,47 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
-        spec.beforeRecipe(withToolingApi())
+        spec.beforeRecipe(sourceFiles -> {
+            List<SourceFile> scripts = sourceFiles.stream()
+              .filter(source -> source.getSourcePath().toString().endsWith(".gradle") ||
+                                source.getSourcePath().toString().endsWith(".gradle.kts"))
+              .toList();
+            boolean hasBuildScript = scripts.stream().anyMatch(source ->
+              source.getSourcePath().endsWith("build.gradle") || source.getSourcePath().endsWith("build.gradle.kts"));
+            if (!hasBuildScript || scripts.stream().anyMatch(source ->
+              source.getMarkers().findFirst(GradleProject.class).isEmpty())) {
+                withToolingApi().accept(sourceFiles);
+            }
+        })
           .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre"));
+    }
+
+    private static GradleProject repositoryProject() {
+        return GradleProject.builder()
+          .path(":")
+          .mavenRepositories(List.of(MavenRepository.MAVEN_CENTRAL))
+          .build();
+    }
+
+    private static GradleProject nettyProject() {
+        return repositoryProject().withSpringDependencyManagementPlugin(SpringDependencyManagementPlugin.builder()
+          .managedVersions(Map.of("io.netty:netty-codec-http", "4.1.136.Final"))
+          .build());
+    }
+
+    private static GradleProject guavaProject() {
+        GradleDependencyConfiguration implementation = GradleDependencyConfiguration.builder()
+          .name("implementation")
+          .isCanBeDeclared(true)
+          .isTransitive(true)
+          .extendsFrom(List.of())
+          .requested(List.of(Dependency.builder()
+            .gav(new GroupArtifactVersion("com.google.guava", "guava", "29.0-jre"))
+            .scope("implementation")
+            .build()))
+          .directResolved(List.of())
+          .build();
+        return repositoryProject().withNameToConfiguration(Map.of("implementation", implementation));
     }
 
     @DocumentExample
@@ -3339,7 +3382,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
                   }
               }
-              """.formatted(versionRef)
+              """.formatted(versionRef),
+            s -> {
+                if (!versionRef.equals("${property('springCloudVersion')}")) {
+                    s.markers(repositoryProject());
+                }
+            }
           ),
           properties(
             """
@@ -3380,7 +3428,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       mavenBom("org.springframework.cloud:spring-cloud-dependencies:%s")
                   }
               }
-              """.formatted(versionRef)
+              """.formatted(versionRef),
+            s -> {
+                if (!versionRef.equals("${property(\"springCloudVersion\")}")) {
+                    s.markers(repositoryProject());
+                }
+            }
           ),
           properties(
             """
@@ -3437,7 +3490,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
                   }
               }
-              """.formatted(declaration.formatted("2023.0.6"), versionRef)
+              """.formatted(declaration.formatted("2023.0.6"), versionRef),
+            s -> s.markers(repositoryProject())
           )
         );
     }
@@ -3482,7 +3536,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloud}"
                   }
               }
-              """
+              """,
+            s -> s.markers(repositoryProject())
           )
         );
     }
@@ -3516,7 +3571,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               dependencies {
                   implementation "com.google.guava:guava:${versions.guava}"
               }
-              """
+              """,
+            s -> s.markers(guavaProject())
           )
         );
     }
@@ -3553,7 +3609,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               dependencies {
                   implementation "com.google.guava:guava:%s"
               }
-              """.formatted(declaration.formatted("30.1.1-jre"), versionRef)
+              """.formatted(declaration.formatted("30.1.1-jre"), versionRef),
+            s -> s.markers(guavaProject())
           )
         );
     }
@@ -3571,7 +3628,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               dependencies {
                   implementation "com.google.guava:guava:${project.guavaVersion}"
               }
-              """
+              """,
+            s -> s.markers(guavaProject())
           ),
           properties(
             """
@@ -3650,7 +3708,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       mavenBom("org.springframework.cloud:spring-cloud-dependencies:${Versions.springCloud}")
                   }
               }
-              """.formatted(declaration.formatted("2023.0.6"))
+              """.formatted(declaration.formatted("2023.0.6")),
+            s -> s.markers(repositoryProject())
           )
         );
     }
@@ -3686,7 +3745,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   }
               }
               addGuava()
-              """
+              """,
+            s -> s.markers(guavaProject())
           )
         );
     }
@@ -3887,7 +3947,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       dependency "io.netty:netty-codec-http:%s"
                   }
               }
-              """.formatted(versionRef)
+              """.formatted(versionRef),
+            s -> s.markers(nettyProject())
           ),
           properties(
             """
@@ -3920,7 +3981,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       dependency("io.netty:netty-codec-http:$nettyVersion")
                   }
               }
-              """
+              """,
+            s -> s.markers(nettyProject())
           ),
           properties(
             """
@@ -3974,7 +4036,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       dependency "io.netty:netty-codec-http:${nettyVersion}"
                   }
               }
-              """.formatted(declaration.formatted("4.1.141.Final"))
+              """.formatted(declaration.formatted("4.1.141.Final")),
+            s -> s.markers(nettyProject())
           )
         );
     }
@@ -4018,7 +4081,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       dependency("io.netty:netty-codec-http:$nettyVersion")
                   }
               }
-              """.formatted(declaration.formatted("4.1.141.Final"))
+              """.formatted(declaration.formatted("4.1.141.Final")),
+            s -> s.markers(nettyProject())
           )
         );
     }
