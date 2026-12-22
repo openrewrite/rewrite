@@ -28,6 +28,8 @@ import org.openrewrite.python.PythonPackageIndex;
 import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
+import org.openrewrite.toml.TomlParser;
+import org.openrewrite.toml.tree.Toml;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -191,6 +193,20 @@ class PoetryLockEngineTest {
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
         assertThat(result.getFailure().getDetail()).contains("Python constraint");
         assertThat(http.requests).isEmpty();
+    }
+
+    @Test
+    void lockFollowsTheLegacyDevDependencies() {
+        stubPypiSix();
+        String original = resource("i-upgrade/pyproject.toml.before")
+                .replace("six = \"1.16.0\"", "\n[tool.poetry.dev-dependencies]\nsix = \"1.16.0\"");
+        String lock = resource("i-upgrade/poetry.lock.before")
+                .replace("groups = [\"main\"]", "groups = [\"dev\"]")
+                .replaceFirst("content-hash = \"[^\"]+\"", "content-hash = \"" +
+                                                           PoetryContentHash.hash((Toml.Document) new TomlParser().parse(original).findFirst().orElseThrow()) + "\"");
+        Result result = PoetryLockEngine.regenerate(original.replace("1.16.0", "1.17.0"), original, lock, ctx);
+        assertThat(result.getErrorMessage()).isNull();
+        assertThat(result.getLockFileContent()).contains("version = \"1.17.0\"", "groups = [\"dev\"]");
     }
 
     @Test

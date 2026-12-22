@@ -111,7 +111,7 @@ class ChainedDependencyRecipesTest implements RewriteTest {
     /**
      * The files' text after the recipes, which visit them in this order. The order of a {@code rewriteRun} isn't fixed.
      */
-    private Map<String, String> chained(List<SourceFile> inOrder, Recipe first, Recipe second) {
+    Map<String, String> chained(List<SourceFile> inOrder, Recipe first, Recipe second) {
         InMemoryDataTableStore rows = new InMemoryDataTableStore();
         DataTableExecutionContextView.view(ctx).setDataTableStore(rows);
         List<Result> results = new CompositeRecipe(List.of(first, second))
@@ -131,7 +131,7 @@ class ChainedDependencyRecipesTest implements RewriteTest {
           new InMemoryExecutionContext()).findFirst().orElseThrow();
     }
 
-    private static List<SourceFile> reversed(List<SourceFile> files) {
+    static List<SourceFile> reversed(List<SourceFile> files) {
         return List.of(files.get(1), files.get(0));
     }
 
@@ -347,7 +347,7 @@ class ChainedDependencyRecipesTest implements RewriteTest {
         assertThat(after.get("Pipfile.lock")).doesNotContain("\"click\"", "\"six\"");
     }
 
-    private static List<SourceFile> pipenvProject() {
+    static List<SourceFile> pipenvProject() {
         return List.of(
           parsed(PipfileParser.builder(), "Pipfile", PIPFILE),
           parsed(JsonParser.builder(), "Pipfile.lock", pipfileLockText()));
@@ -371,7 +371,7 @@ class ChainedDependencyRecipesTest implements RewriteTest {
         assertThat(after.get("uv.lock")).doesNotContain("\"click\"", "\"six\"");
     }
 
-    private static List<SourceFile> uvProject() {
+    static List<SourceFile> uvProject() {
         return List.of(
           parsed(PyProjectTomlParser.builder(), "pyproject.toml", UV_PYPROJECT),
           parsed(TomlParser.builder(), "uv.lock", UV_LOCK));
@@ -418,7 +418,7 @@ class ChainedDependencyRecipesTest implements RewriteTest {
         assertThat(after.get("poetry.lock")).contains("version = \"8.1.8\"", "version = \"1.17.0\"");
     }
 
-    private static List<SourceFile> poetryProject() {
+    static List<SourceFile> poetryProject() {
         return List.of(
           parsed(PyProjectTomlParser.builder(), "pyproject.toml", POETRY_PYPROJECT),
           parsed(TomlParser.builder(), "poetry.lock", poetryLockText()));
