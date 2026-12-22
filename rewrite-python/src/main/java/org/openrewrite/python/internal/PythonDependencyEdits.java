@@ -611,6 +611,8 @@ public final class PythonDependencyEdits {
      * Report the edits left to a next cycle that the run ended before.
      */
     public static void reportUnresolvedDeferrals(ExecutionContext ctx) {
+        // the context can outlive the run
+        inCycle(ctx).reported.clear();
         Deferrals deferrals = ctx.getMessage(DEFERRED);
         if (deferrals != null) {
             for (Map.Entry<Key, Pending> pending : deferrals.pending.entrySet()) {
