@@ -91,7 +91,7 @@ public class PoetryProjection {
      * @param root the pyproject as {@link PyprojectData#toNestedMap} reads it
      * @throws IllegalArgumentException when a section Poetry reads has the wrong shape
      */
-    public static PoetryProjection of(Map<String, Object> root) {
+    private static PoetryProjection of(Map<String, Object> root) {
         Map<String, ManifestValue> project = root.containsKey("project") ? table(root.get("project"), "project") : Collections.emptyMap();
         Map<String, ManifestValue> tool = root.containsKey("tool") ? table(root.get("tool"), "tool") : Collections.emptyMap();
         Map<String, ManifestValue> poetry = tool.containsKey("poetry") ?

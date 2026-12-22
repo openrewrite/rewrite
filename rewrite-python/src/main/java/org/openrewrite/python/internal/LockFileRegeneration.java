@@ -243,14 +243,14 @@ public abstract class LockFileRegeneration {
         @Override
         @SuppressWarnings("unchecked")
         Result regenerate(LockInputs<?> edited, LockInputs<?> original, String existingLockContent, ExecutionContext ctx) {
-            return UvLockEngine.regenerate((LockInputs<UvProjection>) edited, existingLockContent, ctx);
+            return UvLockEngine.regenerate((LockInputs<UvProjection>) edited, (LockInputs<UvProjection>) original, existingLockContent, ctx);
         }
 
         @Override
         public Result regenerate(String dependenciesContent, @Nullable String originalDependenciesContent,
                                  @Nullable String existingLockContent, Map<String, String> environment,
                                  ExecutionContext ctx) {
-            return UvLockEngine.regenerate(dependenciesContent, existingLockContent, ctx);
+            return UvLockEngine.regenerate(dependenciesContent, originalDependenciesContent, existingLockContent, ctx);
         }
     }
 

@@ -66,7 +66,7 @@ public class PdmProjection {
      * @param root the pyproject as {@link PyprojectData#toNestedMap} reads it
      * @throws IllegalArgumentException when a section PDM reads has the wrong shape
      */
-    public static PdmProjection of(Map<String, Object> root) {
+    private static PdmProjection of(Map<String, Object> root) {
         Map<String, ManifestValue> project = root.containsKey("project") ? table(root.get("project"), "project") : Collections.emptyMap();
         Map<String, ManifestValue> tool = root.containsKey("tool") ? table(root.get("tool"), "tool") : Collections.emptyMap();
         Map<String, ManifestValue> pdm = tool.containsKey("pdm") ?
