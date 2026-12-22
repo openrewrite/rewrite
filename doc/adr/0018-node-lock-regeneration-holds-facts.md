@@ -76,6 +76,11 @@ instead, and the scan records it: scan order and visit order are the same.
   facts it was made from, and the lock is regenerated again from the lock in hand and written.
 - A created package-manager file is added after the files that exist, so it is visited after its lock; a failed one is deleted.
 - An edited file read by several locks (a catalog shared by two pnpm locks) takes the second path for all of them.
+- A verdict is keyed by a digest of everything the regeneration read, and used only when the next cycle reads the
+  same. A manifest that waits a second time on the same inputs is `CANNOT_KNOW`, so no run waits forever. One that
+  waits on new inputs (a plain recipe changed it after its lock's visit) waits once more.
+- A lock an earlier recipe in the run leaves for the next cycle is left by every later recipe too, so the earlier
+  recipe's verdict still matches what it reads then.
 
 ### Cost
 
@@ -84,9 +89,11 @@ instead, and the scan records it: scan order and visit order are the same.
   Tests of those projects expect changes in cycle 2.
 - If the second regeneration fails where the dry run succeeded (the registry changed between cycles), the manifest
   is already edited; that is reported as `CANNOT_KNOW` on both files.
-- Ports that read another lock whole (pnpm across a workspace's locks, npm's yarn.lock beside package-lock.json) are
-  given it only when it was visited this cycle; otherwise the regeneration is `CANNOT_KNOW`. How often this happens is
-  measured before that step lands.
+- npm reads a yarn.lock beside its lock only as arborist's parsed entries. So at yarn.lock's visit, while an edit
+  that regenerates the npm lock is pending, the scan keeps that parse, not the text. The yarn.lock npm writes is kept
+  as the value it prints from. 405 repositories of 53,910 hold both locks in one directory.
+- pnpm with `shared-workspace-lockfile=false` reads every project's lock. A lock not in hand makes that regeneration
+  `CANNOT_KNOW`. That is 2 real repositories of 1,386 that hold a pnpm lock.
 - `pnpm-workspace.yaml` is pruned in place, comments kept, so it is still kept whole. Rebuilding it from parsed YAML
   would lose its comments. It is small and one per workspace.
 - `generate`'s decisions see facts. A decision that depended on a dropped member would differ at the visit,
