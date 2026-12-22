@@ -31,9 +31,6 @@ import java.util.List;
 @Value
 public class UvIndexSettings {
 
-    public static final UvIndexSettings NONE = new UvIndexSettings(
-            Collections.emptyList(), null, Collections.emptyList(), Collections.emptyList());
-
     /**
      * Each {@code [[index]]}, in the order written.
      */

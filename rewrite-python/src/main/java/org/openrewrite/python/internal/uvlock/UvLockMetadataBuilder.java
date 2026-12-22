@@ -122,12 +122,15 @@ final class UvLockMetadataBuilder {
         return new Declared(requirement, rawMarker, extraGroup, devGroup);
     }
 
-    private static List<String> readProvidesExtras(UvProjection.Project project) {
+    private List<String> readProvidesExtras(UvProjection.Project project) {
         List<String> extras = new ArrayList<>();
         for (String extra : project.getOptionalDependencies().keySet()) {
             extras.add(Pep508Requirement.canonicalize(extra));
         }
-        return extras;
+        List<String> recorded = oldMetadata.getProvidesExtras();
+        // uv reads a project with a dynamic version from its build backend, which has an order of its own
+        return project.getVersion() == null && recorded != null && recorded.size() == extras.size() &&
+               recorded.containsAll(extras) ? recorded : extras;
     }
 
     private UvLockMetadata buildMetadata(List<Declared> declared, List<String> providesExtras) {

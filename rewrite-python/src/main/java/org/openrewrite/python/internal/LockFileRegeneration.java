@@ -205,7 +205,7 @@ public abstract class LockFileRegeneration {
         public Result regenerate(String dependenciesContent, @Nullable String originalDependenciesContent,
                                  @Nullable String existingLockContent, Map<String, String> environment,
                                  ExecutionContext ctx) {
-            return UvLockEngine.regenerate(dependenciesContent, existingLockContent, ctx);
+            return UvLockEngine.regenerate(dependenciesContent, originalDependenciesContent, existingLockContent, ctx);
         }
     }
 
