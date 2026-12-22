@@ -106,8 +106,9 @@ internal sealed class FrameworkGraph
 }
 
 /// <summary>
-/// Walks package graphs with NuGet's <see cref="RemoteDependencyWalker"/> without a restore: a provider of our own
-/// reads versions and dependencies from the feeds' metadata, so no package is downloaded.
+/// Walks package graphs with NuGet's <see cref="RemoteDependencyWalker"/> without a restore. As in a restore, a package
+/// version already in the global packages folder or a fallback folder is read from there; for the rest a provider of
+/// our own reads versions and dependencies from the feeds' metadata, so no package is downloaded.
 /// </summary>
 internal sealed class PackageGraphWalk : IDisposable
 {
@@ -115,10 +116,21 @@ internal sealed class PackageGraphWalk : IDisposable
     private readonly RemoteDependencyWalker _walker;
     private readonly List<SourceRepository> _repositories = [];
     private readonly ConcurrentBag<string> _failedSources = [];
+    private readonly List<global::NuGet.Repositories.NuGetv3LocalRepository> _localFolders = [];
 
     internal PackageGraphWalk(ISettings settings)
     {
         var context = new RemoteWalkContext(_cache, PackageSourceMapping.GetPackageSourceMapping(settings), NuGetResolver.Logger);
+        var local = new global::NuGet.Commands.RestoreCommandProvidersCache().GetOrCreate(
+            SettingsUtility.GetGlobalPackagesFolder(settings),
+            SettingsUtility.GetFallbackPackageFolders(settings).ToList(),
+            [],
+            _cache,
+            NuGetResolver.Logger);
+        foreach (var provider in local.LocalProviders)
+            context.LocalLibraryProviders.Add(provider);
+        _localFolders.Add(local.GlobalPackages);
+        _localFolders.AddRange(local.FallbackPackageFolders);
         foreach (var source in SettingsUtility.GetEnabledSources(settings))
         {
             var repository = Repository.Factory.GetCoreV3(source);
@@ -130,6 +142,10 @@ internal sealed class PackageGraphWalk : IDisposable
 
     /// <summary>Feeds that could not be read during the walk.</summary>
     internal IReadOnlyCollection<string> FailedSources => _failedSources.Distinct().ToList();
+
+    /// <summary>Whether the global packages folder or a fallback folder holds <paramref name="id"/> at <paramref name="version"/>.</summary>
+    internal bool IsInstalled(string id, NuGetVersion version) =>
+        _localFolders.Any(folder => folder.Exists(id, version));
 
     /// <summary>Every version of <paramref name="id"/> the feeds list, used to look up a version range.</summary>
     internal async Task<IReadOnlyCollection<NuGetVersion>> ListVersionsAsync(string id, CancellationToken ct)

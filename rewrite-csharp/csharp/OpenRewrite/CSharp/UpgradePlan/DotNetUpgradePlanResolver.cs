@@ -108,6 +108,8 @@ internal static class DotNetUpgradePlanResolver
         var versions = new Dictionary<string, IReadOnlyCollection<NuGetVersion>>(StringComparer.OrdinalIgnoreCase);
         async Task<NuGetVersion?> Pick(string id, PackageVersionSpec spec)
         {
+            if (spec.Exact != null && walk.IsInstalled(id, spec.Exact))
+                return spec.Exact;
             if (!versions.TryGetValue(id, out var available))
                 versions[id] = available = await walk.ListVersionsAsync(id, ct);
             return spec.Pick(available);
