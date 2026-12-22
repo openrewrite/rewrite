@@ -15,6 +15,8 @@
  */
 package org.openrewrite.javascript.internal.lock;
 
+import org.jspecify.annotations.Nullable;
+
 import org.openrewrite.javascript.internal.LockFileRegeneration.InstallRoot;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
@@ -66,6 +68,14 @@ public interface Port {
      */
     default boolean writesBesideLock(String fileName) {
         return false;
+    }
+
+    /**
+     * What its install reads of {@code text}, a file of this name beside its lock, parsed so that the text need not
+     * be kept; null when it needs the text.
+     */
+    default @Nullable Object readBeside(String fileName, String text) {
+        return null;
     }
 
     /**

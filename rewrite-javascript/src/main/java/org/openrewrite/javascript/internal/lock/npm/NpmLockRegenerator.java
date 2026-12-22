@@ -81,6 +81,11 @@ public final class NpmLockRegenerator {
         String yarnLock;
 
         /**
+         * The yarn.lock as npm parses it, where its text is not given.
+         */
+        YarnLock.@Nullable Read yarnLockRead;
+
+        /**
          * The package.json files the host read, as edited, by location from the lock's directory: {@code ""} the
          * root, {@code packages/a} a workspace member, {@code ../lib} a link target above it. A location where the
          * host holds no package.json keeps its lock entry.
@@ -216,7 +221,7 @@ public final class NpmLockRegenerator {
             paths.remove("package-lock.json");
             paths.remove("yarn.lock");
         }
-        Inputs fresh = inputs.toBuilder().lock(null).yarnLock(null).paths(paths).build();
+        Inputs fresh = inputs.toBuilder().lock(null).yarnLock(null).yarnLockRead(null).paths(paths).build();
         Result checked = update.stable(fresh, null, true);
         if (!checked.isSuccess()) {
             return checked;
@@ -274,7 +279,7 @@ public final class NpmLockRegenerator {
         NpmOptions options;
         String path;
         String written;
-        String yarnLock;
+        YarnLock yarnLock;
         Map<String, String> manifestsAgain;
         try {
             INSTALL.requireInstallsAt(NpmOptions.loadLocalPrefix(inputs.getRelease(),
@@ -286,7 +291,9 @@ public final class NpmLockRegenerator {
                                      "lock in its place");
             }
             CannotKnow.requireRead(inputs.getNpmrc(), inputs.getPaths(), ".npmrc");
-            CannotKnow.requireRead(inputs.getYarnLock(), inputs.getPaths(), "yarn.lock");
+            if (inputs.getYarnLockRead() == null) {
+                CannotKnow.requireRead(inputs.getYarnLock(), inputs.getPaths(), "yarn.lock");
+            }
             NpmOptions configured = NpmOptions.fromNpmrc(inputs.getRelease(), inputs.getUserNpmrc(), inputs.getNpmrc());
             options = force == null ? configured : configured.toBuilder().force(force).build();
             if (!options.isGlobal()) {
@@ -314,7 +321,7 @@ public final class NpmLockRegenerator {
                                      "the lock's root entry only when the directory it runs in has another)");
             }
             written = saveIdealTree(arb, options);
-            yarnLock = Objects.requireNonNull(arb.buildIdealTree().getMeta()).yarnLockText();
+            yarnLock = Objects.requireNonNull(arb.buildIdealTree().getMeta()).yarnLockWritten();
             manifestsAgain = manifestsAfterSave(arb);
         } catch (NodeRegistryException e) {
             throw e;
@@ -327,7 +334,8 @@ public final class NpmLockRegenerator {
             return saveIdealTree(again, options);
         }, e -> failure(e, replaced));
         return yarnLock == null || !verified.isSuccess() ? verified :
-                Result.success(written, Collections.singletonMap("yarn.lock", yarnLock));
+                Result.success(written, Collections.singletonMap("yarn.lock", yarnLock.toString()),
+                        Collections.singletonMap("yarn.lock", yarnLock));
     }
 
     /**
@@ -443,7 +451,7 @@ public final class NpmLockRegenerator {
 
     private VirtualTreeLoader.ProjectFiles projectFiles(@Nullable LockFile lock, Map<String, String> manifests) {
         return projectFiles(lock, inputs.getYarnLock(), manifests, inputs.getPaths(), inputs.getDirectory())
-                .readBy(inputs.getRelease(), inputs.getPaths());
+                .readBy(inputs.getRelease(), inputs.getPaths()).withYarnLockRead(inputs.getYarnLockRead());
     }
 
     /**

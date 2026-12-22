@@ -110,13 +110,36 @@ public final class NodeDependencyScan {
             this(manifests, packageManagerFiles, paths, packageManager, false);
         }
 
+        /**
+         * Files not in hand, as the package manager parses them, by path.
+         */
+        Map<Path, Object> reads;
+
         ProjectFiles(Map<Path, String> manifests, Map<Path, String> packageManagerFiles, @Nullable Set<Path> paths,
                      @Nullable PackageManager packageManager, boolean runAtLockRoot) {
+            this(manifests, packageManagerFiles, paths, packageManager, runAtLockRoot, emptyMap());
+        }
+
+        private ProjectFiles(Map<Path, String> manifests, Map<Path, String> packageManagerFiles,
+                             @Nullable Set<Path> paths, @Nullable PackageManager packageManager,
+                             boolean runAtLockRoot, Map<Path, Object> reads) {
             this.manifests = manifests;
             this.packageManagerFiles = packageManagerFiles;
             this.paths = paths;
             this.packageManager = packageManager;
             this.runAtLockRoot = runAtLockRoot;
+            this.reads = reads;
+        }
+
+        /**
+         * These files with {@code path} given as the package manager parses it, in place of its text.
+         */
+        public ProjectFiles withRead(Path path, Object read) {
+            Map<Path, Object> withRead = new LinkedHashMap<>(reads);
+            withRead.put(path, read);
+            Map<Path, String> withoutText = new LinkedHashMap<>(packageManagerFiles);
+            withoutText.remove(path);
+            return new ProjectFiles(manifests, withoutText, paths, packageManager, runAtLockRoot, withRead);
         }
     }
 

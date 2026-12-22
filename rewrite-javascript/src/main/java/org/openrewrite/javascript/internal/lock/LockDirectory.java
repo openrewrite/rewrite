@@ -79,6 +79,11 @@ public final class LockDirectory {
     private final NodeRuntime runtime;
 
     /**
+     * Files beside the lock not in hand, as the package manager parses them, by path relative to it.
+     */
+    private final Map<String, Object> reads;
+
+    /**
      * The marker's project npmrc, which it read from the repository's root ({@code readNpmrcConfigs(relativeTo ||
      * dir)}), stands in for the root's .npmrc when the host did not read that file itself.
      */
@@ -115,8 +120,12 @@ public final class LockDirectory {
                 paths.add(relative(path, normalize(held)));
             }
         }
+        Map<String, Object> reads = new LinkedHashMap<>();
+        for (Map.Entry<Path, Object> read : request.getReads().entrySet()) {
+            reads.put(relative(path, normalize(read.getKey())), read.getValue());
+        }
         return new LockDirectory(path, request.getLock(), manifests, files, paths,
-                request.isRunAtLockRoot() ? "" : relative(path, editedDir), request.getRuntime());
+                request.isRunAtLockRoot() ? "" : relative(path, editedDir), request.getRuntime(), reads);
     }
 
     /**
@@ -137,6 +146,13 @@ public final class LockDirectory {
 
     public @Nullable String file(String relativePath) {
         return files.get(relativePath);
+    }
+
+    /**
+     * A file beside the lock not in hand, as the package manager parses it; null when it is not given so.
+     */
+    public @Nullable Object read(String relativePath) {
+        return reads.get(relativePath);
     }
 
     /**
