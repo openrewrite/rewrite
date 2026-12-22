@@ -159,7 +159,7 @@ public final class UvLockEngine {
             return Result.failure(new Failure(Reason.MALFORMED_MANIFEST, null, null, detail));
         }
         try {
-            Result result = new Run(pyproject, lock, ctx).regenerate();
+            Result result = new Run(UvLockInputs.projection(pyproject), lock, ctx).regenerate();
             // uv leaves a lock that satisfies the manifest untouched, whatever spellings it reads it in
             if (result.isSuccess() && UvLockWriter.write(lock).equals(result.getLockFileContent())) {
                 return Result.success(oldLockContent, result.getDetail());
