@@ -89,7 +89,20 @@ public sealed class EvaluatedProject
         Frameworks = evaluation.Frameworks.Select(f => new EvaluatedTargetFramework(f)).ToList();
         Properties = evaluation.Properties;
         ExplicitCompileItems = evaluation.ExplicitCompileItems;
+        var projectFile = evaluation.SourcePath.Replace('\\', '/');
+        ProjectFileProperties = evaluation.PropertyDefinitions
+            .Where(d => d.File.Equals(projectFile, StringComparison.OrdinalIgnoreCase))
+            .Select(d => d.ElementName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        ProjectFileItems = evaluation.Items
+            .Where(i => i.Element.File.Equals(projectFile, StringComparison.OrdinalIgnoreCase))
+            .Select(i => (i.ItemType, i.Include)).ToList();
     }
+
+    /// <summary>The properties the project file defines where its evaluation reads them.</summary>
+    public IReadOnlySet<string> ProjectFileProperties { get; }
+
+    /// <summary>The items of the types a recipe can plan to remove that the project file declares.</summary>
+    public IReadOnlyList<(string ItemType, string Include)> ProjectFileItems { get; }
 
     public string SourcePath { get; }
 

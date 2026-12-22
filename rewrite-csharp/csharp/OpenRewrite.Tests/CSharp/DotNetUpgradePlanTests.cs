@@ -170,6 +170,30 @@ public class DotNetUpgradePlanTests
     }
 
     [Fact]
+    public void ARemovalOfWhatAProjectDoesNotHaveLeavesItOutOfThePlan()
+    {
+        var ctx = new ExecutionContext();
+        var results = Run([new RemoveProperty("RuntimeFrameworkVersion"), new RemoveTools("*")], ctx,
+            ("Legacy/Legacy.csproj", """
+                <?xml version="1.0" encoding="utf-8"?>
+                <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+                  <Import Project="$(MSBuildExtensionsPath)\\$(MSBuildToolsVersion)\\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\\$(MSBuildToolsVersion)\\Microsoft.Common.props')" />
+                  <PropertyGroup>
+                    <OutputType>Library</OutputType>
+                    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <Compile Include="Class1.cs" />
+                  </ItemGroup>
+                  <Import Project="$(MSBuildToolsPath)\\Microsoft.CSharp.targets" />
+                </Project>
+                """));
+
+        Assert.Empty(results);
+        Assert.Empty(Rows(ctx));
+    }
+
+    [Fact]
     public void AnAdvisoryWarningDoesNotMakeTheEndStateUnviable()
     {
         var results = Run([new Retarget("net8.0", "net10.0")],
@@ -317,8 +341,8 @@ public class DotNetUpgradePlanTests
     }
 
     private static List<DotNetUpgradeResults.Row> Rows(ExecutionContext ctx) =>
-        ctx.GetMessage<IDataTableStore>(DataTable<object>.DataTableStoreKey)!
-            .GetRows(DotNetUpgradeResults.Instance.Name, DotNetUpgradeResults.Instance.InstanceName).Cast<DotNetUpgradeResults.Row>().ToList();
+        ctx.GetMessage<IDataTableStore>(DataTable<object>.DataTableStoreKey)?
+            .GetRows(DotNetUpgradeResults.Instance.Name, DotNetUpgradeResults.Instance.InstanceName).Cast<DotNetUpgradeResults.Row>().ToList() ?? [];
 
     private static string Project(string framework, params (string Id, string Version)[] packages) =>
         Project(framework, packages, []);

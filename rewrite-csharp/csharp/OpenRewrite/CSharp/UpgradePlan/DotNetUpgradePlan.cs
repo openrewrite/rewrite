@@ -334,7 +334,9 @@ public sealed class DotNetUpgradePlan
         lock (_lock)
         {
             Amending();
-            project.RemovedPropertyMap[name] = by;
+            // Only a removal that changes the project file makes the project one the plan changes.
+            if (project.Evaluated?.ProjectFileProperties.Contains(name) == true)
+                project.RemovedPropertyMap[name] = by;
         }
     }
 
@@ -349,7 +351,9 @@ public sealed class DotNetUpgradePlan
         lock (_lock)
         {
             Amending();
-            project.RemovedItemList.Add((itemType, includePattern, by));
+            if (project.Evaluated?.ProjectFileItems.Any(i => i.ItemType.Equals(itemType, StringComparison.OrdinalIgnoreCase) &&
+                                                             GlobMatches(i.Include, includePattern)) == true)
+                project.RemovedItemList.Add((itemType, includePattern, by));
         }
     }
 
