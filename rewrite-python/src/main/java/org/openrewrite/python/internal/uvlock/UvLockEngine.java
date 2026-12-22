@@ -273,13 +273,16 @@ public final class UvLockEngine {
     /** A directly-declared dependency the manifest adds; gets a new [[package]] entry and a root edge. */
     private static final class Addition {
         final String canonicalName;
+        final @Nullable String extraGroup;
         final @Nullable String devGroup;
         /** uv's recorded marker form for the root edge, or null for an unconditional add. */
         final @Nullable String marker;
         final @Nullable List<String> extras;
 
-        Addition(String canonicalName, @Nullable String devGroup, @Nullable String marker, @Nullable List<String> extras) {
+        Addition(String canonicalName, @Nullable String extraGroup, @Nullable String devGroup, @Nullable String marker,
+                 @Nullable List<String> extras) {
             this.canonicalName = canonicalName;
+            this.extraGroup = extraGroup;
             this.devGroup = devGroup;
             this.marker = marker;
             this.extras = extras;
@@ -467,8 +470,12 @@ public final class UvLockEngine {
             }
             for (Addition addition : additions) {
                 resolved.add(addition.canonicalName);
-                resolveAddition(addition.canonicalName, addition);
-                rewritten.add(addition.canonicalName);
+                if (entriesNamed(addition.canonicalName) == 0) {
+                    resolveAddition(addition.canonicalName, addition);
+                    rewritten.add(addition.canonicalName);
+                } else if (declareLocked(addition)) {
+                    rewritten.add(addition.canonicalName);
+                }
                 structural = true;
             }
             // drain cascades and transitive additions the closures pull in (ADR 0010 T1+T2), then revise dependents
@@ -1154,12 +1161,17 @@ public final class UvLockEngine {
                         throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, added.getName(),
                                 "Git/path/editable dependency entries are not supported by the native engine");
                     }
-                    // T2 add (ADR 0010): resolve the new package and its closure. A declaration under a
-                    // root optional-dependencies group is deferred to a later increment.
-                    if (newReqs.size() > 1 || UvLockRequirements.extraGroupOf(added) != null) {
+                    // T2 add (ADR 0010): resolve the new package and its closure
+                    String extraGroup = devGroup == null ? UvLockRequirements.extraGroupOf(added) : null;
+                    if (newReqs.size() > 1) {
                         throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, added.getName(),
-                                "Adding a dependency under a [project.optional-dependencies] group is not yet " +
-                                        "supported by the native engine");
+                                "Adding marker-differentiated duplicate declarations is not supported");
+                    }
+                    // the group itself carries the extra; uv would record what is left of the marker on the edge
+                    if (extraGroup != null && !("extra == '" + extraGroup + "'").equals(added.getMarker())) {
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, added.getName(),
+                                "Adding a dependency with an environment marker under a [project.optional-dependencies] " +
+                                        "group is not supported by the native engine");
                     }
                     // A python-version-gated add introduces a new fork boundary uv records as
                     // lock-level resolution-markers even when the package resolves to one version;
@@ -1169,7 +1181,8 @@ public final class UvLockEngine {
                                 "Adding a dependency gated on the Python version alters the lock's fork " +
                                         "structure, which the native engine does not support");
                     }
-                    additions.add(new Addition(added.getName(), devGroup, added.getMarker(), edgeExtras(added.getExtras())));
+                    additions.add(new Addition(added.getName(), extraGroup, devGroup,
+                            extraGroup == null ? added.getMarker() : null, edgeExtras(added.getExtras())));
                     continue;
                 }
                 if (UvLockRequirements.rendered(oldReqs).equals(UvLockRequirements.rendered(newReqs))) {
@@ -2135,6 +2148,27 @@ public final class UvLockEngine {
             }
         }
 
+        /**
+         * Declares a package that others already bring into the lock. uv keeps its locked version where that satisfies
+         * the declaration.
+         *
+         * @return whether its entry changed
+         */
+        private boolean declareLocked(Addition addition) {
+            addRootEdge(addition);
+            Change change = new Change(addition.canonicalName);
+            change.constraints.addAll(gatherConstraints(addition.canonicalName));
+            change.dependentBounds.addAll(change.constraints);
+            change.declared = true;
+            // an index pinned under [tool.uv.sources] applies only once the package is declared
+            List<String> pins = indexPins.get(addition.canonicalName);
+            if (pins != null) {
+                change.pinnedIndexName = pins.get(0);
+                change.indexChanged = true;
+            }
+            return applyChange(change);
+        }
+
         private void insertSorted(UvLockPackage pkg) {
             int pos = 0;
             while (pos < packages.size() && packages.get(pos).getName().compareTo(pkg.getName()) < 0) {
@@ -2149,14 +2183,20 @@ public final class UvLockEngine {
             UvLockPackage.UvLockPackageBuilder builder = root.toBuilder();
             UvLockDependency edge = new UvLockDependency(addition.canonicalName, null, null, addition.extras, addition.marker);
             if (addition.devGroup != null) {
-                Map<String, List<UvLockDependency>> groups = root.getDevDependencies() != null ?
-                        new LinkedHashMap<>(root.getDevDependencies()) : new LinkedHashMap<>();
-                groups.put(addition.devGroup, addEdgeSorted(groups.get(addition.devGroup), edge));
-                builder.devDependencies(groups);
+                builder.devDependencies(addGroupEdge(root.getDevDependencies(), addition.devGroup, edge));
+            } else if (addition.extraGroup != null) {
+                builder.optionalDependencies(addGroupEdge(root.getOptionalDependencies(), addition.extraGroup, edge));
             } else {
                 builder.dependencies(addEdgeSorted(root.getDependencies(), edge));
             }
             packages.set(rootIndex, builder.build());
+        }
+
+        private static Map<String, List<UvLockDependency>> addGroupEdge(@Nullable Map<String, List<UvLockDependency>> groups,
+                                                                        String group, UvLockDependency edge) {
+            Map<String, List<UvLockDependency>> updated = groups != null ? new TreeMap<>(groups) : new TreeMap<>();
+            updated.put(group, addEdgeSorted(updated.get(group), edge));
+            return updated;
         }
 
         private static List<UvLockDependency> addEdgeSorted(@Nullable List<UvLockDependency> edges, UvLockDependency edge) {

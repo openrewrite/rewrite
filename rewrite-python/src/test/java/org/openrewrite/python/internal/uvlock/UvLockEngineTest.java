@@ -329,6 +329,35 @@ class UvLockEngineTest {
         assertThat(unchanged.getLockFileContent()).isEqualTo(resource("o-old-uv/proj-0.5.0/uv.lock.as-0.5.0"));
     }
 
+    @ParameterizedTest
+    @CsvSource({"six>=1.16, six, false", "pyyaml>=6.0, pyyaml, true"})
+    void declaringAPackageOthersAlreadyLockAddsOnlyItsEdge(String beside, String besideName, boolean underExtra) {
+        String lock = resource("g-optional-deps/uv.lock");
+        String edge = "    { name = \"" + besideName + "\" },\n";
+        assertThat(lock).containsOnlyOnce(edge);
+        // whether the locked colorama stays is up to click, which requires it too
+        String click = "https://files.pythonhosted.org/packages/fb/e2/79c688af8b210d232694e31e59da9f6ec747bae31c3f5946e4e9b98860d5/click-8.4.2-py3-none-any.whl";
+        http.route("https://pypi.org/simple/click/", """
+          {"meta": {"api-version": "1.1"}, "name": "click", "files": [{"filename": "click-8.4.2-py3-none-any.whl", "url": "%s",
+           "hashes": {"sha256": "e6f9f66136c816745b9d65817da91d61d957fb16e02e4dcd0552553c5a197b76"}, "core-metadata": true}]}
+          """.formatted(click));
+        http.route(click + ".metadata", """
+          Metadata-Version: 2.4
+          Name: click
+          Version: 8.4.2
+          Requires-Dist: colorama; platform_system == "Windows"
+          """);
+
+        Result result = UvLockEngine.regenerate(resource("g-optional-deps/pyproject.toml")
+          .replace("    \"" + beside + "\",", "    \"colorama>=0.4\",\n    \"" + beside + "\","), lock, ctx);
+
+        assertThat(result.getErrorMessage()).isNull();
+        String requirement = "{ name = \"colorama\", " + (underExtra ? "marker = \"extra == 'yaml'\", " : "") + "specifier = \">=0.4\" },\n    ";
+        assertThat(result.getLockFileContent()).isEqualTo(lock
+          .replace(edge, "    { name = \"colorama\" },\n" + edge)
+          .replace("{ name = \"pyyaml\", marker", requirement + "{ name = \"pyyaml\", marker"));
+    }
+
     @Test
     void lockSatisfyingTheManifestByMeaningIsKeptVerbatimUntilAnythingElseChanges() {
         // uv compares provides-extras as a set and specifiers by value, so neither reordering nor a trailing zero rewrites

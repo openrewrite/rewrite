@@ -302,6 +302,7 @@ public final class PipenvLockEngine {
                 return Result.failure(pinFailure);
             }
 
+            Map<String, String> defaultPins = pins("default");
             List<String> notes = new ArrayList<>();
             for (Edit edit : edits) {
                 Failure failure;
@@ -322,6 +323,11 @@ public final class PipenvLockEngine {
                 if (failure != null) {
                     return Result.failure(failure);
                 }
+            }
+
+            Failure split = moveDevelopWithDefault(defaultPins);
+            if (split != null) {
+                return Result.failure(split);
             }
 
             if (!resolved.isEmpty()) {
@@ -970,6 +976,68 @@ public final class PipenvLockEngine {
                     if (moved != null) {
                         return moved;
                     }
+                }
+            }
+            return null;
+        }
+
+        private Map<String, String> pins(String category) {
+            Map<String, String> pins = new HashMap<>();
+            if (lock.containsKey(category)) {
+                lockCategory(category).forEach((key, entry) ->
+                        pins.put(Pep508Requirement.canonicalize(key), pinnedVersion(entryMap(entry))));
+            }
+            return pins;
+        }
+
+        /**
+         * Pins each package this run moved in {@code default} at the same version in {@code develop}. pipenv installs
+         * {@code develop} last, so an older pin there would replace the version that the moved packages need.
+         */
+        private @Nullable Failure moveDevelopWithDefault(Map<String, String> before) {
+            Set<String> moved = new HashSet<>();
+            boolean again = lock.containsKey("develop");
+            while (again) {
+                again = false;
+                Map<String, String> pins = pins("default");
+                for (String key : new ArrayList<>(lockCategory("develop").keySet())) {
+                    String canonical = Pep508Requirement.canonicalize(key);
+                    Map<String, Object> entry = entryMap(lockCategory("develop").get(key));
+                    String version = pins.get(canonical);
+                    CoreMetadata metadata = movedMetadata.get(canonical);
+                    if (version == null || version.equals(before.get(canonical)) || metadata == null ||
+                            pinnedVersion(entry) == null || version.equals(pinnedVersion(entry))) {
+                        continue;
+                    }
+                    List<PythonVersionSpecifierSet> constraints = new ArrayList<>();
+                    Failure unreadable = gatherConstraints(canonical, "develop", constraints);
+                    if (unreadable != null) {
+                        return unreadable;
+                    }
+                    PythonVersion pinned = PythonVersion.parse(version);
+                    boolean accepted = moved.add(canonical);
+                    for (PythonVersionSpecifierSet constraint : constraints) {
+                        accepted &= pinned != null && constraint.contains(pinned, true);
+                    }
+                    if (!accepted) {
+                        return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, key, null,
+                                "The edit moves " + key + " to " + version + " in default, which the requirements on it " +
+                                        "in develop do not accept, and pipenv installs both");
+                    }
+                    Map<String, Object> source = entryMap(lockCategory("default").get(
+                            canonicalKeys(lockCategory("default")).get(canonical)));
+                    Map<String, Object> newEntry = new LinkedHashMap<>(entry);
+                    newEntry.put("version", source.get("version"));
+                    newEntry.put("hashes", source.get("hashes"));
+                    PipfileEntry declared = declaredCategories.getOrDefault("develop", emptyMap()).get(key);
+                    applyMarkers(newEntry, declared != null ? declared : new PipfileEntry(key), metadata.getRequiresPython());
+                    lockCategory("develop").put(key, newEntry);
+                    resolved.add(canonical);
+                    Failure closure = ensureClosure(key, metadata, recordedExtrasList(entry), "develop", new HashSet<>());
+                    if (closure != null) {
+                        return closure;
+                    }
+                    again = true;
                 }
             }
             return null;
