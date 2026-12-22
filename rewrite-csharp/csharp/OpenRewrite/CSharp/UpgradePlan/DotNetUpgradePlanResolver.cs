@@ -204,10 +204,14 @@ internal static class DotNetUpgradePlanResolver
                     if (walk.FailedSources.Count > 0)
                         throw new CheckFailedException(
                             $"a package feed is unreachable ({string.Join(", ", walk.FailedSources)}) and {string.Join(", ", graph.Unresolved)} could not be resolved");
-                    notViable[path] = $"NU1101/NU1102: no feed has {string.Join(", ", graph.Unresolved)} for {tfi.TargetAlias}";
-                    break;
+                    if (plan.RejectsIncompatibleProjects)
+                    {
+                        notViable[path] = $"NU1101/NU1102: no feed has {string.Join(", ", graph.Unresolved)} for {tfi.TargetAlias}";
+                        break;
+                    }
                 }
-                if (graph.Conflicts.Count > 0)
+                // Without rejection, the final restore reports these conflicts, and they become warnings.
+                if (graph.Conflicts.Count > 0 && plan.RejectsIncompatibleProjects)
                 {
                     notViable[path] = $"NU1608: {string.Join("; ", graph.Conflicts)} ({tfi.TargetAlias})";
                     break;
@@ -308,16 +312,18 @@ internal static class DotNetUpgradePlanResolver
             finalLocks = await RestoreAsync(finalRoot, affected, ct);
             timings.Lap("restore kept");
         }
+        var conflicts = new Dictionary<string, List<ProjectConflict>>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in affected)
         {
-            if (!finalLocks.TryGetValue(path, out var finalLock))
-            {
-                notViable[path] = "the final state does not restore";
+            var problems = finalLocks.TryGetValue(path, out var finalLock)
+                ? NewProblems(finalLock, originalLocks.GetValueOrDefault(path))
+                : [new ProjectConflict("the final state does not restore", null)];
+            if (problems.Count == 0)
                 continue;
-            }
-            var project = projects.First(p => p.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase));
-            if (NewProblems(finalLock, originalLocks.GetValueOrDefault(path)) is { } problem)
-                notViable[path] = problem;
+            if (plan.RejectsIncompatibleProjects)
+                notViable[path] = string.Join("; ", problems.Select(p => p.Message));
+            else
+                conflicts[path] = problems;
         }
         if (affected.Any(notViable.ContainsKey))
         {
@@ -343,6 +349,26 @@ internal static class DotNetUpgradePlanResolver
             markers[path] = (marker, owner);
         }
 
+        // Each conflict is marked on the project file's reference to the package it names, or on the project.
+        var warnings = new Dictionary<string, (IReadOnlyList<(Guid? TagId, string Message)> Warnings, Recipe Owner)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, problems) in conflicts)
+        {
+            if (notViable.ContainsKey(path) || !documents.TryGetValue(path, out var document))
+                continue;
+            var owner = markers.TryGetValue(path, out var entry) ? entry.Item2
+                : final.Edits.Where(e => e.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase) && e.Recipe != null)
+                      .Select(e => e.Recipe!).MaxBy(r => registered.IndexOf(r)) ?? registered[0];
+            var located = problems.Select(problem =>
+            {
+                var element = problem.Package == null || !evaluations.TryGetValue(path, out var evaluation) ? null
+                    : evaluation.Frameworks.Select(f => f.Packages.GetValueOrDefault(problem.Package))
+                        .FirstOrDefault(r => r is { InProjectFile: true, Element: not null })?.Element;
+                var tag = element == null ? null : BuildFileLocator.Find(document, element);
+                return (tag?.Id, problem.Message);
+            }).ToList();
+            warnings[path] = (located, owner);
+        }
+
         var resolvedProjects = new Dictionary<string, ResolvedProject>(StringComparer.OrdinalIgnoreCase);
         foreach (var project in projects)
         {
@@ -350,14 +376,17 @@ internal static class DotNetUpgradePlanResolver
             if (notViable.TryGetValue(path, out var reason))
                 resolvedProjects[path] = ResolvedUpgradePlan.Unchanged(project, reason);
             else if (work.TryGetValue(path, out var item) && item.Upgraded && final.FilesByProject.ContainsKey(path) && finalLocks.TryGetValue(path, out var finalLock))
-                resolvedProjects[path] = Final(project, finalLock);
+                resolvedProjects[path] = Final(project, finalLock, conflicts.GetValueOrDefault(path));
+            else if (work.TryGetValue(path, out item) && item.Upgraded && final.FilesByProject.ContainsKey(path))
+                resolvedProjects[path] = ResolvedUpgradePlan.Upgraded(project, conflicts.GetValueOrDefault(path) ?? []);
             else
                 resolvedProjects[path] = ResolvedUpgradePlan.Unchanged(project, null);
         }
         timings.Lap("markers");
-        Log.Information("DotNetUpgradePlan: resolved {Projects} projects, {Planned} planned, {Affected} restored, {NotViable} not viable in {Timings}",
-            projects.Count, work.Count, affected.Count, notViable.Count, timings);
-        return new ResolvedUpgradePlan(null, resolvedProjects, final.Edits, markers);
+        Log.Information("DotNetUpgradePlan: resolved {Projects} projects, {Planned} planned, {Affected} restored, {NotViable} not viable, " +
+                        "{Conflicting} upgraded with conflicts in {Timings}",
+            projects.Count, work.Count, affected.Count, notViable.Count, warnings.Count, timings);
+        return new ResolvedUpgradePlan(null, resolvedProjects, final.Edits, markers, warnings);
     }
 
     private sealed class Timings
@@ -627,15 +656,15 @@ internal static class DotNetUpgradePlanResolver
     /// What the final state's restore reports that the original's did not, or a package that had compile assets in the
     /// original restore and has none for the framework in the final one; null when there is nothing new.
     /// </summary>
-    private static string? NewProblems(LockFile final, LockFile? original)
+    private static List<ProjectConflict> NewProblems(LockFile final, LockFile? original)
     {
         var before = (original?.LogMessages ?? []).Select(m => (m.Code, m.LibraryId)).ToHashSet();
         var problems = final.LogMessages
             .Where(m => m.Level is LogLevel.Error or LogLevel.Warning && !Advisory(m.Code) && !before.Contains((m.Code, m.LibraryId)))
-            .Select(m => $"{m.Code}: {m.Message}")
-            .Distinct().ToList();
+            .Select(m => new ProjectConflict($"{m.Code}: {m.Message}", string.IsNullOrEmpty(m.LibraryId) ? null : m.LibraryId))
+            .DistinctBy(p => p.Message).ToList();
         if (problems.Count > 0)
-            return string.Join("; ", problems);
+            return problems;
         // An empty list means the package has nothing for the framework. A "_._" placeholder means the framework
         // itself supplies the assemblies, as for System.* packages that later .NET ships in-box.
         static bool Compiles(LockFileTargetLibrary library) => library.CompileTimeAssemblies.Count > 0;
@@ -651,9 +680,9 @@ internal static class DotNetUpgradePlanResolver
         {
             foreach (var library in target.Libraries.Where(l => l.Type == "package" && !Compiles(l) && compiledBefore.Contains(l.Name ?? "") &&
                                                                 hasAssemblies.Contains(l.Name + "/" + l.Version)))
-                return $"{library.Name} {library.Version} has no compile assemblies for {target.TargetFramework.GetShortFolderName()}";
+                return [new ProjectConflict($"{library.Name} {library.Version} has no compile assemblies for {target.TargetFramework.GetShortFolderName()}", library.Name)];
         }
-        return null;
+        return [];
     }
 
     /// <summary>
@@ -676,7 +705,7 @@ internal static class DotNetUpgradePlanResolver
         return after.Compile < before.Compile || after.Build < before.Build;
     }
 
-    private static ResolvedProject Final(PlannedProject project, LockFile lockFile)
+    private static ResolvedProject Final(PlannedProject project, LockFile lockFile, IReadOnlyList<ProjectConflict>? conflicts)
     {
         var spec = lockFile.PackageSpec;
         var frameworks = spec.TargetFrameworks.Select(t => t.FrameworkName.GetShortFolderName()).ToList();
@@ -686,7 +715,7 @@ internal static class DotNetUpgradePlanResolver
                 .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First().LibraryRange.VersionRange!.MinVersion!.ToNormalizedString(), StringComparer.OrdinalIgnoreCase),
             StringComparer.OrdinalIgnoreCase);
-        return new ResolvedProject(project.SourcePath, frameworks, packages, true, null);
+        return new ResolvedProject(project.SourcePath, frameworks, packages, true, null, conflicts ?? []);
     }
 
     /// <summary>Temporary copies of the build files, removed when the plan is resolved.</summary>

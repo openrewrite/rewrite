@@ -72,11 +72,30 @@ public class DotNetUpgradePlanTests
     }
 
     [Fact]
-    public void APackageThatDoesNotAllowThePlannedVersionLeavesTheProjectUnchanged()
+    public void APackageThatDoesNotAllowThePlannedVersionIsUpgradedWithAWarning()
     {
         var ctx = new ExecutionContext();
         var results = Run(
             [new Retarget("net9.0", "net10.0"), new Rule("Microsoft.EntityFrameworkCore*", "10.0.x", coversTransitive: true)],
+            ctx,
+            ("Data/Data.csproj", Project("net9.0", ("Microsoft.EntityFrameworkCore", "9.0.0"), ("Pomelo.EntityFrameworkCore.MySql", "9.0.0"))),
+            ("App/App.csproj", Project("net9.0", [], ["../Data/Data.csproj"])));
+
+        var data = results["Data/Data.csproj"];
+        Assert.Contains("<TargetFramework>net10.0</TargetFramework>", data.Text);
+        Assert.Matches(@"Include=""Microsoft.EntityFrameworkCore.Relational"" Version=""10\.0\.\d+""", data.Text);
+        Assert.Contains(data.Warnings, w => w.Element == "Project" && w.Message.Contains("NU1608"));
+        Assert.Contains(data.Warnings, w => w.Message.Contains("NU1608") && w.Message.Contains("Pomelo.EntityFrameworkCore.MySql"));
+        Assert.Contains("<TargetFramework>net10.0</TargetFramework>", results["App/App.csproj"].Text);
+        Assert.Contains(Rows(ctx), r => r.Project == "Data/Data.csproj" && r.Result == "Upgraded with conflicts" && r.Reason.Contains("NU1608"));
+    }
+
+    [Fact]
+    public void APackageThatDoesNotAllowThePlannedVersionLeavesTheProjectUnchangedWhenIncompatibleProjectsAreRejected()
+    {
+        var ctx = new ExecutionContext();
+        var results = Run(
+            [new Strict(), new Retarget("net9.0", "net10.0"), new Rule("Microsoft.EntityFrameworkCore*", "10.0.x", coversTransitive: true)],
             ctx,
             ("Data/Data.csproj", Project("net9.0", ("Microsoft.EntityFrameworkCore", "9.0.0"), ("Pomelo.EntityFrameworkCore.MySql", "9.0.0"))),
             ("App/App.csproj", Project("net9.0", [], ["../Data/Data.csproj"])));
@@ -88,10 +107,24 @@ public class DotNetUpgradePlanTests
     }
 
     [Fact]
-    public void APackageThatRestoresWithoutCompileAssembliesLeavesTheProjectUnchanged()
+    public void APackageThatRestoresWithoutCompileAssembliesIsMarkedOnItsReference()
     {
         var ctx = new ExecutionContext();
         var results = Run([new Raise("Microsoft.AspNetCore.OpenApi", "10.0.0")], ctx,
+            ("Api/Api.csproj", Project("net8.0", ("Microsoft.AspNetCore.OpenApi", "8.0.0"))));
+
+        var api = results["Api/Api.csproj"];
+        Assert.Contains(@"Include=""Microsoft.AspNetCore.OpenApi"" Version=""10.0.0""", api.Text);
+        Assert.Contains(api.Warnings, w => w.Element == "PackageReference Microsoft.AspNetCore.OpenApi" &&
+                                           w.Message.Contains("has no compile assemblies for net8.0"));
+        Assert.Contains(Rows(ctx), r => r.Project == "Api/Api.csproj" && r.Result == "Upgraded with conflicts");
+    }
+
+    [Fact]
+    public void APackageThatRestoresWithoutCompileAssembliesLeavesTheProjectUnchangedWhenIncompatibleProjectsAreRejected()
+    {
+        var ctx = new ExecutionContext();
+        var results = Run([new Strict(), new Raise("Microsoft.AspNetCore.OpenApi", "10.0.0")], ctx,
             ("Api/Api.csproj", Project("net8.0", ("Microsoft.AspNetCore.OpenApi", "8.0.0"))));
 
         Assert.Empty(results);
@@ -254,7 +287,7 @@ public class DotNetUpgradePlanTests
         Assert.NotSame(first, DotNetUpgradePlan.Register(ctx, recipe));
     }
 
-    private sealed record Output(string Text, MSBuildProject? Marker);
+    private sealed record Output(string Text, MSBuildProject? Marker, List<(string Element, string Message)> Warnings);
 
     private static Dictionary<string, Output> Run(OpenRewrite.Core.Recipe[] recipes, params (string Path, string Text)[] files) =>
         Run(recipes, new ExecutionContext(), files);
@@ -265,7 +298,22 @@ public class DotNetUpgradePlanTests
         var results = RecipeScheduler.Run(new Composite(recipes), documents.Cast<SourceFile>().ToList(), ctx);
         return results.Where(r => r.After is Document).ToDictionary(
             r => ((Document)r.After!).SourcePath,
-            r => new Output(XmlParser.Print((Document)r.After!), ((Document)r.After!).Markers.FindFirst<MSBuildProject>()));
+            r => new Output(XmlParser.Print((Document)r.After!), ((Document)r.After!).Markers.FindFirst<MSBuildProject>(),
+                Warnings((Document)r.After!)));
+    }
+
+    private static List<(string Element, string Message)> Warnings(Document document)
+    {
+        var warnings = new List<(string, string)>();
+        void Visit(Tag tag)
+        {
+            foreach (var warn in tag.Markers.MarkerList.OfType<Markup.Warn>())
+                warnings.Add((tag.GetAttributeValue("Include") is { } include ? $"{tag.Name} {include}" : tag.Name, warn.Message));
+            foreach (var child in tag.GetChildren())
+                Visit(child);
+        }
+        Visit(document.Root);
+        return warnings;
     }
 
     private static List<DotNetUpgradeResults.Row> Rows(ExecutionContext ctx) =>
@@ -337,6 +385,13 @@ public class DotNetUpgradePlanTests
                 if (framework.Package(id) != null)
                     plan.RaisePackage(this, framework, id, PackageVersionSpec.Parse(version)!);
         }
+    }
+
+    private sealed class Strict : Planning
+    {
+        public override string DisplayName => "Reject incompatible projects";
+
+        protected override void Amend(DotNetUpgradePlan plan, ExecutionContext ctx) => plan.RejectIncompatibleProjects(this);
     }
 
     private sealed class RemoveProperty(string name) : Planning

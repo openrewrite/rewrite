@@ -19,18 +19,29 @@ using ExecutionContext = OpenRewrite.Core.ExecutionContext;
 
 namespace OpenRewrite.CSharp;
 
+/// <summary>A conflict NuGet reports for a project's end state, and the package it is about, if any.</summary>
+public sealed record ProjectConflict(string Message, string? Package);
+
 /// <summary>A project as the resolved plan leaves it.</summary>
 public sealed class ResolvedProject
 {
     internal ResolvedProject(string sourcePath, IReadOnlyList<string> targetFrameworks,
-        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> packages, bool upgraded, string? notViable)
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> packages, bool upgraded, string? notViable,
+        IReadOnlyList<ProjectConflict>? conflicts = null)
     {
         SourcePath = sourcePath;
         TargetFrameworks = targetFrameworks;
         Packages = packages;
         Upgraded = upgraded;
         NotViable = notViable;
+        Conflicts = conflicts ?? [];
     }
+
+    /// <summary>
+    /// What NuGet reports as incompatible in the end state of an upgraded project, which gets its changes anyway unless
+    /// the run rejects incompatible projects. Empty when nothing conflicts.
+    /// </summary>
+    public IReadOnlyList<ProjectConflict> Conflicts { get; }
 
     public string SourcePath { get; }
 
@@ -51,7 +62,7 @@ public sealed class ResolvedProject
 public class DotNetUpgradeResults() : DataTable<DotNetUpgradeResults.Row>(
     "OpenRewrite.CSharp.DotNetUpgradeResults", ".NET upgrade results",
     "Each project whose target frameworks or package references the recipes planned to change: whether the end state " +
-    "was written, and if not, why MSBuild and NuGet rejected it.")
+    "was written, what NuGet finds incompatible in it, and if it was not written, why.")
 {
     public static readonly DotNetUpgradeResults Instance = new();
 
@@ -60,13 +71,13 @@ public class DotNetUpgradeResults() : DataTable<DotNetUpgradeResults.Row>(
         [Column(DisplayName = "Project", Description = "The project file's path in the repository.")]
         public string Project { get; init; } = "";
 
-        [Column(DisplayName = "Result", Description = "`Upgraded`, `Not viable` (the project and the projects tied to it are left unchanged) or `Not checked` (the check could not run, so no project file is changed).")]
+        [Column(DisplayName = "Result", Description = "`Upgraded`, `Upgraded with conflicts` (the end state is written although NuGet finds it incompatible; the project file is marked with warnings), `Not viable` (the project and the projects tied to it are left unchanged) or `Not checked` (the check could not run, so no project file is changed).")]
         public string Result { get; init; } = "";
 
         [Column(DisplayName = "Target frameworks", Description = "The project's target frameworks after the run.")]
         public string TargetFrameworks { get; init; } = "";
 
-        [Column(DisplayName = "Reason", Description = "Why the planned end state was rejected.")]
+        [Column(DisplayName = "Reason", Description = "Why the planned end state was rejected, or what conflicts in it.")]
         public string Reason { get; init; } = "";
     }
 }
@@ -82,14 +93,17 @@ public sealed class ResolvedUpgradePlan
 
     private readonly IReadOnlyList<BuildFileEdit> _edits;
     private readonly IReadOnlyDictionary<string, (MSBuildProject Marker, Recipe Owner)> _markers;
+    private readonly IReadOnlyDictionary<string, (IReadOnlyList<(Guid? TagId, string Message)> Warnings, Recipe Owner)> _warnings;
 
     internal ResolvedUpgradePlan(string? checkFailure, IReadOnlyDictionary<string, ResolvedProject> projects,
-        IReadOnlyList<BuildFileEdit> edits, IReadOnlyDictionary<string, (MSBuildProject Marker, Recipe Owner)> markers)
+        IReadOnlyList<BuildFileEdit> edits, IReadOnlyDictionary<string, (MSBuildProject Marker, Recipe Owner)> markers,
+        IReadOnlyDictionary<string, (IReadOnlyList<(Guid? TagId, string Message)> Warnings, Recipe Owner)>? warnings = null)
     {
         CheckFailure = checkFailure;
         Projects = projects;
         _edits = edits;
         _markers = markers;
+        _warnings = warnings ?? new Dictionary<string, (IReadOnlyList<(Guid? TagId, string Message)>, Recipe)>();
     }
 
     /// <summary>Why the plan could not be checked, in which case no project file is changed; null when it was.</summary>
@@ -130,7 +144,17 @@ public sealed class ResolvedUpgradePlan
                 StringComparer.OrdinalIgnoreCase),
             false, reason);
 
-    /// <summary>Gives <paramref name="document"/> the final edits credited to <paramref name="recipe"/>, and its final marker.</summary>
+    /// <summary>A project whose edits are written although its final state was not restored.</summary>
+    internal static ResolvedProject Upgraded(PlannedProject project, IReadOnlyList<ProjectConflict> conflicts) =>
+        new(project.SourcePath, project.TargetFrameworks,
+            project.OriginalMarker.TargetFrameworks.ToDictionary(t => t.TargetFrameworkMoniker,
+                t => (IReadOnlyDictionary<string, string>)new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase),
+            true, null, conflicts);
+
+    /// <summary>
+    /// Gives <paramref name="document"/> the final edits credited to <paramref name="recipe"/>, its final marker, and a
+    /// warning on what conflicts in its end state.
+    /// </summary>
     internal Document Apply(Document document, Recipe recipe)
     {
         var edits = _edits.Where(e => ReferenceEquals(e.Recipe, recipe) &&
@@ -140,7 +164,30 @@ public sealed class ResolvedUpgradePlan
         if (_markers.TryGetValue(document.SourcePath.Replace('\\', '/'), out var entry) && ReferenceEquals(entry.Owner, recipe) &&
             result.Markers.FindFirst<MSBuildProject>() is { } existing && !ReferenceEquals(existing, entry.Marker))
             result = result.WithMarkers(result.Markers.Remove<MSBuildProject>().Add(entry.Marker.WithId(existing.Id)));
+        if (_warnings.TryGetValue(document.SourcePath.Replace('\\', '/'), out var warned) && ReferenceEquals(warned.Owner, recipe))
+            result = Warn(result, warned.Warnings);
         return result;
+    }
+
+    private static Document Warn(Document document, IReadOnlyList<(Guid? TagId, string Message)> warnings)
+    {
+        foreach (var (tagId, message) in warnings)
+        {
+            var tag = tagId is { } id ? BuildFileEdit.Find(document, id) : null;
+            tag ??= document.Root;
+            if (tag.Markers.MarkerList.OfType<Markup.Warn>().Any(w => w.Message == message))
+                continue;
+            var marked = tag.WithMarkers(tag.Markers.Add(new Markup.Warn(Tree.RandomId(), message, null)));
+            document = ReferenceEquals(tag, document.Root)
+                ? document.WithRoot(marked)
+                : (Document)new ReplaceTag(tag.Id, marked).Visit(document, 0)!;
+        }
+        return document;
+    }
+
+    private sealed class ReplaceTag(Guid id, Tag replacement) : XmlVisitor<int>
+    {
+        public override Xml.Xml VisitTag(Tag tag, int p) => tag.Id == id ? replacement : base.VisitTag(tag, p);
     }
 
     /// <summary>
@@ -168,9 +215,10 @@ public sealed class ResolvedUpgradePlan
             DotNetUpgradeResults.Instance.InsertRow(ctx, new DotNetUpgradeResults.Row
             {
                 Project = project.SourcePath,
-                Result = CheckFailure != null ? "Not checked" : project.NotViable != null ? "Not viable" : "Upgraded",
+                Result = CheckFailure != null ? "Not checked" : project.NotViable != null ? "Not viable"
+                    : project.Conflicts.Count > 0 ? "Upgraded with conflicts" : "Upgraded",
                 TargetFrameworks = string.Join(";", project.TargetFrameworks),
-                Reason = project.NotViable ?? ""
+                Reason = project.NotViable ?? string.Join("; ", project.Conflicts.Select(c => c.Message))
             });
         }
     }

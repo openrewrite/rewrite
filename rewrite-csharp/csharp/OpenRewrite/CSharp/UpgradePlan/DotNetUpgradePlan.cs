@@ -69,6 +69,7 @@ public sealed class DotNetUpgradePlan
     private readonly List<Recipe> _registered = [];
     private readonly List<(PackageRule Rule, Recipe Recipe)> _rules = [];
     private Phase _phase = Phase.Scanning;
+    private bool _rejectIncompatible;
     private Dictionary<string, PlannedProject>? _projects;
     private ResolvedUpgradePlan? _resolved;
 
@@ -96,6 +97,25 @@ public sealed class DotNetUpgradePlan
                     plan._registered.Add(recipe);
             }
             return plan;
+        }
+    }
+
+    /// <summary>
+    /// Whether a project whose end state NuGet finds incompatible, such as a package that does not allow a planned
+    /// version, is left unchanged. By default it gets its planned changes anyway, with a warning on what conflicts.
+    /// </summary>
+    public bool RejectsIncompatibleProjects
+    {
+        get { lock (_lock) return _rejectIncompatible; }
+    }
+
+    /// <summary>Leaves projects whose end state NuGet finds incompatible unchanged, for the whole run.</summary>
+    public void RejectIncompatibleProjects(Recipe by)
+    {
+        lock (_lock)
+        {
+            Amending();
+            _rejectIncompatible = true;
         }
     }
 
