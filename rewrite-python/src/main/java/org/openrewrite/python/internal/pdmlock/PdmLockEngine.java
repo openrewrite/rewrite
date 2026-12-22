@@ -27,7 +27,7 @@ import org.openrewrite.python.internal.Hashing;
 import org.openrewrite.python.internal.LockFileRegeneration.Failure;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
-import org.openrewrite.python.internal.PyprojectData;
+import org.openrewrite.python.internal.ManifestValue;
 import org.openrewrite.python.internal.index.*;
 import org.openrewrite.python.internal.metadata.CoreMetadata;
 import org.openrewrite.python.internal.metadata.LazyWheelMetadataReader;
@@ -80,9 +80,17 @@ public final class PdmLockEngine {
         }
         // Best-effort: a null or unparseable original falls back to whole-pyproject reconciliation.
         Toml.Document originalPyproject = originalPyprojectContent == null ? null : parseToml(originalPyprojectContent);
+        PdmProjection edited;
+        PdmProjection original;
         try {
-            return new Run(PyprojectData.toNestedMap(pyproject),
-                    originalPyproject == null ? null : PyprojectData.toNestedMap(originalPyproject), lock, ctx).regenerate();
+            edited = PdmProjection.of(pyproject);
+            original = originalPyproject == null ? null : PdmProjection.of(originalPyproject);
+        } catch (IllegalArgumentException e) {
+            return Result.failure(new Failure(Reason.MALFORMED_MANIFEST, null, null,
+                    "pyproject.toml is not what pdm reads: " + e.getMessage()));
+        }
+        try {
+            return new Run(edited, original, lock, ctx).regenerate();
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));
         } catch (PdmLockFormatException e) {
@@ -136,8 +144,8 @@ public final class PdmLockEngine {
     }
 
     private static final class Run {
-        private final Map<String, Object> pyproject;
-        private final @Nullable Map<String, Object> originalPyproject;
+        private final PdmProjection pyproject;
+        private final @Nullable PdmProjection originalPyproject;
         private final PdmLock lock;
         private final HttpSender http;
         private final SimpleIndexClient simpleClient;
@@ -146,7 +154,7 @@ public final class PdmLockEngine {
 
         private List<PdmLockPackage> packages;
 
-        Run(Map<String, Object> pyproject, @Nullable Map<String, Object> originalPyproject, PdmLock lock, ExecutionContext ctx) {
+        Run(PdmProjection pyproject, @Nullable PdmProjection originalPyproject, PdmLock lock, ExecutionContext ctx) {
             this.pyproject = pyproject;
             this.originalPyproject = originalPyproject;
             this.lock = lock;
@@ -249,9 +257,9 @@ public final class PdmLockEngine {
             }
         }
 
-        private static @Nullable String requiresPython(Map<String, Object> pyproject) {
-            Object value = asMap(pyproject.get("project")).get("requires-python");
-            return value == null ? null : value.toString().trim();
+        private static @Nullable String requiresPython(PdmProjection pyproject) {
+            String value = pyproject.getRequiresPython();
+            return value == null ? null : value.trim();
         }
 
         private static boolean samePython(String declared, String locked) {
@@ -560,46 +568,36 @@ public final class PdmLockEngine {
 
         // ---- manifest reading ----
 
-        private Map<String, @Nullable PythonVersionSpecifierSet> collectDirectDeps(Map<String, Object> root) {
+        private Map<String, @Nullable PythonVersionSpecifierSet> collectDirectDeps(PdmProjection pyproject) {
             Map<String, @Nullable PythonVersionSpecifierSet> deps = new LinkedHashMap<>();
-
-            Map<String, Object> project = asMap(root.get("project"));
-            addPep508List(deps, project.get("dependencies"));
-            for (Object group : asMap(project.get("optional-dependencies")).values()) {
+            addPep508List(deps, pyproject.getDependencies());
+            if (pyproject.getOptionalDependencies() != null) {
+                for (List<ManifestValue> extra : pyproject.getOptionalDependencies().values()) {
+                    addPep508List(deps, extra);
+                }
+            }
+            for (List<ManifestValue> group : pyproject.getDependencyGroups().values()) {
                 addPep508List(deps, group);
             }
-            for (Object group : asMap(root.get("dependency-groups")).values()) {
-                addPep508List(deps, group);
-            }
-            Map<String, Object> pdm = asMap(mapGet(asMap(root.get("tool")), "pdm"));
-            for (Object group : asMap(mapGet(pdm, "dev-dependencies")).values()) {
+            for (List<ManifestValue> group : pyproject.getDevDependencies().values()) {
                 addPep508List(deps, group);
             }
             return deps;
         }
 
-        private void addPep508List(Map<String, @Nullable PythonVersionSpecifierSet> deps, @Nullable Object list) {
-            if (!(list instanceof List)) {
+        private void addPep508List(Map<String, @Nullable PythonVersionSpecifierSet> deps, @Nullable List<ManifestValue> list) {
+            if (list == null) {
                 return;
             }
-            for (Object item : (List<?>) list) {
-                if (!(item instanceof String)) {
+            for (ManifestValue item : list) {
+                if (item.asString() == null) {
                     continue;
                 }
-                Pep508Requirement req = Pep508Requirement.parse((String) item);
+                Pep508Requirement req = Pep508Requirement.parse(item.asString());
                 if (req != null) {
                     deps.put(req.getCanonicalName(), req.getSpecifiers());
                 }
             }
-        }
-
-        private @Nullable Object mapGet(Map<String, Object> map, String key) {
-            return map.get(key);
-        }
-
-        @SuppressWarnings("unchecked")
-        private static Map<String, Object> asMap(@Nullable Object value) {
-            return value instanceof Map ? (Map<String, Object>) value : emptyMap();
         }
     }
 

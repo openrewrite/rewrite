@@ -27,7 +27,7 @@ import org.openrewrite.python.internal.Hashing;
 import org.openrewrite.python.internal.LockFileRegeneration.Failure;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
-import org.openrewrite.python.internal.PyprojectData;
+import org.openrewrite.python.internal.ManifestValue;
 import org.openrewrite.python.internal.index.*;
 import org.openrewrite.python.internal.metadata.CoreMetadata;
 import org.openrewrite.python.internal.metadata.LazyWheelMetadataReader;
@@ -81,9 +81,17 @@ public final class PoetryLockEngine {
         }
         // Best-effort: a null or unparseable original falls back to whole-pyproject reconciliation.
         Toml.Document originalPyproject = originalPyprojectContent == null ? null : parseToml(originalPyprojectContent);
+        PoetryProjection edited;
+        PoetryProjection original;
         try {
-            return new Run(PyprojectData.toNestedMap(pyproject),
-                    originalPyproject == null ? null : PyprojectData.toNestedMap(originalPyproject), lock, ctx).regenerate();
+            edited = PoetryProjection.of(pyproject);
+            original = originalPyproject == null ? null : PoetryProjection.of(originalPyproject);
+        } catch (IllegalArgumentException e) {
+            return Result.failure(new Failure(Reason.MALFORMED_MANIFEST, null, null,
+                    "pyproject.toml is not what poetry reads: " + e.getMessage()));
+        }
+        try {
+            return new Run(edited, original, lock, ctx).regenerate();
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));
         } catch (PoetryLockFormatException e) {
@@ -137,8 +145,8 @@ public final class PoetryLockEngine {
     }
 
     private static final class Run {
-        private final Map<String, Object> pyproject;
-        private final @Nullable Map<String, Object> originalPyproject;
+        private final PoetryProjection pyproject;
+        private final @Nullable PoetryProjection originalPyproject;
         private final PoetryLock lock;
         private final HttpSender http;
         private final SimpleIndexClient simpleClient;
@@ -148,7 +156,7 @@ public final class PoetryLockEngine {
 
         private List<PoetryLockPackage> packages;
 
-        Run(Map<String, Object> pyproject, @Nullable Map<String, Object> originalPyproject, PoetryLock lock, ExecutionContext ctx) {
+        Run(PoetryProjection pyproject, @Nullable PoetryProjection originalPyproject, PoetryLock lock, ExecutionContext ctx) {
             this.pyproject = pyproject;
             this.originalPyproject = originalPyproject;
             this.lock = lock;
@@ -253,15 +261,15 @@ public final class PoetryLockEngine {
             }
         }
 
-        private static List<String> pythonConstraints(Map<String, Object> root) {
+        private static List<String> pythonConstraints(PoetryProjection pyproject) {
             List<String> constraints = new ArrayList<>(2);
-            Object requiresPython = asMap(root.get("project")).get("requires-python");
-            if (requiresPython != null) {
-                constraints.add(requiresPython.toString().trim());
+            if (pyproject.getRequiresPython() != null) {
+                constraints.add(pyproject.getRequiresPython().trim());
             }
-            Object python = asMap(asMap(asMap(asMap(root.get("tool")).get("poetry")).get("dependencies"))).get("python");
+            ManifestValue python = pyproject.getPoetryDependencies() == null ? null :
+                    pyproject.getPoetryDependencies().get("python");
             if (python != null) {
-                constraints.add(python.toString().trim());
+                constraints.add(String.valueOf(python.toJava()).trim());
             }
             return constraints;
         }
@@ -576,43 +584,47 @@ public final class PoetryLockEngine {
         // ---- manifest reading ----
 
         @SuppressWarnings("unchecked")
-        private Map<String, @Nullable PythonVersionSpecifierSet> collectDirectDeps(Map<String, Object> root) {
+        private Map<String, @Nullable PythonVersionSpecifierSet> collectDirectDeps(PoetryProjection pyproject) {
             Map<String, @Nullable PythonVersionSpecifierSet> deps = new LinkedHashMap<>();
-
-            Map<String, Object> project = asMap(root.get("project"));
-            addPep508List(deps, project.get("dependencies"));
-            for (Object group : asMap(project.get("optional-dependencies")).values()) {
+            addPep508List(deps, pyproject.getDependencies());
+            if (pyproject.getOptionalDependencies() != null) {
+                for (List<ManifestValue> extra : pyproject.getOptionalDependencies().values()) {
+                    addPep508List(deps, extra);
+                }
+            }
+            for (List<ManifestValue> group : pyproject.getDependencyGroups().values()) {
                 addPep508List(deps, group);
             }
-            for (Object group : asMap(root.get("dependency-groups")).values()) {
-                addPep508List(deps, group);
-            }
-
-            Map<String, Object> toolPoetry = asMap(mapGet(asMap(root.get("tool")), "poetry"));
-            addPoetryDeps(deps, asMap(toolPoetry.get("dependencies")));
-            for (Object group : asMap(toolPoetry.get("group")).values()) {
-                addPoetryDeps(deps, asMap(asMap(group).get("dependencies")));
+            addPoetryDeps(deps, pyproject.getPoetryDependencies());
+            if (pyproject.getGroups() != null) {
+                for (PoetryProjection.Group group : pyproject.getGroups().values()) {
+                    addPoetryDeps(deps, group.getDependencies());
+                }
             }
             return deps;
         }
 
-        private void addPep508List(Map<String, @Nullable PythonVersionSpecifierSet> deps, @Nullable Object list) {
-            if (!(list instanceof List)) {
+        private void addPep508List(Map<String, @Nullable PythonVersionSpecifierSet> deps, @Nullable List<ManifestValue> list) {
+            if (list == null) {
                 return;
             }
-            for (Object item : (List<?>) list) {
-                if (!(item instanceof String)) {
+            for (ManifestValue item : list) {
+                if (item.asString() == null) {
                     continue;
                 }
-                Pep508Requirement req = Pep508Requirement.parse((String) item);
+                Pep508Requirement req = Pep508Requirement.parse(item.asString());
                 if (req != null) {
                     deps.put(req.getCanonicalName(), req.getSpecifiers());
                 }
             }
         }
 
-        private void addPoetryDeps(Map<String, @Nullable PythonVersionSpecifierSet> deps, Map<String, Object> table) {
-            for (Map.Entry<String, Object> e : table.entrySet()) {
+        private void addPoetryDeps(Map<String, @Nullable PythonVersionSpecifierSet> deps,
+                                   @Nullable Map<String, ManifestValue> table) {
+            if (table == null) {
+                return;
+            }
+            for (Map.Entry<String, ManifestValue> e : table.entrySet()) {
                 if ("python".equals(e.getKey())) {
                     continue;
                 }
@@ -622,25 +634,12 @@ public final class PoetryLockEngine {
             }
         }
 
-        @SuppressWarnings("unchecked")
-        private @Nullable String poetryConstraintString(@Nullable Object value) {
-            if (value instanceof String) {
-                return (String) value;
+        private @Nullable String poetryConstraintString(ManifestValue value) {
+            if (value instanceof ManifestValue.Table) {
+                ManifestValue version = ((ManifestValue.Table) value).get("version");
+                return version == null ? null : version.asString();
             }
-            if (value instanceof Map) {
-                Object version = ((Map<String, Object>) value).get("version");
-                return version instanceof String ? (String) version : null;
-            }
-            return null;
-        }
-
-        private @Nullable Object mapGet(Map<String, Object> map, String key) {
-            return map.get(key);
-        }
-
-        @SuppressWarnings("unchecked")
-        private static Map<String, Object> asMap(@Nullable Object value) {
-            return value instanceof Map ? (Map<String, Object>) value : emptyMap();
+            return value.asString();
         }
     }
 

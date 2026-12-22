@@ -17,6 +17,7 @@ package org.openrewrite.python.internal.pipfilelock;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.Hashing;
+import org.openrewrite.python.internal.ManifestValue;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.toml.tree.Toml;
 
@@ -71,32 +72,28 @@ public final class PipfileLockHash {
     public static String hash(Toml.Document pipfile,
                               @Nullable List<Map<String, Object>> fallbackSources,
                               HashVariant variant) {
-        return hash(PipfileData.toMap(pipfile), fallbackSources, variant);
+        return hash(PipfileProjection.of(pipfile), fallbackSources, variant);
     }
 
     /**
-     * @param pipfile the Pipfile as {@link PipfileData#toMap} reads it
      * @see #hash(Toml.Document, List, HashVariant)
      */
     @SuppressWarnings("unchecked")
-    public static String hash(Map<String, Object> pipfile,
+    public static String hash(PipfileProjection pipfile,
                               @Nullable List<Map<String, Object>> fallbackSources,
                               HashVariant variant) {
-        List<Map<String, Object>> sources = new ArrayList<>(PipfileData.sources(pipfile));
-        Map<String, Object> requires = new LinkedHashMap<>();
+        List<Map<String, Object>> sources = new ArrayList<>();
+        for (ManifestValue.Table source : pipfile.getSources()) {
+            sources.add((Map<String, Object>) source.toJava());
+        }
+        Map<String, Object> requires = pipfile.getRequires() != null ?
+                ManifestValue.toJava(pipfile.getRequires()) : new LinkedHashMap<>();
         Map<String, Object> defaultPackages = new LinkedHashMap<>();
         Map<String, Object> developPackages = new LinkedHashMap<>();
         Map<String, Map<String, Object>> customCategories = new LinkedHashMap<>();
-
-        for (Map.Entry<String, Object> table : pipfile.entrySet()) {
-            if (!(table.getValue() instanceof Map)) {
-                continue;
-            }
-            Map<String, Object> body = (Map<String, Object>) table.getValue();
-            switch (table.getKey()) {
-                case "requires":
-                    requires = body;
-                    break;
+        for (Map.Entry<String, Map<String, ManifestValue>> category : pipfile.getCategories().entrySet()) {
+            Map<String, Object> body = ManifestValue.toJava(category.getValue());
+            switch (category.getKey()) {
                 case "packages":
                     defaultPackages = body;
                     break;
@@ -104,8 +101,8 @@ public final class PipfileLockHash {
                     developPackages = body;
                     break;
                 default:
-                    if (!NON_CATEGORY_TABLES.contains(table.getKey())) {
-                        customCategories.put(table.getKey(), body);
+                    if (!NON_CATEGORY_TABLES.contains(category.getKey())) {
+                        customCategories.put(category.getKey(), body);
                     }
             }
         }

@@ -16,7 +16,9 @@
 package org.openrewrite.python.internal;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.python.internal.pdmlock.PdmProjection;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
+import org.openrewrite.python.internal.poetrylock.PoetryProjection;
 
 import java.util.*;
 import java.util.function.Function;
@@ -42,20 +44,22 @@ public final class GroupedDeclarations {
      * Poetry's groups: {@code [project]} dependencies, optional dependencies and {@code [tool.poetry.dependencies]}
      * are {@code main}, each {@code [tool.poetry.group.<name>]} and PEP 735 group its own.
      */
-    public static GroupedDeclarations poetry(Map<String, Object> pyproject) {
+    public static GroupedDeclarations poetry(PoetryProjection pyproject) {
         GroupedDeclarations d = new GroupedDeclarations();
-        Map<String, Object> project = asMap(pyproject.get("project"));
-        d.addPep508("main", project.get("dependencies"));
-        for (Map.Entry<String, Object> extra : asMap(project.get("optional-dependencies")).entrySet()) {
-            d.addPep508("main[" + extra.getKey() + "]", extra.getValue());
+        d.addPep508("main", pyproject.getDependencies());
+        if (pyproject.getOptionalDependencies() != null) {
+            for (Map.Entry<String, List<ManifestValue>> extra : pyproject.getOptionalDependencies().entrySet()) {
+                d.addPep508("main[" + extra.getKey() + "]", extra.getValue());
+            }
         }
-        for (Map.Entry<String, Object> group : asMap(pyproject.get("dependency-groups")).entrySet()) {
+        for (Map.Entry<String, List<ManifestValue>> group : pyproject.getDependencyGroups().entrySet()) {
             d.addPep508(group.getKey(), group.getValue());
         }
-        Map<String, Object> poetry = asMap(asMap(pyproject.get("tool")).get("poetry"));
-        d.addPoetry("main", asMap(poetry.get("dependencies")));
-        for (Map.Entry<String, Object> group : asMap(poetry.get("group")).entrySet()) {
-            d.addPoetry(group.getKey(), asMap(asMap(group.getValue()).get("dependencies")));
+        d.addPoetry("main", pyproject.getPoetryDependencies());
+        if (pyproject.getGroups() != null) {
+            for (Map.Entry<String, PoetryProjection.Group> group : pyproject.getGroups().entrySet()) {
+                d.addPoetry(group.getKey(), group.getValue().getDependencies());
+            }
         }
         return d;
     }
@@ -64,18 +68,18 @@ public final class GroupedDeclarations {
      * PDM's groups: {@code [project]} dependencies are {@code default}, each optional dependency, PEP 735 group and
      * {@code [tool.pdm.dev-dependencies]} group its own.
      */
-    public static GroupedDeclarations pdm(Map<String, Object> pyproject) {
+    public static GroupedDeclarations pdm(PdmProjection pyproject) {
         GroupedDeclarations d = new GroupedDeclarations();
-        Map<String, Object> project = asMap(pyproject.get("project"));
-        d.addPep508("default", project.get("dependencies"));
-        for (Map.Entry<String, Object> extra : asMap(project.get("optional-dependencies")).entrySet()) {
-            d.addPep508(Pep508Requirement.canonicalize(extra.getKey()), extra.getValue());
+        d.addPep508("default", pyproject.getDependencies());
+        if (pyproject.getOptionalDependencies() != null) {
+            for (Map.Entry<String, List<ManifestValue>> extra : pyproject.getOptionalDependencies().entrySet()) {
+                d.addPep508(Pep508Requirement.canonicalize(extra.getKey()), extra.getValue());
+            }
         }
-        for (Map.Entry<String, Object> group : asMap(pyproject.get("dependency-groups")).entrySet()) {
+        for (Map.Entry<String, List<ManifestValue>> group : pyproject.getDependencyGroups().entrySet()) {
             d.addPep508(Pep508Requirement.canonicalize(group.getKey()), group.getValue());
         }
-        Map<String, Object> pdm = asMap(asMap(pyproject.get("tool")).get("pdm"));
-        for (Map.Entry<String, Object> group : asMap(pdm.get("dev-dependencies")).entrySet()) {
+        for (Map.Entry<String, List<ManifestValue>> group : pyproject.getDevDependencies().entrySet()) {
             d.addPep508(Pep508Requirement.canonicalize(group.getKey()), group.getValue());
         }
         return d;
@@ -123,13 +127,13 @@ public final class GroupedDeclarations {
         return groups;
     }
 
-    private void addPep508(String scope, @Nullable Object list) {
-        if (!(list instanceof List)) {
+    private void addPep508(String scope, @Nullable List<ManifestValue> list) {
+        if (list == null) {
             return;
         }
-        for (Object item : (List<?>) list) {
-            if (item instanceof String) {
-                Pep508Requirement req = Pep508Requirement.parse((String) item);
+        for (ManifestValue item : list) {
+            if (item.asString() != null) {
+                Pep508Requirement req = Pep508Requirement.parse(item.asString());
                 if (req != null) {
                     String shape = new TreeSet<>(req.getExtras()) + "|" + (req.getUrl() == null ? "" : req.getUrl()) +
                                    "|" + (req.getMarker() == null ? "" : req.getMarker().toString());
@@ -139,17 +143,21 @@ public final class GroupedDeclarations {
         }
     }
 
-    private void addPoetry(String scope, Map<String, Object> table) {
-        for (Map.Entry<String, Object> e : table.entrySet()) {
+    @SuppressWarnings("unchecked")
+    private void addPoetry(String scope, @Nullable Map<String, ManifestValue> table) {
+        if (table == null) {
+            return;
+        }
+        for (Map.Entry<String, ManifestValue> e : table.entrySet()) {
             if ("python".equals(e.getKey())) {
                 continue;
             }
-            Object value = e.getValue();
+            Object value = e.getValue().toJava();
             String shape;
             if (value instanceof String) {
                 shape = "";
             } else if (value instanceof Map) {
-                Map<String, Object> rest = new TreeMap<>(asMap(value));
+                Map<String, Object> rest = new TreeMap<>((Map<String, Object>) value);
                 rest.remove("version");
                 shape = rest.toString();
             } else {
@@ -163,10 +171,5 @@ public final class GroupedDeclarations {
     private void put(String name, String scope, String shape) {
         // a name declared twice in one scope (under different markers) is one shape of both
         shapes.computeIfAbsent(name, n -> new TreeMap<>()).merge(scope, shape, (a, b) -> a + "\n" + b);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> asMap(@Nullable Object value) {
-        return value instanceof Map ? (Map<String, Object>) value : Collections.emptyMap();
     }
 }

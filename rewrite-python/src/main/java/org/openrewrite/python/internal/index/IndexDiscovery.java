@@ -20,7 +20,8 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.python.PythonExecutionContextView;
 import org.openrewrite.python.PythonIndexCredentials;
 import org.openrewrite.python.PythonPackageIndex;
-import org.openrewrite.python.internal.pipfilelock.PipfileData;
+import org.openrewrite.python.internal.ManifestValue;
+import org.openrewrite.python.internal.pipfilelock.PipfileProjection;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,7 +44,7 @@ public final class IndexDiscovery {
     }
 
     public static List<PythonPackageIndex> discover(ExecutionContext ctx,
-                                                    @Nullable Map<String, Object> pipfile,
+                                                    @Nullable PipfileProjection pipfile,
                                                     @Nullable List<Map<String, Object>> lockMetaSources,
                                                     Environment env) {
         PythonExecutionContextView view = PythonExecutionContextView.view(ctx);
@@ -65,12 +66,12 @@ public final class IndexDiscovery {
         return withCredentials;
     }
 
-    private static List<PythonPackageIndex> fromPipfile(@Nullable Map<String, Object> pipfile, Environment env) {
+    private static List<PythonPackageIndex> fromPipfile(@Nullable PipfileProjection pipfile, Environment env) {
         if (pipfile == null) {
             return emptyList();
         }
         List<PythonPackageIndex> sources = new ArrayList<>();
-        for (Map<String, Object> table : PipfileData.sources(pipfile)) {
+        for (ManifestValue.Table table : pipfile.getSources()) {
             PythonPackageIndex index = fromSourceTable(table, env);
             if (index != null) {
                 sources.add(index);
@@ -79,10 +80,10 @@ public final class IndexDiscovery {
         return sources;
     }
 
-    private static @Nullable PythonPackageIndex fromSourceTable(Map<String, Object> table, Environment env) {
-        String name = table.get("name") instanceof String ? (String) table.get("name") : null;
-        String url = table.get("url") instanceof String ? (String) table.get("url") : null;
-        Object v = table.get("verify_ssl");
+    private static @Nullable PythonPackageIndex fromSourceTable(ManifestValue.Table table, Environment env) {
+        String name = string(table.get("name"));
+        String url = string(table.get("url"));
+        Object v = table.get("verify_ssl") == null ? null : table.get("verify_ssl").toJava();
         Boolean verifySsl = v instanceof Boolean ? (Boolean) v : null;
         String verifySslText = v instanceof String ? (String) v : null;
         if (url == null) {
@@ -193,5 +194,9 @@ public final class IndexDiscovery {
     private static String defaultName(String url) {
         String host = Urls.host(url);
         return host != null ? host : "source";
+    }
+
+    private static @Nullable String string(@Nullable ManifestValue value) {
+        return value == null ? null : value.asString();
     }
 }

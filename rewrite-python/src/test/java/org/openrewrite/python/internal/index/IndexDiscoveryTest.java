@@ -23,7 +23,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.python.PythonExecutionContextView;
 import org.openrewrite.python.PythonIndexCredentials;
 import org.openrewrite.python.PythonPackageIndex;
-import org.openrewrite.python.internal.pipfilelock.PipfileData;
+import org.openrewrite.python.internal.pipfilelock.PipfileProjection;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
@@ -59,8 +59,8 @@ class IndexDiscoveryTest {
         };
     }
 
-    private static Map<String, Object> pipfile(@Language("toml") String content) {
-        return PipfileData.toMap((Toml.Document) new TomlParser().parse(content).findFirst().orElseThrow());
+    private static PipfileProjection pipfile(@Language("toml") String content) {
+        return PipfileProjection.of((Toml.Document) new TomlParser().parse(content).findFirst().orElseThrow());
     }
 
     private static ExecutionContext ctx() {
@@ -74,7 +74,7 @@ class IndexDiscoveryTest {
           "corp", "https://corp.example.com/simple", true, "u", "p", false);
         PythonExecutionContextView.view(ctx).setPackageIndexes(List.of(hostSupplied));
 
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "pypi"
           url = "https://pypi.org/simple"
@@ -89,7 +89,7 @@ class IndexDiscoveryTest {
 
     @Test
     void pipfileSourcesBeatLockSources() {
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://corp.example.com/simple"
@@ -116,7 +116,7 @@ class IndexDiscoveryTest {
 
     @Test
     void lockSourcesBeatEnvironmentVariables() {
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [packages]
           requests = "*"
           """);
@@ -222,7 +222,7 @@ class IndexDiscoveryTest {
 
     @Test
     void urlUserinfoExpandedAndPercentEncoded() {
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://${INDEX_USER}:${INDEX_PASS}@corp.example.com/simple"
@@ -244,7 +244,7 @@ class IndexDiscoveryTest {
 
     @Test
     void partiallyResolvedUserinfoIsSentAsWrittenAndRecorded() {
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://${INDEX_USER}:${INDEX_PASS}@corp.example.com/simple"
@@ -265,7 +265,7 @@ class IndexDiscoveryTest {
 
     @Test
     void unsetCredentialVariableIsSentAsWrittenAndRecorded() {
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://${UNSET_TOKEN}@corp.example.com/simple"
@@ -282,7 +282,7 @@ class IndexDiscoveryTest {
 
     @Test
     void unsetCredentialVariableStillWinsOverViewCredentials() {
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://${UNSET_TOKEN}@corp.example.com/simple"
@@ -299,7 +299,7 @@ class IndexDiscoveryTest {
 
     @Test
     void nonUrlFieldsUseExpandvarsSemantics() {
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "$SOURCE_NAME"
           url = "https://corp.example.com/simple"
@@ -328,7 +328,7 @@ class IndexDiscoveryTest {
           default login dee password fault
           """);
 
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://corp.example.com/simple"
@@ -354,7 +354,7 @@ class IndexDiscoveryTest {
         PythonExecutionContextView.view(ctx).setIndexCredentials(List.of(
           new PythonIndexCredentials("corp.example.com", "alice", "hunter2")));
 
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://corp.example.com/simple"
@@ -378,7 +378,7 @@ class IndexDiscoveryTest {
         PythonExecutionContextView.view(ctx).setIndexCredentials(List.of(
           new PythonIndexCredentials("corp.example.com", "carol", "other")));
 
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://alice:hunter2@corp.example.com/simple"
@@ -399,7 +399,7 @@ class IndexDiscoveryTest {
         PythonExecutionContextView.view(ctx).setIndexCredentials(List.of(
           new PythonIndexCredentials("corp.example.com", "alice", "hunter2")));
 
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://corp.example.com/simple"
@@ -417,7 +417,7 @@ class IndexDiscoveryTest {
           machine corp.example.com login bob password sekret
           """);
 
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://alice:hunter2@corp.example.com/simple"
@@ -440,7 +440,7 @@ class IndexDiscoveryTest {
 
     @Test
     void credentialsLeaveTheUrlEvenWhenTheHostIsUnresolved() {
-        Map<String, Object> doc = pipfile("""
+        PipfileProjection doc = pipfile("""
           [[source]]
           name = "corp"
           url = "https://alice:hunter2@${UNSET_HOST}/simple"
