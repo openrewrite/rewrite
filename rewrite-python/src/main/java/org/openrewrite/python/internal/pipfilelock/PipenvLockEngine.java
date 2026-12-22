@@ -23,6 +23,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonPackageIndex;
 import org.openrewrite.python.internal.Hashing;
+import org.openrewrite.python.internal.ManifestValue;
 import org.openrewrite.python.internal.LockFileRegeneration.Failure;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
@@ -121,7 +122,7 @@ public final class PipenvLockEngine {
                 parsePipfile(originalPipfileContent, new String[1]);
 
         try {
-            return new Run(PipfileData.toMap(pipfile), originalPipfile == null ? null : PipfileData.toMap(originalPipfile),
+            return new Run(PipfileProjection.of(pipfile), originalPipfile == null ? null : PipfileProjection.of(originalPipfile),
                     lock, oldLockContent, ctx).regenerate();
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));
@@ -198,7 +199,7 @@ public final class PipenvLockEngine {
     }
 
     private static final class Run {
-        private final Map<String, Object> pipfile;
+        private final PipfileProjection pipfile;
         private final Map<String, Object> lock;
         private final String newline;
         private final HttpSender http;
@@ -214,7 +215,7 @@ public final class PipenvLockEngine {
         // whole Pipfile. When non-null, entries the recipe left untouched are preserved as-is
         // so pre-existing Pipfile/lock drift in an unrelated package can't abort the edit.
         private final @Nullable Set<String> changedPackages;
-        private final @Nullable Map<String, Object> originalPipfile;
+        private final @Nullable PipfileProjection originalPipfile;
         // The pre-edit declarations by lock category, when the original Pipfile is known
         private final @Nullable Map<String, Map<String, PipfileEntry>> originalCategories;
         // The edited declarations by lock category
@@ -227,7 +228,7 @@ public final class PipenvLockEngine {
         private final Map<String, @Nullable CoreMetadata> pinnedMetadata = new HashMap<>();
 
         @SuppressWarnings("unchecked")
-        Run(Map<String, Object> pipfile, @Nullable Map<String, Object> originalPipfile, Map<String, Object> lock,
+        Run(PipfileProjection pipfile, @Nullable PipfileProjection originalPipfile, Map<String, Object> lock,
             String oldLockContent, ExecutionContext ctx) {
             this.pipfile = pipfile;
             this.originalPipfile = originalPipfile;
@@ -244,7 +245,7 @@ public final class PipenvLockEngine {
             this.lockMetaSources = sources instanceof List ? (List<Map<String, Object>>) sources : null;
             this.indexes = IndexDiscovery.discover(ctx, pipfile, lockMetaSources, Environment.SYSTEM);
 
-            Map<String, Object> pipfileRequires = literals(pipfile.get("requires"));
+            Map<String, Object> pipfileRequires = literals(pipfile.getRequires());
             Object lockRequires = lockMeta.get("requires");
             Map<String, Object> oldRequires = lockRequires instanceof Map ?
                     (Map<String, Object>) lockRequires : emptyMap();
@@ -320,15 +321,14 @@ public final class PipenvLockEngine {
          * Reads [packages]/[dev-packages]/custom category tables keyed by lock category name.
          * Returns null when an entry value cannot be interpreted.
          */
-        @SuppressWarnings("unchecked")
-        private static @Nullable Map<String, Map<String, PipfileEntry>> readPipfileCategories(Map<String, Object> pipfile) {
+        private static @Nullable Map<String, Map<String, PipfileEntry>> readPipfileCategories(PipfileProjection pipfile) {
             Map<String, Map<String, PipfileEntry>> categories = new LinkedHashMap<>();
-            for (Map.Entry<String, Object> table : pipfile.entrySet()) {
-                if (NON_CATEGORY_TABLES.contains(table.getKey()) || !(table.getValue() instanceof Map)) {
+            for (Map.Entry<String, Map<String, ManifestValue>> table : pipfile.getCategories().entrySet()) {
+                if (NON_CATEGORY_TABLES.contains(table.getKey())) {
                     continue;
                 }
                 Map<String, PipfileEntry> entries = new LinkedHashMap<>();
-                for (Map.Entry<String, Object> kv : ((Map<String, Object>) table.getValue()).entrySet()) {
+                for (Map.Entry<String, ManifestValue> kv : table.getValue().entrySet()) {
                     PipfileEntry entry = readEntry(kv.getKey(), kv.getValue());
                     if (entry == null) {
                         return null;
@@ -346,8 +346,8 @@ public final class PipenvLockEngine {
          * when the original is unavailable or unrepresentable, in which case the whole Pipfile
          * is reconciled against the lock (the historical behavior).
          */
-        private static @Nullable Set<String> changedPackages(@Nullable Map<String, Object> original,
-                                                             Map<String, Object> edited) {
+        private static @Nullable Set<String> changedPackages(@Nullable PipfileProjection original,
+                                                             PipfileProjection edited) {
             if (original == null) {
                 return null;
             }
@@ -373,7 +373,7 @@ public final class PipenvLockEngine {
          * extras, markers, and index. Aggregating (rather than last-category-wins) matters because
          * {@code computeEdits} reconciles per category, so a change in any one must mark the package.
          */
-        private static @Nullable Map<String, String> declarationSignatures(Map<String, Object> pipfile) {
+        private static @Nullable Map<String, String> declarationSignatures(PipfileProjection pipfile) {
             Map<String, Map<String, PipfileEntry>> categories = readPipfileCategories(pipfile);
             if (categories == null) {
                 return null;
@@ -408,45 +408,42 @@ public final class PipenvLockEngine {
             return pipfileTable;
         }
 
-        @SuppressWarnings("unchecked")
-        private static @Nullable PipfileEntry readEntry(String key, @Nullable Object value) {
+        private static @Nullable PipfileEntry readEntry(String key, ManifestValue value) {
             PipfileEntry entry = new PipfileEntry(key);
-            if (!(value instanceof Map)) {
-                if (!(value instanceof String)) {
+            if (!(value instanceof ManifestValue.Table)) {
+                if (value.asString() == null) {
                     return null;
                 }
-                entry.constraint = (String) value;
+                entry.constraint = value.asString();
                 return entry;
             }
             entry.inlineTable = true;
-            for (Map.Entry<String, Object> kv : ((Map<String, Object>) value).entrySet()) {
+            for (Map.Entry<String, ManifestValue> kv : ((ManifestValue.Table) value).getEntries().entrySet()) {
                 String innerKey = kv.getKey();
+                ManifestValue v = kv.getValue();
                 if (UNSUPPORTED_ENTRY_KEYS.contains(innerKey)) {
                     entry.unsupported = true;
                 } else if ("version".equals(innerKey)) {
-                    String v = stringOrNull(kv.getValue());
-                    if (v == null) {
+                    if (v.asString() == null) {
                         return null;
                     }
-                    entry.constraint = v;
-                } else if ("extras".equals(innerKey) && kv.getValue() instanceof List) {
+                    entry.constraint = v.asString();
+                } else if ("extras".equals(innerKey) && v instanceof ManifestValue.Array) {
                     List<String> extras = new ArrayList<>();
-                    for (Object element : (List<Object>) kv.getValue()) {
-                        String extra = stringOrNull(element);
-                        if (extra != null) {
-                            extras.add(extra);
+                    for (ManifestValue element : ((ManifestValue.Array) v).getValues()) {
+                        if (element.asString() != null) {
+                            extras.add(element.asString());
                         }
                     }
                     entry.extras = extras;
                 } else if ("markers".equals(innerKey)) {
-                    entry.markers = stringOrNull(kv.getValue());
+                    entry.markers = v.asString();
                 } else if (MARKER_KEYS.contains(innerKey)) {
-                    String v = stringOrNull(kv.getValue());
-                    if (v != null) {
-                        entry.markerKeys.put(innerKey, v);
+                    if (v.asString() != null) {
+                        entry.markerKeys.put(innerKey, v.asString());
                     }
                 } else if ("index".equals(innerKey)) {
-                    entry.indexName = stringOrNull(kv.getValue());
+                    entry.indexName = v.asString();
                 }
             }
             return entry;
@@ -541,7 +538,7 @@ public final class PipenvLockEngine {
          * (from the simple listing) must admit the new Python.
          */
         private @Nullable Failure validatePinsAgainstRequires(List<Edit> edits) {
-            String newPython = stringOrNull(literals(pipfile.get("requires")).get("python_version"));
+            String newPython = stringOrNull(literals(pipfile.getRequires()).get("python_version"));
             if (newPython == null) {
                 return null;
             }
@@ -1543,7 +1540,7 @@ public final class PipenvLockEngine {
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("hash", hashMap);
             meta.put("pipfile-spec", 6L);
-            meta.put("requires", literals(pipfile.get("requires")));
+            meta.put("requires", literals(pipfile.getRequires()));
             if (!pipfileSources.isEmpty()) {
                 meta.put("sources", pipfileSources);
             } else if (lockMetaSources != null) {
@@ -1594,10 +1591,10 @@ public final class PipenvLockEngine {
          * [[source]] entries as written (env placeholders unexpanded), with pipenv's
          * defaults populated: name from the URL host, verify_ssl from the URL scheme.
          */
-        private static List<Map<String, Object>> readPipfileSources(Map<String, Object> pipfile) {
+        private static List<Map<String, Object>> readPipfileSources(PipfileProjection pipfile) {
             List<Map<String, Object>> sources = new ArrayList<>();
-            for (Map<String, Object> table : PipfileData.sources(pipfile)) {
-                Map<String, Object> source = literals(table);
+            for (ManifestValue.Table table : pipfile.getSources()) {
+                Map<String, Object> source = literals(table.getEntries());
                 String url = stringOrNull(source.get("url"));
                 if (url == null) {
                     continue;
@@ -1634,13 +1631,13 @@ public final class PipenvLockEngine {
         /**
          * A table's string, boolean and integer values, which is what pipenv writes to {@code _meta}.
          */
-        private static Map<String, Object> literals(@Nullable Object table) {
+        private static Map<String, Object> literals(@Nullable Map<String, ManifestValue> table) {
             Map<String, Object> map = new LinkedHashMap<>();
-            if (table instanceof Map) {
-                for (Map.Entry<?, ?> kv : ((Map<?, ?>) table).entrySet()) {
-                    Object v = kv.getValue();
+            if (table != null) {
+                for (Map.Entry<String, ManifestValue> kv : table.entrySet()) {
+                    Object v = kv.getValue().toJava();
                     if (v instanceof String || v instanceof Boolean || v instanceof Long) {
-                        map.put((String) kv.getKey(), v);
+                        map.put(kv.getKey(), v);
                     }
                 }
             }

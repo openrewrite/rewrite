@@ -15,28 +15,44 @@
  */
 package org.openrewrite.python.internal.pipfilelock;
 
+import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.python.internal.ManifestValue;
 import org.openrewrite.toml.tree.Toml;
 import org.openrewrite.toml.tree.TomlValue;
 
 import java.util.*;
 
 /**
- * The tables of a Pipfile that pipenv hashes, which are also all the lock engine reads: {@code [[source]]} as a list
- * under {@code source}, then {@code [requires]} and each package category by its table name. Keys are kept as written,
- * not split on dots, since a package name such as {@code "zope.interface"} is one key. Literals keep their parsed
- * values, so whoever reads one decides which types it accepts.
+ * The tables of a Pipfile that pipenv hashes into {@code _meta.hash}, which are also all the lock engine reads.
+ * Package keys are kept as written, not split on dots, since a name such as {@code "zope.interface"} is one key.
  */
-public final class PipfileData {
+@Value
+public class PipfileProjection {
 
     private static final Set<String> UNHASHED_TABLES = new HashSet<>(Arrays.asList("scripts", "pipfile", "pipenv"));
 
-    private PipfileData() {
-    }
+    /**
+     * Each {@code [[source]]}, as written.
+     */
+    List<ManifestValue.Table> sources;
 
-    public static Map<String, Object> toMap(Toml.Document pipfile) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        List<Object> sources = new ArrayList<>();
+    /**
+     * {@code [requires]}, or null when the Pipfile has none.
+     */
+    @Nullable
+    Map<String, ManifestValue> requires;
+
+    /**
+     * Each package category by its table name ({@code packages}, {@code dev-packages} or a custom one), in the order
+     * written, each package by its key as written.
+     */
+    Map<String, Map<String, ManifestValue>> categories;
+
+    public static PipfileProjection of(Toml.Document pipfile) {
+        List<ManifestValue.Table> sources = new ArrayList<>();
+        Map<String, ManifestValue> requires = null;
+        Map<String, Map<String, ManifestValue>> categories = new LinkedHashMap<>();
         for (TomlValue value : pipfile.getValues()) {
             if (!(value instanceof Toml.Table)) {
                 continue;
@@ -46,25 +62,23 @@ public final class PipfileData {
             if (name == null || UNHASHED_TABLES.contains(name.getName())) {
                 continue;
             }
-            if ("source".equals(name.getName())) {
-                sources.add(tableToMap(table));
-            } else {
-                data.put(name.getName(), tableToMap(table));
+            ManifestValue.Table body = (ManifestValue.Table) ManifestValue.of(tableToJava(table));
+            switch (name.getName()) {
+                case "source":
+                    sources.add(body);
+                    break;
+                case "requires":
+                    requires = body.getEntries();
+                    break;
+                default:
+                    categories.put(name.getName(), body.getEntries());
             }
         }
-        if (!sources.isEmpty()) {
-            data.put("source", sources);
-        }
-        return data;
+        return new PipfileProjection(Collections.unmodifiableList(sources), requires,
+                Collections.unmodifiableMap(categories));
     }
 
-    @SuppressWarnings("unchecked")
-    public static List<Map<String, Object>> sources(Map<String, Object> pipfile) {
-        Object sources = pipfile.get("source");
-        return sources instanceof List ? (List<Map<String, Object>>) sources : Collections.emptyList();
-    }
-
-    private static Map<String, Object> tableToMap(Toml.Table table) {
+    private static Map<String, Object> tableToJava(Toml.Table table) {
         Map<String, Object> map = new LinkedHashMap<>();
         for (Toml value : table.getValues()) {
             if (value instanceof Toml.KeyValue && ((Toml.KeyValue) value).getKey() instanceof Toml.Identifier) {
@@ -80,7 +94,7 @@ public final class PipfileData {
             return ((Toml.Literal) value).getValue();
         }
         if (value instanceof Toml.Table) {
-            return tableToMap((Toml.Table) value);
+            return tableToJava((Toml.Table) value);
         }
         if (value instanceof Toml.Array) {
             List<Object> list = new ArrayList<>();
