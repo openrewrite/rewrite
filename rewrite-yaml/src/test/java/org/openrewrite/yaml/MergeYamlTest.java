@@ -16,6 +16,7 @@
 package org.openrewrite.yaml;
 
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -4243,506 +4244,509 @@ class MergeYamlTest implements RewriteTest {
         );
     }
 
-    @Test
-    void insertIntoFlowStyleSequenceAfterProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            After,
-            "build",
-            null
-          )),
-          yaml(
-            """
-              stages: [build, test, deploy]
-              """,
-            """
-              stages: [build, lint, scan, test, deploy]
-              """
-          )
-        );
-    }
+    @Nested
+    class InsertScalarsIntoFlowSequence {
+        @Test
+        void insertAfterProperty() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                After,
+                "build",
+                null
+              )),
+              yaml(
+                """
+                  stages: [build, test, deploy]
+                  """,
+                """
+                  stages: [build, lint, scan, test, deploy]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void insertIntoFlowStyleSequenceBeforeProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            Before,
-            "test",
-            null
-          )),
-          yaml(
-            """
-              stages: [build, test, deploy]
-              """,
-            """
-              stages: [build, lint, scan, test, deploy]
-              """
-          )
-        );
-    }
+        @Test
+        void insertBeforeProperty() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                Before,
+                "test",
+                null
+              )),
+              yaml(
+                """
+                  stages: [build, test, deploy]
+                  """,
+                """
+                  stages: [build, lint, scan, test, deploy]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void insertIntoFlowStyleSequenceBeforeFirstEntry() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            Before,
-            "build",
-            null
-          )),
-          yaml(
-            """
-              stages: [build, test]
-              """,
-            """
-              stages: [lint, scan, build, test]
-              """
-          )
-        );
-    }
+        @Test
+        void insertBeforeFirstEntry() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                Before,
+                "build",
+                null
+              )),
+              yaml(
+                """
+                  stages: [build, test]
+                  """,
+                """
+                  stages: [lint, scan, build, test]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void insertIntoFlowStyleSequenceBeforeOnlyEntry() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            Before,
-            "build",
-            null
-          )),
-          yaml(
-            """
-              stages: [build]
-              """,
-            """
-              stages: [lint, scan, build]
-              """
-          )
-        );
-    }
+        @Test
+        void insertBeforeOnlyEntry() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                Before,
+                "build",
+                null
+              )),
+              yaml(
+                """
+                  stages: [build]
+                  """,
+                """
+                  stages: [lint, scan, build]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void insertIntoMultilineFlowStyleSequence() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-              """,
-            false,
-            null,
-            null,
-            After,
-            "build",
-            null
-          )),
-          yaml(
-            """
-              stages: [
-                build,
-                test,
-              ]
-              """,
-            """
-              stages: [
-                build,
-                lint,
-                test,
-              ]
-              """
-          )
-        );
-    }
+        @Test
+        void insertIntoMultilineSequence() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                  """,
+                false,
+                null,
+                null,
+                After,
+                "build",
+                null
+              )),
+              yaml(
+                """
+                  stages: [
+                    build,
+                    test,
+                  ]
+                  """,
+                """
+                  stages: [
+                    build,
+                    lint,
+                    test,
+                  ]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void insertIntoFlowStyleSequenceKeepsInlineCommentOnItsLine() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            After,
-            "build",
-            null
-          )),
-          yaml(
-            """
-              stages: [
-                build, # compiles
-                # needs a database
-                test # slow
-              ]
-              """,
-            """
-              stages: [
-                build, # compiles
-                lint,
-                scan,
-                # needs a database
-                test # slow
-              ]
-              """
-          )
-        );
-    }
+        @Test
+        void insertKeepsInlineCommentOnItsLine() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                After,
+                "build",
+                null
+              )),
+              yaml(
+                """
+                  stages: [
+                    build, # compiles
+                    # needs a database
+                    test # slow
+                  ]
+                  """,
+                """
+                  stages: [
+                    build, # compiles
+                    lint,
+                    scan,
+                    # needs a database
+                    test # slow
+                  ]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void insertIntoFlowStyleSequenceKeepsInlineCommentOnItsLineWithCarriageReturns() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            After,
-            "build",
-            null
-          )),
-          yaml(
-            """
-              stages: [
-                build, # compiles
-                test
-              ]
-              """.replace("\n", "\r\n"),
-            """
-              stages: [
-                build, # compiles
-                lint,
-                scan,
-                test
-              ]
-              """.replace("\n", "\r\n")
-          )
-        );
-    }
+        @Test
+        void insertKeepsInlineCommentOnItsLineWithCarriageReturns() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                After,
+                "build",
+                null
+              )),
+              yaml(
+                """
+                  stages: [
+                    build, # compiles
+                    test
+                  ]
+                  """.replace("\n", "\r\n"),
+                """
+                  stages: [
+                    build, # compiles
+                    lint,
+                    scan,
+                    test
+                  ]
+                  """.replace("\n", "\r\n")
+              )
+            );
+        }
 
-    @Test
-    void insertAfterInlineCommentWhenLaterFlowEntriesShareALine() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            After,
-            "build",
-            null
-          )),
-          yaml(
-            """
-              stages: [
-                build, # compiles
-                test, deploy
-              ]
-              """,
-            """
-              stages: [
-                build, # compiles
-                lint, scan,
-                test, deploy
-              ]
-              """
-          )
-        );
-    }
+        @Test
+        void insertAfterInlineCommentWhenLaterEntriesShareALine() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                After,
+                "build",
+                null
+              )),
+              yaml(
+                """
+                  stages: [
+                    build, # compiles
+                    test, deploy
+                  ]
+                  """,
+                """
+                  stages: [
+                    build, # compiles
+                    lint, scan,
+                    test, deploy
+                  ]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void appendToFlowStyleSequenceKeepsInlineCommentOnItsLine() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            null,
-            null,
-            null
-          )),
-          yaml(
-            """
-              stages: [
-                build, # compiles
-                test # slow
-                # - deploy
-              ]
-              """,
-            """
-              stages: [
-                build, # compiles
-                test, # slow
-                lint,
-                scan
-                # - deploy
-              ]
-              """
-          )
-        );
-    }
+        @Test
+        void appendKeepsInlineCommentOnItsLine() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  stages: [
+                    build, # compiles
+                    test # slow
+                    # - deploy
+                  ]
+                  """,
+                """
+                  stages: [
+                    build, # compiles
+                    test, # slow
+                    lint,
+                    scan
+                    # - deploy
+                  ]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void appendToFlowStyleSequenceWithTrailingCommaKeepsInlineCommentOnItsLine() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            null,
-            null,
-            null
-          )),
-          yaml(
-            """
-              stages: [
-                build,
-                test, # slow
-              ]
-              """,
-            """
-              stages: [
-                build,
-                test, # slow
-                lint,
-                scan
-              ]
-              """
-          )
-        );
-    }
+        @Test
+        void appendAfterTrailingCommaKeepsInlineCommentOnItsLine() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  stages: [
+                    build,
+                    test, # slow
+                  ]
+                  """,
+                """
+                  stages: [
+                    build,
+                    test, # slow
+                    lint,
+                    scan
+                  ]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void insertBeforeFirstFlowEntryKeepsCommentsInPlace() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            Before,
-            "build",
-            null
-          )),
-          yaml(
-            """
-              stages: [ # in order
-                # compiles
-                build,
-                test
-              ]
-              """,
-            """
-              stages: [ # in order
-                lint,
-                scan,
-                # compiles
-                build,
-                test
-              ]
-              """
-          )
-        );
-    }
+        @Test
+        void insertBeforeFirstEntryKeepsCommentsInPlace() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                Before,
+                "build",
+                null
+              )),
+              yaml(
+                """
+                  stages: [ # in order
+                    # compiles
+                    build,
+                    test
+                  ]
+                  """,
+                """
+                  stages: [ # in order
+                    lint,
+                    scan,
+                    # compiles
+                    build,
+                    test
+                  ]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void insertBeforeFlowMappingInFlowStyleSequence() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            Before,
-            "name",
-            null
-          )),
-          yaml(
-            """
-              stages: [{ name: build, stage: 1 }, test]
-              """,
-            """
-              stages: [lint, scan, { name: build, stage: 1 }, test]
-              """
-          )
-        );
-    }
+        @Test
+        void insertBeforeMapping() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                Before,
+                "name",
+                null
+              )),
+              yaml(
+                """
+                  stages: [{ name: build, stage: 1 }, test]
+                  """,
+                """
+                  stages: [lint, scan, { name: build, stage: 1 }, test]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void appendAfterFlowMappingInFlowStyleSequence() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            null,
-            null,
-            null
-          )),
-          yaml(
-            """
-              stages: [
-                { name: build, stage: 1 }, # compiles
-                { name: test, stage: 2 } # slow
-              ]
-              """,
-            """
-              stages: [
-                { name: build, stage: 1 }, # compiles
-                { name: test, stage: 2 }, # slow
-                lint,
-                scan
-              ]
-              """
-          )
-        );
-    }
+        @Test
+        void appendAfterMapping() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  stages: [
+                    { name: build, stage: 1 }, # compiles
+                    { name: test, stage: 2 } # slow
+                  ]
+                  """,
+                """
+                  stages: [
+                    { name: build, stage: 1 }, # compiles
+                    { name: test, stage: 2 }, # slow
+                    lint,
+                    scan
+                  ]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void appendBlockStyleEntriesToFlowStyleSequence() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            null,
-            null,
-            null
-          )),
-          yaml(
-            """
-              stages: [build, test]
-              """,
-            """
-              stages: [build, test, lint, scan]
-              """
-          )
-        );
-    }
+        @Test
+        void appendToSequence() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  stages: [build, test]
+                  """,
+                """
+                  stages: [build, test, lint, scan]
+                  """
+              )
+            );
+        }
 
-    @Test
-    void appendBlockStyleEntriesToEmptyFlowStyleSequence() {
-        rewriteRun(
-          spec -> spec.recipe(new MergeYaml(
-            "$",
-            //language=yaml
-            """
-              stages:
-                - lint
-                - scan
-              """,
-            false,
-            null,
-            null,
-            null,
-            null,
-            null
-          )),
-          yaml(
-            """
-              stages: []
-              """,
-            """
-              stages: [lint, scan]
-              """
-          )
-        );
+        @Test
+        void appendToEmptySequence() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                    - scan
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  stages: []
+                  """,
+                """
+                  stages: [lint, scan]
+                  """
+              )
+            );
+        }
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/5135")
