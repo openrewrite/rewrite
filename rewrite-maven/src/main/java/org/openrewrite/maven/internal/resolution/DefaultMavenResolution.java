@@ -80,14 +80,20 @@ public final class DefaultMavenResolution implements MavenResolution {
 
     @Override
     public ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion,
-                                    MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException {
-        return buildEffectiveModel(requested, toList(activeProfiles), mavenVersion, downloader, ctx).pom;
+                                    @Nullable List<MavenRepository> initialRepositories, MavenPomDownloader downloader,
+                                    ExecutionContext ctx) throws MavenDownloadingException {
+        return buildEffectiveModel(requested, toList(activeProfiles), mavenVersion, initialRepositories, downloader, ctx).pom;
     }
 
     // Builds the effective pom, along with the Maven model and settings that dependency collection needs.
     private static EffectiveModel buildEffectiveModel(Pom requested, List<String> profiles,
-                                                      @Nullable String mavenVersion, MavenPomDownloader downloader,
+                                                      @Nullable String mavenVersion,
+                                                      @Nullable List<MavenRepository> callerRepositories,
+                                                      MavenPomDownloader downloader,
                                                       ExecutionContext ctx) throws MavenDownloadingException {
+        // Null for a pom created without its builder, which skips the default of the field
+        List<MavenRepository> initialRepositories = callerRepositories == null ?
+                Collections.<MavenRepository>emptyList() : callerRepositories;
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         Map<String, String> injected = PomXmlRegistry.injectedProperties(ctx);
 
@@ -101,8 +107,11 @@ public final class DefaultMavenResolution implements MavenResolution {
 
         MavenSettings settings = downloader.getMavenSettings() != null ? downloader.getMavenSettings() : mctx.getSettings();
         ResolverSettings resolverSettings = new ResolverSettings(mctx, settings, profiles);
+        // Every repository held as an object, which can carry credentials: the caller's, then the pom's own. No pom
+        // and no settings declare the caller's, such as the repositories of a Gradle project.
+        List<MavenRepository> declared = concat(initialRepositories, requested.getEffectiveRepositories());
         List<MavenRepository> requestRepositories = resolverSettings.requestRepositories(
-                requested.getEffectiveRepositories(),
+                declared,
                 ResolverSettings.addLocalRepository(mctx),
                 ResolverSettings.addCentralRepository(mctx),
                 requested.getProperties());
@@ -140,15 +149,20 @@ public final class DefaultMavenResolution implements MavenResolution {
             }
             BomGavAttributor attributor = new BomGavAttributor(modelBuilder, effectiveSettings, reactor, ctx, mctx.getPomCache());
             EffectivePomMapper mapper = new EffectivePomMapper(mctx.getPomCache(), attributor, reactor);
-            pom = mapper.map(outcome, requested, profiles, injected).withMavenVersion(mavenVersion);
+            pom = mapper.map(outcome, requested, profiles, injected, initialRepositories).withMavenVersion(mavenVersion);
             effectiveModel = requireNonNull(outcome.getResult()).getEffectiveModel();
         } finally {
             reactor.releaseModels();
         }
         // Collect dependencies from the effective model's repositories, which include those inherited from parents.
-        // A repository declared only in a parent then gets credit for the files it serves.
+        // A repository declared only in a parent then gets credit for the files it serves. The model lists all of
+        // them without credentials, so restore those of the declared repositories.
+        List<MavenRepository> fromModel = withCredentialsOf(modelRepositories(effectiveModel), declared);
+        // The caller's repositories are in no pom, so the model lacks them. They come first, as they do when
+        // building the model.
         List<MavenRepository> collectRepositories = resolverSettings.requestRepositories(
-                modelRepositories(effectiveModel), ResolverSettings.addLocalRepository(mctx),
+                withoutCentral(concat(initialRepositories, fromModel)),
+                ResolverSettings.addLocalRepository(mctx),
                 ResolverSettings.addCentralRepository(mctx), requested.getProperties());
         EffectiveModel built = new EffectiveModel(pom, collectedModel(effectiveModel), requestRepositories,
                 collectRepositories, effectiveSettings, resolverSettings, reactor);
@@ -382,16 +396,46 @@ public final class DefaultMavenResolution implements MavenResolution {
         String nonProxyHosts;
     }
 
+    private static List<MavenRepository> concat(List<MavenRepository> first, List<MavenRepository> second) {
+        if (first.isEmpty()) {
+            return second;
+        }
+        List<MavenRepository> repositories = new ArrayList<>(first.size() + second.size());
+        repositories.addAll(first);
+        repositories.addAll(second);
+        return repositories;
+    }
+
+    // Skip Maven Central, which requestRepositories adds back when allowed. Keeping it here would replace a context
+    // repository that also uses the id "central", such as a mirror.
+    private static List<MavenRepository> withoutCentral(List<MavenRepository> repositories) {
+        List<MavenRepository> kept = new ArrayList<>(repositories.size());
+        for (MavenRepository repo : repositories) {
+            if (!isCanonicalCentral(repo.getUri())) {
+                kept.add(repo);
+            }
+        }
+        return kept;
+    }
+
+    // The effective model lists repositories as the pom XML does, without credentials. Restore those of the
+    // repository objects the caller and the pom hold.
+    private static List<MavenRepository> withCredentialsOf(List<MavenRepository> fromModel, List<MavenRepository> known) {
+        List<MavenRepository> repositories = new ArrayList<>(fromModel.size());
+        for (MavenRepository repo : fromModel) {
+            for (MavenRepository knownRepo : known) {
+                repo = ResolverSettings.keepCredentials(repo, knownRepo);
+            }
+            repositories.add(repo);
+        }
+        return repositories;
+    }
+
     // The effective model's repositories in declared order, including those inherited from parents. Dependency
     // collection downloads from these.
     private static List<MavenRepository> modelRepositories(Model effectiveModel) {
         List<MavenRepository> repositories = new ArrayList<>();
         for (Repository repo : effectiveModel.getRepositories()) {
-            // Skip Maven Central, which requestRepositories adds back when allowed. Keeping it here would replace a
-            // context repository that also uses the id "central", such as a mirror.
-            if (isCanonicalCentral(repo.getUrl())) {
-                continue;
-            }
             repositories.add(new MavenRepository(repo.getId(), repo.getUrl(),
                     enabled(repo.getReleases()), enabled(repo.getSnapshots()), false, null, null, null, null));
         }
@@ -505,7 +549,8 @@ public final class DefaultMavenResolution implements MavenResolution {
                                                           boolean directOnly) throws MavenDownloadingException {
         Pom requested = callerPom.getRequested();
         EffectiveModel effective =
-                buildEffectiveModel(requested, profiles, callerPom.getMavenVersion(), downloader, ctx);
+                buildEffectiveModel(requested, profiles, callerPom.getMavenVersion(),
+                        callerPom.getInitialRepositories(), downloader, ctx);
         // When nothing changed, reuse the caller's pom. The dependencies then point at the declarations the caller
         // already holds, so lookups by reference still work.
         ResolvedPom pom = threadingEqual(effective.pom, callerPom) ? callerPom : effective.pom;

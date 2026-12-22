@@ -56,6 +56,16 @@ public class EffectivePomMapper {
 
     public ResolvedPom map(ModelBuildingOutcome outcome, Pom requested, List<String> activeProfiles,
                            Map<String, String> injectedProperties) {
+        return map(outcome, requested, activeProfiles, injectedProperties, null);
+    }
+
+    /**
+     * @param initialRepositories the repositories the caller passed to the resolution, which the mapped pom keeps
+     *                            for when it is resolved again. When null, the pom's effective repositories.
+     */
+    public ResolvedPom map(ModelBuildingOutcome outcome, Pom requested, List<String> activeProfiles,
+                           Map<String, String> injectedProperties,
+                           @Nullable List<MavenRepository> initialRepositories) {
         ModelBuildingResult result = requireResult(outcome);
         Model effective = result.getEffectiveModel();
         List<String> lineage = result.getModelIds();
@@ -91,7 +101,7 @@ public class EffectivePomMapper {
                 .properties(properties)
                 .dependencyManagement(dependencyManagement)
                 .dependencyManagementSorted(false)
-                .initialRepositories(repositories)
+                .initialRepositories(initialRepositories == null ? repositories : initialRepositories)
                 .repositories(repositories)
                 .pluginRepositories(pluginRepositories)
                 .requestedDependencies(requestedDependencies)

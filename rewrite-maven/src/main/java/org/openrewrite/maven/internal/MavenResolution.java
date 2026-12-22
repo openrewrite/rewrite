@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
+import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.ResolvedPom;
@@ -26,6 +27,8 @@ import org.openrewrite.maven.tree.Scope;
 
 import java.util.List;
 import java.util.Map;
+
+import static java.util.Collections.emptyList;
 
 /**
  * Resolves poms with Maven's model builder and Maven Resolver. The implementation runs in a
@@ -40,8 +43,19 @@ public interface MavenResolution {
     /**
      * @param mavenVersion the version of Maven that builds the project, or null when unknown. It picks the super POM.
      */
+    default ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion,
+                                     MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException {
+        return effectivePom(requested, activeProfiles, mavenVersion, emptyList(), downloader, ctx);
+    }
+
+    /**
+     * @param mavenVersion        the version of Maven that builds the project, or null when unknown. It picks the super POM.
+     * @param initialRepositories repositories the caller adds to those the pom and the settings declare. A Gradle
+     *                            recipe passes the repositories of the Gradle project this way.
+     */
     ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion,
-                             MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException;
+                             @Nullable List<MavenRepository> initialRepositories, MavenPomDownloader downloader,
+                             ExecutionContext ctx) throws MavenDownloadingException;
 
     /**
      * Collects the dependency graph once and returns it for all four scopes.
