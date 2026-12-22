@@ -23,6 +23,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonPackageIndex;
 import org.openrewrite.python.internal.GroupedDeclarations;
+import org.openrewrite.python.internal.LockedGraph;
 import org.openrewrite.python.internal.Hashing;
 import org.openrewrite.python.internal.LockFileRegeneration.Failure;
 import org.openrewrite.python.internal.LockFileRegeneration.Kind;
@@ -46,6 +47,7 @@ import java.util.*;
 import static java.util.Collections.emptyMap;
 import static java.util.Objects.requireNonNull;
 import static java.util.Collections.emptySet;
+import static java.util.Collections.singleton;
 
 /**
  * Regenerates poetry.lock natively from an edited pyproject.toml. Scope (v1): an in-place version
@@ -202,9 +204,10 @@ public final class PoetryLockEngine {
 
             requireSamePython();
 
+            LockedGraph graph = graph();
+            GroupedDeclarations declarations = GroupedDeclarations.poetry(pyproject);
             if (originalPyproject != null) {
-                requireSameGroups(GroupedDeclarations.poetry(originalPyproject),
-                        GroupedDeclarations.poetry(pyproject));
+                regroup(graph, GroupedDeclarations.poetry(originalPyproject), declarations);
             }
 
             Map<String, @Nullable PythonVersionSpecifierSet> declared = collectDirectDeps(pyproject);
@@ -217,6 +220,7 @@ public final class PoetryLockEngine {
                 byName.put(Pep508Requirement.canonicalize(packages.get(i).getName()), i);
             }
 
+            List<PoetryLockPackage> added = new ArrayList<>();
             List<Change> changes = new ArrayList<>();
             for (Map.Entry<String, @Nullable PythonVersionSpecifierSet> dep : declared.entrySet()) {
                 // Leave pre-existing drift in a dependency the recipe never touched exactly as-is.
@@ -225,9 +229,13 @@ public final class PoetryLockEngine {
                 }
                 Integer idx = byName.get(dep.getKey());
                 if (idx == null) {
-                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, dep.getKey(),
-                            "Declared dependency " + dep.getKey() + " is not in the existing lock; " +
-                                    "adding a dependency requires resolution, which the native engine does not support");
+                    if (originalPyproject == null) {
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, dep.getKey(),
+                                "Declared dependency " + dep.getKey() + " is not in the existing lock; without the " +
+                                        "manifest before the edit, whether the lock was already out of date is unknown");
+                    }
+                    added.add(addLeaf(dep.getKey(), dep.getValue(), graph.reach(declarations).get(dep.getKey())));
+                    continue;
                 }
                 PythonVersionSpecifierSet constraint = dep.getValue();
                 if (constraint == null) {
@@ -239,14 +247,15 @@ public final class PoetryLockEngine {
                 }
             }
 
-            // Tolerate orphans that already existed under the original declarations; only fail loud
-            // on packages this edit orphaned (a removal or closure-shrinking change).
-            Set<String> tolerated = originalDeclared == null ?
-                    emptySet() : orphansUnder(originalDeclared.keySet(), byName);
-            requireNoOrphans(declared.keySet(), byName, tolerated);
+            if (originalPyproject == null) {
+                requireNoOrphans(declared.keySet(), byName);
+            }
 
             for (Change change : changes) {
-                applyLeafChange(change);
+                applyChange(change);
+            }
+            for (PoetryLockPackage pkg : added) {
+                insert(pkg);
             }
 
             PoetryLock updated = lock.withPackages(packages).withContentHash(newHash);
@@ -296,44 +305,136 @@ public final class PoetryLockEngine {
         }
 
         /**
-         * poetry records each package's groups, and the markers it carries for them, from the groups whose declarations
-         * reach it. An edit that changes a declaration's extras, marker or source, or which groups reach a locked
-         * package, changes entries this engine does not compute.
+         * poetry records each package's groups, and the markers it carries for them, from the declarations that reach it.
+         * Drop the packages an edit leaves unreached and rewrite the groups of those it reaches otherwise. An edit that
+         * gives a package a marker it does not already carry is refused, since poetry writes a marker of its own making.
          */
-        private void requireSameGroups(GroupedDeclarations before, GroupedDeclarations after) {
+        private void regroup(LockedGraph graph, GroupedDeclarations before, GroupedDeclarations after) {
             String reshaped = before.firstReshaped(after);
             if (reshaped != null) {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, reshaped,
                         "The edit changes more than the version of " + reshaped + "'s declaration (its extras, marker " +
                                 "or source), which changes the groups and markers poetry records; that requires resolution");
             }
-            Map<String, Set<String>> was = before.reachableGroups(this::dependencyNames);
-            Map<String, Set<String>> now = after.reachableGroups(this::dependencyNames);
-            for (PoetryLockPackage pkg : packages) {
-                String name = Pep508Requirement.canonicalize(pkg.getName());
-                Set<String> groups = now.get(name);
-                if (groups != null && !groups.equals(was.get(name))) {
-                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
-                            "The edit changes the groups that reach " + pkg.getName() + " from " +
-                                    (was.containsKey(name) ? was.get(name) : "none") + " to " + groups +
-                                    ", which changes the groups and markers poetry records; that requires resolution");
-                }
-            }
-        }
-
-        private Collection<String> dependencyNames(String name) {
-            List<String> names = new ArrayList<>();
-            for (PoetryLockPackage pkg : packages) {
-                if (!Pep508Requirement.canonicalize(pkg.getName()).equals(name)) {
-                    continue;
-                }
-                if (pkg.getDependencies() != null) {
-                    for (PoetryLockDependency edge : pkg.getDependencies()) {
-                        names.add(Pep508Requirement.canonicalize(edge.getName()));
+            Set<String> affected = graph.affected(before, after);
+            if (lock.getRootExtras() != null) {
+                for (List<String> extra : lock.getRootExtras().values()) {
+                    for (String name : extra) {
+                        if (affected.contains(Pep508Requirement.canonicalize(name))) {
+                            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                                    "The edit changes how " + name + ", which the lock's [extras] list, is reached; " +
+                                            "that requires resolution");
+                        }
                     }
                 }
             }
-            return names;
+            if (affected.isEmpty()) {
+                return;
+            }
+            Map<String, LockedGraph.Reach> was = graph.reach(before);
+            Map<String, LockedGraph.Reach> now = graph.reach(after);
+            Map<String, Integer> entries = new HashMap<>();
+            for (PoetryLockPackage pkg : packages) {
+                entries.merge(Pep508Requirement.canonicalize(pkg.getName()), 1, Integer::sum);
+            }
+            Set<String> declared = collectDirectDeps(pyproject).keySet();
+            for (String name : affected) {
+                if (now.containsKey(name) && !was.containsKey(name) && !entries.containsKey(name) && !declared.contains(name)) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                            "The edit needs " + name + ", which is not in the existing lock; that requires resolution");
+                }
+            }
+
+            List<PoetryLockPackage> kept = new ArrayList<>(packages.size());
+            for (PoetryLockPackage pkg : packages) {
+                String name = Pep508Requirement.canonicalize(pkg.getName());
+                LockedGraph.Reach reach = now.get(name);
+                if (!affected.contains(name)) {
+                    kept.add(pkg);
+                } else if (reach != null) {
+                    LockedGraph.Reach previous = was.get(name);
+                    kept.add(previous != null && reach.sameAs(previous) ? pkg :
+                            regrouped(pkg, previous, reach, entries.get(name) > 1));
+                }
+            }
+            if (kept.size() < packages.size()) {
+                for (PoetryLockPackage pkg : packages) {
+                    if (!was.containsKey(Pep508Requirement.canonicalize(pkg.getName()))) {
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                                "What needs the locked package " + pkg.getName() + " can't be told from the lock, so " +
+                                        "neither can what a removal leaves unused; that requires resolution");
+                    }
+                }
+            }
+            packages = kept;
+        }
+
+        private PoetryLockPackage regrouped(PoetryLockPackage pkg, LockedGraph.@Nullable Reach was, LockedGraph.Reach now,
+                                            boolean forked) {
+            if (forked || was == null || pkg.isOptional() != was.isOptional() ||
+                !was.getGroups().equals(LockedGraph.canonical(pkg.getGroups()))) {
+                throw unknownGroups(pkg, now);
+            }
+            Map<String, String> markers = new LinkedHashMap<>();
+            for (String group : sorted(now.getGroups())) {
+                if (now.isAlways(group)) {
+                    continue;
+                }
+                if (!was.getGroups().contains(group) || !now.sameMarker(group, was)) {
+                    throw unknownGroups(pkg, now);
+                }
+                String marker = pkg.getGroupMarkers() == null ? pkg.getMarker() : pkg.getGroupMarkers().get(group);
+                if (marker != null) {
+                    markers.put(group, marker);
+                }
+            }
+            boolean one = markers.size() == now.getGroups().size() && new HashSet<>(markers.values()).size() == 1;
+            return pkg.withGroups(sorted(now.getGroups()))
+                    .withOptional(now.isOptional())
+                    .withMarker(one ? markers.values().iterator().next() : null)
+                    .withGroupMarkers(one || markers.isEmpty() ? null : markers);
+        }
+
+        private static List<String> sorted(Set<String> groups) {
+            List<String> sorted = new ArrayList<>(groups);
+            sorted.sort(Comparator.comparing((String group) -> !"main".equals(group)).thenComparing(group -> group));
+            return sorted;
+        }
+
+        private EngineFailure unknownGroups(PoetryLockPackage pkg, LockedGraph.Reach now) {
+            return new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                    "The edit changes how " + pkg.getName() + " is reached, now from " + now.getGroups() +
+                            ", which changes the groups or markers poetry records; that requires resolution");
+        }
+
+        private LockedGraph graph() {
+            LockedGraph graph = new LockedGraph();
+            for (PoetryLockPackage pkg : packages) {
+                if (pkg.getDependencies() == null) {
+                    continue;
+                }
+                for (PoetryLockDependency dependency : pkg.getDependencies()) {
+                    for (PoetryLockConstraint constraint : dependency.getConstraints()) {
+                        Collection<String> asks = constraint.getExtras() == null ? emptySet() : constraint.getExtras();
+                        if (!Boolean.TRUE.equals(constraint.getOptional())) {
+                            graph.add(pkg.getName(), emptySet(), dependency.getName(), asks, constraint.getMarkers());
+                        } else if (pkg.getExtras() != null) {
+                            for (Map.Entry<String, List<String>> extra : pkg.getExtras().entrySet()) {
+                                if (extra.getValue().stream().anyMatch(spec -> names(spec, dependency.getName()))) {
+                                    graph.add(pkg.getName(), singleton(extra.getKey()), dependency.getName(), asks,
+                                            constraint.getMarkers());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return graph;
+        }
+
+        private static boolean names(String spec, String dependency) {
+            Pep508Requirement req = Pep508Requirement.parse(spec);
+            return req != null && req.getCanonicalName().equals(Pep508Requirement.canonicalize(dependency));
         }
 
         private static @Nullable Set<String> changedNames(
@@ -354,32 +455,19 @@ public final class PoetryLockEngine {
         }
 
         /**
-         * Every locked package must be reachable by name from a declared direct dependency, so a
-         * pure version change leaves no orphan. A removed dependency (or one pruned by an upgrade)
-         * shows up as an orphan and defers to a real relock.
+         * Without the manifest before the edit, a package no declaration reaches may be one the edit removed or one the
+         * lock already kept out of date, so it defers to a real relock.
          */
-        private void requireNoOrphans(Set<String> roots, Map<String, Integer> byName, Set<String> tolerated) {
+        private void requireNoOrphans(Set<String> roots, Map<String, Integer> byName) {
             Set<String> reachable = reachableFrom(roots, byName);
             for (PoetryLockPackage pkg : packages) {
                 String canonical = Pep508Requirement.canonicalize(pkg.getName());
-                if (!reachable.contains(canonical) && !tolerated.contains(canonical)) {
+                if (!reachable.contains(canonical)) {
                     throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
                             "Locked package " + pkg.getName() + " is not reachable from the declared " +
                                     "dependencies; pruning or adding a dependency requires resolution");
                 }
             }
-        }
-
-        private Set<String> orphansUnder(Set<String> roots, Map<String, Integer> byName) {
-            Set<String> reachable = reachableFrom(roots, byName);
-            Set<String> orphans = new HashSet<>();
-            for (PoetryLockPackage pkg : packages) {
-                String canonical = Pep508Requirement.canonicalize(pkg.getName());
-                if (!reachable.contains(canonical)) {
-                    orphans.add(canonical);
-                }
-            }
-            return orphans;
         }
 
         private Set<String> reachableFrom(Set<String> roots, Map<String, Integer> byName) {
@@ -405,12 +493,11 @@ public final class PoetryLockEngine {
             return reachable;
         }
 
-        private void applyLeafChange(Change change) {
+        private void applyChange(Change change) {
             PoetryLockPackage oldPkg = packages.get(change.packageIndex);
-            if (oldPkg.getDependencies() != null || oldPkg.getExtras() != null) {
+            if (packages.stream().filter(pkg -> Pep508Requirement.canonicalize(pkg.getName()).equals(change.canonicalName)).count() > 1) {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
-                        "Changing " + change.canonicalName + ", which has its own dependencies or extras, " +
-                                "requires resolution; the native engine only changes leaf packages");
+                        "Changing " + change.canonicalName + ", which the lock holds more than once, requires resolution");
             }
             if (oldPkg.getSource() != null) {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
@@ -428,33 +515,114 @@ public final class PoetryLockEngine {
 
             List<PackageFile> files = byVersion.get(target);
             CoreMetadata metadata = fetchMetadata(change.canonicalName, listing.index, files);
-            if (!metadata.getRequiresDist().isEmpty() || !metadata.getProvidesExtra().isEmpty()) {
-                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
-                        "Version " + target + " of " + change.canonicalName + " declares dependencies or extras; " +
-                                "the native engine only regenerates leaf packages");
-            }
-
-            List<PoetryLockFile> lockFiles = new ArrayList<>();
-            for (PackageFile file : files) {
-                lockFiles.add(new PoetryLockFile(file.getFilename(), "sha256:" + sha256(change.canonicalName, listing.index, file)));
-            }
-            lockFiles.sort(Comparator.comparing(PoetryLockFile::getFile));
-
-            String description = metadata.getSummary() != null ? metadata.getSummary() : oldPkg.getDescription();
-            // poetry records python-versions verbatim from the index's per-file requires-python
-            String pythonVersions = "*";
-            for (PackageFile file : files) {
-                if (file.getRequiresPython() != null) {
-                    pythonVersions = file.getRequiresPython();
-                    break;
+            boolean leaf = metadata.getRequiresDist().isEmpty() && metadata.getProvidesExtra().isEmpty() &&
+                           oldPkg.getDependencies() == null && oldPkg.getExtras() == null;
+            if (!leaf) {
+                List<PackageFile> oldFiles = byVersion.get(PythonVersion.parse(oldPkg.getVersion()));
+                CoreMetadata old = oldFiles == null ? null : fetchMetadata(change.canonicalName, listing.index, oldFiles);
+                if (old == null || !old.sameRequirements(metadata)) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                            "Version " + target + " of " + change.canonicalName + " declares other dependencies or " +
+                                    "extras than the locked " + oldPkg.getVersion() + "; that requires resolution");
                 }
             }
+            requireDependentsAdmit(change.canonicalName, target);
 
+            String description = metadata.getSummary() != null ? metadata.getSummary() : oldPkg.getDescription();
             packages.set(change.packageIndex, oldPkg
                     .withVersion(target.toString())
                     .withDescription(description)
-                    .withPythonVersions(pythonVersions)
-                    .withFiles(lockFiles));
+                    .withPythonVersions(pythonVersions(files))
+                    .withFiles(lockFiles(change.canonicalName, listing.index, files)));
+        }
+
+        // poetry records python-versions verbatim from the index's per-file requires-python
+        private static String pythonVersions(List<PackageFile> files) {
+            for (PackageFile file : files) {
+                if (file.getRequiresPython() != null) {
+                    return file.getRequiresPython();
+                }
+            }
+            return "*";
+        }
+
+        private List<PoetryLockFile> lockFiles(String name, PythonPackageIndex index, List<PackageFile> files) {
+            List<PoetryLockFile> lockFiles = new ArrayList<>();
+            for (PackageFile file : files) {
+                lockFiles.add(new PoetryLockFile(file.getFilename(), "sha256:" + sha256(name, index, file)));
+            }
+            lockFiles.sort(Comparator.comparing(PoetryLockFile::getFile));
+            return lockFiles;
+        }
+
+        /**
+         * poetry keeps what other packages ask of one the edit changes, or revises those packages too.
+         */
+        private void requireDependentsAdmit(String name, PythonVersion target) {
+            for (PoetryLockPackage pkg : packages) {
+                if (pkg.getDependencies() == null) {
+                    continue;
+                }
+                for (PoetryLockDependency dependency : pkg.getDependencies()) {
+                    if (!Pep508Requirement.canonicalize(dependency.getName()).equals(name)) {
+                        continue;
+                    }
+                    for (PoetryLockConstraint constraint : dependency.getConstraints()) {
+                        String asked = constraint.getVersion();
+                        PythonVersionSpecifierSet admits = asked == null ? null : PoetryConstraint.toSpecifierSet(asked);
+                        if ("*".equals(asked) || admits != null && admits.contains(target, true)) {
+                            continue;
+                        }
+                        throw rejected(pkg.getName(), name, asked, target);
+                    }
+                }
+            }
+        }
+
+        private static EngineFailure rejected(String dependent, String name, @Nullable String asked, PythonVersion target) {
+            return new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                    "The locked " + dependent + " requires " + name + " " + asked + ", which " + target +
+                            " does not satisfy; poetry would choose another version or revise " + dependent);
+        }
+
+        private PoetryLockPackage addLeaf(String name, @Nullable PythonVersionSpecifierSet constraint, LockedGraph.@Nullable Reach reach) {
+            if (reach == null || constraint == null || !reach.getGroups().stream().allMatch(reach::isAlways)) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                        "Adding " + name + ", which is not in the existing lock, under a marker, in an extra or with no " +
+                                "plain version constraint requires resolution");
+            }
+            Listing listing = fetchListing(name);
+            Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, name);
+            PythonVersion target = selectVersion(byVersion, constraint);
+            if (target == null) {
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_CONFLICT, name,
+                        "No version of " + name + " matching the declared constraint is available at " +
+                                listing.index.getUrl());
+            }
+            List<PackageFile> files = byVersion.get(target);
+            CoreMetadata metadata = fetchMetadata(name, listing.index, files);
+            if (!metadata.getRequiresDist().isEmpty() || !metadata.getProvidesExtra().isEmpty()) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                        "Adding " + name + ", which declares dependencies or extras of its own, requires resolution");
+            }
+            return PoetryLockPackage.builder()
+                    .name(name)
+                    .version(target.toString())
+                    .description(metadata.getSummary() == null ? "" : metadata.getSummary())
+                    .optional(false)
+                    .pythonVersions(pythonVersions(files))
+                    .groups(sorted(reach.getGroups()))
+                    .files(lockFiles(name, listing.index, files))
+                    .build();
+        }
+
+        private void insert(PoetryLockPackage added) {
+            int at = 0;
+            while (at < packages.size() &&
+                   Pep508Requirement.canonicalize(packages.get(at).getName()).compareTo(added.getName()) < 0) {
+                at++;
+            }
+            packages.add(at, added);
         }
 
         // ---- index access ----

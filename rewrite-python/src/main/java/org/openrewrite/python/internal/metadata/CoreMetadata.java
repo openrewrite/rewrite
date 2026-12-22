@@ -17,7 +17,11 @@ package org.openrewrite.python.internal.metadata;
 
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.python.internal.pep508.Pep508Requirement;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -68,5 +72,31 @@ public class CoreMetadata {
             return false;
         }
         return !dynamic.contains("requires-dist");
+    }
+
+    /**
+     * Whether both declare the same dependencies and extras, however each is written.
+     */
+    public boolean sameRequirements(CoreMetadata other) {
+        return requirements().equals(other.requirements()) && canonicalExtras().equals(other.canonicalExtras());
+    }
+
+    private List<List<Object>> requirements() {
+        List<List<Object>> requirements = new ArrayList<>(requiresDist.size());
+        for (String requirement : requiresDist) {
+            Pep508Requirement parsed = Pep508Requirement.parse(requirement);
+            requirements.add(parsed == null ? Collections.<Object>singletonList(requirement) :
+                    Arrays.<Object>asList(parsed.getCanonicalName(), parsed.getExtras(), parsed.getUrl(),
+                            parsed.getSpecifiers(), parsed.getMarker() == null ? null : parsed.getMarker().toString()));
+        }
+        return requirements;
+    }
+
+    private List<String> canonicalExtras() {
+        List<String> extras = new ArrayList<>(providesExtra.size());
+        for (String extra : providesExtra) {
+            extras.add(Pep508Requirement.canonicalize(extra));
+        }
+        return extras;
     }
 }

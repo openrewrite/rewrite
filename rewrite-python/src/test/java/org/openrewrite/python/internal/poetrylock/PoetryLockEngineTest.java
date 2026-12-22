@@ -135,20 +135,6 @@ class PoetryLockEngineTest {
     }
 
     @Test
-    void movingADeclarationBetweenGroupsDefersToResolution() {
-        // six leaves main for dev, so poetry records it under groups = ["dev"]; the version alone is unchanged
-        String original = resource("e-groups/pyproject.toml");
-        String edited = original.replace("six = \"1.16.0\"\n", "")
-                .replace("iniconfig = \"2.0.0\"", "iniconfig = \"2.0.0\"\nsix = \"1.16.0\"");
-        Result result = PoetryLockEngine.regenerate(edited, original, resource("e-groups/poetry.lock"), ctx);
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(result.getFailure().getPackageName()).isEqualTo("six");
-        assertThat(result.getFailure().getDetail()).contains("from [main] to [dev]");
-        assertThat(http.requests).isEmpty();
-    }
-
-    @Test
     void changingADeclarationsMarkerDefersToResolution() {
         String original = resource("e-groups/pyproject.toml");
         String edited = original.replace("six = \"1.16.0\"",
@@ -200,14 +186,14 @@ class PoetryLockEngineTest {
     }
 
     @Test
-    void newlyAddedDependencyStillDefersUnderScoping() {
-        // With the original supplied, adding attrs IS the change, so it still defers to resolution.
+    void newlyAddedDependencyTheIndexLacksIsRejected() {
+        // With the original supplied, adding attrs is the change, so the index is asked for it. This one lacks it.
         String original = resource("a-minimal/pyproject.toml");
         String edited = original.replace("six = \"1.16.0\"", "six = \"1.16.0\"\nattrs = \"25.1.0\"");
         Result result = PoetryLockEngine.regenerate(edited, original, resource("a-minimal/poetry.lock"), ctx);
         assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(result.getFailure().getPackageName()).isEqualTo("attrs");
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.PACKAGE_NOT_FOUND);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
     }
 
     static final class RoutedHttp implements HttpSender {

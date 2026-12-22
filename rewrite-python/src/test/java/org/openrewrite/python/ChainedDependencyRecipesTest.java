@@ -442,13 +442,13 @@ class ChainedDependencyRecipesTest implements RewriteTest {
         for (List<SourceFile> inOrder : List.of(poetryProject(), reversed(poetryProject()))) {
             InMemoryDataTableStore rows = new InMemoryDataTableStore();
             DataTableExecutionContextView.view(ctx).setDataTableStore(rows);
-            new CompositeRecipe(List.of(new RemoveDependency("click", null, null), new UpgradeDependencyVersion("six", "==1.17.0", null, null)))
+            new CompositeRecipe(List.of(new ChangeDependency("click", "no-such-package", ">=1"), new UpgradeDependencyVersion("six", "==1.17.0", null, null)))
               .run(new InMemoryLargeSourceSet(inOrder), ctx, 3);
             assertThat(rows.getRows(PythonLockRegenerationFailures.class.getName(), null)
               .map(PythonLockRegenerationFailures.Row.class::cast))
               .singleElement().satisfies(row -> {
-                  assertThat(row.getPackageName()).isEqualTo("click");
-                  assertThat(row.getKind()).isEqualTo("CANNOT_KNOW");
+                  assertThat(row.getPackageName()).isEqualTo("no-such-package");
+                  assertThat(row.getKind()).isEqualTo("PM_REJECTS");
               });
         }
     }

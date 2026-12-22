@@ -23,6 +23,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonPackageIndex;
 import org.openrewrite.python.internal.GroupedDeclarations;
+import org.openrewrite.python.internal.LockedGraph;
 import org.openrewrite.python.internal.Hashing;
 import org.openrewrite.python.internal.LockFileRegeneration.Failure;
 import org.openrewrite.python.internal.LockFileRegeneration.Kind;
@@ -199,9 +200,10 @@ public final class PdmLockEngine {
 
             requireSamePython();
 
+            LockedGraph graph = graph();
+            GroupedDeclarations declarations = GroupedDeclarations.pdm(pyproject);
             if (originalPyproject != null) {
-                requireSameGroups(GroupedDeclarations.pdm(originalPyproject),
-                        GroupedDeclarations.pdm(pyproject));
+                regroup(graph, GroupedDeclarations.pdm(originalPyproject), declarations);
             }
 
             Map<String, @Nullable PythonVersionSpecifierSet> declared = collectDirectDeps(pyproject);
@@ -214,6 +216,7 @@ public final class PdmLockEngine {
                 byName.putIfAbsent(Pep508Requirement.canonicalize(packages.get(i).getName()), i);
             }
 
+            List<PdmLockPackage> added = new ArrayList<>();
             List<Change> changes = new ArrayList<>();
             for (Map.Entry<String, @Nullable PythonVersionSpecifierSet> dep : declared.entrySet()) {
                 // Leave pre-existing drift in a dependency the recipe never touched exactly as-is.
@@ -222,9 +225,13 @@ public final class PdmLockEngine {
                 }
                 Integer idx = byName.get(dep.getKey());
                 if (idx == null) {
-                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, dep.getKey(),
-                            "Declared dependency " + dep.getKey() + " is not in the existing lock; " +
-                                    "adding a dependency requires resolution, which the native engine does not support");
+                    if (originalPyproject == null) {
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, dep.getKey(),
+                                "Declared dependency " + dep.getKey() + " is not in the existing lock; without the " +
+                                        "manifest before the edit, whether the lock was already out of date is unknown");
+                    }
+                    added.add(addLeaf(dep.getKey(), dep.getValue(), graph.reach(declarations).get(dep.getKey())));
+                    continue;
                 }
                 PythonVersionSpecifierSet constraint = dep.getValue();
                 if (constraint == null) {
@@ -236,14 +243,15 @@ public final class PdmLockEngine {
                 }
             }
 
-            // Tolerate orphans that already existed under the original declarations; only fail loud
-            // on packages this edit orphaned (a removal or closure-shrinking change).
-            Set<String> tolerated = originalDeclared == null ?
-                    emptySet() : orphansUnder(originalDeclared.keySet(), byName);
-            requireNoOrphans(declared.keySet(), byName, tolerated);
+            if (originalPyproject == null) {
+                requireNoOrphans(declared.keySet(), byName);
+            }
 
             for (Change change : changes) {
-                applyLeafChange(change);
+                applyChange(change);
+            }
+            for (PdmLockPackage pkg : added) {
+                insert(pkg);
             }
 
             PdmLock updated = lock.withPackages(packages).withContentHash(newHash);
@@ -284,47 +292,97 @@ public final class PdmLockEngine {
         }
 
         /**
-         * pdm records each package's groups, and the markers it carries for them, from the groups whose declarations
-         * reach it. An edit that changes a declaration's extras, marker or source, or which groups reach a locked
-         * package, changes entries this engine does not compute.
+         * pdm records each package's groups, and the markers it carries for them, from the declarations that reach it.
+         * Drop the packages an edit leaves unreached and rewrite the groups of those it reaches otherwise. An edit that
+         * gives a package a marker it does not already carry is refused, since pdm writes a marker of its own making.
          */
-        private void requireSameGroups(GroupedDeclarations before, GroupedDeclarations after) {
+        private void regroup(LockedGraph graph, GroupedDeclarations before, GroupedDeclarations after) {
             String reshaped = before.firstReshaped(after);
             if (reshaped != null) {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, reshaped,
                         "The edit changes more than the version of " + reshaped + "'s declaration (its extras, marker " +
                                 "or source), which changes the groups and markers pdm records; that requires resolution");
             }
-            Map<String, Set<String>> was = before.reachableGroups(this::dependencyNames);
-            Map<String, Set<String>> now = after.reachableGroups(this::dependencyNames);
+            Set<String> affected = graph.affected(before, after);
+            if (affected.isEmpty()) {
+                return;
+            }
+            Map<String, LockedGraph.Reach> was = graph.reach(before);
+            Map<String, LockedGraph.Reach> now = graph.reach(after);
+            Map<String, Integer> entries = new HashMap<>();
             for (PdmLockPackage pkg : packages) {
-                String name = Pep508Requirement.canonicalize(pkg.getName());
-                Set<String> groups = now.get(name);
-                if (groups != null && !groups.equals(was.get(name))) {
-                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
-                            "The edit changes the groups that reach " + pkg.getName() + " from " +
-                                    (was.containsKey(name) ? was.get(name) : "none") + " to " + groups +
-                                    ", which changes the groups and markers pdm records; that requires resolution");
+                entries.merge(LockedGraph.key(pkg.getName(), pkg.getExtras()), 1, Integer::sum);
+            }
+            Set<String> declared = collectDirectDeps(pyproject).keySet();
+            for (String name : affected) {
+                if (now.containsKey(name) && !was.containsKey(name) && !entries.containsKey(name) && !declared.contains(name)) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                            "The edit needs " + name + ", which is not in the existing lock; that requires resolution");
                 }
             }
-        }
 
-        private Collection<String> dependencyNames(String name) {
-            List<String> names = new ArrayList<>();
+            List<PdmLockPackage> kept = new ArrayList<>(packages.size());
             for (PdmLockPackage pkg : packages) {
-                if (!Pep508Requirement.canonicalize(pkg.getName()).equals(name)) {
-                    continue;
+                String name = LockedGraph.key(pkg.getName(), pkg.getExtras());
+                LockedGraph.Reach reach = now.get(name);
+                if (!affected.contains(name)) {
+                    kept.add(pkg);
+                } else if (reach != null) {
+                    LockedGraph.Reach previous = was.get(name);
+                    kept.add(previous != null && reach.sameAs(previous) ? pkg :
+                            regrouped(pkg, previous, reach, entries.get(name) > 1));
                 }
-                if (pkg.getDependencies() != null) {
-                    for (String dependency : pkg.getDependencies()) {
-                        Pep508Requirement req = Pep508Requirement.parse(dependency);
-                        if (req != null) {
-                                names.add(req.getCanonicalName());
-                        }
+            }
+            if (kept.size() < packages.size()) {
+                for (PdmLockPackage pkg : packages) {
+                    if (!was.containsKey(LockedGraph.key(pkg.getName(), pkg.getExtras()))) {
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                                "What needs the locked package " + pkg.getName() + " can't be told from the lock, so " +
+                                        "neither can what a removal leaves unused; that requires resolution");
                     }
                 }
             }
-            return names;
+            packages = kept;
+        }
+
+        private PdmLockPackage regrouped(PdmLockPackage pkg, LockedGraph.@Nullable Reach was, LockedGraph.Reach now,
+                                         boolean forked) {
+            boolean grouped = pkg.getGroups() != null;
+            if (forked || was == null || grouped && !was.getGroups().equals(LockedGraph.canonical(pkg.getGroups())) ||
+                !now.isAlways() && !now.sameMarker(was)) {
+                throw unknownGroups(pkg, now);
+            }
+            return pkg.withGroups(grouped ? sorted(now.getGroups()) : null)
+                    .withMarker(now.isAlways() ? null : pkg.getMarker());
+        }
+
+        private static List<String> sorted(Set<String> groups) {
+            List<String> sorted = new ArrayList<>(groups);
+            sorted.sort(Comparator.comparing((String group) -> !"default".equals(group)).thenComparing(group -> group));
+            return sorted;
+        }
+
+        private EngineFailure unknownGroups(PdmLockPackage pkg, LockedGraph.Reach now) {
+            return new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                    "The edit changes how " + pkg.getName() + " is reached, now from " + now.getGroups() +
+                            ", which changes the groups or markers pdm records; that requires resolution");
+        }
+
+        private LockedGraph graph() {
+            LockedGraph graph = new LockedGraph();
+            for (PdmLockPackage pkg : packages) {
+                if (pkg.getDependencies() == null) {
+                    continue;
+                }
+                for (String dependency : pkg.getDependencies()) {
+                    Pep508Requirement req = Pep508Requirement.parse(dependency);
+                    if (req != null) {
+                        graph.add(pkg.getName(), pkg.getExtras() == null ? emptySet() : pkg.getExtras(), req.getName(),
+                                req.getExtras(), req.getMarker() == null ? null : req.getMarker().toString());
+                    }
+                }
+            }
+            return graph;
         }
 
         private static @Nullable Set<String> changedNames(
@@ -344,28 +402,16 @@ public final class PdmLockEngine {
             return changed;
         }
 
-        private void requireNoOrphans(Set<String> roots, Map<String, Integer> byName, Set<String> tolerated) {
+        private void requireNoOrphans(Set<String> roots, Map<String, Integer> byName) {
             Set<String> reachable = reachableFrom(roots, byName);
             for (PdmLockPackage pkg : packages) {
                 String canonical = Pep508Requirement.canonicalize(pkg.getName());
-                if (!reachable.contains(canonical) && !tolerated.contains(canonical)) {
+                if (!reachable.contains(canonical)) {
                     throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
                             "Locked package " + pkg.getName() + " is not reachable from the declared " +
                                     "dependencies; pruning or adding a dependency requires resolution");
                 }
             }
-        }
-
-        private Set<String> orphansUnder(Set<String> roots, Map<String, Integer> byName) {
-            Set<String> reachable = reachableFrom(roots, byName);
-            Set<String> orphans = new HashSet<>();
-            for (PdmLockPackage pkg : packages) {
-                String canonical = Pep508Requirement.canonicalize(pkg.getName());
-                if (!reachable.contains(canonical)) {
-                    orphans.add(canonical);
-                }
-            }
-            return orphans;
         }
 
         private Set<String> reachableFrom(Set<String> roots, Map<String, Integer> byName) {
@@ -391,12 +437,11 @@ public final class PdmLockEngine {
             return reachable;
         }
 
-        private void applyLeafChange(Change change) {
+        private void applyChange(Change change) {
             PdmLockPackage oldPkg = packages.get(change.packageIndex);
-            if (oldPkg.getDependencies() != null || oldPkg.getExtras() != null) {
+            if (packages.stream().filter(pkg -> Pep508Requirement.canonicalize(pkg.getName()).equals(change.canonicalName)).count() > 1) {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
-                        "Changing " + change.canonicalName + ", which has its own dependencies or extras, " +
-                                "requires resolution; the native engine only changes leaf packages");
+                        "Changing " + change.canonicalName + ", which the lock holds more than once, requires resolution");
             }
             if (oldPkg.getVcs() != null || oldPkg.getUrl() != null || oldPkg.getPath() != null) {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
@@ -414,32 +459,102 @@ public final class PdmLockEngine {
 
             List<PackageFile> files = byVersion.get(target);
             CoreMetadata metadata = fetchMetadata(change.canonicalName, files);
-            if (!metadata.getRequiresDist().isEmpty() || !metadata.getProvidesExtra().isEmpty()) {
-                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
-                        "Version " + target + " of " + change.canonicalName + " declares dependencies or extras; " +
-                                "the native engine only regenerates leaf packages");
-            }
-
-            List<PdmLockFile> lockFiles = new ArrayList<>();
-            for (PackageFile file : files) {
-                lockFiles.add(new PdmLockFile(file.getFilename(), null, "sha256:" + sha256(change.canonicalName, file)));
-            }
-            lockFiles.sort(Comparator.comparing(f -> f.getFile() != null ? f.getFile() : ""));
-
-            String summary = metadata.getSummary() != null ? metadata.getSummary() : oldPkg.getSummary();
-            String requiresPython = null;
-            for (PackageFile file : files) {
-                if (file.getRequiresPython() != null) {
-                    requiresPython = file.getRequiresPython();
-                    break;
+            boolean leaf = metadata.getRequiresDist().isEmpty() && metadata.getProvidesExtra().isEmpty() &&
+                           oldPkg.getDependencies() == null && oldPkg.getExtras() == null;
+            if (!leaf) {
+                List<PackageFile> oldFiles = byVersion.get(PythonVersion.parse(oldPkg.getVersion()));
+                CoreMetadata old = oldFiles == null ? null : fetchMetadata(change.canonicalName, oldFiles);
+                if (old == null || !old.sameRequirements(metadata)) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                            "Version " + target + " of " + change.canonicalName + " declares other dependencies or " +
+                                    "extras than the locked " + oldPkg.getVersion() + "; that requires resolution");
                 }
             }
+            requireDependentsAdmit(change.canonicalName, target);
 
+            String summary = metadata.getSummary() != null ? metadata.getSummary() : oldPkg.getSummary();
             packages.set(change.packageIndex, oldPkg
                     .withVersion(target.toString())
-                    .withRequiresPython(requiresPython)
+                    .withRequiresPython(requiresPython(files))
                     .withSummary(summary)
-                    .withFiles(lockFiles));
+                    .withFiles(lockFiles(change.canonicalName, files)));
+        }
+
+        private static @Nullable String requiresPython(List<PackageFile> files) {
+            for (PackageFile file : files) {
+                if (file.getRequiresPython() != null) {
+                    return file.getRequiresPython();
+                }
+            }
+            return null;
+        }
+
+        private List<PdmLockFile> lockFiles(String name, List<PackageFile> files) {
+            List<PdmLockFile> lockFiles = new ArrayList<>();
+            for (PackageFile file : files) {
+                lockFiles.add(new PdmLockFile(file.getFilename(), null, "sha256:" + sha256(name, file)));
+            }
+            lockFiles.sort(Comparator.comparing(f -> f.getFile() != null ? f.getFile() : ""));
+            return lockFiles;
+        }
+
+        /**
+         * pdm keeps what other packages ask of one the edit changes, or revises those packages too.
+         */
+        private void requireDependentsAdmit(String name, PythonVersion target) {
+            for (PdmLockPackage pkg : packages) {
+                if (pkg.getDependencies() == null) {
+                    continue;
+                }
+                for (String dependency : pkg.getDependencies()) {
+                    Pep508Requirement req = Pep508Requirement.parse(dependency);
+                    if (req != null && req.getCanonicalName().equals(name) && req.getSpecifiers() != null &&
+                        !req.getSpecifiers().contains(target, true)) {
+                        throw rejected(pkg.getName(), name, String.valueOf(req.getSpecifiers()), target);
+                    }
+                }
+            }
+        }
+
+        private static EngineFailure rejected(String dependent, String name, @Nullable String asked, PythonVersion target) {
+            return new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                    "The locked " + dependent + " requires " + name + " " + asked + ", which " + target +
+                            " does not satisfy; pdm would choose another version or revise " + dependent);
+        }
+
+        private PdmLockPackage addLeaf(String name, @Nullable PythonVersionSpecifierSet constraint, LockedGraph.@Nullable Reach reach) {
+            if (reach == null || constraint == null || !reach.getGroups().stream().allMatch(reach::isAlways)) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                        "Adding " + name + ", which is not in the existing lock, under a marker, in an extra or with no " +
+                                "plain version constraint requires resolution");
+            }
+            Listing listing = fetchListing(name);
+            Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, name);
+            PythonVersion target = selectVersion(byVersion, constraint);
+            if (target == null) {
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_CONFLICT, name,
+                        "No version of " + name + " matching the declared constraint is available at " +
+                                listing.index.getUrl());
+            }
+            List<PackageFile> files = byVersion.get(target);
+            CoreMetadata metadata = fetchMetadata(name, files);
+            if (!metadata.getRequiresDist().isEmpty() || !metadata.getProvidesExtra().isEmpty()) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                        "Adding " + name + ", which declares dependencies or extras of its own, requires resolution");
+            }
+            return new PdmLockPackage(name, target.toString(), null, requiresPython(files), null, null, null, null, null,
+                    null, null, null, metadata.getSummary() == null ? "" : metadata.getSummary(),
+                    lock.getStrategy().contains("inherit_metadata") ? sorted(reach.getGroups()) : null, null, null,
+                    lockFiles(name, files));
+        }
+
+        private void insert(PdmLockPackage added) {
+            int at = 0;
+            while (at < packages.size() &&
+                   Pep508Requirement.canonicalize(packages.get(at).getName()).compareTo(added.getName()) < 0) {
+                at++;
+            }
+            packages.add(at, added);
         }
 
         // ---- index access ----

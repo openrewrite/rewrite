@@ -15,13 +15,13 @@
  */
 package org.openrewrite.python.internal;
 
+import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.pdmlock.PdmProjection;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.python.internal.poetrylock.PoetryProjection;
 
 import java.util.*;
-import java.util.function.Function;
 
 /**
  * A manifest's direct declarations, each by the group Poetry or PDM records it under, and what each declaration says
@@ -36,6 +36,8 @@ public final class GroupedDeclarations {
      * {@code [extra]} for an optional dependency, so a name declared both as a dependency and in an extra is two scopes.
      */
     private final Map<String, Map<String, String>> shapes = new TreeMap<>();
+
+    private final List<Declaration> declarations = new ArrayList<>();
 
     private GroupedDeclarations() {
     }
@@ -105,26 +107,26 @@ public final class GroupedDeclarations {
         return null;
     }
 
+    List<Declaration> getDeclarations() {
+        return declarations;
+    }
+
     /**
-     * Each package's groups: the groups of the declarations from which it is reachable, following {@code edges} from a
-     * package's canonical name to the canonical names it depends on.
+     * One declaration of a package in a group.
      */
-    public Map<String, Set<String>> reachableGroups(Function<String, Collection<String>> edges) {
-        Map<String, Set<String>> groups = new HashMap<>();
-        for (Map.Entry<String, Map<String, String>> declared : shapes.entrySet()) {
-            for (String scope : declared.getValue().keySet()) {
-                String group = scope.contains("[") ? scope.substring(0, scope.indexOf('[')) : scope;
-                Deque<String> queue = new ArrayDeque<>();
-                queue.add(declared.getKey());
-                while (!queue.isEmpty()) {
-                    String name = queue.poll();
-                    if (groups.computeIfAbsent(name, n -> new TreeSet<>()).add(group)) {
-                        queue.addAll(edges.apply(name));
-                    }
-                }
-            }
-        }
-        return groups;
+    @Value
+    static class Declaration {
+        String name;
+        Set<String> extras;
+        String group;
+
+        /**
+         * The conditions it applies under: its marker, and the extra that brings it in. One that is no marker stands for
+         * itself.
+         */
+        List<String> conditions;
+
+        boolean optional;
     }
 
     private void addPep508(String scope, @Nullable List<ManifestValue> list) {
@@ -138,9 +140,26 @@ public final class GroupedDeclarations {
                     String shape = new TreeSet<>(req.getExtras()) + "|" + (req.getUrl() == null ? "" : req.getUrl()) +
                                    "|" + (req.getMarker() == null ? "" : req.getMarker().toString());
                     put(req.getCanonicalName(), scope, shape);
+                    boolean optional = scope.contains("[");
+                    List<String> conditions = new ArrayList<>(2);
+                    if (req.getMarker() != null) {
+                        conditions.add(req.getMarker().toString());
+                    }
+                    if (optional) {
+                        conditions.add("extra == \"" + scope.substring(scope.indexOf('[') + 1, scope.length() - 1) + "\"");
+                    }
+                    Set<String> extras = new TreeSet<>();
+                    for (String extra : req.getExtras()) {
+                        extras.add(Pep508Requirement.canonicalize(extra));
+                    }
+                    declarations.add(new Declaration(req.getCanonicalName(), extras, group(scope), conditions, optional));
                 }
             }
         }
+    }
+
+    private static String group(String scope) {
+        return Pep508Requirement.canonicalize(scope.contains("[") ? scope.substring(0, scope.indexOf('[')) : scope);
     }
 
     @SuppressWarnings("unchecked")
@@ -164,8 +183,32 @@ public final class GroupedDeclarations {
                 // a multiple-constraints list: any change to it is more than a version
                 shape = String.valueOf(value);
             }
-            put(Pep508Requirement.canonicalize(e.getKey()), scope, shape);
+            String name = Pep508Requirement.canonicalize(e.getKey());
+            put(name, scope, shape);
+            declarations.add(poetryDeclaration(name, scope, value));
         }
+    }
+
+    private static Declaration poetryDeclaration(String name, String group, Object value) {
+        Set<String> extras = new TreeSet<>();
+        List<String> conditions = new ArrayList<>(1);
+        boolean optional = false;
+        if (value instanceof Map) {
+            Map<?, ?> table = (Map<?, ?>) value;
+            if (table.get("extras") instanceof List) {
+                for (Object extra : (List<?>) table.get("extras")) {
+                    extras.add(Pep508Requirement.canonicalize(String.valueOf(extra)));
+                }
+            }
+            optional = Boolean.TRUE.equals(table.get("optional"));
+            // poetry turns python and platform into markers, and optional into those of the extras that list it
+            if (table.containsKey("python") || table.containsKey("platform") || table.containsKey("markers") || optional) {
+                conditions.add(name + " " + table);
+            }
+        } else if (!(value instanceof String)) {
+            conditions.add(name + " " + value);
+        }
+        return new Declaration(name, extras, group(group), conditions, optional);
     }
 
     private void put(String name, String scope, String shape) {
