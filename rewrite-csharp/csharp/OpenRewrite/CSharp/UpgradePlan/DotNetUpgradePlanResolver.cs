@@ -627,8 +627,18 @@ internal static class DotNetUpgradePlanResolver
         if (projects.Count == 0)
             return null;
         var solution = Path.Combine(root, "openrewrite-plan-" + Tree.RandomId().ToString("N")[..8] + ".slnx");
-        File.WriteAllText(solution, new System.Xml.Linq.XElement("Solution",
-            projects.Select(p => new System.Xml.Linq.XElement("Project", new System.Xml.Linq.XAttribute("Path", p)))).ToString());
+        // A solution allows a project name once per solution folder, so a repeated name goes into a folder of its own.
+        var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var solutionXml = new System.Xml.Linq.XElement("Solution");
+        foreach (var project in projects)
+        {
+            var element = new System.Xml.Linq.XElement("Project", new System.Xml.Linq.XAttribute("Path", project));
+            var name = Path.GetFileNameWithoutExtension(project);
+            var occurrence = seen[name] = seen.GetValueOrDefault(name) + 1;
+            solutionXml.Add(occurrence == 1 ? element
+                : new System.Xml.Linq.XElement("Folder", new System.Xml.Linq.XAttribute("Name", $"/duplicate-{occurrence}-{name}/"), element));
+        }
+        File.WriteAllText(solution, solutionXml.ToString());
         try
         {
             return NuGetResolver.CreateDependencyGraphSpec(solution);
