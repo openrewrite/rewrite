@@ -110,6 +110,32 @@ public class DotNetUpgradePlanTests
         Assert.Contains(@"Include=""Microsoft.Extensions.PlatformAbstractions"" Version=""1.1.0""", app);
     }
 
+    private const string LegacyCore = """
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <TargetFramework>netcoreapp2.1</TargetFramework>
+            <RuntimeFrameworkVersion>2.1.0</RuntimeFrameworkVersion>
+          </PropertyGroup>
+          <ItemGroup>
+            <DotNetCliToolReference Include="Microsoft.DotNet.Watcher.Tools" Version="2.0.0" />
+          </ItemGroup>
+        </Project>
+        """;
+
+    [Fact]
+    public void PropertiesAndToolReferencesAreRemovedAsPartOfThePlan()
+    {
+        var results = Run(
+            [new Retarget("netcoreapp2.1", "netcoreapp3.0"), new RemoveProperty("RuntimeFrameworkVersion"), new RemoveTools("*")],
+            ("App/App.csproj", LegacyCore));
+
+        var app = results["App/App.csproj"];
+        Assert.Contains("<TargetFramework>netcoreapp3.0</TargetFramework>", app.Text);
+        Assert.DoesNotContain("RuntimeFrameworkVersion", app.Text);
+        Assert.DoesNotContain("DotNetCliToolReference", app.Text);
+        Assert.Equal(["netcoreapp3.0"], app.Marker!.TargetFrameworks.Select(t => t.TargetFrameworkMoniker));
+    }
+
     [Fact]
     public void AnAdvisoryWarningDoesNotMakeTheEndStateUnviable()
     {
@@ -310,6 +336,28 @@ public class DotNetUpgradePlanTests
             foreach (var framework in project.Frameworks)
                 if (framework.Package(id) != null)
                     plan.RaisePackage(this, framework, id, PackageVersionSpec.Parse(version)!);
+        }
+    }
+
+    private sealed class RemoveProperty(string name) : Planning
+    {
+        public override string DisplayName => $"Remove property {name}";
+
+        protected override void Amend(DotNetUpgradePlan plan, ExecutionContext ctx)
+        {
+            foreach (var project in plan.Projects(ctx))
+                plan.RemoveProperty(this, project, name);
+        }
+    }
+
+    private sealed class RemoveTools(string pattern) : Planning
+    {
+        public override string DisplayName => $"Remove tools {pattern}";
+
+        protected override void Amend(DotNetUpgradePlan plan, ExecutionContext ctx)
+        {
+            foreach (var project in plan.Projects(ctx))
+                plan.RemoveItems(this, project, "DotNetCliToolReference", pattern);
         }
     }
 

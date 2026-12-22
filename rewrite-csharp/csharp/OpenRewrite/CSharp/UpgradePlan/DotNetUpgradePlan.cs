@@ -305,6 +305,34 @@ public sealed class DotNetUpgradePlan
         }
     }
 
+    /// <summary>
+    /// Plans to remove the definitions of <paramref name="name"/> that the project file writes and its evaluation reads.
+    /// Definitions in imported files are left alone.
+    /// </summary>
+    public void RemoveProperty(Recipe by, PlannedProject project, string name)
+    {
+        lock (_lock)
+        {
+            Amending();
+            project.RemovedPropertyMap[name] = by;
+        }
+    }
+
+    /// <summary>
+    /// Plans to remove the project file's items of <paramref name="itemType"/> whose include matches the glob
+    /// <paramref name="includePattern"/>. Only the item types of <c>ProjectEvaluation.ItemTypes</c> are supported.
+    /// </summary>
+    public void RemoveItems(Recipe by, PlannedProject project, string itemType, string includePattern)
+    {
+        if (!ProjectEvaluation.ItemTypes.Contains(itemType, StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException($"The plan cannot remove {itemType} items", nameof(itemType));
+        lock (_lock)
+        {
+            Amending();
+            project.RemovedItemList.Add((itemType, includePattern, by));
+        }
+    }
+
     public void AddFrameworkReference(Recipe by, PlannedFramework framework, string name) =>
         SetFrameworkReference(by, framework, name, true);
 

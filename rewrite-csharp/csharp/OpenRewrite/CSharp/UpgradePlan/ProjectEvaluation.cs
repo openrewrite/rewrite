@@ -56,7 +56,15 @@ internal sealed record EvaluatedFramework(
     ItemLocation? FirstCentralPackageVersion,
     IReadOnlyDictionary<string, ItemLocation?> FrameworkReferences);
 
+/// <summary>An evaluated item that is not a package or framework reference, such as a <c>DotNetCliToolReference</c>.</summary>
+internal sealed record EvaluatedItem(string ItemType, string Include, ItemLocation Element);
+
 /// <summary>A project as MSBuild evaluates it: its target frameworks and where they and its references are defined.</summary>
+/// <param name="PropertyDefinitions">
+/// Every property element in the repository's build files that the evaluation of the project, or of one of its target
+/// frameworks, reads, including those a later definition overrides.
+/// </param>
+/// <param name="Items">The project's items of the types in <see cref="ItemTypes"/>, where the repository's build files declare them.</param>
 internal sealed record ProjectEvaluation(
     string SourcePath,
     string TargetFrameworksProperty,
@@ -65,8 +73,13 @@ internal sealed record ProjectEvaluation(
     IReadOnlySet<string> Imports,
     ItemLocation? PackageReferenceGroup,
     IReadOnlyDictionary<string, string> Properties,
-    IReadOnlySet<string> ExplicitCompileItems)
+    IReadOnlySet<string> ExplicitCompileItems,
+    IReadOnlyList<ValueLocation> PropertyDefinitions,
+    IReadOnlyList<EvaluatedItem> Items)
 {
+    /// <summary>The item types whose items a recipe can plan to remove.</summary>
+    internal static readonly string[] ItemTypes = ["DotNetCliToolReference"];
+
     /// <summary>The properties recipes may ask about, as the project (without a target framework) evaluates them.</summary>
     internal static readonly string[] PropertyNames =
     [
@@ -123,15 +136,29 @@ internal sealed record ProjectEvaluation(
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var frameworks = new List<EvaluatedFramework>();
+        var definitions = new Dictionary<(string, string, int), ValueLocation>();
+        void Definitions(Project project)
+        {
+            foreach (var property in project.AllEvaluatedProperties)
+                if (property.Xml is { } xml && PropertyLocation(root, xml) is { } location)
+                    definitions.TryAdd((location.File.ToLowerInvariant(), location.ElementName.ToLowerInvariant(), location.Ordinal), location);
+        }
+        Definitions(outer);
         foreach (var alias in aliases)
         {
             var props = new Dictionary<string, string>(globalProps, StringComparer.OrdinalIgnoreCase) { ["TargetFramework"] = alias };
             var inner = new Project(fullPath, props, null, collection);
             frameworks.Add(EvaluateFramework(root, sourcePath, alias, inner));
+            Definitions(inner);
             foreach (var import in inner.Imports)
                 if (Relative(root, import.ImportedProject.FullPath) is { } relative)
                     imports.Add(relative);
         }
+        var items = ItemTypes.SelectMany(outer.GetItems)
+            .Where(i => i.Xml != null && i.EvaluatedInclude.Length > 0)
+            .Select(i => ItemOf(root, i.Xml) is { } location ? new EvaluatedItem(i.ItemType, i.EvaluatedInclude, location) : null)
+            .OfType<EvaluatedItem>()
+            .ToList();
 
         var group = outer.Xml.ItemGroups
             .Where(g => string.IsNullOrEmpty(g.Condition) && g.Parent is ProjectRootElement && g.Items.Any(i => i.ItemType == "PackageReference" && i.Include.Length > 0))
@@ -145,7 +172,8 @@ internal sealed record ProjectEvaluation(
             .Select(i => Relative(root, Path.GetFullPath(Path.Combine(outer.DirectoryPath, i.EvaluatedInclude))))
             .OfType<string>()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return new ProjectEvaluation(sourcePath, listProperty, source, frameworks, imports, group, properties, compile);
+        return new ProjectEvaluation(sourcePath, listProperty, source, frameworks, imports, group, properties, compile,
+            definitions.Values.ToList(), items);
     }
 
     private static EvaluatedFramework EvaluateFramework(string root, string sourcePath, string alias, Project inner)

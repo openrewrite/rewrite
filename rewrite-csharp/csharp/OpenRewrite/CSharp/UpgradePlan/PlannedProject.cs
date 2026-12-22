@@ -153,6 +153,16 @@ public sealed class PlannedProject
 
     internal List<PlannedFramework> FrameworkList { get; } = [];
 
+    internal Dictionary<string, Recipe> RemovedPropertyMap { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    internal List<(string ItemType, string Pattern, Recipe By)> RemovedItemList { get; } = [];
+
+    /// <summary>The properties a recipe plans to remove from the project file.</summary>
+    public IReadOnlyCollection<string> RemovedProperties => RemovedPropertyMap.Keys;
+
+    /// <summary>The items a recipe plans to remove from the project file, by item type and glob of their include.</summary>
+    public IReadOnlyList<(string ItemType, string Pattern)> RemovedItems => RemovedItemList.Select(i => (i.ItemType, i.Pattern)).ToList();
+
     /// <summary>The planned target frameworks, removed ones left out.</summary>
     public IReadOnlyList<PlannedFramework> Frameworks => FrameworkList.Where(f => !f.Removed).ToList();
 
@@ -173,7 +183,8 @@ public sealed class PlannedProject
 
     internal bool IsChanged => FrameworkList.Any(f => f.IsChanged ||
                                                       f.PackageMap.Values.Any(p => p.Action != PlannedPackageAction.Keep) ||
-                                                      f.FrameworkReferenceMap.Count > 0);
+                                                      f.FrameworkReferenceMap.Count > 0) ||
+                                 RemovedPropertyMap.Count > 0 || RemovedItemList.Count > 0;
 }
 
 /// <summary>Compares target framework monikers the way a recipe means them.</summary>

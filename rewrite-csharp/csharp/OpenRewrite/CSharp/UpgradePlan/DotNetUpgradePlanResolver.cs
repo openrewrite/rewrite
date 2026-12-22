@@ -50,18 +50,21 @@ internal static class DotNetUpgradePlanResolver
         public PlannedProject Project { get; } = project;
         public List<FrameworkTarget> Frameworks { get; } = [];
         public List<FrameworkReferenceTarget> FrameworkReferences { get; } = [];
+        public List<PropertyRemoval> PropertyRemovals { get; } = [];
+        public List<ItemRemoval> ItemRemovals { get; } = [];
 
         /// <summary>Per planned framework, the direct references to change, by package id.</summary>
         public Dictionary<PlannedFramework, Dictionary<string, Intent>> Packages { get; } = new(ReferenceEqualityComparer.Instance);
 
         public bool Upgraded => Frameworks.Any(f => f.OriginalName == null || f.Name == null ||
                                                     !string.Equals(f.OriginalName, f.Name, StringComparison.OrdinalIgnoreCase)) ||
-                                Packages.Values.Any(p => p.Count > 0) || FrameworkReferences.Count > 0;
+                                Packages.Values.Any(p => p.Count > 0) || FrameworkReferences.Count > 0 ||
+                                PropertyRemovals.Count > 0 || ItemRemovals.Count > 0;
 
         public ProjectTarget Target() => new(Project.SourcePath, Frameworks,
             Packages.SelectMany(fw => fw.Value.Select(p => new PackageTarget(fw.Key.OriginalName!, fw.Key.Name, p.Key, p.Value.Version, p.Value.Recipe)))
                 .ToList(),
-            FrameworkReferences);
+            FrameworkReferences, PropertyRemovals, ItemRemovals);
     }
 
     internal static ResolvedUpgradePlan Resolve(DotNetUpgradePlan plan, ExecutionContext ctx)
@@ -378,6 +381,8 @@ internal static class DotNetUpgradePlanResolver
     private static async Task<ProjectWork> PlannedWork(PlannedProject project, Func<string, PackageVersionSpec, Task<NuGetVersion?>> pick)
     {
         var work = new ProjectWork(project);
+        work.PropertyRemovals.AddRange(project.RemovedPropertyMap.Select(p => new PropertyRemoval(p.Key, p.Value)));
+        work.ItemRemovals.AddRange(project.RemovedItemList.Select(i => new ItemRemoval(i.ItemType, i.Pattern, i.By)));
         foreach (var framework in project.FrameworkList)
         {
             work.Frameworks.Add(new FrameworkTarget(framework.OriginalName, framework.Removed ? null : framework.Name,

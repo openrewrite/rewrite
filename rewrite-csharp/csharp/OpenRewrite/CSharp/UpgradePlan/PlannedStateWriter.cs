@@ -31,12 +31,20 @@ internal sealed record PackageTarget(string OriginalFramework, string Framework,
 
 internal sealed record FrameworkReferenceTarget(string OriginalFramework, string Framework, string Name, bool Add, Recipe? Recipe);
 
+/// <summary>A property whose definitions in the project file go away.</summary>
+internal sealed record PropertyRemoval(string Name, Recipe? Recipe);
+
+/// <summary>The project file's items of a type whose include matches a glob, which go away.</summary>
+internal sealed record ItemRemoval(string ItemType, string Pattern, Recipe? Recipe);
+
 /// <summary>What a project should end up with, as changes from what it has.</summary>
 internal sealed record ProjectTarget(
     string SourcePath,
     IReadOnlyList<FrameworkTarget> Frameworks,
     IReadOnlyList<PackageTarget> Packages,
-    IReadOnlyList<FrameworkReferenceTarget> FrameworkReferences);
+    IReadOnlyList<FrameworkReferenceTarget> FrameworkReferences,
+    IReadOnlyList<PropertyRemoval> PropertyRemovals,
+    IReadOnlyList<ItemRemoval> ItemRemovals);
 
 internal sealed class WriteResult
 {
@@ -214,6 +222,28 @@ internal static class PlannedStateWriter
         }
 
         WriteAdditions(documents, evaluation, projectDocument, finalFrameworks, additions, edits);
+
+        // As for references, a definition in an import is not the project's own to remove.
+        var projectFile = project.Replace('\\', '/');
+        foreach (var removal in target.PropertyRemovals)
+        foreach (var definition in evaluation.PropertyDefinitions.Where(d =>
+                     d.ElementName.Equals(removal.Name, StringComparison.OrdinalIgnoreCase) &&
+                     d.File.Equals(projectFile, StringComparison.OrdinalIgnoreCase)))
+        {
+            var tag = BuildFileLocator.Find(projectDocument, definition) ??
+                      throw new WriteException($"{definition.File} has no element {definition.ElementName} where MSBuild found it");
+            if (removed.Add(tag.Id))
+                edits.Add(new BuildFileEdit.Remove(definition.File, removal.Recipe, tag.Id));
+        }
+        foreach (var removal in target.ItemRemovals)
+        foreach (var item in evaluation.Items.Where(i => i.ItemType.Equals(removal.ItemType, StringComparison.OrdinalIgnoreCase) &&
+                                                         i.Element.File.Equals(projectFile, StringComparison.OrdinalIgnoreCase) &&
+                                                         DotNetUpgradePlan.GlobMatches(i.Include, removal.Pattern)))
+        {
+            var tag = Tag(documents, item.Element);
+            if (removed.Add(tag.Id))
+                edits.Add(new BuildFileEdit.Remove(item.Element.File, removal.Recipe, tag.Id));
+        }
     }
 
     private static void WriteFrameworks(IReadOnlyDictionary<string, Document> documents, ProjectEvaluation evaluation,
