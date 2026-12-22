@@ -193,7 +193,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
     }
 
     private boolean isUsing(Accumulator acc, Path depsPath) {
-        return onlyIfUsing == null || acc.projectDirsUsing().contains(dirOf(depsPath));
+        return onlyIfUsing == null || acc.projectDirsUsing().contains(dirOf(depsPath)) || acc.edits.leftEarlier(depsPath);
     }
 
     private void decide(PythonDependencyEdits.Decision decision) {

@@ -23,6 +23,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DataTable;
 import org.openrewrite.DataTableExecutionContextView;
 import org.openrewrite.ExecutionContext;
@@ -38,6 +40,7 @@ import org.openrewrite.json.JsonParser;
 import org.openrewrite.python.internal.pipfilelock.PipfileLockHash;
 import org.openrewrite.python.internal.poetrylock.PoetryContentHash;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
+import org.openrewrite.python.tree.Py;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
@@ -363,6 +366,39 @@ class ChainedDependencyRecipesTest implements RewriteTest {
     @Timeout(120)
     void pipenvLockVisitedBeforeManifest() {
         pipenvChain(reversed(pipenvProject()));
+    }
+
+    /**
+     * A migration rewrites the import that {@code onlyIfUsing} asks about in the cycle that defers the dependency edit.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @Timeout(120)
+    void dependencyIsAddedWhenTheImportThatAskedForItIsGoneByTheNextCycle(boolean manifestFirst) {
+        serve("tomli", "2.0.1");
+        List<SourceFile> project = manifestFirst ? pipenvProject() : reversed(pipenvProject());
+        List<SourceFile> files = new ArrayList<>(project);
+        files.add(parsed(PythonParser.builder(), "app.py", "import six\n"));
+        InMemoryDataTableStore rows = new InMemoryDataTableStore();
+        DataTableExecutionContextView.view(ctx).setDataTableStore(rows);
+
+        List<Result> results = new CompositeRecipe(List.of(
+          RewriteTest.toRecipe(() -> new PythonIsoVisitor<>() {
+              @Override
+              public Py.CompilationUnit visitCompilationUnit(Py.CompilationUnit cu, ExecutionContext ctx) {
+                  return cu.getStatements().isEmpty() ? cu : cu.withStatements(List.of());
+              }
+          }),
+          new AddDependency("tomli", ">=2.0", null, null, "six"),
+          new RemoveDependency("six", null, null)))
+          .run(new InMemoryLargeSourceSet(files), ctx).getChangeset().getAllResults();
+
+        Map<String, String> after = new HashMap<>();
+        for (Result result : results) {
+            after.put(result.getAfter().getSourcePath().toString(), result.getAfter().printAll());
+        }
+        assertThat(after.get("Pipfile")).contains("tomli").doesNotContain("six");
+        assertThat(after.get("Pipfile.lock")).contains("\"tomli\"").doesNotContain("\"six\"");
     }
 
     private void uvChain(List<SourceFile> inOrder) {

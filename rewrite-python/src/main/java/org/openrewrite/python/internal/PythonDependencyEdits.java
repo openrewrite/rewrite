@@ -249,6 +249,11 @@ public final class PythonDependencyEdits {
         int cycle;
         final Map<Key, Verdict> verdicts = new HashMap<>();
         final Map<Key, Pending> pending = new LinkedHashMap<>();
+
+        /**
+         * Every edit left to a next cycle so far in the run.
+         */
+        final Set<Key> left = new HashSet<>();
     }
 
     @Value
@@ -793,8 +798,19 @@ public final class PythonDependencyEdits {
         Deferrals deferrals = ctx.computeMessageIfAbsent(DEFERRED, k -> new Deferrals());
         deferrals.cycle = ctx.getCycle();
         deferrals.pending.put(key, new Pending(rows, "the edit needs another recipe cycle, because " + why));
+        deferrals.left.add(key);
         ctx.putMessage(DEFERRED, deferrals);
         return deferrals;
+    }
+
+    /**
+     * Whether this recipe left its edit of the manifest to a later cycle. Sources that asked for the edit may have been
+     * rewritten since.
+     */
+    public boolean leftEarlier(Path manifest) {
+        ExecutionContext ctx = RecipeScheduler.currentContext();
+        Deferrals deferrals = ctx == null ? null : ctx.getMessage(DEFERRED);
+        return deferrals != null && deferrals.left.contains(new Key(recipe, manifest));
     }
 
     /**
@@ -819,6 +835,7 @@ public final class PythonDependencyEdits {
             }
             deferrals.pending.clear();
             deferrals.verdicts.clear();
+            deferrals.left.clear();
         }
     }
 }
