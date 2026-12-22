@@ -18,11 +18,14 @@ package org.openrewrite.python;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.ParseExceptionResult;
+import org.openrewrite.ParseWarning;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.python.internal.DependencyManifest;
 import org.openrewrite.python.internal.InstalledEnvParser;
 import org.openrewrite.python.internal.PyProjectHelper;
+import org.openrewrite.python.internal.PythonDependencyParser;
+import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.marker.PythonResolutionResult.Dependency;
 import org.openrewrite.python.marker.PythonResolutionResult.PackageManager;
@@ -46,6 +49,10 @@ import static org.openrewrite.Tree.randomId;
  * Parser for requirements.txt files that delegates to {@link PlainTextParser} and attaches a
  * {@link PythonResolutionResult} marker with the dependencies the file declares, resolved against
  * the project's dependency environment.
+ * <p>
+ * When there is no environment to resolve against, the marker still lists the declared requirements,
+ * each with a null {@link Dependency#getResolved()}, and the file carries a {@link ParseWarning} saying
+ * that its dependencies could not be resolved.
  */
 public class RequirementsTxtParser implements Parser {
 
@@ -53,12 +60,20 @@ public class RequirementsTxtParser implements Parser {
             "requirements(-[\\w-]+)?\\.(txt|in)"
     );
     private static final Pattern INCLUDE = Pattern.compile("(?:-r|--requirement)(?:\\s*=\\s*|\\s+)?(\\S+)");
+    private static final Pattern INLINE_COMMENT = Pattern.compile("\\s+#.*$");
+    private static final Pattern REQUIREMENT_OPTION = Pattern.compile("\\s+--[a-zA-Z].*$");
 
     private final PlainTextParser plainTextParser = new PlainTextParser();
     private final Map<String, String> subprocessEnvironment;
 
     @Nullable
     private final Path installedEnv;
+
+    /**
+     * Why the host could not provision the dependency environment, when it knows.
+     */
+    @Nullable
+    private final String provisioningFailure;
 
     /**
      * Whether each file gets an environment installed from its own requirements.
@@ -75,16 +90,29 @@ public class RequirementsTxtParser implements Parser {
     public RequirementsTxtParser(Map<String, String> subprocessEnvironment) {
         this.subprocessEnvironment = subprocessEnvironment;
         this.installedEnv = null;
+        this.provisioningFailure = null;
         this.installsEnv = true;
     }
 
     /**
      * @param installedEnv the project's dependency environment, which the markers resolve against, or null
-     *                     to leave the files without markers
+     *                     when it could not be provisioned, which leaves the declared dependencies unresolved
      */
     public RequirementsTxtParser(@Nullable Path installedEnv) {
+        this(installedEnv, null);
+    }
+
+    /**
+     * @param installedEnv        the project's dependency environment, which the markers resolve against, or null
+     *                            when it could not be provisioned, which leaves the declared dependencies unresolved
+     * @param provisioningFailure why the environment could not be provisioned, such as
+     *                            {@link DependencyWorkspace.Result#getFailure()}, added to the {@link ParseWarning}
+     *                            of each file whose dependencies stay unresolved
+     */
+    public RequirementsTxtParser(@Nullable Path installedEnv, @Nullable String provisioningFailure) {
         this.subprocessEnvironment = emptyMap();
         this.installedEnv = installedEnv;
+        this.provisioningFailure = provisioningFailure;
         this.installsEnv = false;
     }
 
@@ -97,51 +125,84 @@ public class RequirementsTxtParser implements Parser {
             PlainText text = (PlainText) sf;
 
             Path originalFilePath = relativeTo == null ? null : relativeTo.resolve(text.getSourcePath());
+            List<Dependency> declared = declaredRequirements(text.getText(), originalFilePath, new HashSet<>());
             Path env = installedEnv;
             if (installsEnv) {
                 env = DependencyWorkspace.install(DependencyManifest.RequirementsFiles,
                         setupPy -> DependencyManifest.ofRequirementsFile(text.getText(), originalFilePath,
                                 subprocessEnvironment, setupPy),
                         DependencyWorkspace.Options.builder().environment(subprocessEnvironment).build()).getEnv();
-            } else if (env == null) {
-                return sf;
-            }
-            if (env == null) {
-                return sf.withMarkers(sf.getMarkers().add(ParseExceptionResult.build(this, new UnsupportedOperationException(),
-                        "Failed to create the PythonResolutionResult due to a failure to install the requirement file. " +
-                                "Perhaps you are missing `uv` in the environment or trying to build a requirement text file containing dependencies which are not available?")));
+                if (env == null) {
+                    return text.withMarkers(text.getMarkers()
+                            .add(ParseExceptionResult.build(this, new UnsupportedOperationException(),
+                                    "Failed to create the PythonResolutionResult due to a failure to install the requirement file. " +
+                                            "Perhaps you are missing `uv` in the environment or trying to build a requirement text file containing dependencies which are not available?"))
+                            .addIfAbsent(marker(text, declared, emptyList(), null)));
+                }
             }
 
-            List<ResolvedDependency> resolvedDeps = InstalledEnvParser.parse(env);
+            List<ResolvedDependency> resolvedDeps = env == null ? emptyList() : InstalledEnvParser.parse(env);
             if (resolvedDeps.isEmpty()) {
-                return sf;
+                PlainText unresolved = text.withMarkers(text.getMarkers().addIfAbsent(marker(text, declared, emptyList(), null)));
+                // An env that holds nothing is right for a file whose every requirement is
+                // conditional on an environment marker, such as `six ; python_version < '3.0'`.
+                boolean expectsInstalls = env == null ? !declared.isEmpty() :
+                        declared.stream().anyMatch(d -> d.getMarker() == null);
+                return expectsInstalls ? unresolved.withMarkers(unresolved.getMarkers().add(unresolvedWarning(env))) : unresolved;
             }
 
-            List<Dependency> deps = declaredDependencies(resolvedDeps,
-                    declaredPackageNames(text.getText(), originalFilePath, new HashSet<>()));
+            Set<String> declaredNames = new HashSet<>();
+            for (Dependency d : declared) {
+                declaredNames.add(PythonResolutionResult.normalizeName(d.getName()));
+            }
+            List<Dependency> deps = declaredDependencies(resolvedDeps, declaredNames);
+            Set<String> inEnv = new HashSet<>();
+            for (Dependency d : deps) {
+                inEnv.add(PythonResolutionResult.normalizeName(d.getName()));
+            }
+            for (Dependency d : declared) {
+                // Declared requirements the env does not hold stay in the marker, unresolved
+                if (!inEnv.contains(PythonResolutionResult.normalizeName(d.getName()))) {
+                    deps.add(d);
+                }
+            }
 
-            PythonResolutionResult marker = new PythonResolutionResult(
-                    randomId(),
-                    null,
-                    null,
-                    null,
-                    null,
-                    text.getSourcePath().toString(),
-                    null,
-                    null,
-                    emptyList(),
-                    deps,
-                    emptyMap(),
-                    emptyMap(),
-                    emptyList(),
-                    emptyList(),
-                    resolvedDeps,
-                    PackageManager.Uv,
-                    null
-            );
-
-            return text.withMarkers(text.getMarkers().addIfAbsent(marker));
+            return text.withMarkers(text.getMarkers().addIfAbsent(marker(text, deps, resolvedDeps, PackageManager.Uv)));
         });
+    }
+
+    private ParseWarning unresolvedWarning(@Nullable Path env) {
+        String message = env == null ?
+                "The dependency environment could not be provisioned, so the dependencies are declared-only and unresolved." :
+                "The dependency environment holds no installed distributions, so the dependencies are declared-only and unresolved.";
+        if (provisioningFailure != null && !provisioningFailure.trim().isEmpty()) {
+            message += " " + provisioningFailure.trim();
+        }
+        return new ParseWarning(randomId(), message);
+    }
+
+    private static PythonResolutionResult marker(PlainText text, List<Dependency> dependencies,
+                                                 List<ResolvedDependency> resolvedDependencies,
+                                                 @Nullable PackageManager packageManager) {
+        return new PythonResolutionResult(
+                randomId(),
+                null,
+                null,
+                null,
+                null,
+                text.getSourcePath().toString(),
+                null,
+                null,
+                emptyList(),
+                dependencies,
+                emptyMap(),
+                emptyMap(),
+                emptyList(),
+                emptyList(),
+                resolvedDependencies,
+                packageManager,
+                null
+        );
     }
 
     /**
@@ -194,26 +255,83 @@ public class RequirementsTxtParser implements Parser {
     }
 
     /**
-     * The names a file declares, counting those of the files it includes with {@code -r}.
+     * The requirements a file declares, unresolved, in the order it declares them, with those of the
+     * files it includes with {@code -r} where it includes them. A name declared on several lines, such as
+     * under different environment markers, appears once for each. Lines that are not requirements, such
+     * as options, URLs and local paths, declare nothing.
      */
-    private static Set<String> declaredPackageNames(String content, @Nullable Path file, Set<Path> visited) {
-        Set<String> names = parseDeclaredPackageNames(content);
+    static List<Dependency> declaredRequirements(String content, @Nullable Path file, Set<Path> visited) {
+        List<Dependency> requirements = new ArrayList<>();
         Path dir = file == null ? null : file.getParent();
-        for (String line : content.split("\n")) {
-            Matcher include = INCLUDE.matcher(line.trim());
-            if (dir != null && include.matches()) {
-                Path included = dir.resolve(include.group(1)).normalize();
-                if (Files.isRegularFile(included) && visited.add(included)) {
-                    try {
-                        String includedContent = new String(Files.readAllBytes(included), StandardCharsets.UTF_8);
-                        names.addAll(declaredPackageNames(includedContent, included, visited));
-                    } catch (IOException ignored) {
-                        // An unreadable include declares nothing
+        for (String line : logicalLines(content)) {
+            Matcher include = INCLUDE.matcher(line);
+            if (include.matches()) {
+                if (dir != null) {
+                    Path included = dir.resolve(include.group(1)).normalize();
+                    if (Files.isRegularFile(included) && visited.add(included)) {
+                        try {
+                            String includedContent = new String(Files.readAllBytes(included), StandardCharsets.UTF_8);
+                            requirements.addAll(declaredRequirements(includedContent, included, visited));
+                        } catch (IOException ignored) {
+                            // An unreadable include declares nothing
+                        }
                     }
                 }
+                continue;
+            }
+            Dependency requirement = parseRequirement(line);
+            if (requirement != null) {
+                requirements.add(requirement);
             }
         }
-        return names;
+        return requirements;
+    }
+
+    /**
+     * The lines of a requirements file as pip reads them: continuations joined, comments dropped,
+     * blank lines skipped.
+     */
+    private static List<String> logicalLines(String content) {
+        List<String> lines = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (String line : content.split("\\r?\\n")) {
+            if (line.endsWith("\\")) {
+                current.append(line, 0, line.length() - 1);
+                continue;
+            }
+            current.append(line);
+            String logical = current.toString().trim();
+            current.setLength(0);
+            if (logical.startsWith("#")) {
+                continue;
+            }
+            logical = INLINE_COMMENT.matcher(logical).replaceFirst("").trim();
+            if (!logical.isEmpty()) {
+                lines.add(logical);
+            }
+        }
+        if (current.length() > 0 && !current.toString().trim().startsWith("#")) {
+            String logical = INLINE_COMMENT.matcher(current.toString().trim()).replaceFirst("").trim();
+            if (!logical.isEmpty()) {
+                lines.add(logical);
+            }
+        }
+        return lines;
+    }
+
+    private static @Nullable Dependency parseRequirement(String line) {
+        if (line.startsWith("-")) {
+            return null;
+        }
+        // Per-requirement options such as --hash follow the requirement itself
+        String spec = REQUIREMENT_OPTION.matcher(line).replaceFirst("").trim();
+        if (Pep508Requirement.parse(spec) == null &&
+            (spec.startsWith(".") || spec.contains("/") || spec.contains("\\"))) {
+            // A URL or a local path, which names no distribution until it is built.
+            // Other lines PEP 508 rejects, such as those with legacy versions, still name one.
+            return null;
+        }
+        return PythonDependencyParser.parsePep508(spec);
     }
 
     public static Set<String> parseDeclaredPackageNames(String requirementsTxtContent) {

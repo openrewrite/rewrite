@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ParseExceptionResult;
+import org.openrewrite.ParseWarning;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.python.internal.PackageManagerExecutor;
@@ -31,12 +32,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.toList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class RequirementsTxtParserTest {
@@ -152,17 +155,140 @@ class RequirementsTxtParserTest {
     }
 
     @Test
-    void anEnvWithoutPackagesLeavesTheFileWithoutAMarker(@TempDir Path tempDir) throws Exception {
+    void anEnvWithoutPackagesForConditionalRequirementsIsNotAFailure(@TempDir Path tempDir) throws Exception {
         Files.writeString(tempDir.resolve("requirements.txt"), "six ; python_version < '3.0'\n");
         Path venv = tempDir.resolve(".venv");
         Files.createDirectories(venv.resolve("lib/python3.12/site-packages"));
 
-        SourceFile parsed = new RequirementsTxtParser(venv).parseInputs(
-                singletonList(Parser.Input.fromFile(tempDir.resolve("requirements.txt"))), tempDir,
-                new InMemoryExecutionContext()).findFirst().orElseThrow();
+        SourceFile parsed = parse(new RequirementsTxtParser(venv), tempDir);
 
         assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class)).isEmpty();
-        assertThat(parsed.getMarkers().findFirst(PythonResolutionResult.class)).isEmpty();
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isEmpty();
+        PythonResolutionResult marker = parsed.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow();
+        assertThat(marker.getDependencies()).singleElement().satisfies(d -> {
+            assertThat(d.getName()).isEqualTo("six");
+            assertThat(d.getMarker()).isEqualTo("python_version < '3.0'");
+            assertThat(d.getResolved()).isNull();
+        });
+    }
+
+    @Test
+    void anEnvWithoutPackagesForUnconditionalRequirementsWarns(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("requirements.txt"), "click>=8\n");
+        Path venv = tempDir.resolve(".venv");
+        Files.createDirectories(venv.resolve("lib/python3.12/site-packages"));
+
+        SourceFile parsed = parse(new RequirementsTxtParser(venv), tempDir);
+
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class).orElseThrow().getMessage())
+                .contains("holds no installed distributions", "declared-only");
+        assertThat(parsed.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow().getDependencies())
+                .extracting(Dependency::getName).containsExactly("click");
+    }
+
+    @Test
+    void withoutAnEnvTheMarkerListsTheDeclaredRequirements() {
+        SourceFile parsed = new RequirementsTxtParser((Path) null).parseInputs(
+                singletonList(Parser.Input.fromString(Paths.get("requirements.txt"), "idna==3.10\ncertifi>=2024.8.30\n")),
+                null, new InMemoryExecutionContext()).findFirst().orElseThrow();
+
+        assertThat(parsed).isInstanceOf(PlainText.class);
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class)).isEmpty();
+        PythonResolutionResult marker = parsed.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow();
+        assertThat(marker.getDependencies())
+                .extracting(Dependency::getName, Dependency::getVersionConstraint, Dependency::getResolved)
+                .containsExactly(tuple("idna", "==3.10", null), tuple("certifi", ">=2024.8.30", null));
+        assertThat(marker.getResolvedDependencies()).isEmpty();
+        assertThat(marker.getPackageManager()).isNull();
+        assertThat(marker.getPath()).isEqualTo("requirements.txt");
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class).orElseThrow().getMessage())
+                .isEqualTo("The dependency environment could not be provisioned, so the dependencies are declared-only and unresolved.");
+    }
+
+    @Test
+    void parseWarningCarriesTheProvisioningFailure() {
+        SourceFile parsed = new RequirementsTxtParser(null, "uv venv failed: no interpreter for Python 3.13").parseInputs(
+                singletonList(Parser.Input.fromString(Paths.get("requirements.txt"), "idna==3.10\n")),
+                null, new InMemoryExecutionContext()).findFirst().orElseThrow();
+
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class).orElseThrow().getMessage())
+                .isEqualTo("The dependency environment could not be provisioned, so the dependencies are declared-only and unresolved. " +
+                           "uv venv failed: no interpreter for Python 3.13");
+    }
+
+    @Test
+    void anEmptyFileGetsAnEmptyMarkerAndNoWarning() {
+        SourceFile parsed = new RequirementsTxtParser(null, "some failure").parseInputs(
+                singletonList(Parser.Input.fromString(Paths.get("requirements.txt"), "# nothing here\n\n")),
+                null, new InMemoryExecutionContext()).findFirst().orElseThrow();
+
+        assertThat(parsed.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow().getDependencies()).isEmpty();
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isEmpty();
+    }
+
+    @Test
+    void withoutAnEnvIncludesAreFollowed(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("requirements.txt"), "-r requirements/base.txt\nrequests[socks]>=2.31 ; python_version >= '3.8'\n");
+        Files.createDirectories(tempDir.resolve("requirements"));
+        Files.writeString(tempDir.resolve("requirements/base.txt"), "click==8.1.7\n");
+
+        SourceFile parsed = parse(new RequirementsTxtParser((Path) null), tempDir);
+
+        PythonResolutionResult marker = parsed.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow();
+        assertThat(marker.getDependencies()).extracting(Dependency::getName).containsExactly("click", "requests");
+        Dependency requests = marker.getDependencies().get(1);
+        assertThat(requests.getVersionConstraint()).isEqualTo(">=2.31");
+        assertThat(requests.getExtras()).containsExactly("socks");
+        assertThat(requests.getMarker()).isEqualTo("python_version >= '3.8'");
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isPresent();
+    }
+
+    @Test
+    void declaredRequirementsSkipOptionsUrlsAndComments() {
+        List<Dependency> declared = RequirementsTxtParser.declaredRequirements("""
+                # a comment
+                --index-url https://example.com/simple
+                -c constraints.txt
+                -e .
+                ./local-package
+                git+https://github.com/example/project.git#egg=project
+                Django>=4.2,<5 # inline comment
+                numpy==1.26.4 \\
+                    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000
+                pyyaml
+                Django==4.2.1 ; python_version < '3.10'
+                """, null, new HashSet<>());
+
+        assertThat(declared)
+                .extracting(Dependency::getName, Dependency::getVersionConstraint)
+                .containsExactly(tuple("Django", ">=4.2,<5"), tuple("numpy", "==1.26.4"), tuple("pyyaml", null),
+                        tuple("Django", "==4.2.1"));
+        assertThat(declared.get(3).getMarker()).isEqualTo("python_version < '3.10'");
+    }
+
+    @Test
+    void declaredRequirementsTheEnvLacksStayUnresolved(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("requirements.txt"), "click\nnot-installed>=1.0\n");
+        Path venv = tempDir.resolve(".venv");
+        Path distInfo = venv.resolve("lib/python3.12/site-packages/click-8.1.7.dist-info");
+        Files.createDirectories(distInfo);
+        Files.writeString(distInfo.resolve("METADATA"), "Metadata-Version: 2.4\nName: click\nVersion: 8.1.7\n");
+
+        SourceFile parsed = parse(new RequirementsTxtParser(venv), tempDir);
+
+        PythonResolutionResult marker = parsed.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow();
+        assertThat(marker.getDependencies())
+                .extracting(Dependency::getName, Dependency::getVersionConstraint)
+                .containsExactly(tuple("click", "==8.1.7"), tuple("not-installed", ">=1.0"));
+        assertThat(marker.getDependencies().get(0).getResolved()).isNotNull();
+        assertThat(marker.getDependencies().get(1).getResolved()).isNull();
+        assertThat(marker.getPackageManager()).isEqualTo(PythonResolutionResult.PackageManager.Uv);
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isEmpty();
+    }
+
+    private static SourceFile parse(RequirementsTxtParser parser, Path dir) {
+        return parser.parseInputs(singletonList(Parser.Input.fromFile(dir.resolve("requirements.txt"))), dir,
+                new InMemoryExecutionContext()).findFirst().orElseThrow();
     }
 
     @Test
@@ -228,8 +354,13 @@ class RequirementsTxtParserTest {
         ParseExceptionResult marker = sf.getMarkers().findFirst(ParseExceptionResult.class).orElse(null);
         assertThat(marker).isNotNull();
         assertThat(marker.getMessage()).contains("PythonResolutionResult");
-        // Should not have a successful resolution marker
-        assertThat(sf.getMarkers().findFirst(PythonResolutionResult.class)).isEmpty();
+        // The marker still lists what the file declares, unresolved
+        PythonResolutionResult declared = sf.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow();
+        assertThat(declared.getDependencies()).singleElement().satisfies(d -> {
+            assertThat(d.getName()).isEqualTo("this-package-definitely-does-not-exist-zzz");
+            assertThat(d.getResolved()).isNull();
+        });
+        assertThat(declared.getResolvedDependencies()).isEmpty();
     }
 
     @Test

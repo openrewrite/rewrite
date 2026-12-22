@@ -18,6 +18,7 @@ package org.openrewrite.python;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.ParseWarning;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.python.marker.PythonResolutionResult;
@@ -345,6 +346,128 @@ class PyProjectTomlParserTest {
         assertThat(marker).isNotNull();
         assertThat(marker.getResolvedDependencies()).isEmpty();
         assertThat(marker.getPackageManager()).isEqualTo(PythonResolutionResult.PackageManager.Poetry);
+    }
+
+    @Test
+    void unresolvedDependenciesCarryAParseWarning(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pyproject.toml"), """
+          [project]
+          name = "my-project"
+          version = "1.0.0"
+          dependencies = ["idna==3.10", "certifi>=2024.8.30"]
+          """);
+
+        SourceFile parsed = parse(new PyProjectTomlParser((Path) null), tempDir);
+
+        PythonResolutionResult marker = parsed.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow();
+        assertThat(marker.getDependencies())
+          .extracting(d -> d.getName() + d.getVersionConstraint())
+          .containsExactly("idna==3.10", "certifi>=2024.8.30");
+        assertThat(marker.getResolvedDependencies()).isEmpty();
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class).orElseThrow().getMessage())
+          .contains("could not be provisioned", "declared-only");
+    }
+
+    @Test
+    void parseWarningCarriesTheProvisioningFailure(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pyproject.toml"), """
+          [project]
+          name = "my-project"
+          version = "1.0.0"
+          dependencies = ["idna==3.10"]
+          """);
+
+        SourceFile parsed = parse(new PyProjectTomlParser(null, "uv pip install exited with 1: No solution found"), tempDir);
+
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class).orElseThrow().getMessage())
+          .contains("declared-only")
+          .endsWith("uv pip install exited with 1: No solution found");
+    }
+
+    @Test
+    void optionalDependenciesAloneStillWarnWhenUnresolved(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pyproject.toml"), """
+          [project]
+          name = "my-project"
+          version = "1.0.0"
+
+          [project.optional-dependencies]
+          dev = ["pytest>=8"]
+          """);
+
+        SourceFile parsed = parse(new PyProjectTomlParser((Path) null), tempDir);
+
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isPresent();
+    }
+
+    @Test
+    void noDependenciesNoParseWarning(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pyproject.toml"), """
+          [project]
+          name = "my-project"
+          version = "1.0.0"
+          """);
+
+        SourceFile parsed = parse(new PyProjectTomlParser((Path) null), tempDir);
+
+        assertThat(parsed.getMarkers().findFirst(PythonResolutionResult.class)).isPresent();
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isEmpty();
+    }
+
+    @Test
+    void resolvedFromTheEnvNoParseWarning(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pyproject.toml"), """
+          [project]
+          name = "my-project"
+          version = "1.0.0"
+          dependencies = ["click>=8.0"]
+          """);
+        Path venv = tempDir.resolve(".venv");
+        Files.createDirectories(venv.resolve("lib/python3.12/site-packages/click-8.1.7.dist-info"));
+
+        SourceFile parsed = parse(new PyProjectTomlParser(venv, "ignored, the env resolved"), tempDir);
+
+        assertThat(parsed.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow().getResolvedDependencies())
+          .isNotEmpty();
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isEmpty();
+    }
+
+    @Test
+    void anEmptyEnvWarnsThatItHoldsNothing(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pyproject.toml"), """
+          [project]
+          name = "my-project"
+          version = "1.0.0"
+          dependencies = ["click>=8.0"]
+          """);
+        Path venv = tempDir.resolve(".venv");
+        Files.createDirectories(venv.resolve("lib/python3.12/site-packages"));
+
+        SourceFile parsed = parse(new PyProjectTomlParser(venv), tempDir);
+
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class).orElseThrow().getMessage())
+          .contains("holds no installed distributions");
+    }
+
+    @Test
+    void anEmptyLockFileStaysAuthoritativeWithoutAParseWarning(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pyproject.toml"), """
+          [project]
+          name = "my-project"
+          version = "1.0.0"
+          dependencies = ["requests>=2.28.0"]
+          """);
+        Files.writeString(tempDir.resolve("uv.lock"), "");
+
+        SourceFile parsed = parse(new PyProjectTomlParser((Path) null), tempDir);
+
+        assertThat(parsed.getMarkers().findFirst(PythonResolutionResult.class)).isPresent();
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isEmpty();
+    }
+
+    private static SourceFile parse(PyProjectTomlParser parser, Path dir) {
+        return parser.parseInputs(singletonList(Parser.Input.fromFile(dir.resolve("pyproject.toml"))), dir,
+          new InMemoryExecutionContext(Throwable::printStackTrace)).findFirst().orElseThrow();
     }
 
     @Test
