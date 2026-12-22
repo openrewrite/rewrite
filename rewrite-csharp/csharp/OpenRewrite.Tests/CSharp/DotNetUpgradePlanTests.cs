@@ -434,6 +434,28 @@ public class DotNetUpgradePlanTests
     }
 
     [Fact]
+    public void AVersionTheItemDeclaresUnderCentralPackageManagementIsWhereItIsRaised()
+    {
+        var results = Run(
+            [new Rule(Ext + "*", "10.0.x")],
+            ("Directory.Packages.props",
+                """
+                <Project>
+                  <PropertyGroup>
+                    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />
+                  </ItemGroup>
+                </Project>
+                """),
+            ("App/App.csproj", Project("net10.0", ("Microsoft.Extensions.Logging.Abstractions", "8.0.0"))));
+
+        Assert.Matches(@"Include=""Microsoft.Extensions.Logging.Abstractions"" Version=""10\.0\.\d+""", results["App/App.csproj"].Text);
+        Assert.False(results.ContainsKey("Directory.Packages.props"));
+    }
+
+    [Fact]
     public void ConditionsOnTheReplacedFrameworkMoveWithIt()
     {
         var results = Run(

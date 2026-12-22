@@ -200,11 +200,13 @@ internal sealed record ProjectEvaluation(
             var otherMetadata = item.Xml?.Metadata.Any(m => !m.Name.Equals(metadataName, StringComparison.OrdinalIgnoreCase)) == true ||
                                 item.Metadata.Any(m => m.Xml != null && !ReferenceEquals(m.Xml.Parent, item.Xml) &&
                                                        !m.Name.Equals(metadataName, StringComparison.OrdinalIgnoreCase));
+            // Under Central Package Management NuGet still takes a version the item itself declares (and reports NU1008).
+            var itemVersion = !central || metadataName == "VersionOverride" || version?.Xml != null;
             packages[item.EvaluatedInclude] = new EvaluatedPackageReference(
                 item.EvaluatedInclude,
-                central && metadataName == "Version" ? null : version?.EvaluatedValue,
+                itemVersion ? version?.EvaluatedValue : null,
                 element,
-                central && metadataName == "Version" ? null : versionSource,
+                itemVersion ? versionSource : null,
                 element != null && element.File.Equals(projectFile, StringComparison.OrdinalIgnoreCase),
                 conditional,
                 otherMetadata,
