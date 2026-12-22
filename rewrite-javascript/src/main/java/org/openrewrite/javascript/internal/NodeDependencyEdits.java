@@ -104,6 +104,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // the lock being visited: the only lock text this recipe holds, and only for its visit
     private @Nullable Path inHandPath;
     private @Nullable String inHand;
+    // the regeneration each importer's lock was written from this cycle, and the importer then, which its manifest is
+    // written by while the importer is unchanged
+    private final Map<Path, Regeneration> wroteWith = new HashMap<>();
+    private final Map<Path, PackageJsonFacts> wroteFrom = new HashMap<>();
+    private int wroteIn = -1;
     // the first regeneration of the lock in hand by what the package manager reads, wherever it runs
     private final Map<String, LockFileRegeneration.@Nullable Result> installs = new HashMap<>();
     // the digest each lock was visited with this cycle
@@ -455,7 +460,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Decision decision = decisions.get(p);
         SourceFile out = sf;
         if (decision != null && !decision.withdrawn && (decision.manifestEdit != null || holdsCatalogEdits(p))) {
-            Regeneration r = regeneration(ctx, p);
+            // a lock written earlier this cycle holds this edit, whatever the edits decided since make of its inputs
+            Regeneration r = wroteIn == cycle(ctx) && wroteWith.containsKey(p) &&
+                             wroteFrom.get(p).equals(before(ctx, p)) ? wroteWith.get(p) : regeneration(ctx, p);
             Path lock = NodeDependencyScan.lockFor(scan, p);
             if (lock != null && r.needed && (r.unknown || awaiting.contains(lock) || waiting.contains(p))) {
                 await(ctx, p, lock);
@@ -556,6 +563,19 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             String content = requireNonNull(result.getLockFileContent());
             out = content.equals(text) ? sf : PackageJsonHelper.reparseLock(sf, content);
             regenerated(ctx, p);
+            if (wroteIn != cycle(ctx)) {
+                wroteWith.clear();
+                wroteFrom.clear();
+                wroteIn = cycle(ctx);
+            }
+            for (Path member : NodeDependencyScan.lockImporters(scan, p)) {
+                Regeneration r = regenerations.get(member);
+                PackageJsonFacts from = captured(member) == null ? null : before(ctx, member);
+                if (r != null && r.needed && r.result != null && r.result.isSuccess() && from != null) {
+                    wroteWith.put(member, r);
+                    wroteFrom.put(member, from);
+                }
+            }
         } else if (result != null) {
             failure(ctx, requireNonNull(importer), requireNonNull(result.getFailure()));
             out = warn(sf, "lock regeneration failed: " + result.getErrorMessage());
@@ -714,6 +734,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Regeneration r = regenerations.get(path);
         if (!deferrals.awaited.computeIfAbsent(path, k -> new HashSet<>()).add(r == null ? "" : r.inputs)) {
             waiting.remove(path);
+            // withdrawn, so that the lock is not written with an edit its manifest is left without
+            Decision decision = decisions.get(path);
+            if (decision != null && !decision.withdrawn) {
+                Decision withdrawn = new Decision(this, path, null, decision.facts, decision.base, decision.revision);
+                withdrawn.withdrawn = true;
+                install(withdrawn);
+            }
             cannotKnow(ctx, path, why + ", which did not try it from the same files");
             return;
         }
@@ -1317,10 +1344,19 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         StringBuilder lockKey = new StringBuilder();
         if (lock != null) {
             lockKey.append(lockDigest(lock));
+            LockFileRegeneration installs = LockFileRegeneration.forPackageManager(files.getPackageManager());
+            if (installs != null && installs.readsOtherLocks()) {
+                // another lock is read only while in hand, so it is known by its digest whether in hand now or not
+                for (Path other : new TreeSet<>(scan.locks.keySet())) {
+                    if (!other.equals(lock) && installs.getLockFile().equals(String.valueOf(other.getFileName()))) {
+                        lockKey.append('\0').append(other).append('\0').append(lockDigest(other));
+                    }
+                }
+            }
             files = withBesideReads(ctx, lock, files, lockKey);
         }
         String inputs = inputs(pkg, editedManifest(importer, pkg), files, edited, lock == null ? null :
-                lockKey.toString());
+                lockKey.toString(), scan.locks.keySet());
         Regeneration last = regenerations.get(importer);
         // the lock in hand is regenerated from itself, not taken from a verdict an earlier visit made
         if (last != null && last.inputs.equals(inputs) &&
@@ -1479,11 +1515,14 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // texts written out from facts are new strings each time, so keeping them would copy every manifest per importer
     private static String inputs(PackageJsonFacts before, PackageJsonFacts after,
                                  NodeDependencyScan.ProjectFiles files, Map<Path, String> edited,
-                                 @Nullable String lock) {
+                                 @Nullable String lock, Set<Path> locks) {
         StringBuilder in = new StringBuilder();
         in.append(before.toJson()).append('\0').append(after.toJson()).append('\0');
         for (Map<Path, String> texts : Arrays.asList(files.getManifests(), files.getPackageManagerFiles(), edited)) {
             for (Map.Entry<Path, String> text : new TreeMap<>(texts).entrySet()) {
+                if (texts != edited && locks.contains(text.getKey())) {
+                    continue;
+                }
                 in.append(text.getKey()).append('\0').append(text.getValue()).append('\0');
             }
             in.append('\1');
