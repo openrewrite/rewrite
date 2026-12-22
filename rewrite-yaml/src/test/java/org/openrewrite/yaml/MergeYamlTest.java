@@ -4902,6 +4902,305 @@ class MergeYamlTest implements RewriteTest {
         }
     }
 
+    @Nested
+    class InsertMappingsIntoFlowSequence {
+        @Test
+        void appendMapping() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [{ template: A.yml }]
+                  """,
+                """
+                  include: [{ template: A.yml }, { template: B.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendMappingToEmptySequence() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: []
+                  """,
+                """
+                  include: [{ template: B.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendMappingToScalars() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [/a.yml, /b.yml]
+                  """,
+                """
+                  include: [/a.yml, /b.yml, { template: B.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendNestedMapping() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - component: group/build@1.0
+                      # runtime
+                      inputs:
+                        java: 21
+                        globs:
+                          - '*.java'
+                          - src/{main,test}
+                        modules: a,b
+                        empty:
+                  """,
+                false,
+                "component",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [{ local: a.yml }]
+                  """,
+                """
+                  include: [{ local: a.yml }, { component: group/build@1.0, inputs: { java: 21, globs: ['*.java', 'src/{main,test}'], modules: 'a,b', empty: null } }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendMixedEntries() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - /a.yml
+                    - /b.yml
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [/a.yml]
+                  """,
+                """
+                  include: [/a.yml, /b.yml, { template: B.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertBeforeMapping() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                Before,
+                "remote: c.yml",
+                null
+              )),
+              yaml(
+                """
+                  include: [{ template: A.yml }, { remote: c.yml }]
+                  """,
+                """
+                  include: [{ template: A.yml }, { template: B.yml }, { remote: c.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertBeforeFirstScalar() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                Before,
+                "/a.yml",
+                null
+              )),
+              yaml(
+                """
+                  include: [/a.yml, /b.yml]
+                  """,
+                """
+                  include: [{ template: B.yml }, /a.yml, /b.yml]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendKeepsInlineCommentsOnTheirLine() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [
+                    { template: A.yml }, # first
+                    { local: a.yml } # second
+                  ]
+                  """,
+                """
+                  include: [
+                    { template: A.yml }, # first
+                    { local: a.yml }, # second
+                    { template: B.yml }
+                  ]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void updateMatchingMappingInPlace() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: A.yml
+                      ref: 2
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [{ template: A.yml, ref: 1 }, { local: a.yml }]
+                  """,
+                """
+                  include: [{ template: A.yml, ref: 2 }, { local: a.yml }, { template: B.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void noChangeWhenMappingIsPresent() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [{ template: B.yml }, { local: a.yml }]
+                  """
+              )
+            );
+        }
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/5135")
     @Test
     void mergeYamlPreservesInlineCommentOnDocumentEnd() {
