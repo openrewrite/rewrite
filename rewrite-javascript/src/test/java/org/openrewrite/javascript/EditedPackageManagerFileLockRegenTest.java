@@ -141,6 +141,7 @@ class EditedPackageManagerFileLockRegenTest implements RewriteTest {
         static class Accumulator {
             final NodeDependencyScan.Accumulator scan = new NodeDependencyScan.Accumulator();
             @Nullable EditAndRegenerateResult result;
+            @Nullable String lock;
         }
 
         @Override
@@ -171,6 +172,7 @@ class EditedPackageManagerFileLockRegenTest implements RewriteTest {
                     }
                     if (PackageJsonHelper.isLockFile(name)) {
                         NodeDependencyScan.captureLock(acc.scan, sf);
+                        acc.lock = PackageJsonHelper.printed(sf);
                     } else if (sf instanceof Json.Document && "package.json".equals(name) &&
                                sf.getMarkers().findFirst(NodeResolutionResult.class).isPresent()) {
                         acc.scan.projects.computeIfAbsent(sf.getSourcePath(), k ->
@@ -217,7 +219,7 @@ class EditedPackageManagerFileLockRegenTest implements RewriteTest {
                 NodeDependencyScan.ProjectState ps = acc.scan.projects.get(manifest);
                 acc.result = PackageJsonHelper.editAndRegenerate(requireNonNull(ps.capturedPackageJson).document(),
                         Function.identity(), Collections.singletonMap(Paths.get(path), content),
-                        ps.capturedLockContent, NodeDependencyScan.projectFiles(acc.scan, p -> null, manifest), ctx);
+                        acc.lock, NodeDependencyScan.projectFiles(acc.scan, p -> null, manifest), ctx);
             }
             return acc.result;
         }

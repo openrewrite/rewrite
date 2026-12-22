@@ -41,8 +41,10 @@ class UpgradeDependencyVersionCatalogTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
-        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
-        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected; and they
+        // keep a lock's verdict for the next cycle when the edits it installs are visited first
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false)
+          .executionContextUnchanged(false).build());
     }
 
     @ParameterizedTest(name = "{0}/{1}")

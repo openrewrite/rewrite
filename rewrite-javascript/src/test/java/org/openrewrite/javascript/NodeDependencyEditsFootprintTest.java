@@ -16,7 +16,6 @@
 package org.openrewrite.javascript;
 
 import org.junit.jupiter.api.Test;
-import org.junitpioneer.jupiter.ExpectedToFail;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
@@ -44,7 +43,6 @@ class NodeDependencyEditsFootprintTest {
     private static final int MEMBERS = 200;
     private static final int LOCKED_PACKAGES = 4_000;
 
-    @ExpectedToFail("the scan keeps the text of every lock, manifest and package-manager file")
     @Test
     void scanKeepsFactsNotText() {
         ExecutionContext ctx = new InMemoryExecutionContext();

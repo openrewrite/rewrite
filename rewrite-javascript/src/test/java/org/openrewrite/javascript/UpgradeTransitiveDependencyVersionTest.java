@@ -97,8 +97,10 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
-        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
-        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected; and they
+        // keep a lock's verdict for the next cycle when the edits it installs are visited first
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false)
+          .executionContextUnchanged(false).build());
     }
 
     private static final String RESOURCES = "lock/upgrade-transitive/";
@@ -156,9 +158,10 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         String workspace = requireNonNull(s.file("workspace"))
           .replace("strictPeerDependencies: false", "strictPeerDependencies: true");
         rewriteRun(
+          // pnpm-workspace.yaml, visited before the lock, is written with it in the next cycle
           spec -> s.spec(spec, "7.0.0", "is-odd").recipes(
             new ChangePropertyValue("strictPeerDependencies", "true", null, null, null, null),
-            new UpgradeTransitiveDependencyVersion("is-number", "7.0.0", "is-odd")),
+            new UpgradeTransitiveDependencyVersion("is-number", "7.0.0", "is-odd")).expectedCyclesThatMakeChanges(2),
           s.root(PackageManager.Pnpm, s.file("pkg")),
           yaml(s.file("workspace-before"), workspace, spec -> spec.path("pnpm-workspace.yaml").noTrim()),
           s.lock(PackageManager.Pnpm, s.file("after"))
@@ -176,21 +179,33 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
           s.source("pnpm-lock.yaml", "before", "after")));
     }
 
-    @Test
-    void pnpmAtTheRootOfAWorkspaceWhoseProjectsKeepTheirOwnLocks() {
-        golden("pnpm/override-recipe-unshared", PackageManager.Pnpm, "7.0.0", null);
-    }
-
+    // pnpm installs every project with the root, reading each project's lock: only one lock is in hand at a time, so
+    // nothing is written and the run reports what it cannot know
     @Test
     void pnpmWorkspaceWhoseProjectsKeepTheirOwnLocksInEveryVisitOrder() {
         Scenario s = new Scenario("pnpm/override-recipe-unshared");
         String member = requireNonNull(s.file("tree-before/" + MEMBER));
-        inEveryOrder(s, new UpgradeTransitiveDependencyVersion("is-number", "7.0.0", null), Arrays.asList(
+        List<Source> sources = Arrays.asList(
           s.manifest("package.json", PackageManager.Pnpm, singletonList(MEMBER), "pkg-before", "pkg"),
           new Source(MEMBER, member, member, nodeResolutionResult(PackageManager.Pnpm, dependencies(member))),
           s.source("pnpm-workspace.yaml", "workspace-before", "workspace"),
           s.source("pnpm-lock.yaml", "probes/before-root-lock", "probes/after-root-lock"),
-          s.source("packages/a/pnpm-lock.yaml", "before", "after")));
+          s.source("packages/a/pnpm-lock.yaml", "before", "after"));
+        for (List<Source> order : orders(sources)) {
+            String visited = visited(order);
+            Outcome outcome = run(s, new UpgradeTransitiveDependencyVersion("is-number", "7.0.0", null), parse(order));
+            for (Source source : order) {
+                assertThat(print(outcome.file(source.path))).as("%s, visiting %s", source.path, visited)
+                  .isEqualTo(source.before);
+            }
+            assertThat(outcome.files.values().stream().map(file -> file.getMarkers().findFirst(Markup.Warn.class))
+              .filter(java.util.Optional::isPresent).map(warn -> warn.get().getMessage()).collect(toList()))
+              .as("visiting %s", visited).isNotEmpty()
+              .allSatisfy(warn -> assertThat(warn).contains("pnpm-lock.yaml (its contents were not read)"));
+            assertThat(outcome.rows).as("visiting %s", visited).singleElement()
+              .satisfies(row -> assertThat(row.getKind()).isEqualTo("CANNOT_KNOW"))
+              .satisfies(row -> assertThat(row.getDetail()).contains("pnpm-lock.yaml (its contents were not read)"));
+        }
     }
 
     @Test
@@ -252,10 +267,6 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
     void pnpmAfterAnEarlierRecipeChangedTheReleaseInEveryVisitOrder() {
         Scenario s = new Scenario("pnpm/override-recipe-release-changed-earlier");
         s.release = "9.15.9";
-        // where the lock is visited before the root, the decision is the pinned release's: one the engine does not
-        // reproduce, so that nothing is written before the root's edit overturns it
-        Scenario unreproduced = new Scenario("pnpm/override-recipe-release-changed-earlier");
-        unreproduced.release = "9.13.1";
         Recipe recipe = new CompositeRecipe(Arrays.asList(new ChangeValue("$.packageManager", "\"pnpm@11.2.2\""),
           new UpgradeTransitiveDependencyVersion("is-number", "7.0.0", null)));
         for (List<Source> order : orders(s.workspaceSources(PackageManager.Pnpm))) {
@@ -264,10 +275,11 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
             if (root < paths.indexOf("pnpm-workspace.yaml") && root < paths.indexOf("pnpm-lock.yaml")) {
                 inOrder(s, recipe, order);
             } else {
-                overturned(unreproduced, recipe, order.stream().map(source -> "package.json".equals(source.path) ?
+                // pinned to a release the engine does not reproduce: what is visited before the root waits for its
+                // edit, and the next cycle writes pnpm 11's
+                inOrder(s, recipe, order.stream().map(source -> "package.json".equals(source.path) ?
                   new Source(source.path, requireNonNull(source.before).replace("pnpm@9.15.9", "pnpm@9.13.1"),
-                    source.after, source.marker) : source).collect(toList()),
-                  "it is now pnpm-workspace.yaml for pnpm 11");
+                    source.after, source.marker) : source).collect(toList()));
             }
         }
     }
@@ -334,27 +346,14 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         }
     }
 
-    // a recipe outside the composition changes the root: a lock written before the root's visit is warned, one row
+    // a recipe outside the composition changes the root: npm's root waits for the next cycle to regenerate the lock
+    // from it; pnpm warns a lock written before its root, one row, when the overrides were written in between
     @Test
     void npmAfterAPlainEditOfTheRootInEveryVisitOrder() {
         Scenario s = new Scenario("npm/override-recipe-compose");
         Recipe recipe = new CompositeRecipe(Arrays.asList(new ChangeValue("$.dependencies.is-odd", "\"3.0.1\""),
           new UpgradeTransitiveDependencyVersion("is-number", "7.0.0", null)));
-        for (List<Source> order : orders(s.workspaceSources(PackageManager.Npm))) {
-            List<String> paths = order.stream().map(source -> source.path).collect(toList());
-            if (paths.indexOf("package.json") < paths.indexOf("package-lock.json")) {
-                inOrder(s, recipe, order);
-                continue;
-            }
-            String visited = visited(order);
-            Outcome outcome = run(s, recipe, parse(order));
-            assertThat(print(outcome.file("package.json"))).as("visiting %s", visited).isEqualTo(s.file("pkg"));
-            assertThat(outcome.file("package.json").getMarkers().findFirst(Markup.Warn.class)).as("visiting %s",
-              visited).hasValueSatisfying(warn -> assertThat(warn.getMessage()).contains("wrote the lock from"));
-            assertThat(outcome.rows).as("visiting %s", visited).singleElement()
-              .extracting(NodeLockRegenerationFailures.Row::getReason)
-              .isEqualTo(LockFileRegeneration.Reason.RESOLUTION_REQUIRED.name());
-        }
+        inEveryOrder(s, recipe, s.workspaceSources(PackageManager.Npm));
     }
 
     @Test
@@ -364,7 +363,9 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
           new UpgradeTransitiveDependencyVersion("is-number", "7.0.0", null)));
         for (List<Source> order : orders(s.workspaceSources(PackageManager.Pnpm))) {
             List<String> paths = order.stream().map(source -> source.path).collect(toList());
-            if (paths.indexOf("package.json") < paths.indexOf("pnpm-lock.yaml")) {
+            // only overrides written to pnpm-workspace.yaml from a lock written before the root's edit are stale
+            if (!(paths.indexOf("pnpm-lock.yaml") < paths.indexOf("pnpm-workspace.yaml") &&
+                  paths.indexOf("pnpm-workspace.yaml") < paths.indexOf("package.json"))) {
                 inOrder(s, recipe, order);
                 continue;
             }
@@ -379,28 +380,18 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         }
     }
 
-    // the same for UpgradeDependencyVersion, which shares the engine: a plain edit adds the override npm recorded
+    // the same for UpgradeDependencyVersion, which shares the engine: the lock records the plain edit's override
     @Test
     void upgradeDependencyVersionAfterAPlainEditOfTheRootInEveryVisitOrder() {
         Scenario s = new Scenario("npm/override-recipe-compose");
         Recipe recipe = new CompositeRecipe(Arrays.asList(new RootOnly(new AddKeyValue("$", "overrides",
           "{\"is-number\": \"7.0.0\"}", null)), new UpgradeDependencyVersion("is-odd", null, "3.0.1")));
         for (List<Source> order : orders(s.workspaceSources(PackageManager.Npm))) {
-            List<String> paths = order.stream().map(source -> source.path).collect(toList());
             String visited = visited(order);
             Outcome outcome = run(s, recipe, parse(order));
-            SourceFile root = outcome.file("package.json");
-            if (paths.indexOf("package.json") < paths.indexOf("package-lock.json")) {
-                assertThat(print(outcome.file("package-lock.json"))).as("visiting %s", visited)
-                  .isEqualTo(s.file("after"));
-                noWarning(root);
-                assertThat(outcome.rows).as("visiting %s", visited).isEmpty();
-                continue;
-            }
-            assertThat(root.getMarkers().findFirst(Markup.Warn.class)).as("visiting %s", visited)
-              .hasValueSatisfying(warn -> assertThat(warn.getMessage()).contains("wrote the lock from"));
-            assertThat(outcome.rows).as("visiting %s", visited).singleElement()
-              .extracting(NodeLockRegenerationFailures.Row::getKind).isEqualTo("CANNOT_KNOW");
+            assertThat(print(outcome.file("package-lock.json"))).as("visiting %s", visited).isEqualTo(s.file("after"));
+            noWarning(outcome.file("package.json"));
+            assertThat(outcome.rows).as("visiting %s", visited).isEmpty();
         }
     }
 
@@ -881,27 +872,12 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         assertThat(second.generated).as("a second run, visiting %s", visited).isEmpty();
     }
 
-    // files written by a decision an earlier recipe overturned later in the visit: nothing more is written, the
-    // root is warned, one row
-    private static void overturned(Scenario s, Recipe recipe, List<Source> order, String overturnedTo) {
-        String visited = visited(order);
-        Outcome outcome = run(s, recipe, parse(order));
-        for (Source source : order) {
-            String expected = "package.json".equals(source.path) ? source.after : source.before;
-            assertThat(print(outcome.file(source.path))).as("%s, visiting %s", source.path, visited)
-              .isEqualTo(expected);
-        }
-        assertThat(outcome.file("package.json").getMarkers().findFirst(Markup.Warn.class)).as("visiting %s", visited)
-          .hasValueSatisfying(warn -> assertThat(warn.getMessage()).contains(overturnedTo));
-        assertThat(outcome.rows).as("visiting %s", visited).hasSize(1);
-    }
-
     private static Outcome run(Scenario s, Recipe recipe, List<SourceFile> before) {
         Outcome outcome = new Outcome();
         for (SourceFile source : before) {
             outcome.files.put(source.getSourcePath(), source);
         }
-        RecipeRun run = recipe.run(new InMemoryLargeSourceSet(before), s.ctx(), 1, 1);
+        RecipeRun run = recipe.run(new InMemoryLargeSourceSet(before), s.ctx(), 3, 1);
         for (Result result : run.getChangeset().getAllResults()) {
             SourceFile after = requireNonNull(result.getAfter());
             if (result.getBefore() == null) {
