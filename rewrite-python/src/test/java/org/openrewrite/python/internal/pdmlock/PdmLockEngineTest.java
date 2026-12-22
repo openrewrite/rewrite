@@ -177,6 +177,7 @@ class PdmLockEngineTest {
                 ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_LOCK);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail()).contains("lock_inputs");
         assertThat(http.requests).isEmpty();
     }

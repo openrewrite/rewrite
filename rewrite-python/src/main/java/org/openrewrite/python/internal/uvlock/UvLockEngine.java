@@ -169,7 +169,8 @@ public final class UvLockEngine {
         } catch (UvLockUnsupportedException e) {
             return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null, e.getMessage()));
         } catch (UvLockFormatException e) {
-            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, null, null,
+            // the reader also refuses keys that a newer uv writes and reads
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.MALFORMED_LOCK, null, null,
                     "Existing uv.lock could not be parsed: " + e.getMessage()));
         }
         UvProjection projection = pyproject.getProjection();
