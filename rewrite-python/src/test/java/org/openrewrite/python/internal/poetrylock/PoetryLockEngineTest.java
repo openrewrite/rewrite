@@ -25,6 +25,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonExecutionContextView;
 import org.openrewrite.python.PythonPackageIndex;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 
@@ -74,6 +75,31 @@ class PoetryLockEngineTest {
     }
 
     @Test
+    void releaseMustSupportTheOldestPythonOfARangeWithAnUpperBound() {
+        http.route("https://pypi.org/simple/six/", """
+          {"name": "six", "files": [
+            {"filename": "six-1.17.0-py3-none-any.whl", "url": "https://files.example/six-1.17.0.whl", "hashes": {"sha256": "a"}, "requires-python": ">=3.10", "core-metadata": true},
+            {"filename": "six-1.18.0-py3-none-any.whl", "url": "https://files.example/six-1.18.0.whl", "hashes": {"sha256": "b"}, "requires-python": ">=3.11", "core-metadata": true}]}
+          """);
+        http.route("https://files.example/six-1.17.0.whl.metadata", "Metadata-Version: 2.1\nName: six\nVersion: 1.17.0\n");
+        String pyproject = resource("i-upgrade/pyproject.toml.after").replace("six = \"1.17.0\"", "six = \">=1.17.0\"")
+          .replace("python = \"^3.10\"", "python = \">=3.10,<3.14\"");
+        String lock = resource("i-upgrade/poetry.lock.before")
+          .replace("python-versions = \"^3.10\"", "python-versions = \">=3.10,<3.14\"");
+        assertThat(pyproject).contains(">=1.17.0", "<3.14");
+        assertThat(lock).contains("<3.14");
+        assertThat(PoetryLockEngine.regenerate(pyproject, lock, ctx).getLockFileContent())
+          .contains("version = \"1.17.0\"").doesNotContain("1.18.0");
+
+        // under this marker the release may drop the project's oldest Python
+        String marked = lock.replace("groups = [\"main\"]", "groups = [\"main\"]\nmarkers = \"python_version >= \\\"3.11\\\"\"");
+        assertThat(marked).isNotEqualTo(lock);
+        Result result = PoetryLockEngine.regenerate(pyproject, marked, ctx);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("locked under a marker");
+    }
+
+    @Test
     void noOpRelockIsByteIdenticalWithoutNetwork() {
         Result result = PoetryLockEngine.regenerate(
                 resource("i-upgrade/pyproject.toml.after"),
@@ -91,6 +117,7 @@ class PoetryLockEngineTest {
         Result result = PoetryLockEngine.regenerate(pyproject, resource("a-minimal/poetry.lock"), ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(http.requests).isEmpty();
     }
 
@@ -127,22 +154,9 @@ class PoetryLockEngineTest {
         Result result = PoetryLockEngine.regenerate(resource("e-groups/pyproject.toml"), lock, ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_LOCK);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail())
           .contains("Unsupported poetry.lock lock-version: " + lockVersion + "; the native engine reads only lock-version 2.1");
-    }
-
-    @Test
-    void movingADeclarationBetweenGroupsDefersToResolution() {
-        // six leaves main for dev, so poetry records it under groups = ["dev"]; the version alone is unchanged
-        String original = resource("e-groups/pyproject.toml");
-        String edited = original.replace("six = \"1.16.0\"\n", "")
-                .replace("iniconfig = \"2.0.0\"", "iniconfig = \"2.0.0\"\nsix = \"1.16.0\"");
-        Result result = PoetryLockEngine.regenerate(edited, original, resource("e-groups/poetry.lock"), ctx);
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(result.getFailure().getPackageName()).isEqualTo("six");
-        assertThat(result.getFailure().getDetail()).contains("from [main] to [dev]");
-        assertThat(http.requests).isEmpty();
     }
 
     @Test
@@ -158,6 +172,28 @@ class PoetryLockEngineTest {
     }
 
     @Test
+    void raisingPythonIsRefusedRatherThanLeavingPythonVersionsBehind() {
+        String original = resource("i-upgrade/pyproject.toml.before");
+        String edited = original.replace("python = \"^3.10\"", "python = \"^3.11\"");
+        Result result = PoetryLockEngine.regenerate(edited, original, resource("i-upgrade/poetry.lock.before"), ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getDetail()).contains("Python constraint");
+        assertThat(http.requests).isEmpty();
+    }
+
+    @Test
+    void raisingRequiresPythonWithoutTheOriginalIsRefused() {
+        String edited = resource("j-modern-upgrade/pyproject.toml.before")
+                .replace("requires-python = \">=3.10\"", "requires-python = \">=3.11\"");
+        Result result = PoetryLockEngine.regenerate(edited, resource("j-modern-upgrade/poetry.lock.before"), ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getDetail()).contains("Python constraint");
+        assertThat(http.requests).isEmpty();
+    }
+
+    @Test
     void lockOutOfDateBeforeTheEditIsRefused() {
         stubPypiSix();
         // attrs is declared but absent from the lock, whose hash records the manifest without it. poetry relocks that
@@ -169,19 +205,20 @@ class PoetryLockEngineTest {
         Result result = PoetryLockEngine.regenerate(edited, original, resource("i-upgrade/poetry.lock.before"), ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getDetail()).contains("out of date");
         assertThat(http.requests).isEmpty();
     }
 
     @Test
-    void newlyAddedDependencyStillDefersUnderScoping() {
-        // With the original supplied, adding attrs IS the change, so it still defers to resolution.
+    void newlyAddedDependencyTheIndexLacksIsRejected() {
+        // With the original supplied, adding attrs is the change, so the index is asked for it. This one lacks it.
         String original = resource("a-minimal/pyproject.toml");
         String edited = original.replace("six = \"1.16.0\"", "six = \"1.16.0\"\nattrs = \"25.1.0\"");
         Result result = PoetryLockEngine.regenerate(edited, original, resource("a-minimal/poetry.lock"), ctx);
         assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(result.getFailure().getPackageName()).isEqualTo("attrs");
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.PACKAGE_NOT_FOUND);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
     }
 
     static final class RoutedHttp implements HttpSender {

@@ -24,11 +24,14 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.python.PythonExecutionContextView;
 import org.openrewrite.python.PythonPackageIndex;
 import org.openrewrite.python.internal.LockFileRegeneration;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 import org.openrewrite.toml.TomlParser;
@@ -515,6 +518,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getDetail()).contains("out of date");
     }
 
@@ -662,17 +666,96 @@ class PipenvLockEngineTest {
                   "requests": {"hashes": ["sha256:%s", "sha256:%s"], "index": "pypi", "markers": "python_version >= '3.7'", "version": "==2.31.0"}
               },
               "develop": {
+                  "certifi": {"hashes": ["sha256:%s"], "markers": "python_version >= '3.6'", "version": "==2024.2.2"},
+                  "idna": {"hashes": ["sha256:%s"], "markers": "python_version >= '3.5'", "version": "==3.7"},
                   "requests": {"hashes": ["sha256:%s", "sha256:%s"], "index": "pypi", "markers": "python_version >= '3.7'", "version": "==2.31.0"}
               }
           }
-          """.formatted(CERTIFI, IDNA, WHEEL_2310, SDIST_2310, WHEEL_2310, SDIST_2310);
+          """.formatted(CERTIFI, IDNA, WHEEL_2310, SDIST_2310, CERTIFI, IDNA, WHEEL_2310, SDIST_2310);
+        stubLockedCertifiAndIdna();
 
         Result result = PipenvLockEngine.regenerate(edited, original, recording(lock, original), ctx);
 
         assertThat(result.getErrorMessage()).isNull();
-        assertThat(result.isSuccess()).isTrue();
-        assertThat(result.getLockFileContent()).contains("==2.32.4"); // default re-locked, not skipped
-        assertThat(result.getLockFileContent()).contains("==2.31.0"); // develop left as-is
+        // `pipenv install --dev` installs develop last, so an older pin there would win
+        assertThat(result.getLockFileContent()).containsPattern("(?s)\"default\".*==2\\.32\\.4.*\"develop\".*==2\\.32\\.4")
+          .doesNotContain("==2.31.0");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"*, true", "==3.7, false"})
+    void developFollowsAPinMovedInDefault(String developIdna, boolean accepted) {
+        listing("requests", wheel("requests-2.33.0-py3-none-any.whl", "3".repeat(64), ">=3.8"));
+        metadata("requests-2.33.0-py3-none-any.whl", """
+          Metadata-Version: 2.1
+          Name: requests
+          Version: 2.33.0
+          Requires-Python: >=3.8
+          Requires-Dist: certifi>=2017.4.17
+          Requires-Dist: idna<4,>=3.8
+          """);
+        stubLockedCertifiAndIdna();
+        String original = """
+          [[source]]
+          url = "https://pypi.org/simple"
+          verify_ssl = true
+          name = "pypi"
+
+          [packages]
+          requests = ">=2.31.0"
+
+          [dev-packages]
+          idna = "%s"
+
+          [requires]
+          python_version = "3.11"
+          """.formatted(developIdna);
+        String idna = "\"idna\": {\"hashes\": [\"sha256:%s\"], \"index\": \"pypi\", \"markers\": \"python_version >= '3.5'\", \"version\": \"==3.7\"}"
+          .formatted(IDNA);
+        String lock = baseLock().replace("\"develop\": {}", "\"develop\": {" + idna + "}");
+        assertThat(lock).contains(idna);
+
+        Result result = PipenvLockEngine.regenerate(original.replace(">=2.31.0", ">=2.33.0"), original,
+          recording(lock, original), ctx);
+
+        if (accepted) {
+            assertThat(result.getErrorMessage()).isNull();
+            assertThat(compact(result.getLockFileContent())).contains(compact("""
+              "develop": {
+                  "idna": {
+                      "hashes": [
+                          "sha256:%s"
+                      ],
+                      "index": "pypi",
+                      "markers": "python_version >= '3.6'",
+                      "version": "==3.10"
+                  }
+              }""".formatted("a".repeat(64))));
+        } else {
+            assertThat(result.isSuccess()).isFalse();
+            assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+            assertThat(result.getErrorMessage()).contains("moves idna to 3.10 in default");
+        }
+    }
+
+    private void stubLockedCertifiAndIdna() {
+        listing("certifi", wheel("certifi-2024.2.2-py3-none-any.whl", CERTIFI, ">=3.6"));
+        metadata("certifi-2024.2.2-py3-none-any.whl", """
+          Metadata-Version: 2.1
+          Name: certifi
+          Version: 2024.2.2
+          """);
+        listing("idna",
+          wheel("idna-3.7-py3-none-any.whl", IDNA, ">=3.5"),
+          wheel("idna-3.10-py3-none-any.whl", "a".repeat(64), ">=3.6"));
+        for (String version : List.of("3.7", "3.10")) {
+            metadata("idna-" + version + "-py3-none-any.whl", """
+              Metadata-Version: 2.1
+              Name: idna
+              Version: %s
+              Requires-Python: >=3.6
+              """.formatted(version));
+        }
     }
 
     @Test
@@ -791,6 +874,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_CONFLICT);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getPackageName()).isEqualTo("requests");
         assertThat(result.getFailure().getIndexUrl()).isEqualTo(server.url("/simple").toString());
         // the version is simply not at the index (e.g. a lagging mirror), not a python exclusion
@@ -1187,6 +1271,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.PACKAGE_NOT_FOUND);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getPackageName()).isEqualTo("requests");
         assertThat(result.getFailure().getIndexUrl()).isEqualTo(server.url("/simple").toString());
     }
@@ -1223,6 +1308,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.AUTH_FAILED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getIndexUrl()).isEqualTo(server.url("/simple").toString());
     }
 
@@ -1283,6 +1369,7 @@ class PipenvLockEngineTest {
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getLockFileContent()).isNull();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_CONFLICT);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getPackageName()).isEqualTo("zzz-package");
     }
 
@@ -1831,6 +1918,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_LOCK);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
     }
 
     @Test
@@ -1839,6 +1927,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
     }
 
     private static String sha256Hex(byte[] bytes) throws Exception {

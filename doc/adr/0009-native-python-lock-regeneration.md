@@ -371,6 +371,8 @@ when not in the moving set. When an edit targets one of them, structured failure
 ```java
 @Value
 class Failure {
+    Kind kind;            // CANNOT_KNOW (the engine can't reproduce the outcome) or
+                          // PM_REJECTS (the package manager's own verdict, a stale lock included)
     Reason reason;        // INDEX_UNREACHABLE, AUTH_FAILED, PACKAGE_NOT_FOUND,
                           // DYNAMIC_SDIST_METADATA, PIN_EXCLUDED_BY_PYTHON,
                           // UNSUPPORTED_ENTRY_TYPE, RESOLUTION_REQUIRED,
@@ -384,7 +386,7 @@ class Failure {
 
 Recipes surface failures two ways: the existing `Markup.warn` on the manifest (behavior
 preserved for compatibility), plus a new `PythonLockRegenerationFailures` data table
-(source path, package, reason, detail) so fleet-scale runs can aggregate *why* locks
+(source path, package, kind, reason, detail) so fleet-scale runs can aggregate *why* locks
 did not regenerate — directly addressing the observability gap of the current
 mechanism. On any failure the old lock is left untouched.
 

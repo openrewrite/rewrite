@@ -114,7 +114,10 @@ public final class UvLockNormalization {
             if (clause.isEmpty()) {
                 throw new IllegalArgumentException("Empty clause in specifier: " + specifier);
             }
-            clauses.add(new AbstractMap.SimpleImmutableEntry<>(clauseVersion(clause), withNormalizedNumerals(clause)));
+            PythonVersion version = clauseVersion(clause);
+            clauses.add(new AbstractMap.SimpleImmutableEntry<>(version, SUFFIX.matcher(clause).find() ?
+                    // a pre-, post- or dev-release is recorded in its canonical spelling: 0.53b as 0.53b0
+                    clauseOperator(clause) + version : withNormalizedNumerals(clause)));
         }
         clauses.sort(Map.Entry.<PythonVersion, String>comparingByKey()
                 .thenComparing(e -> OPERATOR_ORDER.indexOf(clauseOperator(e.getValue()))));
@@ -142,6 +145,8 @@ public final class UvLockNormalization {
     }
 
     private static final Pattern NUMERAL = Pattern.compile("\\d+");
+
+    private static final Pattern SUFFIX = Pattern.compile("^(?!===)[^+]*[A-Za-z-][^+]*$");
 
     private static String clauseOperator(String clause) {
         int i = 0;

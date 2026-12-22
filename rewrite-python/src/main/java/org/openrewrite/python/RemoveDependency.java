@@ -20,19 +20,16 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.json.tree.Json;
-import org.openrewrite.marker.Markup;
 import org.openrewrite.python.search.UsesImport;
-import org.openrewrite.python.internal.LockFileRegeneration;
 import org.openrewrite.python.internal.PyProjectHelper;
+import org.openrewrite.python.internal.PythonDependencyEdits;
+import org.openrewrite.python.table.PythonDependencyEditsDeclined;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
 import org.openrewrite.python.trait.PythonDependencyFile;
-import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
-import java.util.function.Function;
 
 import static java.util.Collections.singleton;
 
@@ -47,6 +44,7 @@ import static java.util.Collections.singleton;
 public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulator> {
 
     transient PythonLockRegenerationFailures lockRegenerationFailures = new PythonLockRegenerationFailures(this);
+    transient PythonDependencyEditsDeclined editsDeclined = new PythonDependencyEditsDeclined(this);
 
     @Option(displayName = "Package name",
             description = "The PyPI package name to remove.",
@@ -126,8 +124,7 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
     }
 
     static class Accumulator {
-        final Map<Path, ProjectState> projects = new HashMap<>();
-        final Map<Path, Path> lockToDeps = new HashMap<>();
+        final PythonDependencyEdits edits;
 
         /**
          * The Python sources, as scanned, that import one of {@link RemoveDependency#unlessImporting}.
@@ -140,6 +137,10 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
          */
         final Set<Path> declaringDirs = new HashSet<>();
         @Nullable Set<Path> keptDirs;
+
+        Accumulator(PythonDependencyEdits edits) {
+            this.edits = edits;
+        }
 
         Set<Path> keptDirs() {
             if (keptDirs == null) {
@@ -165,20 +166,10 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
         return parent == null ? Paths.get("") : parent;
     }
 
-    static class ProjectState {
-        /**
-         * The edit of the deps file as scanned, used when its lock file is visited first.
-         */
-        PyProjectHelper.@Nullable DepsEdit capturedEdit;
-        @Nullable String capturedLockContent;
-        boolean computed;
-        LockFileRegeneration.@Nullable Result regenResult;
-        boolean failureRecorded;
-    }
-
     @Override
     public Accumulator getInitialValue(ExecutionContext ctx) {
-        return new Accumulator();
+        return new Accumulator(new PythonDependencyEdits(this,
+                PythonDependencyEdits.rows(lockRegenerationFailures, editsDeclined, packageName), this::decide));
     }
 
     @Override
@@ -204,43 +195,10 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
                     }
                 }
 
-                if (tree instanceof Toml.Document && sourcePath.endsWith("uv.lock")) {
-                    Path depsPath = PyProjectHelper.correspondingPyprojectPath(sourcePath);
-                    ProjectState ps = acc.projects.computeIfAbsent(depsPath, k -> new ProjectState());
-                    ps.capturedLockContent = ((Toml.Document) tree).printAll();
-                    acc.lockToDeps.put(sourcePath, depsPath);
-                    return tree;
-                }
-                if (tree instanceof Toml.Document && sourcePath.endsWith("poetry.lock")) {
-                    Path depsPath = PyProjectHelper.correspondingPyprojectPath(sourcePath);
-                    ProjectState ps = acc.projects.computeIfAbsent(depsPath, k -> new ProjectState());
-                    ps.capturedLockContent = ((Toml.Document) tree).printAll();
-                    acc.lockToDeps.put(sourcePath, depsPath);
-                    return tree;
-                }
-                if (tree instanceof Toml.Document && sourcePath.endsWith("pdm.lock")) {
-                    Path depsPath = PyProjectHelper.correspondingPyprojectPath(sourcePath);
-                    ProjectState ps = acc.projects.computeIfAbsent(depsPath, k -> new ProjectState());
-                    ps.capturedLockContent = ((Toml.Document) tree).printAll();
-                    acc.lockToDeps.put(sourcePath, depsPath);
-                    return tree;
-                }
-                if (tree instanceof Json.Document && sourcePath.endsWith("Pipfile.lock")) {
-                    Path depsPath = PyProjectHelper.correspondingPipfilePath(sourcePath);
-                    ProjectState ps = acc.projects.computeIfAbsent(depsPath, k -> new ProjectState());
-                    ps.capturedLockContent = ((Json.Document) tree).printAll();
-                    acc.lockToDeps.put(sourcePath, depsPath);
-                    return tree;
-                }
-
-                PythonDependencyFile trait = matcher.get(getCursor()).orElse(null);
-                if (trait != null) {
-                    ProjectState ps = acc.projects.computeIfAbsent(sourcePath, k -> new ProjectState());
-                    boolean declares = matchesRemoveDependency(trait);
-                    ps.capturedEdit = declares ? PyProjectHelper.DepsEdit.of(trait, removal()) : null;
-                    if (declares) {
-                        acc.declaringDirs.add(dirOf(sourcePath));
-                    }
+                acc.edits.scan(getCursor(), ctx);
+                PythonDependencyFile file = matcher.get(getCursor()).orElse(null);
+                if (file != null && declares(file)) {
+                    acc.declaringDirs.add(dirOf(sourcePath));
                 }
                 return tree;
             }
@@ -264,109 +222,28 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
         return !acc.filesImporting.isEmpty() && acc.keptDirs().contains(dirOf(depsPath));
     }
 
-    private boolean matchesRemoveDependency(PythonDependencyFile trait) {
-        return PyProjectHelper.findDependencyInScope(
-                trait.getMarker(), packageName, scope, groupName) != null;
+    private boolean declares(PythonDependencyFile file) {
+        return PyProjectHelper.findDependencyInScope(file.getMarker(), packageName, scope, groupName) != null;
     }
 
-    private Function<PythonDependencyFile, PythonDependencyFile> removal() {
-        Set<String> removals = singleton(packageName);
-        return t -> t.withRemovedDependencies(removals, scope, groupName);
+    private void decide(PythonDependencyEdits.Decision decision) {
+        if (declares(decision.getManifest())) {
+            decision.editManifest(m -> m.withRemovedDependencies(singleton(packageName), scope, groupName));
+        }
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            final PythonDependencyFile.Matcher matcher = new PythonDependencyFile.Matcher();
-
-            @Override
-            public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                if (!(tree instanceof SourceFile)) {
-                    return tree;
-                }
-                SourceFile sourceFile = (SourceFile) tree;
-                Path sourcePath = sourceFile.getSourcePath();
-
-                ProjectState ps = acc.projects.get(sourcePath);
-                if (ps != null && !isKept(acc, sourcePath)) {
-                    PythonDependencyFile trait = matcher.get(getCursor()).orElse(null);
-                    SourceFile modified = trait != null && (ps.computed || matchesRemoveDependency(trait)) ?
-                            edit(ps, trait, ctx) : null;
-                    if (modified != null) {
-                        SourceFile out = modified;
-                        if (ps.regenResult != null && !ps.regenResult.isSuccess()) {
-                            recordFailure(ctx, ps, sourcePath);
-                            out = Markup.warn(out, new RuntimeException(
-                                    "lock regeneration failed: " + ps.regenResult.getErrorMessage()));
-                        }
-                        PyProjectHelper.putLiveDeps(ctx, sourcePath, modified.printAll(), ps.regenResult);
-                        return out;
-                    }
-                }
-
-                Path depsPath = acc.lockToDeps.get(sourcePath);
-                if (depsPath == null || isKept(acc, depsPath)) {
-                    return tree;
-                }
-                ProjectState lockPs = acc.projects.get(depsPath);
-                if (lockPs == null) {
-                    return tree;
-                }
-                if (!lockPs.computed) {
-                    PyProjectHelper.DepsEdit depsEdit = lockPs.capturedEdit;
-                    SourceFile depsTree = PyProjectHelper.getLiveDepsTree(ctx, depsPath);
-                    if (depsTree != null) {
-                        Cursor synth = new Cursor(new Cursor(null, Cursor.ROOT_VALUE), depsTree);
-                        PythonDependencyFile trait = matcher.get(synth).orElse(null);
-                        depsEdit = trait != null && matchesRemoveDependency(trait) ?
-                                PyProjectHelper.DepsEdit.of(trait, removal()) : null;
-                    }
-                    if (depsEdit != null) {
-                        lockPs.computed = true;
-                        lockPs.regenResult = depsEdit.regenerate(lockPs.capturedLockContent, ctx);
-                        PyProjectHelper.putLiveDeps(ctx, depsPath, depsEdit.getModifiedContent(), lockPs.regenResult);
-                    }
-                }
-                if (lockPs.regenResult != null) {
-                    if (lockPs.regenResult.isSuccess()) {
-                        String lockContent = lockPs.regenResult.getLockFileContent();
-                        if (tree instanceof Toml.Document) {
-                            return PyProjectHelper.reparseToml((Toml.Document) tree, lockContent);
-                        }
-                        if (tree instanceof Json.Document) {
-                            return PyProjectHelper.reparseJson((Json.Document) tree, lockContent);
-                        }
-                    } else {
-                        recordFailure(ctx, lockPs, depsPath);
-                        return Markup.warn(sourceFile, new RuntimeException(
-                                "lock regeneration failed: " + lockPs.regenResult.getErrorMessage()));
-                    }
-                }
-                return tree;
-            }
-
-            private @Nullable SourceFile edit(ProjectState ps, PythonDependencyFile trait, ExecutionContext ctx) {
-                if (ps.computed) {
-                    return PyProjectHelper.edit(trait, removal(), ps.regenResult);
-                }
-                PyProjectHelper.EditAndRegenerateResult r =
-                        PyProjectHelper.editAndRegenerate(trait, removal(), ps.capturedLockContent, ctx);
-                if (r.isChanged()) {
-                    ps.computed = true;
-                    ps.regenResult = r.getRegenResult();
-                }
-                return r.getModifiedDepsFile();
-            }
-        };
+        return acc.edits.visitor(manifest -> !isKept(acc, manifest));
     }
 
-    private void recordFailure(ExecutionContext ctx, ProjectState ps, Path depsPath) {
-        if (ps.failureRecorded || ps.regenResult == null) {
-            return;
-        }
-        ps.failureRecorded = true;
-        LockFileRegeneration.insertFailureRow(ctx, lockRegenerationFailures, depsPath, ps.regenResult, packageName);
+    @Override
+    public boolean causesAnotherCycle() {
+        return PythonDependencyEdits.deferredThisCycle();
     }
 
+    @Override
+    public void onComplete(ExecutionContext ctx) {
+        PythonDependencyEdits.reportUnresolvedDeferrals(ctx);
+    }
 }

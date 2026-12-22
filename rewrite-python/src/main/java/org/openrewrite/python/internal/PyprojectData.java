@@ -43,7 +43,7 @@ public final class PyprojectData {
                 Toml.Table table = (Toml.Table) value;
                 if (table.getName() != null) {
                     boolean arrayTable = table.getMarkers().findFirst(ArrayTable.class).isPresent();
-                    placeTable(root, splitKey(table.getName().getName()), tableToMap(table), arrayTable);
+                    placeTable(root, splitKey(table.getName().getSource()), tableToMap(table), arrayTable);
                 }
             }
         }
@@ -86,7 +86,7 @@ public final class PyprojectData {
             if (value instanceof Toml.KeyValue) {
                 Toml.KeyValue kv = (Toml.KeyValue) value;
                 if (kv.getKey() instanceof Toml.Identifier) {
-                    putDotted(map, splitKey(((Toml.Identifier) kv.getKey()).getName()), toJava(kv.getValue()));
+                    putDotted(map, splitKey(((Toml.Identifier) kv.getKey()).getSource()), toJava(kv.getValue()));
                 }
             }
         }
@@ -127,7 +127,7 @@ public final class PyprojectData {
     }
 
     /** Split a possibly dotted, possibly quoted TOML key path into its segments. */
-    private static List<String> splitKey(String name) {
+    public static List<String> splitKey(String name) {
         List<String> parts = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inQuote = false;

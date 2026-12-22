@@ -25,6 +25,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonExecutionContextView;
 import org.openrewrite.python.PythonPackageIndex;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 
@@ -146,6 +147,73 @@ class UvLockEngineTest {
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
         assertThat(result.getFailure().getDetail()).contains("conflicting extra");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "'version = \"0.1.0\"', 'version = \"0.2.0\"', other version",
+      "'>=3.12', '>=3.11', other requires-python",
+      "'\"idna\", ', '', other dependencies"
+    })
+    void lockOutOfDateBeforeTheEditIsRefused(String current, String drifted, String detail) {
+        String original = """
+          [project]
+          name = "app"
+          version = "0.1.0"
+          requires-python = ">=3.12"
+          dependencies = ["idna", "six>=1.16"]
+          """;
+        String lock = """
+          version = 1
+          revision = 3
+          requires-python = ">=3.12"
+
+          [[package]]
+          name = "app"
+          version = "0.1.0"
+          source = { virtual = "." }
+          dependencies = [
+              { name = "idna" },
+              { name = "six" },
+          ]
+
+          [package.metadata]
+          requires-dist = [
+              { name = "idna" },
+              { name = "six", specifier = ">=1.16" },
+          ]
+
+          [[package]]
+          name = "idna"
+          version = "3.10"
+          source = { registry = "https://pypi.org/simple" }
+
+          [[package]]
+          name = "six"
+          version = "1.16.0"
+          source = { registry = "https://pypi.org/simple" }
+          """;
+        String edited = original.replace(", \"six>=1.16\"", "");
+        assertThat(UvLockEngine.regenerate(edited, original, lock, ctx).getErrorMessage()).isNull();
+        // uv records it once
+        assertThat(UvLockEngine.regenerate(edited.replace("\"idna\"", "\"idna\", \"idna\""),
+          original.replace("\"idna\"", "\"idna\", \"idna\""), lock, ctx).getLockFileContent())
+          .isEqualTo(UvLockEngine.regenerate(edited, original, lock, ctx).getLockFileContent());
+
+        Result result = UvLockEngine.regenerate(edited.replace(current, drifted), original.replace(current, drifted), lock, ctx);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
+        assertThat(result.getFailure().getDetail()).contains("out of date", detail);
+        assertThat(http.requests).isEmpty();
+    }
+
+    @Test
+    void lockOfAnotherProjectIsRefused() {
+        Result result = UvLockEngine.regenerate(
+          resource("r-removal/pyproject.toml").replaceFirst("name = \"[^\"]+\"", "name = \"renamed\""),
+          resource("r-removal/uv.lock.before"),
+          ctx);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
+        assertThat(result.getFailure().getDetail()).contains("does not match the lock's root package");
     }
 
     // ---- golden scenario (ii): removal drops the package and its orphaned transitives ----
@@ -326,6 +394,35 @@ class UvLockEngineTest {
           ctx);
         assertThat(unchanged.getErrorMessage()).isNull();
         assertThat(unchanged.getLockFileContent()).isEqualTo(resource("o-old-uv/proj-0.5.0/uv.lock.as-0.5.0"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"six>=1.16, six, false", "pyyaml>=6.0, pyyaml, true"})
+    void declaringAPackageOthersAlreadyLockAddsOnlyItsEdge(String beside, String besideName, boolean underExtra) {
+        String lock = resource("g-optional-deps/uv.lock");
+        String edge = "    { name = \"" + besideName + "\" },\n";
+        assertThat(lock).containsOnlyOnce(edge);
+        // whether the locked colorama stays is up to click, which requires it too
+        String click = "https://files.pythonhosted.org/packages/fb/e2/79c688af8b210d232694e31e59da9f6ec747bae31c3f5946e4e9b98860d5/click-8.4.2-py3-none-any.whl";
+        http.route("https://pypi.org/simple/click/", """
+          {"meta": {"api-version": "1.1"}, "name": "click", "files": [{"filename": "click-8.4.2-py3-none-any.whl", "url": "%s",
+           "hashes": {"sha256": "e6f9f66136c816745b9d65817da91d61d957fb16e02e4dcd0552553c5a197b76"}, "core-metadata": true}]}
+          """.formatted(click));
+        http.route(click + ".metadata", """
+          Metadata-Version: 2.4
+          Name: click
+          Version: 8.4.2
+          Requires-Dist: colorama; platform_system == "Windows"
+          """);
+
+        Result result = UvLockEngine.regenerate(resource("g-optional-deps/pyproject.toml")
+          .replace("    \"" + beside + "\",", "    \"colorama>=0.4\",\n    \"" + beside + "\","), lock, ctx);
+
+        assertThat(result.getErrorMessage()).isNull();
+        String requirement = "{ name = \"colorama\", " + (underExtra ? "marker = \"extra == 'yaml'\", " : "") + "specifier = \">=0.4\" },\n    ";
+        assertThat(result.getLockFileContent()).isEqualTo(lock
+          .replace(edge, "    { name = \"colorama\" },\n" + edge)
+          .replace("{ name = \"pyyaml\", marker", requirement + "{ name = \"pyyaml\", marker"));
     }
 
     @Test
@@ -678,6 +775,7 @@ class UvLockEngineTest {
           ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_LOCK);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail()).contains("[mystery]");
     }
 
@@ -831,6 +929,7 @@ class UvLockEngineTest {
         Result result = UvLockEngine.regenerate(multiSectionPyproject(">=2"), MULTI_SECTION_LOCK, ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_CONFLICT);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getPackageName()).isEqualTo("six");
     }
 
@@ -940,6 +1039,7 @@ class UvLockEngineTest {
           multiExtraPyproject("\n    \"six>=1.17; extra == 'a'\",\n"), MULTI_EXTRA_LOCK, ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail()).contains("multiple extras");
     }
 

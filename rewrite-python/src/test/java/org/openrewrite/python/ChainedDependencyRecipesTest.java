@@ -1,0 +1,455 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.python;
+
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.openrewrite.DataTable;
+import org.openrewrite.DataTableExecutionContextView;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.InMemoryDataTableStore;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.Parser;
+import org.openrewrite.Recipe;
+import org.openrewrite.Result;
+import org.openrewrite.SourceFile;
+import org.openrewrite.config.CompositeRecipe;
+import org.openrewrite.internal.InMemoryLargeSourceSet;
+import org.openrewrite.json.JsonParser;
+import org.openrewrite.python.internal.pipfilelock.PipfileLockHash;
+import org.openrewrite.python.internal.poetrylock.PoetryContentHash;
+import org.openrewrite.python.table.PythonLockRegenerationFailures;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
+import org.openrewrite.test.RewriteTest;
+import org.openrewrite.python.marker.PythonResolutionResult;
+import org.openrewrite.python.marker.PythonResolutionResult.PackageManager;
+import org.openrewrite.toml.TomlParser;
+import org.openrewrite.toml.tree.Toml;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.json.Assertions.json;
+import static org.openrewrite.python.Assertions.*;
+
+/**
+ * Two dependency recipes chained on one project, each of which succeeds alone. The second starts from the manifest
+ * and the lock as the first leaves them, whichever of the two files is visited first. A manifest visited before its
+ * lock is edited in the second cycle, once the lock's visit has shown that the edit can be locked.
+ */
+class ChainedDependencyRecipesTest implements RewriteTest {
+
+    MockWebServer server;
+    ExecutionContext ctx;
+    final Map<String, MockResponse> routes = new HashMap<>();
+
+    @BeforeEach
+    void setUp() throws IOException {
+        server = new MockWebServer();
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                MockResponse response = routes.get(request.getPath());
+                return response != null ? response : new MockResponse().setResponseCode(404);
+            }
+        });
+        server.start();
+        ctx = new InMemoryExecutionContext(t -> {
+            throw new RuntimeException(t);
+        });
+        PythonExecutionContextView.view(ctx).setPackageIndexes(List.of(
+          new PythonPackageIndex("pypi", server.url("/simple").toString(), true, null, null, false)));
+        serve("click", "8.1.7", "8.1.8");
+        serve("six", "1.16.0", "1.17.0");
+    }
+
+    @AfterEach
+    void tearDown() throws IOException {
+        server.shutdown();
+        routes.clear();
+    }
+
+    private void serve(String name, String... versions) {
+        StringJoiner files = new StringJoiner(", ");
+        for (String version : versions) {
+            String wheel = name + "-" + version + "-py3-none-any.whl";
+            files.add(("{\"filename\": \"%s\", \"url\": \"/packages/%s\", \"hashes\": {\"sha256\": \"%s\"}, " +
+                       "\"core-metadata\": true}").formatted(wheel, wheel, "a".repeat(64)));
+            routes.put("/packages/" + wheel + ".metadata", new MockResponse().setBody("""
+              Metadata-Version: 2.1
+              Name: %s
+              Version: %s
+              """.formatted(name, version)));
+        }
+        routes.put("/simple/" + name + "/", new MockResponse()
+          .setHeader("Content-Type", "application/vnd.pypi.simple.v1+json")
+          .setBody("{\"files\": [" + files + "]}"));
+    }
+
+    /**
+     * The files' text after the recipes, which visit them in this order. The order of a {@code rewriteRun} isn't fixed.
+     */
+    private Map<String, String> chained(List<SourceFile> inOrder, Recipe first, Recipe second) {
+        InMemoryDataTableStore rows = new InMemoryDataTableStore();
+        DataTableExecutionContextView.view(ctx).setDataTableStore(rows);
+        List<Result> results = new CompositeRecipe(List.of(first, second))
+          .run(new InMemoryLargeSourceSet(inOrder), ctx).getChangeset().getAllResults();
+        assertThat(rows.getDataTables()).extracting(DataTable::getName)
+          .doesNotContain(PythonLockRegenerationFailures.class.getName());
+        Map<String, String> after = new HashMap<>();
+        for (Result result : results) {
+            after.put(result.getAfter().getSourcePath().toString(), result.getAfter().printAll());
+        }
+        assertThat(after).as("the manifest and its lock").hasSize(2);
+        return after;
+    }
+
+    private static SourceFile parsed(Parser.Builder parser, String path, String text) {
+        return parser.build().parseInputs(List.of(Parser.Input.fromString(Path.of(path), text)), null,
+          new InMemoryExecutionContext()).findFirst().orElseThrow();
+    }
+
+    private static List<SourceFile> reversed(List<SourceFile> files) {
+        return List.of(files.get(1), files.get(0));
+    }
+
+    private void needingASecondCycle(RecipeSpec spec) {
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build());
+    }
+
+    private static Toml.Document toml(String text) {
+        return (Toml.Document) new TomlParser().parse(new InMemoryExecutionContext(), text)
+          .findFirst().orElseThrow();
+    }
+
+    // Pipenv: each removal alone edits the Pipfile and its lock.
+
+    private static final String PIPFILE = """
+      [packages]
+      click = ">=8.0"
+      six = ">=1.16"
+      """;
+
+    @Test
+    @Timeout(120)
+    void pipenvEachRemovalAloneSucceeds() {
+        rewriteRun(
+          spec -> needingASecondCycle(spec.recipe(new RemoveDependency("click", null, null)).executionContext(ctx)),
+          pipfile(PIPFILE, s -> s.after(actual -> {
+              assertThat(actual).doesNotContain("click").contains("six");
+              return actual;
+          })),
+          json(pipfileLockText(), s -> s.path("Pipfile.lock").noTrim().after(actual -> {
+              assertThat(actual).doesNotContain("\"click\"").contains("\"six\"");
+              return actual;
+          }))
+        );
+    }
+
+    private static String pipfileLockText() {
+        Map<String, Object> pypi = new LinkedHashMap<>();
+        pypi.put("name", "pypi");
+        pypi.put("url", "https://pypi.org/simple");
+        pypi.put("verify_ssl", true);
+        String hash = PipfileLockHash.hash(toml(PIPFILE), List.of(pypi), PipfileLockHash.HashVariant.LEGACY);
+        return """
+          {
+              "_meta": {
+                  "hash": {
+                      "sha256": "%s"
+                  },
+                  "pipfile-spec": 6,
+                  "requires": {},
+                  "sources": [
+                      {
+                          "name": "pypi",
+                          "url": "https://pypi.org/simple",
+                          "verify_ssl": true
+                      }
+                  ]
+              },
+              "default": {
+                  "click": {
+                      "hashes": [
+                          "sha256:%s"
+                      ],
+                      "index": "pypi",
+                      "version": "==8.1.7"
+                  },
+                  "six": {
+                      "hashes": [
+                          "sha256:%s"
+                      ],
+                      "index": "pypi",
+                      "version": "==1.16.0"
+                  }
+              },
+              "develop": {}
+          }
+          """.formatted(hash, "a".repeat(64), "a".repeat(64));
+    }
+
+    // uv: removal needs no index; the engine diffs the edited manifest against the lock's requires-dist.
+
+    private static final String UV_PYPROJECT = """
+      [project]
+      name = "chained"
+      version = "0.1.0"
+      requires-python = ">=3.12"
+      dependencies = [
+          "click>=8.0",
+          "six>=1.16",
+      ]
+
+      [tool.uv]
+      """;
+
+    private static final String UV_LOCK = """
+      version = 1
+      revision = 3
+      requires-python = ">=3.12"
+
+      [[package]]
+      name = "chained"
+      version = "0.1.0"
+      source = { virtual = "." }
+      dependencies = [
+          { name = "click" },
+          { name = "six" },
+      ]
+
+      [package.metadata]
+      requires-dist = [
+          { name = "click", specifier = ">=8.0" },
+          { name = "six", specifier = ">=1.16" },
+      ]
+
+      [[package]]
+      name = "click"
+      version = "8.1.7"
+      source = { registry = "https://pypi.org/simple" }
+      wheels = [
+          { url = "https://files.pythonhosted.org/packages/click-8.1.7-py3-none-any.whl", hash = "sha256:%1$s" },
+      ]
+
+      [[package]]
+      name = "six"
+      version = "1.16.0"
+      source = { registry = "https://pypi.org/simple" }
+      wheels = [
+          { url = "https://files.pythonhosted.org/packages/six-1.16.0-py3-none-any.whl", hash = "sha256:%1$s" },
+      ]
+      """.formatted("a".repeat(64));
+
+    @Test
+    @Timeout(120)
+    void uvEachRemovalAloneSucceeds() {
+        rewriteRun(
+          spec -> needingASecondCycle(spec.recipe(new RemoveDependency("click", null, null)).executionContext(ctx)),
+          pyproject(UV_PYPROJECT, s -> s.after(actual -> {
+              assertThat(actual).doesNotContain("click").contains("six");
+              return actual;
+          })),
+          uvLock(UV_LOCK, s -> s.noTrim().after(actual -> {
+              assertThat(actual).doesNotContain("\"click\"").contains("\"six\"");
+              return actual;
+          }))
+        );
+    }
+
+    // Poetry: removal is not supported, so the chain bumps two leaves.
+
+    private static final String POETRY_PYPROJECT = """
+      [project]
+      name = "chained"
+      version = "0.1.0"
+      requires-python = ">=3.10"
+      dependencies = ["click==8.1.7", "six==1.16.0"]
+
+      [tool.poetry]
+      package-mode = false
+      """;
+
+    @Test
+    @Timeout(120)
+    void poetryEachUpgradeAloneSucceeds() {
+        rewriteRun(
+          spec -> needingASecondCycle(spec.recipe(new UpgradeDependencyVersion("click", "==8.1.8", null, null)).executionContext(ctx)),
+          pyproject(POETRY_PYPROJECT, s -> s.after(actual -> {
+              assertThat(actual).contains("click==8.1.8").contains("six==1.16.0");
+              return actual;
+          })),
+          poetryLock(poetryLockText(), s -> s.noTrim().after(actual -> {
+              assertThat(actual).contains("version = \"8.1.8\"").contains("version = \"1.16.0\"");
+              return actual;
+          }))
+        );
+    }
+
+    private static String poetryLockText() {
+        return """
+          # This file is automatically @generated by Poetry 2.4.1 and should not be changed by hand.
+
+          [[package]]
+          name = "click"
+          version = "8.1.7"
+          description = ""
+          optional = false
+          python-versions = "*"
+          groups = ["main"]
+          files = [
+              {file = "click-8.1.7-py3-none-any.whl", hash = "sha256:%1$s"},
+          ]
+
+          [[package]]
+          name = "six"
+          version = "1.16.0"
+          description = ""
+          optional = false
+          python-versions = "*"
+          groups = ["main"]
+          files = [
+              {file = "six-1.16.0-py3-none-any.whl", hash = "sha256:%1$s"},
+          ]
+
+          [metadata]
+          lock-version = "2.1"
+          python-versions = ">=3.10"
+          content-hash = "%2$s"
+          """.formatted("a".repeat(64), PoetryContentHash.hash(toml(POETRY_PYPROJECT)));
+    }
+
+    private void pipenvChain(List<SourceFile> inOrder) {
+        Map<String, String> after = chained(inOrder, new RemoveDependency("click", null, null), new RemoveDependency("six", null, null));
+        assertThat(after.get("Pipfile")).doesNotContain("click", "six");
+        assertThat(after.get("Pipfile.lock")).doesNotContain("\"click\"", "\"six\"");
+    }
+
+    private static List<SourceFile> pipenvProject() {
+        return List.of(
+          parsed(PipfileParser.builder(), "Pipfile", PIPFILE),
+          parsed(JsonParser.builder(), "Pipfile.lock", pipfileLockText()));
+    }
+
+    @Test
+    @Timeout(120)
+    void pipenvManifestVisitedBeforeLock() {
+        pipenvChain(pipenvProject());
+    }
+
+    @Test
+    @Timeout(120)
+    void pipenvLockVisitedBeforeManifest() {
+        pipenvChain(reversed(pipenvProject()));
+    }
+
+    private void uvChain(List<SourceFile> inOrder) {
+        Map<String, String> after = chained(inOrder, new RemoveDependency("click", null, null), new RemoveDependency("six", null, null));
+        assertThat(after.get("pyproject.toml")).doesNotContain("click", "six");
+        assertThat(after.get("uv.lock")).doesNotContain("\"click\"", "\"six\"");
+    }
+
+    private static List<SourceFile> uvProject() {
+        return List.of(
+          parsed(PyProjectTomlParser.builder(), "pyproject.toml", UV_PYPROJECT),
+          parsed(TomlParser.builder(), "uv.lock", UV_LOCK));
+    }
+
+    @Test
+    @Timeout(120)
+    void uvManifestVisitedBeforeLock() {
+        uvChain(uvProject());
+    }
+
+    @Test
+    @Timeout(120)
+    void uvLockVisitedBeforeManifest() {
+        uvChain(reversed(uvProject()));
+    }
+
+    /**
+     * Nothing in this manifest names uv: the parser knows it from the uv.lock beside it.
+     */
+    private static List<SourceFile> uvProjectWithoutToolTable() {
+        SourceFile manifest = parsed(PyProjectTomlParser.builder(), "pyproject.toml", UV_PYPROJECT.replace("[tool.uv]\n", ""));
+        PythonResolutionResult marker = manifest.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow();
+        return List.of(
+          manifest.withMarkers(manifest.getMarkers().setByType(marker.withPackageManager(PackageManager.Uv))),
+          parsed(TomlParser.builder(), "uv.lock", UV_LOCK));
+    }
+
+    @Test
+    @Timeout(120)
+    void uvWithoutToolTableManifestVisitedBeforeLock() {
+        uvChain(uvProjectWithoutToolTable());
+    }
+
+    @Test
+    @Timeout(120)
+    void uvWithoutToolTableLockVisitedBeforeManifest() {
+        uvChain(reversed(uvProjectWithoutToolTable()));
+    }
+
+    private void poetryChain(List<SourceFile> inOrder) {
+        Map<String, String> after = chained(inOrder, new UpgradeDependencyVersion("click", "==8.1.8", null, null), new UpgradeDependencyVersion("six", "==1.17.0", null, null));
+        assertThat(after.get("pyproject.toml")).contains("click==8.1.8", "six==1.17.0");
+        assertThat(after.get("poetry.lock")).contains("version = \"8.1.8\"", "version = \"1.17.0\"");
+    }
+
+    private static List<SourceFile> poetryProject() {
+        return List.of(
+          parsed(PyProjectTomlParser.builder(), "pyproject.toml", POETRY_PYPROJECT),
+          parsed(TomlParser.builder(), "poetry.lock", poetryLockText()));
+    }
+
+    @Test
+    @Timeout(120)
+    void poetryManifestVisitedBeforeLock() {
+        poetryChain(poetryProject());
+    }
+
+    @Test
+    @Timeout(120)
+    void poetryLockVisitedBeforeManifest() {
+        poetryChain(reversed(poetryProject()));
+    }
+
+    @Test
+    @Timeout(120)
+    void failedEditIsReportedOnceWhenALaterRecipeSucceeds() {
+        for (List<SourceFile> inOrder : List.of(poetryProject(), reversed(poetryProject()))) {
+            InMemoryDataTableStore rows = new InMemoryDataTableStore();
+            DataTableExecutionContextView.view(ctx).setDataTableStore(rows);
+            new CompositeRecipe(List.of(new ChangeDependency("click", "no-such-package", ">=1"), new UpgradeDependencyVersion("six", "==1.17.0", null, null)))
+              .run(new InMemoryLargeSourceSet(inOrder), ctx, 3);
+            assertThat(rows.getRows(PythonLockRegenerationFailures.class.getName(), null)
+              .map(PythonLockRegenerationFailures.Row.class::cast))
+              .singleElement().satisfies(row -> {
+                  assertThat(row.getPackageName()).isEqualTo("no-such-package");
+                  assertThat(row.getKind()).isEqualTo("PM_REJECTS");
+              });
+        }
+    }
+}
