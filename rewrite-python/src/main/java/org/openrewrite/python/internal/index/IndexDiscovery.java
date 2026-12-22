@@ -20,7 +20,7 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.python.PythonExecutionContextView;
 import org.openrewrite.python.PythonIndexCredentials;
 import org.openrewrite.python.PythonPackageIndex;
-import org.openrewrite.toml.tree.Toml;
+import org.openrewrite.python.internal.pipfilelock.PipfileData;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,7 +43,7 @@ public final class IndexDiscovery {
     }
 
     public static List<PythonPackageIndex> discover(ExecutionContext ctx,
-                                                    Toml.@Nullable Document pipfile,
+                                                    @Nullable Map<String, Object> pipfile,
                                                     @Nullable List<Map<String, Object>> lockMetaSources,
                                                     Environment env) {
         PythonExecutionContextView view = PythonExecutionContextView.view(ctx);
@@ -65,53 +65,26 @@ public final class IndexDiscovery {
         return withCredentials;
     }
 
-    private static List<PythonPackageIndex> fromPipfile(Toml.@Nullable Document pipfile, Environment env) {
+    private static List<PythonPackageIndex> fromPipfile(@Nullable Map<String, Object> pipfile, Environment env) {
         if (pipfile == null) {
             return emptyList();
         }
         List<PythonPackageIndex> sources = new ArrayList<>();
-        for (Toml value : pipfile.getValues()) {
-            if (value instanceof Toml.Table) {
-                Toml.Table table = (Toml.Table) value;
-                Toml.Identifier name = table.getName();
-                if (name != null && "source".equals(name.getName())) {
-                    PythonPackageIndex index = fromSourceTable(table, env);
-                    if (index != null) {
-                        sources.add(index);
-                    }
-                }
+        for (Map<String, Object> table : PipfileData.sources(pipfile)) {
+            PythonPackageIndex index = fromSourceTable(table, env);
+            if (index != null) {
+                sources.add(index);
             }
         }
         return sources;
     }
 
-    private static @Nullable PythonPackageIndex fromSourceTable(Toml.Table table, Environment env) {
-        String name = null;
-        String url = null;
-        Boolean verifySsl = null;
-        String verifySslText = null;
-        for (Toml value : table.getValues()) {
-            if (!(value instanceof Toml.KeyValue)) {
-                continue;
-            }
-            Toml.KeyValue kv = (Toml.KeyValue) value;
-            if (!(kv.getKey() instanceof Toml.Identifier)) {
-                continue;
-            }
-            String key = ((Toml.Identifier) kv.getKey()).getName();
-            if ("name".equals(key)) {
-                name = literalString(kv.getValue());
-            } else if ("url".equals(key)) {
-                url = literalString(kv.getValue());
-            } else if ("verify_ssl".equals(key) && kv.getValue() instanceof Toml.Literal) {
-                Object v = ((Toml.Literal) kv.getValue()).getValue();
-                if (v instanceof Boolean) {
-                    verifySsl = (Boolean) v;
-                } else if (v instanceof String) {
-                    verifySslText = (String) v;
-                }
-            }
-        }
+    private static @Nullable PythonPackageIndex fromSourceTable(Map<String, Object> table, Environment env) {
+        String name = table.get("name") instanceof String ? (String) table.get("name") : null;
+        String url = table.get("url") instanceof String ? (String) table.get("url") : null;
+        Object v = table.get("verify_ssl");
+        Boolean verifySsl = v instanceof Boolean ? (Boolean) v : null;
+        String verifySslText = v instanceof String ? (String) v : null;
         if (url == null) {
             return null;
         }
@@ -215,16 +188,6 @@ public final class IndexDiscovery {
             }
         }
         return index;
-    }
-
-    private static @Nullable String literalString(Toml value) {
-        if (value instanceof Toml.Literal) {
-            Object v = ((Toml.Literal) value).getValue();
-            if (v instanceof String) {
-                return (String) v;
-            }
-        }
-        return null;
     }
 
     private static String defaultName(String url) {

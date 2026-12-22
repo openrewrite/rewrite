@@ -82,7 +82,8 @@ public final class PoetryLockEngine {
         // Best-effort: a null or unparseable original falls back to whole-pyproject reconciliation.
         Toml.Document originalPyproject = originalPyprojectContent == null ? null : parseToml(originalPyprojectContent);
         try {
-            return new Run(pyproject, originalPyproject, lock, ctx).regenerate();
+            return new Run(PyprojectData.toNestedMap(pyproject),
+                    originalPyproject == null ? null : PyprojectData.toNestedMap(originalPyproject), lock, ctx).regenerate();
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));
         } catch (PoetryLockFormatException e) {
@@ -136,8 +137,8 @@ public final class PoetryLockEngine {
     }
 
     private static final class Run {
-        private final Toml.Document pyproject;
-        private final Toml.@Nullable Document originalPyproject;
+        private final Map<String, Object> pyproject;
+        private final @Nullable Map<String, Object> originalPyproject;
         private final PoetryLock lock;
         private final HttpSender http;
         private final SimpleIndexClient simpleClient;
@@ -147,7 +148,7 @@ public final class PoetryLockEngine {
 
         private List<PoetryLockPackage> packages;
 
-        Run(Toml.Document pyproject, Toml.@Nullable Document originalPyproject, PoetryLock lock, ExecutionContext ctx) {
+        Run(Map<String, Object> pyproject, @Nullable Map<String, Object> originalPyproject, PoetryLock lock, ExecutionContext ctx) {
             this.pyproject = pyproject;
             this.originalPyproject = originalPyproject;
             this.lock = lock;
@@ -181,8 +182,8 @@ public final class PoetryLockEngine {
             requireSamePython();
 
             if (originalPyproject != null) {
-                requireSameGroups(GroupedDeclarations.poetry(PyprojectData.toNestedMap(originalPyproject)),
-                        GroupedDeclarations.poetry(PyprojectData.toNestedMap(pyproject)));
+                requireSameGroups(GroupedDeclarations.poetry(originalPyproject),
+                        GroupedDeclarations.poetry(pyproject));
             }
 
             Map<String, @Nullable PythonVersionSpecifierSet> declared = collectDirectDeps(pyproject);
@@ -252,8 +253,7 @@ public final class PoetryLockEngine {
             }
         }
 
-        private static List<String> pythonConstraints(Toml.Document pyproject) {
-            Map<String, Object> root = PyprojectData.toNestedMap(pyproject);
+        private static List<String> pythonConstraints(Map<String, Object> root) {
             List<String> constraints = new ArrayList<>(2);
             Object requiresPython = asMap(root.get("project")).get("requires-python");
             if (requiresPython != null) {
@@ -576,8 +576,7 @@ public final class PoetryLockEngine {
         // ---- manifest reading ----
 
         @SuppressWarnings("unchecked")
-        private Map<String, @Nullable PythonVersionSpecifierSet> collectDirectDeps(Toml.Document pyproject) {
-            Map<String, Object> root = PyprojectData.toNestedMap(pyproject);
+        private Map<String, @Nullable PythonVersionSpecifierSet> collectDirectDeps(Map<String, Object> root) {
             Map<String, @Nullable PythonVersionSpecifierSet> deps = new LinkedHashMap<>();
 
             Map<String, Object> project = asMap(root.get("project"));

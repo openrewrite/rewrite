@@ -40,7 +40,13 @@ public final class PdmContentHash {
     }
 
     public static String hash(Toml.Document pyproject) {
-        Map<String, Object> root = PyprojectData.toNestedMap(pyproject);
+        return hash(PyprojectData.toNestedMap(pyproject));
+    }
+
+    /**
+     * @param root the pyproject as {@link PyprojectData#toNestedMap} reads it
+     */
+    public static String hash(Map<String, Object> root) {
         Map<String, Object> project = asMap(root.get("project"));
         Map<String, Object> pdm = asMap(mapGet(asMap(root.get("tool")), "pdm"));
 

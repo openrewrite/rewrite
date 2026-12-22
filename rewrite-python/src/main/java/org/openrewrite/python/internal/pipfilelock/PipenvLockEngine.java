@@ -46,7 +46,6 @@ import org.openrewrite.python.internal.pep508.MarkerEnvironment;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
-import org.openrewrite.toml.tree.TomlValue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -122,7 +121,8 @@ public final class PipenvLockEngine {
                 parsePipfile(originalPipfileContent, new String[1]);
 
         try {
-            return new Run(pipfile, originalPipfile, lock, oldLockContent, ctx).regenerate();
+            return new Run(PipfileData.toMap(pipfile), originalPipfile == null ? null : PipfileData.toMap(originalPipfile),
+                    lock, oldLockContent, ctx).regenerate();
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));
         }
@@ -198,7 +198,7 @@ public final class PipenvLockEngine {
     }
 
     private static final class Run {
-        private final Toml.Document pipfile;
+        private final Map<String, Object> pipfile;
         private final Map<String, Object> lock;
         private final String newline;
         private final HttpSender http;
@@ -214,7 +214,7 @@ public final class PipenvLockEngine {
         // whole Pipfile. When non-null, entries the recipe left untouched are preserved as-is
         // so pre-existing Pipfile/lock drift in an unrelated package can't abort the edit.
         private final @Nullable Set<String> changedPackages;
-        private final Toml.@Nullable Document originalPipfile;
+        private final @Nullable Map<String, Object> originalPipfile;
         // The pre-edit declarations by lock category, when the original Pipfile is known
         private final @Nullable Map<String, Map<String, PipfileEntry>> originalCategories;
         // The edited declarations by lock category
@@ -227,7 +227,7 @@ public final class PipenvLockEngine {
         private final Map<String, @Nullable CoreMetadata> pinnedMetadata = new HashMap<>();
 
         @SuppressWarnings("unchecked")
-        Run(Toml.Document pipfile, Toml.@Nullable Document originalPipfile, Map<String, Object> lock,
+        Run(Map<String, Object> pipfile, @Nullable Map<String, Object> originalPipfile, Map<String, Object> lock,
             String oldLockContent, ExecutionContext ctx) {
             this.pipfile = pipfile;
             this.originalPipfile = originalPipfile;
@@ -244,7 +244,7 @@ public final class PipenvLockEngine {
             this.lockMetaSources = sources instanceof List ? (List<Map<String, Object>>) sources : null;
             this.indexes = IndexDiscovery.discover(ctx, pipfile, lockMetaSources, Environment.SYSTEM);
 
-            Map<String, Object> pipfileRequires = tableToMap(findTable("requires"));
+            Map<String, Object> pipfileRequires = literals(pipfile.get("requires"));
             Object lockRequires = lockMeta.get("requires");
             Map<String, Object> oldRequires = lockRequires instanceof Map ?
                     (Map<String, Object>) lockRequires : emptyMap();
@@ -320,35 +320,22 @@ public final class PipenvLockEngine {
          * Reads [packages]/[dev-packages]/custom category tables keyed by lock category name.
          * Returns null when an entry value cannot be interpreted.
          */
-        private static @Nullable Map<String, Map<String, PipfileEntry>> readPipfileCategories(Toml.Document pipfile) {
+        @SuppressWarnings("unchecked")
+        private static @Nullable Map<String, Map<String, PipfileEntry>> readPipfileCategories(Map<String, Object> pipfile) {
             Map<String, Map<String, PipfileEntry>> categories = new LinkedHashMap<>();
-            for (TomlValue value : pipfile.getValues()) {
-                if (!(value instanceof Toml.Table)) {
+            for (Map.Entry<String, Object> table : pipfile.entrySet()) {
+                if (NON_CATEGORY_TABLES.contains(table.getKey()) || !(table.getValue() instanceof Map)) {
                     continue;
                 }
-                Toml.Table table = (Toml.Table) value;
-                Toml.Identifier name = table.getName();
-                if (name == null || NON_CATEGORY_TABLES.contains(name.getName())) {
-                    continue;
-                }
-                String lockCategory = lockCategoryName(name.getName());
                 Map<String, PipfileEntry> entries = new LinkedHashMap<>();
-                for (Toml inner : table.getValues()) {
-                    if (!(inner instanceof Toml.KeyValue)) {
-                        continue;
-                    }
-                    Toml.KeyValue kv = (Toml.KeyValue) inner;
-                    if (!(kv.getKey() instanceof Toml.Identifier)) {
-                        return null;
-                    }
-                    String key = ((Toml.Identifier) kv.getKey()).getName();
-                    PipfileEntry entry = readEntry(key, kv.getValue());
+                for (Map.Entry<String, Object> kv : ((Map<String, Object>) table.getValue()).entrySet()) {
+                    PipfileEntry entry = readEntry(kv.getKey(), kv.getValue());
                     if (entry == null) {
                         return null;
                     }
-                    entries.put(key, entry);
+                    entries.put(kv.getKey(), entry);
                 }
-                categories.put(lockCategory, entries);
+                categories.put(lockCategoryName(table.getKey()), entries);
             }
             return categories;
         }
@@ -359,7 +346,8 @@ public final class PipenvLockEngine {
          * when the original is unavailable or unrepresentable, in which case the whole Pipfile
          * is reconciled against the lock (the historical behavior).
          */
-        private static @Nullable Set<String> changedPackages(Toml.@Nullable Document original, Toml.Document edited) {
+        private static @Nullable Set<String> changedPackages(@Nullable Map<String, Object> original,
+                                                             Map<String, Object> edited) {
             if (original == null) {
                 return null;
             }
@@ -385,7 +373,7 @@ public final class PipenvLockEngine {
          * extras, markers, and index. Aggregating (rather than last-category-wins) matters because
          * {@code computeEdits} reconciles per category, so a change in any one must mark the package.
          */
-        private static @Nullable Map<String, String> declarationSignatures(Toml.Document pipfile) {
+        private static @Nullable Map<String, String> declarationSignatures(Map<String, Object> pipfile) {
             Map<String, Map<String, PipfileEntry>> categories = readPipfileCategories(pipfile);
             if (categories == null) {
                 return null;
@@ -420,55 +408,45 @@ public final class PipenvLockEngine {
             return pipfileTable;
         }
 
-        private static @Nullable PipfileEntry readEntry(String key, Toml value) {
+        @SuppressWarnings("unchecked")
+        private static @Nullable PipfileEntry readEntry(String key, @Nullable Object value) {
             PipfileEntry entry = new PipfileEntry(key);
-            if (value instanceof Toml.Literal) {
-                Object v = ((Toml.Literal) value).getValue();
-                if (!(v instanceof String)) {
+            if (!(value instanceof Map)) {
+                if (!(value instanceof String)) {
                     return null;
                 }
-                entry.constraint = (String) v;
+                entry.constraint = (String) value;
                 return entry;
             }
-            if (!(value instanceof Toml.Table)) {
-                return null;
-            }
             entry.inlineTable = true;
-            for (Toml inner : ((Toml.Table) value).getValues()) {
-                if (!(inner instanceof Toml.KeyValue)) {
-                    continue;
-                }
-                Toml.KeyValue kv = (Toml.KeyValue) inner;
-                if (!(kv.getKey() instanceof Toml.Identifier)) {
-                    return null;
-                }
-                String innerKey = ((Toml.Identifier) kv.getKey()).getName();
+            for (Map.Entry<String, Object> kv : ((Map<String, Object>) value).entrySet()) {
+                String innerKey = kv.getKey();
                 if (UNSUPPORTED_ENTRY_KEYS.contains(innerKey)) {
                     entry.unsupported = true;
                 } else if ("version".equals(innerKey)) {
-                    String v = literalString(kv.getValue());
+                    String v = stringOrNull(kv.getValue());
                     if (v == null) {
                         return null;
                     }
                     entry.constraint = v;
-                } else if ("extras".equals(innerKey) && kv.getValue() instanceof Toml.Array) {
+                } else if ("extras".equals(innerKey) && kv.getValue() instanceof List) {
                     List<String> extras = new ArrayList<>();
-                    for (Toml element : ((Toml.Array) kv.getValue()).getValues()) {
-                        String extra = literalString(element);
+                    for (Object element : (List<Object>) kv.getValue()) {
+                        String extra = stringOrNull(element);
                         if (extra != null) {
                             extras.add(extra);
                         }
                     }
                     entry.extras = extras;
                 } else if ("markers".equals(innerKey)) {
-                    entry.markers = literalString(kv.getValue());
+                    entry.markers = stringOrNull(kv.getValue());
                 } else if (MARKER_KEYS.contains(innerKey)) {
-                    String v = literalString(kv.getValue());
+                    String v = stringOrNull(kv.getValue());
                     if (v != null) {
                         entry.markerKeys.put(innerKey, v);
                     }
                 } else if ("index".equals(innerKey)) {
-                    entry.indexName = literalString(kv.getValue());
+                    entry.indexName = stringOrNull(kv.getValue());
                 }
             }
             return entry;
@@ -563,7 +541,7 @@ public final class PipenvLockEngine {
          * (from the simple listing) must admit the new Python.
          */
         private @Nullable Failure validatePinsAgainstRequires(List<Edit> edits) {
-            String newPython = stringOrNull(tableToMap(findTable("requires")).get("python_version"));
+            String newPython = stringOrNull(literals(pipfile.get("requires")).get("python_version"));
             if (newPython == null) {
                 return null;
             }
@@ -1565,7 +1543,7 @@ public final class PipenvLockEngine {
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("hash", hashMap);
             meta.put("pipfile-spec", 6L);
-            meta.put("requires", tableToMap(findTable("requires")));
+            meta.put("requires", literals(pipfile.get("requires")));
             if (!pipfileSources.isEmpty()) {
                 meta.put("sources", pipfileSources);
             } else if (lockMetaSources != null) {
@@ -1616,18 +1594,10 @@ public final class PipenvLockEngine {
          * [[source]] entries as written (env placeholders unexpanded), with pipenv's
          * defaults populated: name from the URL host, verify_ssl from the URL scheme.
          */
-        private static List<Map<String, Object>> readPipfileSources(Toml.Document pipfile) {
+        private static List<Map<String, Object>> readPipfileSources(Map<String, Object> pipfile) {
             List<Map<String, Object>> sources = new ArrayList<>();
-            for (TomlValue value : pipfile.getValues()) {
-                if (!(value instanceof Toml.Table)) {
-                    continue;
-                }
-                Toml.Table table = (Toml.Table) value;
-                Toml.Identifier name = table.getName();
-                if (name == null || !"source".equals(name.getName())) {
-                    continue;
-                }
-                Map<String, Object> source = tableToMap(table);
+            for (Map<String, Object> table : PipfileData.sources(pipfile)) {
+                Map<String, Object> source = literals(table);
                 String url = stringOrNull(source.get("url"));
                 if (url == null) {
                     continue;
@@ -1661,35 +1631,17 @@ public final class PipenvLockEngine {
             return rest.isEmpty() ? "source" : rest;
         }
 
-        @SuppressWarnings("SameParameterValue")
-        private Toml.@Nullable Table findTable(String name) {
-            for (TomlValue value : pipfile.getValues()) {
-                if (value instanceof Toml.Table) {
-                    Toml.Table table = (Toml.Table) value;
-                    if (table.getName() != null && name.equals(table.getName().getName())) {
-                        return table;
-                    }
-                }
-            }
-            return null;
-        }
-
-        private static Map<String, Object> tableToMap(Toml.@Nullable Table table) {
+        /**
+         * A table's string, boolean and integer values, which is what pipenv writes to {@code _meta}.
+         */
+        private static Map<String, Object> literals(@Nullable Object table) {
             Map<String, Object> map = new LinkedHashMap<>();
-            if (table == null) {
-                return map;
-            }
-            for (Toml value : table.getValues()) {
-                if (!(value instanceof Toml.KeyValue)) {
-                    continue;
-                }
-                Toml.KeyValue kv = (Toml.KeyValue) value;
-                if (!(kv.getKey() instanceof Toml.Identifier)) {
-                    continue;
-                }
-                Object v = kv.getValue() instanceof Toml.Literal ? ((Toml.Literal) kv.getValue()).getValue() : null;
-                if (v instanceof String || v instanceof Boolean || v instanceof Long) {
-                    map.put(((Toml.Identifier) kv.getKey()).getName(), v);
+            if (table instanceof Map) {
+                for (Map.Entry<?, ?> kv : ((Map<?, ?>) table).entrySet()) {
+                    Object v = kv.getValue();
+                    if (v instanceof String || v instanceof Boolean || v instanceof Long) {
+                        map.put((String) kv.getKey(), v);
+                    }
                 }
             }
             return map;
@@ -1787,10 +1739,6 @@ public final class PipenvLockEngine {
 
         private static @Nullable String stringOrNull(@Nullable Object value) {
             return value instanceof String ? (String) value : null;
-        }
-
-        private static @Nullable String literalString(Toml value) {
-            return value instanceof Toml.Literal ? stringOrNull(((Toml.Literal) value).getValue()) : null;
         }
     }
 }

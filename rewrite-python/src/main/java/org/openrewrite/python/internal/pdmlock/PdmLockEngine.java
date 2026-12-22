@@ -81,7 +81,8 @@ public final class PdmLockEngine {
         // Best-effort: a null or unparseable original falls back to whole-pyproject reconciliation.
         Toml.Document originalPyproject = originalPyprojectContent == null ? null : parseToml(originalPyprojectContent);
         try {
-            return new Run(pyproject, originalPyproject, lock, ctx).regenerate();
+            return new Run(PyprojectData.toNestedMap(pyproject),
+                    originalPyproject == null ? null : PyprojectData.toNestedMap(originalPyproject), lock, ctx).regenerate();
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));
         } catch (PdmLockFormatException e) {
@@ -135,8 +136,8 @@ public final class PdmLockEngine {
     }
 
     private static final class Run {
-        private final Toml.Document pyproject;
-        private final Toml.@Nullable Document originalPyproject;
+        private final Map<String, Object> pyproject;
+        private final @Nullable Map<String, Object> originalPyproject;
         private final PdmLock lock;
         private final HttpSender http;
         private final SimpleIndexClient simpleClient;
@@ -145,7 +146,7 @@ public final class PdmLockEngine {
 
         private List<PdmLockPackage> packages;
 
-        Run(Toml.Document pyproject, Toml.@Nullable Document originalPyproject, PdmLock lock, ExecutionContext ctx) {
+        Run(Map<String, Object> pyproject, @Nullable Map<String, Object> originalPyproject, PdmLock lock, ExecutionContext ctx) {
             this.pyproject = pyproject;
             this.originalPyproject = originalPyproject;
             this.lock = lock;
@@ -178,8 +179,8 @@ public final class PdmLockEngine {
             requireSamePython();
 
             if (originalPyproject != null) {
-                requireSameGroups(GroupedDeclarations.pdm(PyprojectData.toNestedMap(originalPyproject)),
-                        GroupedDeclarations.pdm(PyprojectData.toNestedMap(pyproject)));
+                requireSameGroups(GroupedDeclarations.pdm(originalPyproject),
+                        GroupedDeclarations.pdm(pyproject));
             }
 
             Map<String, @Nullable PythonVersionSpecifierSet> declared = collectDirectDeps(pyproject);
@@ -248,8 +249,8 @@ public final class PdmLockEngine {
             }
         }
 
-        private static @Nullable String requiresPython(Toml.Document pyproject) {
-            Object value = asMap(PyprojectData.toNestedMap(pyproject).get("project")).get("requires-python");
+        private static @Nullable String requiresPython(Map<String, Object> pyproject) {
+            Object value = asMap(pyproject.get("project")).get("requires-python");
             return value == null ? null : value.toString().trim();
         }
 
@@ -559,8 +560,7 @@ public final class PdmLockEngine {
 
         // ---- manifest reading ----
 
-        private Map<String, @Nullable PythonVersionSpecifierSet> collectDirectDeps(Toml.Document pyproject) {
-            Map<String, Object> root = PyprojectData.toNestedMap(pyproject);
+        private Map<String, @Nullable PythonVersionSpecifierSet> collectDirectDeps(Map<String, Object> root) {
             Map<String, @Nullable PythonVersionSpecifierSet> deps = new LinkedHashMap<>();
 
             Map<String, Object> project = asMap(root.get("project"));
