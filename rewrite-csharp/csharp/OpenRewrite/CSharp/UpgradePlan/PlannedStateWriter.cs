@@ -27,7 +27,9 @@ internal sealed record FrameworkTarget(string? OriginalName, string? Name, Recip
     Func<string, IReadOnlySet<string>, string, string>? ConditionRewriter);
 
 /// <summary>A direct reference to change for one target framework; a null version removes it.</summary>
-internal sealed record PackageTarget(string OriginalFramework, string Framework, string Id, NuGetVersion? Version, Recipe? Recipe);
+/// <param name="Pin">Only the central version changes: it pins a package the project has transitively.</param>
+internal sealed record PackageTarget(string OriginalFramework, string Framework, string Id, NuGetVersion? Version, Recipe? Recipe,
+    bool Pin = false);
 
 internal sealed record FrameworkReferenceTarget(string OriginalFramework, string Framework, string Name, bool Add, Recipe? Recipe);
 
@@ -161,18 +163,23 @@ internal static class PlannedStateWriter
             {
                 var source = reference.VersionSource ??
                              throw new WriteException($"the version of {package.Id} is not written in the repository's build files");
-                if (sharing.Isolated(source, version))
+                var sameForAllFrameworks = evaluation.Frameworks
+                    .Where(f => f.Packages.TryGetValue(package.Id, out var r) && r.Element != null && r.Element == reference.Element)
+                    .All(f => target.Packages.Any(p => p.Version == package.Version &&
+                                                       p.Id.Equals(package.Id, StringComparison.OrdinalIgnoreCase) &&
+                                                       ReferenceEquals(FrameworkOf(evaluation, p.OriginalFramework), f)));
+                if (sameForAllFrameworks && sharing.Isolated(source, version))
                 {
                     claims.Add(ClaimFor(documents, project, source, version, true, package.Recipe));
                     continue;
                 }
                 // A property or central version that other projects keep is left to them: this project's own item gets
-                // the version, as an override under Central Package Management. An item an import declares is updated
-                // from the project file.
+                // the version, as an override under Central Package Management. An item an import declares, or one the
+                // project's other frameworks keep, is updated from the project file for the frameworks that change.
                 if (reference.Element == null)
                     throw new WriteException($"the version of {package.Id} is shared with projects that keep it");
                 var metadata = framework.CentralVersions ? "VersionOverride" : "Version";
-                if (!reference.InProjectFile)
+                if (!reference.InProjectFile || !sameForAllFrameworks)
                 {
                     additions.Add(new Addition(package.Framework,
                         $"<PackageReference Update=\"{Escape(package.Id)}\" {metadata}=\"{version}\" />", package.Recipe));
@@ -193,9 +200,13 @@ internal static class PlannedStateWriter
                     claims.Add(ClaimFor(documents, project, central ??
                         throw new WriteException($"the central version of {package.Id} is not written in the repository's build files"),
                         version, true, package.Recipe));
+                    if (package.Pin)
+                        continue;
                 }
                 else
                 {
+                    if (package.Pin)
+                        continue;
                     var first = framework.FirstCentralPackageVersion ??
                                 throw new WriteException($"no central PackageVersion file to add {package.Id} to");
                     var centralDocument = Document(documents, first.File);

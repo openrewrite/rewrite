@@ -335,6 +335,70 @@ public class DotNetUpgradePlanTests
     }
 
     [Fact]
+    public void AReferenceTheProjectsOtherFrameworksKeepIsUpdatedForTheFrameworkThatChanges()
+    {
+        var results = Run(
+            [new Rule(Ext + "*", "10.0.x", frameworks: f => f == "net10.0")],
+            ("App/App.csproj",
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
+                  </ItemGroup>
+                </Project>
+                """));
+
+        var app = results["App/App.csproj"];
+        Assert.Contains("<PackageReference Include=\"Microsoft.Extensions.Logging.Abstractions\" Version=\"8.0.0\" />", app.Text);
+        Assert.Matches(@"<ItemGroup Condition=""'\$\(TargetFramework\)' == 'net10.0'"">\s*<PackageReference Update=""Microsoft.Extensions.Logging.Abstractions"" Version=""10\.0\.\d+"" />",
+            app.Text);
+        string Resolved(string framework) => app.Marker!.TargetFrameworks.Single(t => t.TargetFrameworkMoniker == framework)
+            .ResolvedPackages.Single(p => p.Name == "Microsoft.Extensions.Logging.Abstractions").ResolvedVersion;
+        Assert.Equal("8.0.0", Resolved("net8.0"));
+        Assert.StartsWith("10.", Resolved("net10.0"));
+    }
+
+    [Fact]
+    public void ATransitivePinBelowWhatTheGraphNeedsIsRaised()
+    {
+        var results = Run(
+            [new Rule(Ext + "Logging", "10.0.x")],
+            ("Directory.Packages.props",
+                """
+                <Project>
+                  <PropertyGroup>
+                    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+                    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageVersion Include="Microsoft.Extensions.Logging" Version="9.0.0" />
+                    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />
+                  </ItemGroup>
+                </Project>
+                """),
+            ("App/App.csproj",
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="Microsoft.Extensions.Logging" />
+                  </ItemGroup>
+                </Project>
+                """));
+
+        var central = results["Directory.Packages.props"].Text;
+        Assert.Matches(@"Include=""Microsoft.Extensions.Logging"" Version=""10\.0\.\d+""", central);
+        Assert.Matches(@"Include=""Microsoft.Extensions.Logging.Abstractions"" Version=""10\.0\.\d+""", central);
+        Assert.False(results.ContainsKey("App/App.csproj") && results["App/App.csproj"].Text.Contains("Abstractions"));
+        Assert.Empty(results.Values.SelectMany(r => r.Warnings));
+    }
+
+    [Fact]
     public void ConditionsOnTheReplacedFrameworkMoveWithIt()
     {
         var results = Run(

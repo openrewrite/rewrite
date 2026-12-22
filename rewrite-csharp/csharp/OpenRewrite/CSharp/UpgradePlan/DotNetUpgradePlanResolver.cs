@@ -43,7 +43,8 @@ internal static class DotNetUpgradePlanResolver
     private sealed class CheckFailedException(string message) : Exception(message);
 
     /// <summary>The planned or final version of one direct reference, with the recipe credited with it.</summary>
-    private sealed record Intent(NuGetVersion? Version, PlannedPackageAction Action, Recipe? Recipe);
+    /// <param name="Pin">A central version that pins a package the project only has transitively.</param>
+    private sealed record Intent(NuGetVersion? Version, PlannedPackageAction Action, Recipe? Recipe, bool Pin = false);
 
     private sealed class ProjectWork(PlannedProject project)
     {
@@ -62,7 +63,7 @@ internal static class DotNetUpgradePlanResolver
                                 PropertyRemovals.Count > 0 || ItemRemovals.Count > 0;
 
         public ProjectTarget Target() => new(Project.SourcePath, Frameworks,
-            Packages.SelectMany(fw => fw.Value.Select(p => new PackageTarget(fw.Key.OriginalName!, fw.Key.Name, p.Key, p.Value.Version, p.Value.Recipe)))
+            Packages.SelectMany(fw => fw.Value.Select(p => new PackageTarget(fw.Key.OriginalName!, fw.Key.Name, p.Key, p.Value.Version, p.Value.Recipe, p.Value.Pin)))
                 .ToList(),
             FrameworkReferences, PropertyRemovals, ItemRemovals);
     }
@@ -165,6 +166,7 @@ internal static class DotNetUpgradePlanResolver
             var spec = SpecOf(dgSpec, Path.Combine(plannedRoot, path))!;
             var evaluation = evaluations[path];
             var removable = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            var pinning = spec.RestoreMetadata is { CentralPackageVersionsEnabled: true, CentralPackageTransitivePinningEnabled: true };
             foreach (var tfi in spec.TargetFrameworks)
             {
                 var framework = item.Project.Frameworks.FirstOrDefault(f => TargetFrameworkMatch.Matches(f.Name, tfi.FrameworkName.GetShortFolderName()) ||
@@ -230,8 +232,9 @@ internal static class DotNetUpgradePlanResolver
                     var others = graph.RequiredByOthers(dependency.Name);
                     var facts = evaluation.Frameworks.FirstOrDefault(f => original != null &&
                         TargetFrameworkMatch.Matches(original.TargetFrameworkMoniker, f.Framework.GetShortFolderName()))?.Packages.GetValueOrDefault(dependency.Name);
+                    // Under transitive pinning a removed reference is still pinned to its central version.
                     var canRemove = item.Upgraded && others != null && others >= plannedVersion && facts is { InProjectFile: true, Conditional: false, HasOtherMetadata: false } &&
-                                    !HasBuildAssets(original, dependency.Name);
+                                    !HasBuildAssets(original, dependency.Name) && !(pinning && PinOf(tfi, dependency.Name) < selected);
                     removable[dependency.Name] = removable.GetValueOrDefault(dependency.Name, true) && canRemove;
                     if (selected > plannedVersion && !canRemove)
                     {
@@ -239,6 +242,11 @@ internal static class DotNetUpgradePlanResolver
                         changes[dependency.Name] = new Intent(selected, PlannedPackageAction.Raise, recipe);
                     }
                 }
+                if (pinning)
+                    foreach (var (id, selected) in graph.Selected)
+                        if (!direct.Any(d => d.Name.Equals(id, StringComparison.OrdinalIgnoreCase)) && !changes.ContainsKey(id) &&
+                            PinOf(tfi, id) is { } pinned && pinned < selected)
+                            changes[id] = new Intent(selected, PlannedPackageAction.Raise, LastRecipe(plan), Pin: true);
                 foreach (var (root, rule, recipe) in ruleRoots)
                 {
                     // Only a package something else still brings in: a rule keeps a family together, it adds no new dependency.
@@ -458,6 +466,9 @@ internal static class DotNetUpgradePlanResolver
         }
         return work;
     }
+
+    private static NuGetVersion? PinOf(TargetFrameworkInformation tfi, string id) =>
+        tfi.CentralPackageVersions.TryGetValue(id, out var central) ? central.VersionRange?.MinVersion : null;
 
     private static PackageSpec? SpecOf(DependencyGraphSpec dgSpec, string projectPath)
     {
