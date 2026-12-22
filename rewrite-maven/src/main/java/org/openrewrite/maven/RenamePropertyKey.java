@@ -21,10 +21,12 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
-import org.openrewrite.xml.XmlVisitor;
+import org.openrewrite.xml.ChangeTagValue;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -64,22 +66,11 @@ public class RenamePropertyKey extends Recipe {
                 if (t.getChildren().isEmpty()) {
                     Optional<String> value = t.getValue();
                     if (value.isPresent() && value.get().contains(oldKeyAsProperty)) {
-                        doAfterVisit(renameInValue(t));
+                        doAfterVisit(new ChangeTagValue.RegexReplaceVisitor<>(t,
+                                Pattern.quote(oldKeyAsProperty), Matcher.quoteReplacement(newKeyAsProperty)));
                     }
                 }
                 return t;
-            }
-
-            /// Edits each piece of text separately to keep entity references escaped
-            private XmlVisitor<ExecutionContext> renameInValue(Xml.Tag scope) {
-                return new XmlVisitor<ExecutionContext>() {
-                    @Override
-                    public Xml visitCharData(Xml.CharData charData, ExecutionContext ctx) {
-                        return scope.isScope(getCursor().getParentTreeCursor().getValue()) ?
-                                charData.withText(charData.getText().replace(oldKeyAsProperty, newKeyAsProperty)) :
-                                charData;
-                    }
-                };
             }
 
             @Override

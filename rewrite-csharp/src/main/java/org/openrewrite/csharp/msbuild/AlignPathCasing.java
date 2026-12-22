@@ -23,8 +23,8 @@ import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.csharp.table.PathCasingMismatches;
 import org.openrewrite.text.PlainText;
+import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.XmlVisitor;
-import org.openrewrite.xml.internal.PlainTextValue;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
@@ -208,7 +208,8 @@ public class AlignPathCasing extends ScanningRecipe<AlignPathCasing.PathIndex> {
                 return t;
             }
             recordMismatch(ctx, sourcePath, t.getName(), value.get(), aligned);
-            return PlainTextValue.set(t, aligned);
+            return ChangeTagValueVisitor.<ExecutionContext>escaping(t, aligned)
+                    .visitNonNull(t, ctx, getCursor().getParentOrThrow());
         }
     }
 
