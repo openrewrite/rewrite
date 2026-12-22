@@ -33,13 +33,13 @@ Each port was traced for what it reads (`NpmInputs`, `PnpmInputs`, `YarnClassicI
 
 | File | Kept | Why |
 |---|---|---|
-| package.json (and pnpm's package.yaml/json5) | Its **projection**: the top-level members some port or decider reads, printed as written, everything else removed (below). Whether it parses, and its text only when it does not. | Ports parse JSON and read named fields. A projection keeps their values, types, key order, duplicates, number literals, BOM, and the root's indent and newline, which npm writes the lock with. |
+| package.json (and pnpm's package.yaml/json5) | Its **facts** (`PackageJsonFacts`): the members some port or decider reads, as `JSON.parse` values, and the layout npm detects (the newlines and indent after `{`, the ending, a BOM). For a file `JSON.parse` rejects, only why. | Ports parse JSON and read named fields. `toJson()` writes the values out again, so a port parses the same values in the same key order, and npm writes the lock in the root's indent and newline. No source text is kept. |
 | A lock | Path, package manager (`writes`), size. **No text.** | The lock in hand is the base at its visit. |
 | `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`, `.env*`, `pnpm-workspace.yaml` | Whole, refreshed from the file in hand at its visit. | Ports read nearly every key; Berry rewrites `.yarnrc.yml` and pnpm prunes `pnpm-workspace.yaml` in place. Each is small and there are few. |
 | `*.patch` | Whole for Yarn Berry, which applies it; otherwise its existence. | Berry hashes the applied patch into the lock; pnpm hashes it; npm and Bun check existence. |
 | Paths | Every path the scan saw. | Workspace globs, corepack and install-root walks read existence. |
 
-The projection keeps `name`, `version`, `private`, `flat`, `workspaces`, the four dependency maps,
+The facts keep `name`, `version`, `private`, `flat`, `workspaces`, the four dependency maps,
 `dependenciesMeta`, `peerDependenciesMeta`, `acceptDependencies`, `bundleDependencies`/`bundledDependencies`,
 `overrides`, `resolutions`, `pnpm`, `packageExtensions`, `patchedDependencies`, `trustedDependencies`, `catalog`,
 `catalogs`, `engines`, `devEngines`, `os`, `cpu`, `libc`, `bin`, `directories.bin`, `license`, `funding`, `deprecated`,
@@ -50,16 +50,17 @@ the `_`-prefixed members old npm reads, and of `scripts` only the lifecycle hook
 
 ### The visit regenerates from the lock in hand
 
-- `generate` decides every manifest's edit from the projections, as `editedBefore` leaves them, and regenerates
-  nothing. `FileEditor.edit` keeps its contract, text in and text out, over the projection.
+- `generate` decides every manifest's edit from the facts, as `editedBefore` leaves them, and regenerates nothing.
+  `FileEditor` gains a facts overload: each editor writes the facts out, edits the parsed tree, and reads the facts
+  back. Package-manager files keep the text overload.
 - The visitor notes the file in hand for every file a port reads, before it decides or writes anything: a manifest's
-  projection, a package-manager file's text. A regeneration after that visit reads it as visited.
+  facts, a package-manager file's text. A regeneration after that visit reads it as visited.
 - At a lock's visit, the request is built from the lock in hand and the facts as they stand, and dropped after the
   call. The result is written over the lock in hand. What the port writes beside the lock (pnpm's pruned workspace
   file, npm's yarn.lock) and the parsed graph for the manifest's marker are kept only until those files' visits.
 - A manifest visited after its lock was written, and found changed in a field the port reads, makes the lock stale:
-  the existing `staleUntilRegenerated`/`deferToNextCycle` rules apply. That compares digests of the projections, not
-  texts, so `visited` and `left` keep digests.
+  the existing `staleUntilRegenerated`/`deferToNextCycle` rules apply. That compares digests of how each file was left, so
+  `left` keeps digests.
 
 ### A lock and the edits it installs stay one change
 
@@ -86,17 +87,19 @@ instead, and the scan records it: scan order and visit order are the same.
 - Ports that read another lock whole (pnpm across a workspace's locks, npm's yarn.lock beside package-lock.json) are
   given it only when it was visited this cycle; otherwise the regeneration is `CANNOT_KNOW`. How often this happens is
   measured before that step lands.
-- `generate`'s decisions see projections. A decision that depended on a dropped member would differ at the visit,
+- `pnpm-workspace.yaml` is pruned in place, comments kept, so it is still kept whole. Rebuilding it from parsed YAML
+  would lose its comments. It is small and one per workspace.
+- `generate`'s decisions see facts. A decision that depended on a dropped member would differ at the visit,
   which decides again from the file in hand; the overturn rules above handle that.
 
 ## Consequences
 
-The accumulator grows with the number and size of projections and small configuration files, not with lock size. The
+The accumulator grows with the number and size of manifests' facts and small configuration files, not with lock size. The
 lock written is always the lock in hand regenerated, so earlier recipes' lock and configuration edits survive. The
 change lands in steps, each byte-identical on real repositories apart from the stale-content fixes:
 
 1. Regenerate at the lock's visit from the lock in hand (generate still validates from scan-time text).
 2. Read package-manager files as visited.
-3. Keep manifest projections instead of manifest text.
-4. Keep digests in `visited` and `left`.
+3. Keep manifest facts instead of manifest text.
+4. Keep digests in `left`.
 5. Drop lock text: verdicts by visit order, with the next cycle for manifests visited first.
