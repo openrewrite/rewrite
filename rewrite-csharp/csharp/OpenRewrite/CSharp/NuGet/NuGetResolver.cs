@@ -664,6 +664,9 @@ public static class NuGetResolver
         var globalProps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["DesignTimeBuild"] = "true",
+            // Husky.Net's restore hook installs git hooks with `dotnet husky install`: a side effect on the repository,
+            // and a failure in a copy of its build files, which has no tool manifest.
+            ["HUSKY"] = "0",
         };
         ApplyWindowsTargetingDefault(globalProps);
         ApplyAndroidDesignTimeDefault(globalProps);
@@ -762,6 +765,8 @@ public static class NuGetResolver
                 ["RestoreIgnoreFailedSources"] = "true",
                 // Avoid restore-time package imports polluting evaluation
                 ["ExcludeRestorePackageImports"] = "true",
+                // Husky.Net's restore hook runs `dotnet husky install`; see DesignTimeProperties.
+                ["HUSKY"] = "0",
             };
             ApplyWindowsTargetingDefault(globalProps);
             ApplyAndroidDesignTimeDefault(globalProps);

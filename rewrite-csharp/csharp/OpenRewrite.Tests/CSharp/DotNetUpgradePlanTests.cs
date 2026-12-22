@@ -231,6 +231,25 @@ public class DotNetUpgradePlanTests
     }
 
     [Fact]
+    public void AHuskyRestoreHookDoesNotRunInThePlansCopies()
+    {
+        // Husky.Net's template: the hook fails here, as `dotnet husky install` does where the tool manifest is missing.
+        const string project = """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net9.0</TargetFramework>
+              </PropertyGroup>
+              <Target Name="husky" BeforeTargets="Restore;CollectPackageReferences" Condition="'$(HUSKY)' == 1 Or ('$(HUSKY)' != 0 And '$(CI)' != 'true')">
+                <Exec Command="exit 1" />
+              </Target>
+            </Project>
+            """;
+        var results = Run([new Retarget("net9.0", "net10.0")], ("App/App.csproj", project));
+
+        Assert.Contains("<TargetFramework>net10.0</TargetFramework>", results["App/App.csproj"].Text);
+    }
+
+    [Fact]
     public void AnAdvisoryWarningDoesNotMakeTheEndStateUnviable()
     {
         var results = Run([new Retarget("net8.0", "net10.0")],
