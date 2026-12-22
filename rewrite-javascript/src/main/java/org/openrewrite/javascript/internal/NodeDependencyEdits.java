@@ -45,10 +45,14 @@ import org.openrewrite.yaml.tree.Yaml;
 
 import java.lang.ref.Reference;
 import java.lang.ref.SoftReference;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -94,8 +98,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private final Map<Path, Decision> decisions = new LinkedHashMap<>();
     private final Map<Path, String> visited = new HashMap<>();
     private final Map<Path, NodeDependencyScan.Manifest> visitedManifests = new HashMap<>();
-    // as each visited file was left: a manifest's PackageJsonFacts, another file's text
-    private final Map<Path, Object> left = new LinkedHashMap<>();
+    // a digest of how each visited file was left, which a later decision is compared with
+    private final Map<Path, String> left = new LinkedHashMap<>();
     private final Map<Path, Regeneration> regenerations = new HashMap<>();
     private final Map<Path, LockFileRegeneration.Failure> rejectedLocks = new HashMap<>();
     private final Map<Path, LockFileRegeneration.Failure> rejectedEdits = new HashMap<>();
@@ -376,7 +380,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         String edited = out == sf ? text : print(out);
         String leftAs = pruned(ctx, file, edited);
         out = leftAs.equals(edited) ? out : PackageJsonHelper.reparseLock(out, leftAs);
-        left.put(p, leftAs);
+        left.put(p, digest(leftAs));
         return leftAs.equals(text) ? sf : out;
     }
 
@@ -412,7 +416,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             out = warn(out, warning);
         }
         // the facts the decision leaves, which a later decision is compared with
-        left.put(p, out == sf ? at.getFacts() : editedManifest(p, at.getFacts()));
+        left.put(p, digest(out == sf ? at.getFacts() : editedManifest(p, at.getFacts())));
         return out;
     }
 
@@ -438,7 +442,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         LockFileRegeneration.Failure rejected = rejectedLocks.get(p);
         if (rejected != null) {
             SourceFile out = warn(sf, failedRegenerationWarning + ": " + rejected.getDetail());
-            left.put(p, text);
+            left.put(p, digest(text));
             return out;
         }
         Path importer = importerOf(ctx, NodeDependencyScan.lockImporters(scan, p));
@@ -462,7 +466,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 out = warn(out, why);
             }
         }
-        left.put(p, out == sf ? text : print(out));
+        left.put(p, digest(out == sf ? text : print(out)));
         return out;
     }
 
@@ -824,13 +828,23 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // the files visited so far that this cycle's decisions would now leave otherwise than they were left
     private List<Path> leftOtherwise(ExecutionContext ctx) {
         List<Path> otherwise = new ArrayList<>();
-        for (Map.Entry<Path, Object> file : new ArrayList<>(left.entrySet())) {
+        for (Map.Entry<Path, String> file : new ArrayList<>(left.entrySet())) {
             Object expected = leftAs(ctx, file.getKey());
-            if (expected != null && !expected.equals(file.getValue())) {
+            if (expected != null && !digest(expected).equals(file.getValue())) {
                 otherwise.add(file.getKey());
             }
         }
         return otherwise;
+    }
+
+    private static String digest(Object file) {
+        String text = file instanceof PackageJsonFacts ? ((PackageJsonFacts) file).toJson() : (String) file;
+        try {
+            return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private @Nullable Object leftAs(ExecutionContext ctx, Path path) {
