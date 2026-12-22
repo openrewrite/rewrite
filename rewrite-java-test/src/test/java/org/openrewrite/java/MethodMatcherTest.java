@@ -52,6 +52,21 @@ class MethodMatcherTest implements RewriteTest {
     }
 
     @Test
+    void dotNetDeclaringTypesMatchExactArity() {
+        JavaType.Method plain = newMethodType("N.Box", "Put");
+        JavaType.Method generic = newMethodType("N.Box`1", "Put", "int");
+        JavaType.Method otherArity = newMethodType("N.Box`2", "Put", "int", "int");
+        MethodMatcher plainMatcher = new MethodMatcher("N.Box Put(..)");
+        MethodMatcher genericMatcher = new MethodMatcher("N.Box`1 Put(..)");
+
+        assertThat(plainMatcher.matches(plain)).isTrue();
+        assertThat(plainMatcher.matches(generic)).isFalse();
+        assertThat(genericMatcher.matches(generic)).isTrue();
+        assertThat(genericMatcher.matches(plain)).isFalse();
+        assertThat(genericMatcher.matches(otherArity)).isFalse();
+    }
+
+    @Test
     void declaringTypeMatchPrefix() {
         // The literal prefix is everything in the declaring-type pattern up to the first wildcard.
         assertThat(new MethodMatcher("java.util.List add(..)").getDeclaringTypeMatchPrefix()).isEqualTo("java.util.List");
