@@ -349,6 +349,21 @@ class XmlParserTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+      <v>Orders &amp; Returns</v>       | Orders & Returns
+      <v> 1 &lt; 2 &gt; 0 </v>          | 1 < 2 > 0
+      <v>&lt; &gt;</v>                  | < >
+      <v>Q&amp;A</v>                    | Q&A
+      <v> plain text </v>               | plain text
+      """)
+    void tagValueKeepsWhitespaceAroundEntities(String source, String expected) {
+        assertThat(new XmlParser().parse(source))
+          .singleElement()
+          .extracting(doc -> ((Xml.Document) doc).getRoot().getValue().orElseThrow())
+          .isEqualTo(expected);
+    }
+
     @Test
     void parseXmlDocument() {
         rewriteRun(

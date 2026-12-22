@@ -457,6 +457,14 @@ describe("XML parsing", () => {
         expect(document.root!.content!.every(isTag)).toBe(true);
     });
 
+    test("tag value keeps the whitespace around entities", async () => {
+        // when
+        const document = await parseDocument(`<root><v>Orders &amp; Returns</v><v> 1 &lt; 2 &gt; 0 </v><v>&lt; &gt;</v></root>`);
+
+        // then
+        expect(getChildren(document.root!, "v").map(getValue)).toEqual(["Orders & Returns", "1 < 2 > 0", "< >"]);
+    });
+
     test("HTML void elements only in HTML-like files", async () => {
         // when
         const jsp = await parseDocument(`<p><br></p>`, "index.jsp");
