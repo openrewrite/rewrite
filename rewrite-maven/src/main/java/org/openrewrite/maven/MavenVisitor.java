@@ -23,9 +23,7 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.trait.MavenDependency;
 import org.openrewrite.maven.trait.MavenManagedDependency;
-import org.openrewrite.maven.trait.MavenTraitMatcher;
 import org.openrewrite.maven.tree.*;
-import org.openrewrite.trait.Trait;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.XPathMatcher;
 import org.openrewrite.xml.XmlVisitor;
@@ -119,7 +117,7 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
      */
     public boolean isDependencyTag(String groupId, String artifactId) {
         return isTag("dependency") &&
-               find(new MavenDependency.Matcher().groupId(groupId).artifactId(artifactId)).isPresent();
+               new MavenDependency.Matcher().groupId(groupId).artifactId(artifactId).get(getCursor()).isPresent();
     }
 
     public boolean isPluginDependencyTag() {
@@ -128,7 +126,8 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
 
     public boolean isPluginDependencyTag(String groupId, String artifactId) {
         return isPluginDependencyTag() &&
-               find(new MavenDependency.Matcher().groupId(groupId).artifactId(artifactId).pluginDependencies()).isPresent();
+               new MavenDependency.Matcher().groupId(groupId).artifactId(artifactId).pluginDependencies()
+                       .get(getCursor()).isPresent();
     }
 
     public boolean isManagedDependencyTag() {
@@ -144,25 +143,20 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
      */
     public boolean isManagedDependencyTag(String groupId, String artifactId) {
         return isTag("dependency") &&
-               find(new MavenManagedDependency.Matcher().groupId(groupId).artifactId(artifactId)).isPresent();
+               new MavenManagedDependency.Matcher().groupId(groupId).artifactId(artifactId)
+                       .get(getCursor()).isPresent();
     }
 
     public boolean isManagedDependencyImportTag(String groupId, String artifactId) {
         return isTag("dependency") &&
-               find(new MavenManagedDependency.Matcher().groupId(groupId).artifactId(artifactId))
+               new MavenManagedDependency.Matcher().groupId(groupId).artifactId(artifactId).get(getCursor())
                        .filter(MavenManagedDependency::isImport).isPresent();
     }
 
     public boolean isAnnotationProcessorPathTag(String groupId, String artifactId) {
         return isTag("path") &&
-               find(new MavenDependency.Matcher().groupId(groupId).artifactId(artifactId).annotationProcessorPaths()).isPresent();
-    }
-
-    private <T extends Trait<?>> Optional<T> find(MavenTraitMatcher<T> matcher) {
-        // Reading the model caches it, as these checks always did. A visitor nested in this one may call back into
-        // it after its own visit, when its cursor no longer reaches the document.
-        getResolutionResult();
-        return matcher.get(getCursor());
+               new MavenDependency.Matcher().groupId(groupId).artifactId(artifactId).annotationProcessorPaths()
+                       .get(getCursor()).isPresent();
     }
 
     public void maybeUpdateModel() {

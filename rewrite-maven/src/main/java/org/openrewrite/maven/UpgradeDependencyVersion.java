@@ -260,9 +260,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                // The import visitor runs after this visit and reads this visitor's model, so read it while the
-                // cursor still reaches the document.
-                getResolutionResult();
                 try {
                     retainImportedBomVersions(ctx);
                 } catch (MavenDownloadingException e) {
@@ -349,7 +346,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                 .get(new Cursor(getCursor().getParentOrThrow(), t))
                                 .filter(MavenManagedDependency::isImport);
                         if (imported.isPresent()) {
-                            TreeVisitor<Xml, ExecutionContext> upgradeImport = upgradeImport(ctx, imported.get());
+                            TreeVisitor<Xml, ExecutionContext> upgradeImport = upgradeImport(ctx, imported.get(), getResolutionResult());
                             if (upgradeImport != null) {
                                 ResolvedGroupArtifactVersion bom = requireNonNull(imported.get().getBomGav());
                                 doAfterVisit(RemoveRedundantDependencyVersions.versionsManagedByBom(bom.getGroupId(), bom.getArtifactId(), retainVersions));
@@ -551,21 +548,23 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     !accumulator.projectArtifacts.contains(new GroupArtifact(groupId, artifactId)) &&
                     matchesGlob(groupId, UpgradeDependencyVersion.this.groupId) &&
                     matchesGlob(artifactId, UpgradeDependencyVersion.this.artifactId)) {
-                    return upgradeVersion(ctx, managed.getTree(), managedDependency.getRequested().getVersion(), groupId, artifactId, version);
+                    return upgradeVersion(ctx, getResolutionResult(), managed.getTree(), managedDependency.getRequested().getVersion(), groupId, artifactId, version);
                 }
                 return null;
             }
 
-            private @Nullable TreeVisitor<Xml, ExecutionContext> upgradeImport(ExecutionContext ctx, MavenManagedDependency imported) throws MavenDownloadingException {
+            private @Nullable TreeVisitor<Xml, ExecutionContext> upgradeImport(ExecutionContext ctx, MavenManagedDependency imported,
+                                                                               MavenResolutionResult mrr) throws MavenDownloadingException {
                 ResolvedGroupArtifactVersion bom = imported.getBomGav();
                 if (bom == null || accumulator.projectArtifacts.contains(new GroupArtifact(bom.getGroupId(), bom.getArtifactId()))) {
                     return null;
                 }
-                return upgradeVersion(ctx, imported.getTree(), imported.getDeclaredVersion(), bom.getGroupId(), bom.getArtifactId(), bom.getVersion());
+                return upgradeVersion(ctx, mrr, imported.getTree(), imported.getDeclaredVersion(), bom.getGroupId(), bom.getArtifactId(), bom.getVersion());
             }
 
-            public @Nullable TreeVisitor<Xml, ExecutionContext> upgradeVersion(ExecutionContext ctx, Xml.Tag tag, @Nullable String requestedVersion, String groupId, String artifactId, String version2) throws MavenDownloadingException {
-                String newerVersion = findNewerVersion(groupId, artifactId, version2, ctx);
+            private @Nullable TreeVisitor<Xml, ExecutionContext> upgradeVersion(ExecutionContext ctx, MavenResolutionResult mrr, Xml.Tag tag, @Nullable String requestedVersion, String groupId, String artifactId, String version2) throws MavenDownloadingException {
+                String newerVersion = MavenDependency.findNewerVersion(groupId, artifactId, version2, mrr, metadataFailures,
+                        versionComparator, ctx);
                 if (newerVersion == null) {
                     return null;
                 } else if (isProperty(requestedVersion)) {
