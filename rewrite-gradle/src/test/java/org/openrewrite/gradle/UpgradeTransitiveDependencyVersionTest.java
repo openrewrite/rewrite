@@ -1714,6 +1714,96 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"1.3.15", "1.3.16"})
+    void directUpgradeAlreadySuppliesTransitiveVersion(String coreVersion) {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("ch.qos.logback", "logback-classic", "1.3.16", null),
+            new UpgradeTransitiveDependencyVersion("ch.qos.logback", "logback-core", coreVersion, null, null, null)
+          ),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'ch.qos.logback:logback-classic:1.3.12'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'ch.qos.logback:logback-classic:1.3.16'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void directUpgradeOnlySatisfiesSomeTransitiveUpgrades() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("io.projectreactor.netty", "reactor-netty-http", "1.2.10", null),
+            new UpgradeTransitiveDependencyVersion("io.netty", "netty-codec-http*", "4.1.127.Final", null, null, null),
+            new UpgradeTransitiveDependencyVersion("io.projectreactor", "reactor-core", "3.7.12", null, null, null)
+          ),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'io.projectreactor.netty:reactor-netty-http:1.2.9'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  constraints {
+                      implementation('io.projectreactor:reactor-core:3.7.12')
+                  }
+
+                  implementation 'io.projectreactor.netty:reactor-netty-http:1.2.10'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void sameTransitiveStillNeedsAnUpgradeOnAnotherClasspath() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-starter-web", "3.3.11", null),
+            new UpgradeTransitiveDependencyVersion("org.apache.tomcat.embed", "tomcat-embed-core", "10.1.40", null, null, null)
+          ),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  compileOnly 'org.springframework.boot:spring-boot-starter-web:3.3.10'
+                  runtimeOnly 'org.springframework.boot:spring-boot-starter-tomcat:3.3.10'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  constraints {
+                      runtimeOnly('org.apache.tomcat.embed:tomcat-embed-core:10.1.40')
+                  }
+
+                  compileOnly 'org.springframework.boot:spring-boot-starter-web:3.3.11'
+                  runtimeOnly 'org.springframework.boot:spring-boot-starter-tomcat:3.3.10'
+              }
+              """
+          )
+        );
+    }
+
     @Test
     void upgradeDependencyVersionBeforeApplyingTheUpgradeTransitiveDependencyVersion() {
         rewriteRun(

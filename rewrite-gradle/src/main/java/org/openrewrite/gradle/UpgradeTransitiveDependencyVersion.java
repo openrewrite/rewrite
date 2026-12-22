@@ -532,12 +532,11 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
     public TreeVisitor<?, ExecutionContext> getVisitor(DependencyVersionState acc) {
         final DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
         return new TreeVisitor<Tree, ExecutionContext>() {
-            private final UpdateGradle updateGradle = new UpdateGradle(acc);
             private final UpdateProperties updateProperties = new UpdateProperties(acc);
 
             @Override
             public boolean isAcceptable(SourceFile sf, ExecutionContext ctx) {
-                return updateProperties.isAcceptable(sf, ctx) || updateGradle.isAcceptable(sf, ctx);
+                return updateProperties.isAcceptable(sf, ctx) || sf instanceof JavaSourceFile;
             }
 
             @Override
@@ -546,16 +545,20 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                 if (t instanceof SourceFile) {
                     resolveBomProperties(acc, dependencyMatcher, ctx);
                     SourceFile sf = (SourceFile) t;
+                    GradleProject project = sf.getMarkers().findFirst(GradleProject.class).orElse(null);
+                    Map<GroupArtifact, Map<String, String>> updates = project == null ? emptyMap() :
+                            acc.updatesPerProject.getOrDefault(getGradleProjectKey(project), emptyMap());
                     if (updateProperties.isAcceptable(sf, ctx)) {
                         t = updateProperties.visitNonNull(t, ctx);
-                    } else if (updateGradle.isAcceptable(sf, ctx)) {
-                        t = updateGradle.visitNonNull(t, ctx);
+                    } else if (sf instanceof JavaSourceFile) {
+                        if (project != null && !updates.isEmpty() && !SpringBomProperty.isPluginApplied(project)) {
+                            updates = remainingUpdates(project, updates, dependencyMatcher);
+                        }
+                        t = new UpdateGradle(acc, updates).visitNonNull(t, ctx);
                     }
-                    Optional<GradleProject> projectMarker = t.getMarkers().findFirst(GradleProject.class);
-                    if (tree != t && projectMarker.isPresent()) {
-                        GradleProject gradleProject = projectMarker.get();
-                        gradleProject = updatedModel(projectMarker.get(), acc.updatesPerProject.get(getGradleProjectKey(gradleProject)), ctx);
-                        if (projectMarker.get() != gradleProject) {
+                    if (tree != t && project != null && !updates.isEmpty()) {
+                        GradleProject gradleProject = updatedModel(project, updates, ctx);
+                        if (project != gradleProject) {
                             t = t.withMarkers(t.getMarkers().setByType(gradleProject));
                         }
                     }
@@ -592,6 +595,53 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
         };
     }
 
+    // All scanners run before any edit. An earlier recipe may already have upgraded the dependency
+    // bringing in this transitive. Use the same filtered plan for the source and its GradleProject.
+    private Map<GroupArtifact, Map<String, String>> remainingUpdates(GradleProject project,
+                                                                    Map<GroupArtifact, Map<String, String>> planned,
+                                                                    DependencyMatcher matcher) {
+        Map<GroupArtifact, Map<String, String>> remaining = new LinkedHashMap<>();
+        planned.forEach((ga, configs) -> {
+            if (matcher.matches(ga.getGroupId(), ga.getArtifactId())) {
+                configs.forEach((name, target) -> {
+                    if (!alreadySatisfied(project, name, ga, target)) {
+                        remaining.computeIfAbsent(ga, k -> new LinkedHashMap<>()).put(name, target);
+                    }
+                });
+            }
+        });
+        return remaining;
+    }
+
+    private boolean alreadySatisfied(GradleProject project, String name, GroupArtifact ga, String target) {
+        GradleDependencyConfiguration owner = project.getConfiguration(name);
+        if (owner == null) {
+            return false;
+        }
+        // A constraint on implementation can govern several classpaths. Keep it if any of them
+        // still needs the upgrade or the current model cannot confirm the resolved version.
+        List<GradleDependencyConfiguration> configurations = project.configurationsExtendingFrom(owner, true);
+        configurations.add(owner);
+        boolean found = false;
+        for (GradleDependencyConfiguration configuration : configurations) {
+            if (!configuration.isCanBeResolved()) {
+                continue;
+            }
+            if (configuration.getExceptionType() != null) {
+                return false;
+            }
+            for (ResolvedDependency dep : configuration.getResolved()) {
+                if (ga.getArtifactId().equals(dep.getArtifactId()) && ga.getGroupId().equals(dep.getGroupId())) {
+                    if (!target.equals(dep.getVersion()) && new LatestRelease(versionPattern).compare(null, dep.getVersion(), target) <= 0) {
+                        return false;
+                    }
+                    found = true;
+                }
+            }
+        }
+        return found;
+    }
+
     // Which BOMs the build imports isn't known until every script has been scanned.
     private void resolveBomProperties(DependencyVersionState acc, DependencyMatcher dependencyMatcher, ExecutionContext ctx) {
         if (acc.bomPropertiesResolved) {
@@ -625,6 +675,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
     @RequiredArgsConstructor
     private class UpdateGradle extends JavaVisitor<ExecutionContext> {
         final DependencyVersionState acc;
+        final Map<GroupArtifact, Map<String, String>> projectRequiredUpdates;
         final DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
 
         @Override
@@ -632,7 +683,6 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
             if (tree instanceof JavaSourceFile) {
                 JavaSourceFile cu = (JavaSourceFile) tree;
                 GradleProject gradleProject = cu.getMarkers().findFirst(GradleProject.class).orElse(null);
-                Map<GroupArtifact, Map<String, String>> projectRequiredUpdates = gradleProject != null ? acc.updatesPerProject.getOrDefault(getGradleProjectKey(gradleProject), emptyMap()) : emptyMap();
                 Map<String, GroupArtifact> bomProperties = gradleProject != null ? acc.bomPropertiesPerProject.getOrDefault(getGradleProjectKey(gradleProject), emptyMap()) : emptyMap();
                 if (projectRequiredUpdates.keySet().stream().anyMatch(ga -> dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()) && !bomProperties.containsValue(ga))) {
                     cu = (JavaSourceFile) Preconditions.check(
