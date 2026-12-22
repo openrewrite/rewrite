@@ -43,6 +43,7 @@ internal sealed class RemotePackageFileCache : LocalPackageFileCache
     private readonly ConcurrentDictionary<string, Lazy<RemotePackage?>> _packages = new(StringComparer.OrdinalIgnoreCase);
 
     // A package version's contents do not change, so what was read from a feed serves every later restore of the process.
+    // A package no feed could serve is not kept: a later restore, perhaps with other feeds, tries again.
     private static readonly ConcurrentDictionary<string, Lazy<RemotePackage?>> ReadPackages = new(StringComparer.OrdinalIgnoreCase);
     private int _read;
     private int _fallback;
@@ -101,8 +102,16 @@ internal sealed class RemotePackageFileCache : LocalPackageFileCache
             !NuGetVersion.TryParse(versionName, out var version))
             return null;
         var id = Path.GetFileName(idFolder);
-        return _packages.GetOrAdd(full, _ => ReadPackages.GetOrAdd(id + "/" + version.ToNormalizedString(),
-            _ => new Lazy<RemotePackage?>(() => FromFeeds(id, version)))).Value;
+        return _packages.GetOrAdd(full, _ => Shared(id, version)).Value;
+    }
+
+    private Lazy<RemotePackage?> Shared(string id, NuGetVersion version)
+    {
+        var key = id + "/" + version.ToNormalizedString();
+        var read = ReadPackages.GetOrAdd(key, _ => new Lazy<RemotePackage?>(() => FromFeeds(id, version)));
+        if (read.Value == null)
+            ReadPackages.TryRemove(new KeyValuePair<string, Lazy<RemotePackage?>>(key, read));
+        return read;
     }
 
     /// <summary>

@@ -13,7 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using NuGet.Configuration;
+using NuGet.Packaging;
 using NuGet.ProjectModel;
+using NuGet.Versioning;
 using OpenRewrite.CSharp.NuGet;
 
 namespace OpenRewrite.Tests.CSharp;
@@ -55,6 +58,27 @@ public class RemotePackageFileCacheTests
             Assert.Equal(Describe(downloaded), Describe(read));
             // Nothing is installed: no package, metadata or hash file, not even a folder, so a later restore downloads as usual.
             Assert.Empty(Directory.EnumerateFileSystemEntries(remote, "*", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void APackageNoFeedCouldServeIsReadAgainByALaterCache()
+    {
+        var root = Directory.CreateTempSubdirectory("remote-package-cache-").FullName;
+        try
+        {
+            const string id = "Humanizer.Core";
+            var version = NuGetVersion.Parse("2.14.1");
+            var hash = new VersionFolderPathResolver(root).GetHashPath(id, version);
+            var dead = new RemotePackageFileCache(root, [new PackageSource("http://127.0.0.1:1/v3/index.json")], NuGetResolver.Logger);
+            Assert.False(dead.Sha512Exists(hash));
+
+            var live = new RemotePackageFileCache(root, [new PackageSource("https://api.nuget.org/v3/index.json")], NuGetResolver.Logger);
+            Assert.True(live.Sha512Exists(hash));
         }
         finally
         {
