@@ -39,6 +39,11 @@ public final class GroupedDeclarations {
 
     private final List<Declaration> declarations = new ArrayList<>();
 
+    /**
+     * The groups each group takes in whole.
+     */
+    private final Map<String, Set<String>> includes = new TreeMap<>();
+
     private GroupedDeclarations() {
     }
 
@@ -61,8 +66,15 @@ public final class GroupedDeclarations {
         if (pyproject.getGroups() != null) {
             for (Map.Entry<String, PoetryProjection.Group> group : pyproject.getGroups().entrySet()) {
                 d.addPoetry(group.getKey(), group.getValue().getDependencies());
+                ManifestValue included = group.getValue().getSettings().get("include-groups");
+                if (included != null && included.toJava() instanceof List) {
+                    for (Object name : (List<?>) included.toJava()) {
+                        d.include(group.getKey(), String.valueOf(name));
+                    }
+                }
             }
         }
+        d.expandIncludes();
         return d;
     }
 
@@ -84,7 +96,49 @@ public final class GroupedDeclarations {
         for (Map.Entry<String, List<ManifestValue>> group : pyproject.getDevDependencies().entrySet()) {
             d.addPep508(Pep508Requirement.canonicalize(group.getKey()), group.getValue());
         }
+        if (pyproject.getName() != null) {
+            d.includeOwnExtras(Pep508Requirement.canonicalize(pyproject.getName()));
+        }
+        d.expandIncludes();
         return d;
+    }
+
+    /**
+     * PDM reads {@code project[extra]} in a group as that extra's declarations, and the bare project as its dependencies.
+     */
+    private void includeOwnExtras(String project) {
+        for (Declaration declared : new ArrayList<>(declarations)) {
+            if (declared.getName().equals(project)) {
+                declarations.remove(declared);
+                for (String extra : declared.getExtras().isEmpty() ? Collections.singleton("default") : declared.getExtras()) {
+                    include(declared.getGroup(), extra);
+                }
+            }
+        }
+    }
+
+    private void include(String group, String included) {
+        includes.computeIfAbsent(group(group), g -> new TreeSet<>()).add(Pep508Requirement.canonicalize(included));
+    }
+
+    private void expandIncludes() {
+        List<Declaration> own = new ArrayList<>(declarations);
+        for (String group : includes.keySet()) {
+            Set<String> taken = new LinkedHashSet<>();
+            Deque<String> queue = new ArrayDeque<>(includes.get(group));
+            while (!queue.isEmpty()) {
+                String included = queue.poll();
+                if (!included.equals(group) && taken.add(included)) {
+                    queue.addAll(includes.getOrDefault(included, Collections.emptySet()));
+                }
+            }
+            for (Declaration declared : own) {
+                if (taken.contains(declared.getGroup())) {
+                    declarations.add(new Declaration(declared.getName(), declared.getExtras(), group,
+                            declared.getConditions(), declared.isOptional()));
+                }
+            }
+        }
     }
 
     /**
@@ -134,6 +188,10 @@ public final class GroupedDeclarations {
             return;
         }
         for (ManifestValue item : list) {
+            Object table = item.toJava();
+            if (table instanceof Map && ((Map<?, ?>) table).containsKey("include-group")) {
+                include(scope, String.valueOf(((Map<?, ?>) table).get("include-group")));
+            }
             if (item.asString() != null) {
                 Pep508Requirement req = Pep508Requirement.parse(item.asString());
                 if (req != null) {

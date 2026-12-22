@@ -27,13 +27,17 @@ import java.util.*;
 import static org.openrewrite.python.internal.ManifestValue.*;
 
 /**
- * The parts of a pyproject.toml that PDM hashes into {@code content_hash}, which are also all the lock engine reads.
+ * The parts of a pyproject.toml that PDM hashes into {@code content_hash}, and the project's name, which are all the
+ * lock engine reads.
  * A section is null when the manifest does not have it.
  */
 @Value
 public class PdmProjection {
 
     // [project]
+    @Nullable
+    String name;
+
     @Nullable
     String requiresPython;
 
@@ -72,6 +76,7 @@ public class PdmProjection {
         Map<String, ManifestValue> pdm = tool.containsKey("pdm") ?
                 table(tool.get("pdm").toJava(), "tool.pdm") : Collections.emptyMap();
         return new PdmProjection(
+                project.containsKey("name") ? project.get("name").asString() : null,
                 project.containsKey("requires-python") ? string(project.get("requires-python").toJava(), "project.requires-python") : null,
                 project.containsKey("dependencies") ? array(project.get("dependencies").toJava(), "project.dependencies") : null,
                 project.containsKey("optional-dependencies") ?
