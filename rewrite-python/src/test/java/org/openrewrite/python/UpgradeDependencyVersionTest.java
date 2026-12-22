@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
 import java.nio.file.Path;
@@ -75,7 +76,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     void warnsOnBothManifestAndLockWhenRegenerationFails() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion(
-            "nonexistent-openrewrite-lock-test-package", ">=2.0", null, null)),
+            "nonexistent-openrewrite-lock-test-package", ">=2.0", null, null))
+            .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build()),
           pyproject(
             """
               [project]
@@ -88,7 +90,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               [tool.uv]
               """,
             s -> s.after(actual -> {
-                assertThat(actual).contains("nonexistent-openrewrite-lock-test-package>=2.0");
+                assertThat(actual).as("no edit without its lock").contains("nonexistent-openrewrite-lock-test-package>=1.0");
                 return actual;
             }).afterRecipe(doc -> assertThat(doc.getMarkers().findFirst(Markup.Warn.class))
                     .as("manifest should carry the lock-regeneration-failure warning")

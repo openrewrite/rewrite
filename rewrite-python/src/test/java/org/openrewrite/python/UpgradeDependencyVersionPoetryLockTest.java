@@ -23,6 +23,7 @@ import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.marker.PythonResolutionResult;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
 import java.io.ByteArrayInputStream;
@@ -73,6 +74,7 @@ class UpgradeDependencyVersionPoetryLockTest implements RewriteTest {
     void pinBumpRegeneratesPoetryLockByteForByte() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("six", "==1.17.0", null, null))
+            .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build())
             .executionContext(ctx),
           pyproject(
             resource("j-modern-upgrade/pyproject.toml.before"),

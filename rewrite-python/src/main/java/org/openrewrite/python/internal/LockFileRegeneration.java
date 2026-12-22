@@ -162,22 +162,6 @@ public abstract class LockFileRegeneration {
      */
     abstract Result regenerate(LockInputs<?> edited, LockInputs<?> original, String existingLockContent, ExecutionContext ctx);
 
-    /**
-     * Insert a data table row describing a failed regeneration, mapping the
-     * structured {@link Failure} when present and falling back to the plain
-     * error message (and the recipe's target package) otherwise.
-     */
-    public static void insertFailureRow(ExecutionContext ctx, PythonLockRegenerationFailures table,
-                                        Path depsPath, Result result, @Nullable String defaultPackageName) {
-        Failure failure = result.getFailure();
-        table.insertRow(ctx, new PythonLockRegenerationFailures.Row(
-                depsPath.toString(),
-                failure != null && failure.getPackageName() != null ? failure.getPackageName() : defaultPackageName,
-                failure != null ? failure.getKind().toString() : null,
-                failure != null ? failure.getReason().toString() : null,
-                failure != null ? failure.getDetail() : String.valueOf(result.getErrorMessage())));
-    }
-
     public final Result regenerate(String dependenciesContent, @Nullable String existingLockContent, ExecutionContext ctx) {
         return regenerate(dependenciesContent, null, existingLockContent, emptyMap(), ctx);
     }

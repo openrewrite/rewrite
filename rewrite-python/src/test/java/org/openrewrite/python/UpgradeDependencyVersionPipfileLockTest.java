@@ -28,6 +28,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.python.internal.pipfilelock.PipfileLockHash;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
@@ -115,7 +116,8 @@ class UpgradeDependencyVersionPipfileLockTest implements RewriteTest {
     void upgradesPipfileAndRegeneratesLockNatively() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null))
-            .executionContext(ctx),
+            .executionContext(ctx)
+            .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build()),
           pipfile(
             """
               [packages]
@@ -215,6 +217,7 @@ class UpgradeDependencyVersionPipfileLockTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null))
             .executionContext(ctx)
+            .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build())
             .dataTable(PythonLockRegenerationFailures.Row.class, rows -> {
                 assertThat(rows).hasSize(1);
                 assertThat(rows.get(0).getSourcePath()).isEqualTo("Pipfile");
@@ -229,7 +232,7 @@ class UpgradeDependencyVersionPipfileLockTest implements RewriteTest {
               click = ">=8.3.2"
               """,
             s -> s.after(actual -> {
-                assertThat(actual).contains("requests = \">=2.32.0\"");
+                assertThat(actual).as("no edit without its lock").contains("requests = \">=2.28.0\"");
                 return actual;
             }).afterRecipe(doc -> assertThat(doc.getMarkers().findFirst(Markup.Warn.class))
               .as("manifest should carry the lock-regeneration-failure warning")
@@ -288,6 +291,7 @@ class UpgradeDependencyVersionPipfileLockTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("requests", "==9.9.9", null, null))
             .executionContext(ctx)
+            .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build())
             .dataTable(PythonLockRegenerationFailures.Row.class, rows -> {
                 assertThat(rows).hasSize(1);
                 assertThat(rows.get(0).getSourcePath()).isEqualTo("Pipfile");
@@ -300,7 +304,7 @@ class UpgradeDependencyVersionPipfileLockTest implements RewriteTest {
               requests = ">=2.28.0"
               """,
             s -> s.after(actual -> {
-                assertThat(actual).contains("requests = \"==9.9.9\"");
+                assertThat(actual).as("no edit without its lock").contains("requests = \">=2.28.0\"");
                 return actual;
             }).afterRecipe(doc -> assertThat(doc.getMarkers().findFirst(Markup.Warn.class))
               .as("manifest should carry the lock-regeneration-failure warning")

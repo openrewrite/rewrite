@@ -25,6 +25,7 @@ import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.python.internal.LockFileRegeneration;
 import org.openrewrite.python.marker.PythonResolutionResult;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
 import java.io.ByteArrayInputStream;
@@ -336,12 +337,13 @@ class AddDependencyTest implements RewriteTest {
     }
 
     @Test
-    void markerRefreshedAndFailureSurfacedWhenAdditionNeedsResolution() {
+    void additionThatNeedsResolutionIsNotMadeAndIsReportedOnBothFiles() {
         // Resolving into a lock that requires wheels for some environments ([tool.uv] required-environments,
-        // recorded as required-markers) is deferred by the native engine. The edit still lands, the marker
-        // reflects it, and the failure is surfaced on both files.
+        // recorded as required-markers) is deferred by the native engine. A manifest and its lock are
+        // one change, so neither is edited and both carry the failure.
         rewriteRun(
-          spec -> spec.recipe(new AddDependency("flask", ">=2.0", null, null, null)),
+          spec -> spec.recipe(new AddDependency("flask", ">=2.0", null, null, null))
+            .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build()),
           pyproject(
             """
               [project]
@@ -355,15 +357,15 @@ class AddDependencyTest implements RewriteTest {
               [tool.uv]
               """,
             s -> s.after(actual -> {
-                assertThat(actual).contains("flask>=2.0");
+                assertThat(actual).contains("dependencies = [\n    \"requests>=2.28.0\",\n]");
                 return actual;
             }).afterRecipe(doc -> {
                 PythonResolutionResult marker = doc.getMarkers()
                         .findFirst(PythonResolutionResult.class).orElseThrow();
                 assertThat(marker.getDependencies())
                         .extracting(d -> PythonResolutionResult.normalizeName(d.getName()))
-                        .as("refreshed marker should declare the added dependency")
-                        .contains("flask");
+                        .as("the marker should still describe the manifest")
+                        .doesNotContain("flask");
                 assertThat(doc.getMarkers().findFirst(Markup.Warn.class))
                         .as("manifest should carry the lock-regeneration-failure warning")
                         .isPresent();

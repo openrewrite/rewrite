@@ -23,20 +23,29 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junitpioneer.jupiter.ExpectedToFail;
+import org.openrewrite.DataTable;
+import org.openrewrite.DataTableExecutionContextView;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.InMemoryDataTableStore;
 import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.Parser;
 import org.openrewrite.Recipe;
+import org.openrewrite.Result;
+import org.openrewrite.SourceFile;
+import org.openrewrite.config.CompositeRecipe;
+import org.openrewrite.internal.InMemoryLargeSourceSet;
+import org.openrewrite.json.JsonParser;
 import org.openrewrite.python.internal.pipfilelock.PipfileLockHash;
 import org.openrewrite.python.internal.poetrylock.PoetryContentHash;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.SourceSpecs;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,14 +53,11 @@ import static org.openrewrite.json.Assertions.json;
 import static org.openrewrite.python.Assertions.*;
 
 /**
- * Two dependency recipes chained on one project, each of which succeeds alone. The recipes regenerate a lock from
- * the text they captured while scanning, so the second recipe cannot see what the first did to the lock. Pipenv and
- * Poetry then refuse the second edit as a stale content hash. uv has no hash and redoes the first recipe's edits, so
- * its chains pass and pin that behaviour.
+ * Two dependency recipes chained on one project, each of which succeeds alone. The second starts from the manifest
+ * and the lock as the first leaves them, whichever of the two files is visited first. A manifest visited before its
+ * lock is edited in the second cycle, once the lock's visit has shown that the edit can be locked.
  */
 class ChainedDependencyRecipesTest implements RewriteTest {
-
-    private static final String STALE_LOCK = "regenerates from the lock text captured at scan time";
 
     MockWebServer server;
     ExecutionContext ctx;
@@ -100,11 +106,35 @@ class ChainedDependencyRecipesTest implements RewriteTest {
           .setBody("{\"files\": [" + files + "]}"));
     }
 
-    private void chained(RecipeSpec spec, Recipe first, Recipe second) {
-        spec.recipes(first, second)
-          .executionContext(ctx)
-          .afterRecipe(run -> assertThat(run.getDataTableRows(PythonLockRegenerationFailures.class))
-            .as("lock regeneration failures").isEmpty());
+    /**
+     * The files' text after the recipes, which visit them in this order. The order of a {@code rewriteRun} isn't fixed.
+     */
+    private Map<String, String> chained(List<SourceFile> inOrder, Recipe first, Recipe second) {
+        InMemoryDataTableStore rows = new InMemoryDataTableStore();
+        DataTableExecutionContextView.view(ctx).setDataTableStore(rows);
+        List<Result> results = new CompositeRecipe(List.of(first, second))
+          .run(new InMemoryLargeSourceSet(inOrder), ctx).getChangeset().getAllResults();
+        assertThat(rows.getDataTables()).extracting(DataTable::getName)
+          .doesNotContain(PythonLockRegenerationFailures.class.getName());
+        Map<String, String> after = new HashMap<>();
+        for (Result result : results) {
+            after.put(result.getAfter().getSourcePath().toString(), result.getAfter().printAll());
+        }
+        assertThat(after).as("the manifest and its lock").hasSize(2);
+        return after;
+    }
+
+    private static SourceFile parsed(Parser.Builder parser, String path, String text) {
+        return parser.build().parseInputs(List.of(Parser.Input.fromString(Path.of(path), text)), null,
+          new InMemoryExecutionContext()).findFirst().orElseThrow();
+    }
+
+    private static List<SourceFile> reversed(List<SourceFile> files) {
+        return List.of(files.get(1), files.get(0));
+    }
+
+    private void needingASecondCycle(RecipeSpec spec) {
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build());
     }
 
     private static Toml.Document toml(String text) {
@@ -124,7 +154,7 @@ class ChainedDependencyRecipesTest implements RewriteTest {
     @Timeout(120)
     void pipenvEachRemovalAloneSucceeds() {
         rewriteRun(
-          spec -> spec.recipe(new RemoveDependency("click", null, null)).executionContext(ctx),
+          spec -> needingASecondCycle(spec.recipe(new RemoveDependency("click", null, null)).executionContext(ctx)),
           pipfile(PIPFILE, s -> s.after(actual -> {
               assertThat(actual).doesNotContain("click").contains("six");
               return actual;
@@ -134,43 +164,6 @@ class ChainedDependencyRecipesTest implements RewriteTest {
               return actual;
           }))
         );
-    }
-
-    @ExpectedToFail(STALE_LOCK)
-    @Test
-    @Timeout(120)
-    void pipenvManifestVisitedBeforeLock() {
-        rewriteRun(
-          spec -> chained(spec, new RemoveDependency("click", null, null), new RemoveDependency("six", null, null)),
-          pipfileWithoutBoth(),
-          pipfileLockWithoutBoth()
-        );
-    }
-
-    @ExpectedToFail(STALE_LOCK)
-    @Test
-    @Timeout(120)
-    void pipenvLockVisitedBeforeManifest() {
-        rewriteRun(
-          spec -> chained(spec, new RemoveDependency("click", null, null), new RemoveDependency("six", null, null)),
-          pipfileLockWithoutBoth(),
-          pipfileWithoutBoth()
-        );
-    }
-
-    private static SourceSpecs pipfileWithoutBoth() {
-        return pipfile(PIPFILE, s -> s.after(actual -> {
-            assertThat(actual).doesNotContain("click").doesNotContain("six");
-            return actual;
-        }));
-    }
-
-    private static SourceSpecs pipfileLockWithoutBoth() {
-        return json(pipfileLockText(), s -> s.path("Pipfile.lock").noTrim().after(actual -> {
-            assertThat(actual).as("the lock after both removals")
-              .doesNotContain("\"click\"").doesNotContain("\"six\"");
-            return actual;
-        }));
     }
 
     private static String pipfileLockText() {
@@ -272,7 +265,7 @@ class ChainedDependencyRecipesTest implements RewriteTest {
     @Timeout(120)
     void uvEachRemovalAloneSucceeds() {
         rewriteRun(
-          spec -> spec.recipe(new RemoveDependency("click", null, null)).executionContext(ctx),
+          spec -> needingASecondCycle(spec.recipe(new RemoveDependency("click", null, null)).executionContext(ctx)),
           pyproject(UV_PYPROJECT, s -> s.after(actual -> {
               assertThat(actual).doesNotContain("click").contains("six");
               return actual;
@@ -282,41 +275,6 @@ class ChainedDependencyRecipesTest implements RewriteTest {
               return actual;
           }))
         );
-    }
-
-    @Test
-    @Timeout(120)
-    void uvManifestVisitedBeforeLock() {
-        rewriteRun(
-          spec -> chained(spec, new RemoveDependency("click", null, null), new RemoveDependency("six", null, null)),
-          uvPyprojectWithoutBoth(),
-          uvLockWithoutBoth()
-        );
-    }
-
-    @Test
-    @Timeout(120)
-    void uvLockVisitedBeforeManifest() {
-        rewriteRun(
-          spec -> chained(spec, new RemoveDependency("click", null, null), new RemoveDependency("six", null, null)),
-          uvLockWithoutBoth(),
-          uvPyprojectWithoutBoth()
-        );
-    }
-
-    private static SourceSpecs uvPyprojectWithoutBoth() {
-        return pyproject(UV_PYPROJECT, s -> s.after(actual -> {
-            assertThat(actual).doesNotContain("click").doesNotContain("six");
-            return actual;
-        }));
-    }
-
-    private static SourceSpecs uvLockWithoutBoth() {
-        return uvLock(UV_LOCK, s -> s.noTrim().after(actual -> {
-            assertThat(actual).as("the lock after both removals")
-              .doesNotContain("\"click\"").doesNotContain("\"six\"");
-            return actual;
-        }));
     }
 
     // Poetry: removal is not supported, so the chain bumps two leaves.
@@ -336,7 +294,7 @@ class ChainedDependencyRecipesTest implements RewriteTest {
     @Timeout(120)
     void poetryEachUpgradeAloneSucceeds() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("click", "==8.1.8", null, null)).executionContext(ctx),
+          spec -> needingASecondCycle(spec.recipe(new UpgradeDependencyVersion("click", "==8.1.8", null, null)).executionContext(ctx)),
           pyproject(POETRY_PYPROJECT, s -> s.after(actual -> {
               assertThat(actual).contains("click==8.1.8").contains("six==1.16.0");
               return actual;
@@ -346,45 +304,6 @@ class ChainedDependencyRecipesTest implements RewriteTest {
               return actual;
           }))
         );
-    }
-
-    @ExpectedToFail(STALE_LOCK)
-    @Test
-    @Timeout(120)
-    void poetryLockVisitedBeforeManifest() {
-        rewriteRun(
-          spec -> chained(spec, new UpgradeDependencyVersion("click", "==8.1.8", null, null),
-            new UpgradeDependencyVersion("six", "==1.17.0", null, null)),
-          poetryLockWithBoth(),
-          poetryPyprojectWithBoth()
-        );
-    }
-
-    @ExpectedToFail(STALE_LOCK)
-    @Test
-    @Timeout(120)
-    void poetryManifestVisitedBeforeLock() {
-        rewriteRun(
-          spec -> chained(spec, new UpgradeDependencyVersion("click", "==8.1.8", null, null),
-            new UpgradeDependencyVersion("six", "==1.17.0", null, null)),
-          poetryPyprojectWithBoth(),
-          poetryLockWithBoth()
-        );
-    }
-
-    private static SourceSpecs poetryPyprojectWithBoth() {
-        return pyproject(POETRY_PYPROJECT, s -> s.after(actual -> {
-            assertThat(actual).contains("click==8.1.8").contains("six==1.17.0");
-            return actual;
-        }));
-    }
-
-    private static SourceSpecs poetryLockWithBoth() {
-        return poetryLock(poetryLockText(), s -> s.noTrim().after(actual -> {
-            assertThat(actual).as("the lock after both upgrades")
-              .contains("version = \"8.1.8\"").contains("version = \"1.17.0\"");
-            return actual;
-        }));
     }
 
     private static String poetryLockText() {
@@ -418,5 +337,77 @@ class ChainedDependencyRecipesTest implements RewriteTest {
           python-versions = ">=3.10"
           content-hash = "%2$s"
           """.formatted("a".repeat(64), PoetryContentHash.hash(toml(POETRY_PYPROJECT)));
+    }
+
+    private void pipenvChain(List<SourceFile> inOrder) {
+        Map<String, String> after = chained(inOrder, new RemoveDependency("click", null, null), new RemoveDependency("six", null, null));
+        assertThat(after.get("Pipfile")).doesNotContain("click", "six");
+        assertThat(after.get("Pipfile.lock")).doesNotContain("\"click\"", "\"six\"");
+    }
+
+    private static List<SourceFile> pipenvProject() {
+        return List.of(
+          parsed(PipfileParser.builder(), "Pipfile", PIPFILE),
+          parsed(JsonParser.builder(), "Pipfile.lock", pipfileLockText()));
+    }
+
+    @Test
+    @Timeout(120)
+    void pipenvManifestVisitedBeforeLock() {
+        pipenvChain(pipenvProject());
+    }
+
+    @Test
+    @Timeout(120)
+    void pipenvLockVisitedBeforeManifest() {
+        pipenvChain(reversed(pipenvProject()));
+    }
+
+    private void uvChain(List<SourceFile> inOrder) {
+        Map<String, String> after = chained(inOrder, new RemoveDependency("click", null, null), new RemoveDependency("six", null, null));
+        assertThat(after.get("pyproject.toml")).doesNotContain("click", "six");
+        assertThat(after.get("uv.lock")).doesNotContain("\"click\"", "\"six\"");
+    }
+
+    private static List<SourceFile> uvProject() {
+        return List.of(
+          parsed(PyProjectTomlParser.builder(), "pyproject.toml", UV_PYPROJECT),
+          parsed(TomlParser.builder(), "uv.lock", UV_LOCK));
+    }
+
+    @Test
+    @Timeout(120)
+    void uvManifestVisitedBeforeLock() {
+        uvChain(uvProject());
+    }
+
+    @Test
+    @Timeout(120)
+    void uvLockVisitedBeforeManifest() {
+        uvChain(reversed(uvProject()));
+    }
+
+    private void poetryChain(List<SourceFile> inOrder) {
+        Map<String, String> after = chained(inOrder, new UpgradeDependencyVersion("click", "==8.1.8", null, null), new UpgradeDependencyVersion("six", "==1.17.0", null, null));
+        assertThat(after.get("pyproject.toml")).contains("click==8.1.8", "six==1.17.0");
+        assertThat(after.get("poetry.lock")).contains("version = \"8.1.8\"", "version = \"1.17.0\"");
+    }
+
+    private static List<SourceFile> poetryProject() {
+        return List.of(
+          parsed(PyProjectTomlParser.builder(), "pyproject.toml", POETRY_PYPROJECT),
+          parsed(TomlParser.builder(), "poetry.lock", poetryLockText()));
+    }
+
+    @Test
+    @Timeout(120)
+    void poetryManifestVisitedBeforeLock() {
+        poetryChain(poetryProject());
+    }
+
+    @Test
+    @Timeout(120)
+    void poetryLockVisitedBeforeManifest() {
+        poetryChain(reversed(poetryProject()));
     }
 }
