@@ -557,6 +557,8 @@ describe("XML parsing", () => {
         expect(XmlParser.accept("src/App.csproj")).toBe(true);
         expect(XmlParser.accept("Web.Release.config")).toBe(true);
         expect(XmlParser.accept("nuget.config")).toBe(true);
+        expect(XmlParser.accept("src/main/webapp/.wmproject.properties")).toBe(true);
+        expect(XmlParser.accept("application.properties")).toBe(false);
         expect(XmlParser.accept("index.html")).toBe(false);
         expect(XmlParser.accept("other.config")).toBe(false);
         expect(XmlParser.accept(".xml")).toBe(false);
