@@ -316,6 +316,10 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                     } else if (scan.lockToPackage.containsKey(p)) {
                         out = visitLock(ctx, sf);
                     } else {
+                        if (scan.packageManagerFiles.containsKey(p)) {
+                            // a regeneration after this visit reads the file as the recipes before this one left it
+                            visited.put(p, print(sf));
+                        }
                         return sf;
                     }
                 } finally {
