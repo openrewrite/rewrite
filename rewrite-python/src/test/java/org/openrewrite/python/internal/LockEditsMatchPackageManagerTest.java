@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
@@ -212,7 +213,47 @@ class LockEditsMatchPackageManagerTest {
     void packageWithDependenciesOfItsOwnIsNotAdded(Tool tool) {
         index("rich", "13.0.0", "Requires-Dist: pygments>=2.13\n");
         assertRefused(edit(tool, "    \"click==8.1.7\",\n", "    \"click==8.1.7\",\n    \"rich==13.0.0\",\n"),
-          "rich", "dependencies or extras of its own");
+          "rich", "dependencies of its own");
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void packageWithDependenciesOnlyInExtrasIsAdded(Tool tool) {
+        index("tenacity", "9.0.0", """
+          Requires-Dist: reno; extra == "doc"
+          Requires-Dist: Sphinx; extra == "doc"
+          Requires-Dist: typeguard; (python_version < '3.11') and extra == 'test'
+          Requires-Dist: tornado <7,>=4.5; extra == "test"
+          Requires-Dist: coverage[toml]!=7.0; extra == "test"
+          Provides-Extra: doc
+          Provides-Extra: test
+          Provides-Extra: unused""");
+        Result result = edit(tool, "    \"click==8.1.7\",\n", "    \"click==8.1.7\",\n    \"tenacity==9.0.0\",\n");
+        assertThat(changes(tool, result)).containsExactly("+ tenacity");
+        List<String> entry = entries(result.getLockFileContent()).get("tenacity");
+        if (tool == Tool.POETRY) {
+            assertThat(entry).containsSubsequence("[package.extras]",
+              "doc = [\"Sphinx\", \"reno\"]",
+              "test = [\"coverage[toml] (!=7.0)\", \"tornado (>=4.5,<7)\", \"typeguard ; python_version < \\\"3.11\\\"\"]");
+        } else {
+            assertThat(entry).noneMatch(line -> line.contains("extra") || line.startsWith("dependencies"));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void packageAskedForWithAnExtraIsNotAdded(Tool tool) {
+        index("tenacity", "9.0.0", "Requires-Dist: reno; extra == \"doc\"\nProvides-Extra: doc\n");
+        assertRefused(edit(tool, "    \"click==8.1.7\",\n", "    \"click==8.1.7\",\n    \"tenacity[doc]==9.0.0\",\n"),
+          "tenacity[doc]", "not in the existing lock");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"reno~=4.1", "reno>=4,!=4.1.*", "reno==4.*", "reno @ https://files.example/reno.whl", "reno>=4.0rc1"})
+    void extraThatPoetryMayRewordIsRefused(String requirement) {
+        index("tenacity", "9.0.0", "Requires-Dist: " + requirement + " ; extra == \"doc\"\n");
+        assertRefused(edit(Tool.POETRY, "    \"click==8.1.7\",\n", "    \"click==8.1.7\",\n    \"tenacity==9.0.0\",\n"),
+          "tenacity", "in other words");
     }
 
     @ParameterizedTest

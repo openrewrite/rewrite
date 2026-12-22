@@ -631,9 +631,14 @@ public final class PoetryLockEngine {
             }
             List<PackageFile> files = byVersion.get(target);
             CoreMetadata metadata = fetchMetadata(name, listing.index, files);
-            if (!metadata.getRequiresDist().isEmpty() || !metadata.getProvidesExtra().isEmpty()) {
+            if (!metadata.requiresOnlyInExtras()) {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
-                        "Adding " + name + ", which declares dependencies or extras of its own, requires resolution");
+                        "Adding " + name + ", which has dependencies of its own, requires resolution");
+            }
+            Map<String, List<String>> extras = PoetryExtras.of(metadata.getRequiresDist());
+            if (extras == null) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                        "An extra of " + name + " has a requirement that poetry may record in other words");
             }
             return PoetryLockPackage.builder()
                     .name(name)
@@ -643,6 +648,7 @@ public final class PoetryLockEngine {
                     .pythonVersions(pythonVersions(files))
                     .groups(sorted(reach.getGroups()))
                     .files(lockFiles(name, listing.index, files))
+                    .extras(extras.isEmpty() ? null : extras)
                     .build();
         }
 

@@ -75,6 +75,19 @@ public class CoreMetadata {
     }
 
     /**
+     * Whether everything required is behind an extra, so that installing the package alone installs nothing else.
+     */
+    public boolean requiresOnlyInExtras() {
+        for (String requirement : requiresDist) {
+            Pep508Requirement parsed = Pep508Requirement.parse(requirement);
+            if (parsed == null || parsed.getMarker() == null || parsed.getMarker().getRequiredExtra() == null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Whether both declare the same dependencies and extras, however each is written.
      */
     public boolean sameRequirements(CoreMetadata other) {

@@ -567,9 +567,10 @@ public final class PdmLockEngine {
             }
             List<PackageFile> files = byVersion.get(target);
             CoreMetadata metadata = fetchMetadata(name, files);
-            if (!metadata.getRequiresDist().isEmpty() || !metadata.getProvidesExtra().isEmpty()) {
+            // pdm.lock lists an extra's requirements only once something asks for the extra
+            if (!metadata.requiresOnlyInExtras()) {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
-                        "Adding " + name + ", which declares dependencies or extras of its own, requires resolution");
+                        "Adding " + name + ", which has dependencies of its own, requires resolution");
             }
             return new PdmLockPackage(name, target.toString(), null, requiresPython(files), null, null, null, null, null,
                     null, null, null, metadata.getSummary() == null ? "" : metadata.getSummary(),
