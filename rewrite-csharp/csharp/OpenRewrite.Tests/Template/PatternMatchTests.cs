@@ -184,6 +184,24 @@ public class PatternMatchTests : RewriteTest
     }
 
     [Fact]
+    public void MatchesLiteralWithEmptyUnicodeEscapes()
+    {
+        RewriteRun(
+            spec => spec.SetRecipe(FindMethodInvocation("Task.FromResult(0)")),
+            CSharp(
+                "using System.Threading.Tasks; class C { Task M() => Task.FromResult(0); }",
+                "using System.Threading.Tasks; class C { Task M() => /*~~>*/Task.FromResult(0); }"
+            ).BeforeRecipe(cu => (CompilationUnit)new EmptyUnicodeEscapes().Visit(cu, new ExecutionContext())!)
+        );
+    }
+
+    private sealed class EmptyUnicodeEscapes : CSharpVisitor<ExecutionContext>
+    {
+        public override J VisitLiteral(Literal literal, ExecutionContext ctx) =>
+            literal.WithUnicodeEscapes([]);
+    }
+
+    [Fact]
     public void DoesNotMatchDifferentStringLiteral()
     {
         RewriteRun(
