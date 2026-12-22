@@ -178,6 +178,8 @@ public final class PoetryLockEngine {
                                 "another manifest); poetry would relock that drift, which the native engine does not reproduce");
             }
 
+            requireSamePython();
+
             if (originalPyproject != null) {
                 requireSameGroups(GroupedDeclarations.poetry(PyprojectData.toNestedMap(originalPyproject)),
                         GroupedDeclarations.poetry(PyprojectData.toNestedMap(pyproject)));
@@ -227,6 +229,49 @@ public final class PoetryLockEngine {
 
             PoetryLock updated = lock.withPackages(packages).withContentHash(newHash);
             return Result.success(PoetryLockWriter.write(updated));
+        }
+
+        /**
+         * poetry records the project's Python constraint as the lock's python-versions and narrows package markers by
+         * it, neither of which the engine recomputes. Without the manifest before the edit, the lock's python-versions
+         * stands in for it.
+         */
+        private void requireSamePython() {
+            List<String> now = pythonConstraints(pyproject);
+            boolean changed;
+            if (originalPyproject != null) {
+                changed = !now.equals(pythonConstraints(originalPyproject));
+            } else {
+                String locked = lock.getPythonVersions();
+                changed = locked != null && !now.isEmpty() && now.stream().noneMatch(c -> samePython(c, locked));
+            }
+            if (changed) {
+                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                        "The edit changes the project's Python constraint, which poetry records as the lock's " +
+                                "python-versions and in package markers; that requires resolution");
+            }
+        }
+
+        private static List<String> pythonConstraints(Toml.Document pyproject) {
+            Map<String, Object> root = PyprojectData.toNestedMap(pyproject);
+            List<String> constraints = new ArrayList<>(2);
+            Object requiresPython = asMap(root.get("project")).get("requires-python");
+            if (requiresPython != null) {
+                constraints.add(requiresPython.toString().trim());
+            }
+            Object python = asMap(asMap(asMap(asMap(root.get("tool")).get("poetry")).get("dependencies"))).get("python");
+            if (python != null) {
+                constraints.add(python.toString().trim());
+            }
+            return constraints;
+        }
+
+        private static boolean samePython(String declared, String locked) {
+            if (declared.equals(locked.trim())) {
+                return true;
+            }
+            PythonVersionSpecifierSet a = PoetryConstraint.toSpecifierSet(declared);
+            return a != null && a.equals(PoetryConstraint.toSpecifierSet(locked));
         }
 
         /**

@@ -118,6 +118,27 @@ class PdmLockEngineTest {
     }
 
     @Test
+    void raisingRequiresPythonIsRefusedRatherThanLeavingTargetsBehind() {
+        String original = resource("g-upgrade/pyproject.toml.before");
+        String edited = original.replace("requires-python = \">=3.10\"", "requires-python = \">=3.11\"");
+        Result result = PdmLockEngine.regenerate(edited, original, resource("g-upgrade/pdm.lock.before"), ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getDetail()).contains("requires-python");
+        assertThat(http.requests).isEmpty();
+    }
+
+    @Test
+    void raisingRequiresPythonWithoutTheOriginalIsRefused() {
+        String edited = resource("g-upgrade/pyproject.toml.before")
+                .replace("requires-python = \">=3.10\"", "requires-python = \">=3.11\"");
+        Result result = PdmLockEngine.regenerate(edited, resource("g-upgrade/pdm.lock.before"), ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(http.requests).isEmpty();
+    }
+
+    @Test
     void lockOutOfDateBeforeTheEditIsRefused() {
         stubPypiSix();
         // attrs is declared but absent from the lock, whose hash records the manifest without it. pdm relocks that

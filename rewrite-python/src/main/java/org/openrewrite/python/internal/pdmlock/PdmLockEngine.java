@@ -175,6 +175,8 @@ public final class PdmLockEngine {
                                 "another manifest); pdm would relock that drift, which the native engine does not reproduce");
             }
 
+            requireSamePython();
+
             if (originalPyproject != null) {
                 requireSameGroups(GroupedDeclarations.pdm(PyprojectData.toNestedMap(originalPyproject)),
                         GroupedDeclarations.pdm(PyprojectData.toNestedMap(pyproject)));
@@ -224,6 +226,39 @@ public final class PdmLockEngine {
 
             PdmLock updated = lock.withPackages(packages).withContentHash(newHash);
             return Result.success(PdmLockWriter.write(updated));
+        }
+
+        /**
+         * pdm records requires-python in the lock's targets and narrows package markers by it, neither of which the
+         * engine recomputes. Without the manifest before the edit, the lock's target stands in for it.
+         */
+        private void requireSamePython() {
+            String now = requiresPython(pyproject);
+            boolean changed;
+            if (originalPyproject != null) {
+                changed = !Objects.equals(now, requiresPython(originalPyproject));
+            } else {
+                String locked = targetRequiresPython(lock);
+                changed = now != null && locked != null && !samePython(now, locked);
+            }
+            if (changed) {
+                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                        "The edit changes the project's requires-python, which pdm records in the lock's targets " +
+                                "and in package markers; that requires resolution");
+            }
+        }
+
+        private static @Nullable String requiresPython(Toml.Document pyproject) {
+            Object value = asMap(PyprojectData.toNestedMap(pyproject).get("project")).get("requires-python");
+            return value == null ? null : value.toString().trim();
+        }
+
+        private static boolean samePython(String declared, String locked) {
+            if (declared.equals(locked.trim())) {
+                return true;
+            }
+            PythonVersionSpecifierSet a = PythonVersionSpecifierSet.parse(declared);
+            return a != null && a.equals(PythonVersionSpecifierSet.parse(locked));
         }
 
         /**

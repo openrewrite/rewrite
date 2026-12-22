@@ -158,6 +158,28 @@ class PoetryLockEngineTest {
     }
 
     @Test
+    void raisingPythonIsRefusedRatherThanLeavingPythonVersionsBehind() {
+        String original = resource("i-upgrade/pyproject.toml.before");
+        String edited = original.replace("python = \"^3.10\"", "python = \"^3.11\"");
+        Result result = PoetryLockEngine.regenerate(edited, original, resource("i-upgrade/poetry.lock.before"), ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getDetail()).contains("Python constraint");
+        assertThat(http.requests).isEmpty();
+    }
+
+    @Test
+    void raisingRequiresPythonWithoutTheOriginalIsRefused() {
+        String edited = resource("j-modern-upgrade/pyproject.toml.before")
+                .replace("requires-python = \">=3.10\"", "requires-python = \">=3.11\"");
+        Result result = PoetryLockEngine.regenerate(edited, resource("j-modern-upgrade/poetry.lock.before"), ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getDetail()).contains("Python constraint");
+        assertThat(http.requests).isEmpty();
+    }
+
+    @Test
     void lockOutOfDateBeforeTheEditIsRefused() {
         stubPypiSix();
         // attrs is declared but absent from the lock, whose hash records the manifest without it. poetry relocks that
