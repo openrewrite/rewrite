@@ -365,8 +365,38 @@ public final class PoetryLockEngine {
                                         "neither can what a removal leaves unused; that requires resolution");
                     }
                 }
+                requireNoSplitUndone(entries, now);
             }
             packages = kept;
+        }
+
+        /**
+         * A package that lists one dependency several times, by Python version, makes poetry resolve each version range
+         * apart, which can lock other packages at a version for each. Once it is gone poetry merges those again.
+         */
+        private void requireNoSplitUndone(Map<String, Integer> entries, Map<String, LockedGraph.Reach> now) {
+            String split = null;
+            for (Map.Entry<String, Integer> entry : entries.entrySet()) {
+                if (entry.getValue() > 1 && now.containsKey(entry.getKey())) {
+                    split = entry.getKey();
+                }
+            }
+            if (split == null) {
+                return;
+            }
+            for (PoetryLockPackage pkg : packages) {
+                String name = Pep508Requirement.canonicalize(pkg.getName());
+                if (!now.containsKey(name) && (entries.get(name) > 1 || listsADependencyTwice(pkg))) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                            "Without " + pkg.getName() + ", which poetry resolves apart for each Python version, poetry may " +
+                                    "lock " + split + " at one version rather than several; that requires resolution");
+                }
+            }
+        }
+
+        private static boolean listsADependencyTwice(PoetryLockPackage pkg) {
+            return pkg.getDependencies() != null &&
+                   pkg.getDependencies().stream().anyMatch(dependency -> dependency.getConstraints().size() > 1);
         }
 
         private PoetryLockPackage regrouped(PoetryLockPackage pkg, LockedGraph.@Nullable Reach was, LockedGraph.Reach now,

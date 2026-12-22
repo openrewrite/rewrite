@@ -16,6 +16,7 @@
 package org.openrewrite.python.internal;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.openrewrite.ExecutionContext;
@@ -161,6 +162,37 @@ class LockEditsMatchPackageManagerTest {
           .replace("    \"click==8.1.7\",\n", "    \"click==8.1.7\",\n    \"toml==0.10.2\",\n");
         assertThat(changes(tool, tool.engine.regenerate(after, before, tool.before("lock"), ctx)))
           .containsExactly("toml: groups = [\"" + tool.main + "\"]");
+    }
+
+    @Test
+    void removalThatMayMergeVersionsPoetryLockedApartIsRefused() {
+        String before = Tool.POETRY.before("toml");
+        String after = before.replace("    \"black==24.10.0\",\n", "");
+        String lock = Tool.POETRY.before("lock");
+        String toml = lock.substring(lock.indexOf("[[package]]\nname = \"toml\""), lock.indexOf("[[package]]\nname = \"tomli\""));
+        String forked = lock.replace(toml, toml + toml.replace("0.10.2", "0.10.1"));
+        String split = forked.replace("pathspec = \">=0.9.0\"", """
+          pathspec = [
+              {version = ">=0.9.0", markers = "python_version < \\"3.11\\""},
+              {version = ">=0.10.0", markers = "python_version >= \\"3.11\\""},
+          ]""");
+        assertThat(Tool.POETRY.engine.regenerate(after, before, forked, ctx).getErrorMessage()).isNull();
+        assertRefused(Tool.POETRY.engine.regenerate(after, before, split, ctx), "black", "lock toml at one version");
+    }
+
+    @Test
+    void deletedGroupIsNoLongerLockedByPdm() {
+        String lint = "lint = [\n    \"black==24.10.0\",\n]\n";
+        assertThat(edit(Tool.PDM, lint, "").getLockFileContent()).contains("\ngroups = [\"default\", \"dev\"]\nstrategy");
+        assertThat(edit(Tool.PDM, lint, "lint = []\n").getLockFileContent())
+          .contains("\ngroups = [\"default\", \"dev\", \"lint\"]\nstrategy");
+    }
+
+    @Test
+    void packageIsNotAddedToAGroupPdmDoesNotLock() {
+        index("six", "1.16.0", "");
+        assertRefused(edit(Tool.PDM, "lint = [\n", "docs = [\n    \"six==1.16.0\",\n]\nlint = [\n"),
+          "six", "a group pdm.lock does not lock");
     }
 
     @ParameterizedTest

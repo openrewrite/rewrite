@@ -254,8 +254,32 @@ public final class PdmLockEngine {
                 insert(pkg);
             }
 
-            PdmLock updated = lock.withPackages(packages).withContentHash(newHash);
+            PdmLock updated = lock.withPackages(packages).withGroups(remainingGroups()).withContentHash(newHash);
             return Result.success(PdmLockWriter.write(updated));
+        }
+
+        /**
+         * pdm drops a deleted group from the groups it locks, and keeps one that is only left empty.
+         */
+        private List<String> remainingGroups() {
+            if (originalPyproject == null) {
+                return lock.getGroups();
+            }
+            Set<String> deleted = groupNames(originalPyproject);
+            deleted.removeAll(groupNames(pyproject));
+            List<String> remaining = new ArrayList<>(lock.getGroups());
+            remaining.removeIf(group -> deleted.contains(Pep508Requirement.canonicalize(group)));
+            return remaining;
+        }
+
+        private static Set<String> groupNames(PdmProjection pyproject) {
+            Set<String> names = new HashSet<>(pyproject.mergedDevGroups().keySet());
+            if (pyproject.getOptionalDependencies() != null) {
+                for (String extra : pyproject.getOptionalDependencies().keySet()) {
+                    names.add(Pep508Requirement.canonicalize(extra));
+                }
+            }
+            return names;
         }
 
         /**
@@ -527,6 +551,11 @@ public final class PdmLockEngine {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
                         "Adding " + name + ", which is not in the existing lock, under a marker, in an extra or with no " +
                                 "plain version constraint requires resolution");
+            }
+            if (!LockedGraph.canonical(lock.getGroups()).containsAll(reach.getGroups())) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                        "Adding " + name + " to a group pdm.lock does not lock, which pdm leaves unlocked until it is " +
+                                "asked for, requires resolution");
             }
             Listing listing = fetchListing(name);
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, name);
