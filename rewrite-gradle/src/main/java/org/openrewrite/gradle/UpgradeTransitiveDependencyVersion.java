@@ -622,9 +622,10 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
         affected.add(constrained);
         LatestRelease comparator = new LatestRelease(null);
         for (GradleDependencyConfiguration configuration : affected) {
-            ResolvedDependency resolved = configuration.findResolvedDependency(ga.getGroupId(), ga.getArtifactId());
-            if (resolved != null && comparator.compare(null, resolved.getVersion(), version) < 0) {
-                return true;
+            for (ResolvedDependency resolved : configuration.getResolved()) {
+                if (ga.equals(resolved.getGav().asGroupArtifact()) && comparator.compare(null, resolved.getVersion(), version) < 0) {
+                    return true;
+                }
             }
         }
         return false;

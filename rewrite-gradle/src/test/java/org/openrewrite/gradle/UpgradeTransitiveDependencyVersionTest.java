@@ -1844,6 +1844,40 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void noConstraintWhenAnotherDependencyBringsInOlderVersion() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("org.apache.commons", "commons-csv", "1.14.0", null),
+            new UpgradeTransitiveDependencyVersion("commons-io", "commons-io", "2.18.0", null, null, null)
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation 'org.apache.poi:poi-ooxml:5.3.0'
+                  implementation 'org.apache.commons:commons-csv:1.11.0'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation 'org.apache.poi:poi-ooxml:5.3.0'
+                  implementation 'org.apache.commons:commons-csv:1.14.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void constrainOnlyArtifactsEarlierRecipeDidNotUpgrade() {
         rewriteRun(
           spec -> spec.recipes(
@@ -1858,8 +1892,8 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
 
               dependencies {
-                  implementation 'net.minidev:accessors-smart:2.4.9'
                   implementation 'org.jacoco:org.jacoco.core:0.8.8'
+                  implementation 'net.minidev:accessors-smart:2.4.9'
               }
               """,
             """
@@ -1875,8 +1909,8 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
                       implementation('org.ow2.asm:asm-commons:9.6')
                   }
 
-                  implementation 'net.minidev:accessors-smart:2.5.1'
                   implementation 'org.jacoco:org.jacoco.core:0.8.8'
+                  implementation 'net.minidev:accessors-smart:2.5.1'
               }
               """,
             spec -> spec.afterRecipe(cu -> {
