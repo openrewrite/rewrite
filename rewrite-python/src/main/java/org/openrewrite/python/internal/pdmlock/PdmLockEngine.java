@@ -47,7 +47,6 @@ import java.util.*;
 import static java.util.Collections.emptyMap;
 import static java.util.Objects.requireNonNull;
 import static java.util.Collections.emptySet;
-import static java.util.Collections.singletonList;
 
 /**
  * Regenerates pdm.lock natively from an edited pyproject.toml. Scope (v1) mirrors the poetry engine:
@@ -176,7 +175,7 @@ public final class PdmLockEngine {
             this.http = HttpSenderExecutionContextView.view(ctx).getHttpSender();
             this.simpleClient = new SimpleIndexClient(http);
             this.indexes = IndexDiscovery.discover(ctx, null, null, Environment.SYSTEM);
-            this.pythons = supportedPythons(targetRequiresPython(lock));
+            this.pythons = supportedPythons(lock);
         }
 
         Result regenerate() {
@@ -408,10 +407,11 @@ public final class PdmLockEngine {
             Listing listing = fetchListing(change.canonicalName);
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, change.canonicalName);
             PythonVersion target = selectVersion(byVersion, change.constraint, pythons);
-            if (oldPkg.getMarker() != null && !Objects.equals(target, selectVersion(byVersion, change.constraint, SupportedPythons.ANY))) {
+            if ((oldPkg.getMarker() != null || lock.getTargets().size() > 1) &&
+                !Objects.equals(target, selectVersion(byVersion, change.constraint, SupportedPythons.ANY))) {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
-                        change.canonicalName + " is locked under a marker, so pdm need not choose a version that supports " +
-                                "every Python the project does; that requires resolution");
+                        change.canonicalName + " is locked under a marker or for several targets, so pdm need not choose one " +
+                                "version that supports every Python the project does; that requires resolution");
             }
             if (target == null) {
                 throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_CONFLICT, change.canonicalName,
@@ -614,8 +614,14 @@ public final class PdmLockEngine {
         return null;
     }
 
-    private static SupportedPythons supportedPythons(@Nullable String requiresPython) {
-        PythonVersionSpecifierSet range = PythonVersionSpecifierSet.parse(requiresPython);
-        return range == null ? SupportedPythons.ANY : SupportedPythons.of(singletonList(range), true);
+    private static SupportedPythons supportedPythons(PdmLock lock) {
+        List<PythonVersionSpecifierSet> ranges = new ArrayList<>();
+        for (Map<String, String> target : lock.getTargets()) {
+            PythonVersionSpecifierSet range = PythonVersionSpecifierSet.parse(target.get("requires_python"));
+            if (range != null) {
+                ranges.add(range);
+            }
+        }
+        return SupportedPythons.of(ranges, true);
     }
 }
