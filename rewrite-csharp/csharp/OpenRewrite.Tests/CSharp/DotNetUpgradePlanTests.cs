@@ -399,6 +399,41 @@ public class DotNetUpgradePlanTests
     }
 
     [Fact]
+    public void AReferenceWhoseCentralVersionPinsItIsRaisedRatherThanRemoved()
+    {
+        var results = Run(
+            [new Rule(Ext + "*", "10.0.x")],
+            ("Directory.Packages.props",
+                """
+                <Project>
+                  <PropertyGroup>
+                    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+                    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageVersion Include="Microsoft.Extensions.Logging" Version="9.0.0" />
+                    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />
+                  </ItemGroup>
+                </Project>
+                """),
+            ("App/App.csproj",
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="Microsoft.Extensions.Logging" />
+                    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+                  </ItemGroup>
+                </Project>
+                """));
+
+        Assert.Matches(@"Include=""Microsoft.Extensions.Logging.Abstractions"" Version=""10\.0\.\d+""", results["Directory.Packages.props"].Text);
+        Assert.Empty(results.Values.SelectMany(r => r.Warnings));
+    }
+
+    [Fact]
     public void ConditionsOnTheReplacedFrameworkMoveWithIt()
     {
         var results = Run(

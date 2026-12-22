@@ -232,9 +232,11 @@ internal static class DotNetUpgradePlanResolver
                     var others = graph.RequiredByOthers(dependency.Name);
                     var facts = evaluation.Frameworks.FirstOrDefault(f => original != null &&
                         TargetFrameworkMatch.Matches(original.TargetFrameworkMoniker, f.Framework.GetShortFolderName()))?.Packages.GetValueOrDefault(dependency.Name);
-                    // Under transitive pinning a removed reference is still pinned to its central version.
+                    // Under transitive pinning a removed reference is still pinned to its central version, which the
+                    // plan raises only while the reference stays.
                     var canRemove = item.Upgraded && others != null && others >= plannedVersion && facts is { InProjectFile: true, Conditional: false, HasOtherMetadata: false } &&
-                                    !HasBuildAssets(original, dependency.Name) && !(pinning && PinOf(tfi, dependency.Name) < selected);
+                                    !HasBuildAssets(original, dependency.Name) &&
+                                    !(pinning && (changes.ContainsKey(dependency.Name) || PinOf(tfi, dependency.Name) < selected));
                     removable[dependency.Name] = removable.GetValueOrDefault(dependency.Name, true) && canRemove;
                     if (selected > plannedVersion && !canRemove)
                     {
