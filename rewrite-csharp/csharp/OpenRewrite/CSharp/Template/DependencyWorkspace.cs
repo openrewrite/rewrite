@@ -32,6 +32,8 @@ internal static class DependencyWorkspace
 {
     private static readonly ConcurrentDictionary<string, ImmutableArray<MetadataReference>> ReferencesCache = new();
 
+    private static readonly ConcurrentDictionary<string, CSharpCompilation> ReferenceCompilations = new();
+
     /// <summary>
     /// Synthetic source file mirroring the <c>GlobalUsings.g.cs</c> that MSBuild generates
     /// when <c>&lt;ImplicitUsings&gt;enable&lt;/ImplicitUsings&gt;</c> is set (.NET 6+ default).
@@ -78,6 +80,14 @@ internal static class DependencyWorkspace
             .AddSyntaxTrees(ImplicitUsingsSyntaxTree, syntaxTree);
         return compilation.GetSemanticModel(syntaxTree);
     }
+
+    /// <summary>
+    /// Whether the references for <paramref name="dependencies"/> define exactly one type with this metadata name.
+    /// </summary>
+    internal static bool DefinesType(string metadataName, IReadOnlyDictionary<string, string> dependencies) =>
+        ReferenceCompilations.GetOrAdd(BuildCacheKey(dependencies), _ =>
+                CSharpCompilation.Create("TemplateReferences").AddReferences(ResolveReferences(dependencies)))
+            .GetTypeByMetadataName(metadataName) != null;
 
     private static ImmutableArray<MetadataReference> ResolveInternal(
         IReadOnlyDictionary<string, string> dependencies)
