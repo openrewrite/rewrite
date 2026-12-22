@@ -70,7 +70,7 @@ import static org.openrewrite.Tree.randomId;
 /**
  * The dependency recipes' one engine: the scan, each manifest's decision this cycle (made in generate from the
  * documents as the earlier recipes leave them, and again at a visit that finds one otherwise), and what it writes. It
- * keeps each manifest's projection and the text of each other file it reads, not their trees.
+ * keeps each manifest's {@link PackageJsonFacts} and the text of each other file it reads, not their trees.
  */
 public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
@@ -94,13 +94,14 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private final Map<Path, Decision> decisions = new LinkedHashMap<>();
     private final Map<Path, String> visited = new HashMap<>();
     private final Map<Path, NodeDependencyScan.Manifest> visitedManifests = new HashMap<>();
-    private final Map<Path, String> left = new LinkedHashMap<>();
+    // as each visited file was left: a manifest's PackageJsonFacts, another file's text
+    private final Map<Path, Object> left = new LinkedHashMap<>();
     private final Map<Path, Regeneration> regenerations = new HashMap<>();
     private final Map<Path, LockFileRegeneration.Failure> rejectedLocks = new HashMap<>();
     private final Map<Path, LockFileRegeneration.Failure> rejectedEdits = new HashMap<>();
     private final Set<Path> warnedStale = new HashSet<>();
     private final Set<Path> generated = new HashSet<>();
-    private final Map<Path, Map<String, String>> editedManifests = new HashMap<>();
+    private final Map<Path, Map<PackageJsonFacts, PackageJsonFacts>> editedManifests = new HashMap<>();
     private int editedManifestsAt = -1;
     private final List<String> pending = new ArrayList<>();
     private final Map<Path, List<String>> warnedThisCycle = new HashMap<>();
@@ -255,12 +256,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
      */
     public @Nullable SourceFile editedBefore(ExecutionContext ctx, Path packageJson) {
         NodeDependencyScan.Manifest captured = captured(packageJson);
-        return captured == null ? null : captured.document(editedBeforeText(ctx, captured));
+        return captured == null ? null : captured.document(editedBeforeFacts(ctx, captured));
     }
 
-    // a manifest's text as the recipes before this one in the cycle leave it, as scanned
-    private String editedBeforeText(ExecutionContext ctx, NodeDependencyScan.Manifest captured) {
-        return PackageJsonHelper.editedBefore(ctx, this, captured.getPath(), captured.getText());
+    // a manifest's facts as the recipes before this one in the cycle leave them, as scanned
+    private PackageJsonFacts editedBeforeFacts(ExecutionContext ctx, NodeDependencyScan.Manifest captured) {
+        return PackageJsonHelper.editedBefore(ctx, this, captured.getPath(), captured.getFacts());
     }
 
     /**
@@ -271,22 +272,29 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     /**
-     * A manifest or package-manager file with this cycle's edits, and pnpm's cleanup of the catalogs they leave unused.
+     * A package-manager file with this cycle's edits, and pnpm's cleanup of the catalogs they leave unused.
      */
     @Override
     public String edit(ExecutionContext ctx, Path path, String text) {
         ManagedFile managedFile = managed.get(path);
         if (managedFile == null || managedFile.bun) {
-            return editedManifest(path, text);
+            return text;
         }
         if (!text.equals(managedFile.editedFrom) || managedFile.editedAt != version) {
-            String edited = editedManifest(path, text);
-            NodeCatalogs out = output(managedFile, managedFile.replay(managedFile.read(edited)));
+            NodeCatalogs out = output(managedFile, managedFile.replay(managedFile.read(text)));
             managedFile.editedFrom = text;
             managedFile.editedAt = version;
-            managedFile.edited = out == null ? edited : out.print();
+            managedFile.edited = out == null ? text : out.print();
         }
         return pruned(ctx, managedFile, requireNonNull(managedFile.edited));
+    }
+
+    /**
+     * A manifest with this cycle's edits.
+     */
+    @Override
+    public PackageJsonFacts edit(ExecutionContext ctx, Path path, PackageJsonFacts facts) {
+        return editedManifest(path, facts);
     }
 
     /**
@@ -375,7 +383,6 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private SourceFile visitManifest(ExecutionContext ctx, SourceFile sf, boolean keepMarkersOfStaleLocks) {
         Path p = sf.getSourcePath();
         NodeDependencyScan.Manifest at = NodeDependencyScan.Manifest.of(sf, resolved);
-        visited.put(p, at.getText());
         visitedManifests.put(p, at);
         decide(ctx, p, p);
         rejectFailedEdits(ctx);
@@ -404,8 +411,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         for (String warning : decision == null ? Collections.<String>emptySet() : decision.warnings) {
             out = warn(out, warning);
         }
-        // the projection the decision leaves, which a later decision is compared with
-        left.put(p, out == sf ? at.getText() : editedManifest(p, at.getText()));
+        // the facts the decision leaves, which a later decision is compared with
+        left.put(p, out == sf ? at.getFacts() : editedManifest(p, at.getFacts()));
         return out;
     }
 
@@ -533,23 +540,23 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // decide path's edit from the revisions of its manifest and package-manager file before this recipe; at a visit
     // that finds them otherwise, the new decision stands unless a file written already says otherwise
     private void decide(ExecutionContext ctx, Path path, @Nullable Path changed) {
-        String text = before(ctx, path);
-        if (text == null) {
+        PackageJsonFacts facts = before(ctx, path);
+        if (facts == null) {
             return;
         }
         ManagedFile file = managedOf(path);
         String base = file == null ? null : base(ctx, file);
         Decision previous = decisions.get(path);
         if (previous != null && (previous.withdrawn ||
-                                 previous.text.equals(text) && Objects.equals(previous.base, base))) {
+                                 previous.facts.equals(facts) && Objects.equals(previous.base, base))) {
             return;
         }
-        Json.Document manifest = document(path, text);
+        Json.Document manifest = document(path, facts);
         if (manifest == null) {
             return;
         }
-        Map<Path, String> previousOutputs = previous == null ? emptyMap() : outputs(ctx, previous);
-        Decision decision = new Decision(this, path, manifest, text, base, requireNonNull(revision(path)));
+        Map<Path, Object> previousOutputs = previous == null ? emptyMap() : outputs(ctx, previous);
+        Decision decision = new Decision(this, path, manifest, facts, base, requireNonNull(revision(path)));
         install(decision);
         try {
             requireNonNull(decider).decide(decision, ctx);
@@ -586,7 +593,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             }
             return;
         }
-        Decision withdrawn = new Decision(this, path, null, text, base, decision.revision);
+        Decision withdrawn = new Decision(this, path, null, facts, base, decision.revision);
         withdrawn.withdrawn = true;
         install(withdrawn);
         rebuild();
@@ -800,9 +807,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     // the decision's own manifest and its package-manager file, as this cycle's decisions leave them now
-    private Map<Path, String> outputs(ExecutionContext ctx, Decision decision) {
-        Map<Path, String> out = new LinkedHashMap<>();
-        String manifest = before(ctx, decision.path);
+    private Map<Path, Object> outputs(ExecutionContext ctx, Decision decision) {
+        Map<Path, Object> out = new LinkedHashMap<>();
+        PackageJsonFacts manifest = before(ctx, decision.path);
         if (manifest != null) {
             out.put(decision.path, editedManifest(decision.path, manifest));
         }
@@ -817,9 +824,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // the files visited so far that this cycle's decisions would now leave otherwise than they were left
     private List<Path> leftOtherwise(ExecutionContext ctx) {
         List<Path> otherwise = new ArrayList<>();
-        for (Map.Entry<Path, String> file : new ArrayList<>(left.entrySet())) {
-            String at = visited.get(file.getKey());
-            String expected = at == null ? null : leftAs(ctx, file.getKey(), at);
+        for (Map.Entry<Path, Object> file : new ArrayList<>(left.entrySet())) {
+            Object expected = leftAs(ctx, file.getKey());
             if (expected != null && !expected.equals(file.getValue())) {
                 otherwise.add(file.getKey());
             }
@@ -827,15 +833,20 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         return otherwise;
     }
 
-    private @Nullable String leftAs(ExecutionContext ctx, Path path, String at) {
+    private @Nullable Object leftAs(ExecutionContext ctx, Path path) {
+        NodeDependencyScan.Manifest manifest = visitedManifests.get(path);
+        if (manifest != null && captured(path) != null) {
+            return editedManifest(path, manifest.getFacts());
+        }
+        String at = visited.get(path);
+        if (at == null) {
+            return null;
+        }
         ManagedFile file = managed.get(path);
         if (file != null && captured(path) == null) {
             NodeCatalogs output = output(file, at.equals(base(ctx, file)) ? file.current() :
                     file.replay(file.read(at)));
             return pruned(ctx, file, output == null ? at : output.print());
-        }
-        if (captured(path) != null) {
-            return editedManifest(path, at);
         }
         if (!scan.lockToPackage.containsKey(path)) {
             return null;
@@ -921,7 +932,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // importer's regeneration from the revisions before this recipe and this cycle's edits, again when they change
     private Regeneration regeneration(ExecutionContext ctx, Path importer) {
         NodeDependencyScan.ProjectState ps = requireNonNull(scan.projects.get(importer));
-        String pkg = requireNonNull(before(ctx, importer));
+        PackageJsonFacts pkg = requireNonNull(before(ctx, importer));
         NodeDependencyScan.ProjectFiles files = NodeDependencyScan.projectFiles(scan, p -> beforeText(ctx, p),
                 importer);
         Map<Path, String> edited = editedFiles(ctx, importer, files);
@@ -972,11 +983,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Set<Path> manifests = new LinkedHashSet<>(files.getManifests().keySet());
         manifests.addAll(files.getPackageManagerFiles().keySet());
         for (Path manifest : manifests) {
-            String before = manifest.equals(packageJson) || captured(manifest) == null ? null :
+            PackageJsonFacts before = manifest.equals(packageJson) || captured(manifest) == null ? null :
                     before(ctx, manifest);
-            String text = before == null ? null : editedManifest(manifest, before);
-            if (text != null && !text.equals(before)) {
-                edited.put(manifest, text);
+            PackageJsonFacts facts = before == null ? null : editedManifest(manifest, before);
+            if (facts != null && !facts.equals(before)) {
+                edited.put(manifest, facts.toJson());
             }
         }
         ManagedFile file = managedOf(packageJson);
@@ -993,7 +1004,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // the text before this recipe of a file the recipes edit, for what a regeneration reads; null for the scanned one
     private @Nullable String beforeText(ExecutionContext ctx, Path path) {
         if (captured(path) != null) {
-            return requireNonNull(before(ctx, path));
+            return requireNonNull(before(ctx, path)).toJson();
         }
         ManagedFile file = managed.get(path);
         if (file != null) {
@@ -1007,24 +1018,24 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         return yaml == null ? null : PackageJsonHelper.editedBefore(ctx, this, path, yaml);
     }
 
-    // a manifest's text as this recipe last visited it, else as the recipes before this one leave it
-    private @Nullable String before(ExecutionContext ctx, Path packageJson) {
-        String at = visited.get(packageJson);
+    // a manifest's facts as this recipe last visited it, else as the recipes before this one leave them
+    private @Nullable PackageJsonFacts before(ExecutionContext ctx, Path packageJson) {
+        NodeDependencyScan.Manifest at = visitedManifests.get(packageJson);
         if (at != null) {
-            return at;
+            return at.getFacts();
         }
         NodeDependencyScan.Manifest captured = captured(packageJson);
-        return captured == null ? null : editedBeforeText(ctx, captured);
+        return captured == null ? null : editedBeforeFacts(ctx, captured);
     }
 
-    // a revision of a manifest, its text: the document being visited, else the text parsed again with what was kept
+    // a revision of a manifest, its facts: the document being visited, else the facts parsed again with what was kept
     // of that revision's markers
-    private Json.@Nullable Document document(Path packageJson, String text) {
+    private Json.@Nullable Document document(Path packageJson, PackageJsonFacts facts) {
         if (visiting != null && packageJson.equals(visiting.getSourcePath())) {
             return visiting instanceof Json.Document ? (Json.Document) visiting : null;
         }
         NodeDependencyScan.Manifest revision = revision(packageJson);
-        return revision == null ? null : revision.document(text);
+        return revision == null ? null : revision.document(facts);
     }
 
     // the manifest whose markers a decision reads: as this recipe last visited it, else as scanned
@@ -1037,7 +1048,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // it
     private String base(ExecutionContext ctx, ManagedFile file) {
         if (file.bun) {
-            file.rebase(requireNonNull(before(ctx, file.path)));
+            file.rebase(requireNonNull(before(ctx, file.path)).toJson());
         } else {
             String at = visited.get(file.path);
             file.rebase(at != null ? at : PackageJsonHelper.editedBefore(ctx, this, file.path, file.scanned));
@@ -1060,15 +1071,15 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 PackageJsonHelper.reparseLock(at, output.print());
     }
 
-    // a manifest's text with this cycle's edits, the same for the same revision until a decision changes: every
+    // a manifest's facts with this cycle's edits, the same for the same revision until a decision changes: every
     // regeneration asks for each manifest of its project
-    private String editedManifest(Path path, String text) {
+    private PackageJsonFacts editedManifest(Path path, PackageJsonFacts facts) {
         if (editedManifestsAt != version) {
             editedManifests.clear();
             editedManifestsAt = version;
         }
-        Map<String, String> revisions = editedManifests.computeIfAbsent(path, k -> new HashMap<>());
-        String known = revisions.get(text);
+        Map<PackageJsonFacts, PackageJsonFacts> revisions = editedManifests.computeIfAbsent(path, k -> new HashMap<>());
+        PackageJsonFacts known = revisions.get(facts);
         if (known != null) {
             return known;
         }
@@ -1076,15 +1087,16 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Function<Json.Document, Json.Document> manifestEdit = decision == null || decision.withdrawn ? null :
                 decision.manifestEdit;
         ManagedFile file = managed.get(path);
-        String edited = text;
+        PackageJsonFacts edited = facts;
         if (manifestEdit != null || file != null && file.bun && !file.ops.isEmpty()) {
             NodeDependencyScan.Manifest revision = revision(path);
-            Json.Document doc = revision == null ? null : revision.parse(text);
+            Json.Document doc = revision == null ? null : revision.parse(facts);
             if (doc != null) {
-                edited = print(withCatalogEdits(manifestEdit == null ? doc : manifestEdit.apply(doc)));
+                Json.Document out = withCatalogEdits(manifestEdit == null ? doc : manifestEdit.apply(doc));
+                edited = out == doc ? facts : facts.with(out);
             }
         }
-        revisions.put(text, edited);
+        revisions.put(facts, edited);
         return edited;
     }
 
@@ -1221,7 +1233,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             NodeDependencyScan.Manifest root = yaml == null ? captured(path) : null;
             Function<String, @Nullable SourceFile> parse = root != null ? root::parse :
                     text -> PackageJsonHelper.parseYaml(path, text);
-            String scanned = yaml != null ? yaml : root == null ? null : root.getText();
+            String scanned = yaml != null ? yaml : root == null ? null : root.getFacts().toJson();
             SourceFile document = scanned == null ? null : parse.apply(scanned);
             String rootManifest = rootBeside(path);
             NodeCatalogs catalogs = document == null ? null : NodeCatalogs.read(pm, document, rootManifest);
@@ -1233,7 +1245,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // the package.json beside a package-manager file, as scanned, which names the release that writes the file
     private @Nullable String rootBeside(Path file) {
         NodeDependencyScan.Manifest root = captured(file.resolveSibling("package.json"));
-        return root == null ? null : root.getText();
+        return root == null ? null : root.getFacts().toJson();
     }
 
     // a file beside the manifest the host does not hold, which the decision's edits create
@@ -1286,7 +1298,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         }
         Path bun = file(PackageManager.Bun, packageJson);
         NodeDependencyScan.Manifest root = bun == null ? null : captured(bun);
-        Json.Document document = root == null ? null : root.parse(root.getText());
+        Json.Document document = root == null ? null : root.parse(root.getFacts());
         NodeCatalogs catalogs = document == null ? null : NodeCatalogs.read(PackageManager.Bun, document);
         return catalogs != null && !catalogs.getCatalogs().isEmpty() ? PackageManager.Bun : null;
     }
@@ -1301,7 +1313,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         for (Path dir = packageJson.getParent(); ; dir = dir.getParent()) {
             Path candidate = dir == null ? Paths.get(name) : dir.resolve(name);
             NodeDependencyScan.Manifest manifest = captured(candidate);
-            if (manifest != null ? rules.catalogsAt(manifest.getText()) != null :
+            if (manifest != null ? rules.catalogsAt(manifest.getFacts().toJson()) != null :
                     yamlFiles.containsKey(candidate) || managed.get(candidate) != null) {
                 return candidate;
             }
@@ -1323,7 +1335,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             Path at = (dir == null ? Paths.get(up) : dir.resolve(up)).normalize();
             NodeDependencyScan.Manifest manifest = captured(at.toString().isEmpty() ? Paths.get("package.json") :
                     at.resolve("package.json"));
-            return manifest == null ? null : manifest.getText();
+            return manifest == null ? null : manifest.getFacts().toJson();
         }, path -> false, HostEnvironment.UNKNOWN);
         Object raw = lookup.getRawPmSpec();
         if ("bun".equals(raw) || raw instanceof String && ((String) raw).startsWith("bun@")) {
@@ -1386,9 +1398,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         // the manifest decided from, while the decision is made
         private Json.@Nullable Document manifest;
 
-        // the texts of the manifest and its package-manager file decided from, and what was kept of the manifest's
+        // the manifest's facts and its package-manager file's text decided from, and what was kept of the manifest's
         // markers
-        private final String text;
+        private final PackageJsonFacts facts;
         private final @Nullable String base;
         private final NodeDependencyScan.Manifest revision;
 
@@ -1399,12 +1411,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         private @Nullable String description;
         private boolean withdrawn;
 
-        private Decision(NodeDependencyEdits acc, Path path, Json.@Nullable Document manifest, String text,
-                         @Nullable String base, NodeDependencyScan.Manifest revision) {
+        private Decision(NodeDependencyEdits acc, Path path, Json.@Nullable Document manifest,
+                         PackageJsonFacts facts, @Nullable String base, NodeDependencyScan.Manifest revision) {
             this.acc = acc;
             this.path = path;
             this.manifest = manifest;
-            this.text = text;
+            this.facts = facts;
             this.base = base;
             this.revision = revision;
         }
@@ -1479,11 +1491,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         }
 
         /**
-         * Another manifest's text as the recipes before this one leave it; null when the scan holds none there.
+         * Another manifest as the recipes before this one leave it, written out from its facts; null when the scan
+         * holds none there.
          */
         public @Nullable String manifestOf(ExecutionContext ctx, Path packageJson) {
             NodeDependencyScan.Manifest captured = acc.captured(packageJson);
-            return captured == null ? null : acc.editedBeforeText(ctx, captured);
+            return captured == null ? null : acc.editedBeforeFacts(ctx, captured).toJson();
         }
 
         /**
@@ -1606,7 +1619,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         // the dependencies the manifest declares as the decision leaves it, for pnpm's cleanup of unused catalogs
         private Map<String, Map<String, String>> declared() {
             if (declared == null) {
-                Json.Document doc = manifest != null ? manifest : revision.parse(text);
+                Json.Document doc = manifest != null ? manifest : revision.parse(facts);
                 if (doc != null && !withdrawn && manifestEdit != null) {
                     doc = manifestEdit.apply(doc);
                 }

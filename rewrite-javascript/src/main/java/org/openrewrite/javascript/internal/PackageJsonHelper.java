@@ -66,7 +66,6 @@ public class PackageJsonHelper {
     /**
      * A recipe's edits of the manifests and the package-manager files beside them, such as pnpm-workspace.yaml.
      */
-    @FunctionalInterface
     public interface FileEditor {
 
         /**
@@ -74,6 +73,12 @@ public class PackageJsonHelper {
          * this recipe's edits.
          */
         String edit(ExecutionContext ctx, Path path, String text);
+
+        /**
+         * The facts of the manifest at {@code path}, {@code facts} as the recipes before this one in the cycle left
+         * them, with this recipe's edits.
+         */
+        PackageJsonFacts edit(ExecutionContext ctx, Path path, PackageJsonFacts facts);
     }
 
     private static final String FILE_EDITORS = "org.openrewrite.javascript.packageManagerFileEditors";
@@ -110,6 +115,22 @@ public class PackageJsonHelper {
         return text;
     }
 
+    /**
+     * {@code scanned}, the facts of the manifest at {@code path}, as the editors added this cycle before {@code editor}
+     * leave them, in the order they were added.
+     */
+    public static PackageJsonFacts editedBefore(ExecutionContext ctx, FileEditor editor, Path path,
+                                                PackageJsonFacts scanned) {
+        PackageJsonFacts facts = scanned;
+        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+            if (earlier == editor) {
+                break;
+            }
+            facts = earlier.edit(ctx, path, facts);
+        }
+        return facts;
+    }
+
     private static List<FileEditor> fileEditors(ExecutionContext ctx) {
         FileEditors editors = ctx.computeMessageIfAbsent(FILE_EDITORS, k -> new FileEditors());
         Object cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
@@ -125,84 +146,6 @@ public class PackageJsonHelper {
      */
     public static String printed(SourceFile file) {
         return file.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.SANITIZED));
-    }
-
-    // the top-level members some port or decider reads; every other member is left out of a projection
-    private static final Set<String> PROJECTED = new HashSet<>(Arrays.asList("name", "version", "private", "flat",
-            "workspaces", "dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
-            "dependenciesMeta", "peerDependenciesMeta", "acceptDependencies", "bundleDependencies",
-            "bundledDependencies", "overrides", "resolutions", "pnpm", "packageExtensions", "patchedDependencies",
-            "trustedDependencies", "catalog", "catalogs", "engines", "devEngines", "os", "cpu", "libc", "bin", "license",
-            "licence", "licenses", "funding", "deprecated", "packageManager", "languageName", "prebuiltVariants",
-            "hasInstallScript"));
-
-    // of these members, only the named ones
-    private static final Map<String, Set<String>> PROJECTED_WITHIN = new HashMap<>();
-
-    static {
-        PROJECTED_WITHIN.put("scripts", new HashSet<>(Arrays.asList("preinstall", "install", "postinstall",
-                "preprepare", "prepare", "postprepare")));
-        PROJECTED_WITHIN.put("directories", Collections.singleton("bin"));
-        PROJECTED_WITHIN.put("publishConfig", new HashSet<>(Arrays.asList("directory", "linkDirectory")));
-    }
-
-    /**
-     * A package.json as the lock regeneration and the recipes' decisions read it: its text without the members none of
-     * them reads, each kept member as written. The whole text when it is no JSON object.
-     */
-    public static String projection(SourceFile packageJson) {
-        if (!(packageJson instanceof Json.Document) ||
-            !(((Json.Document) packageJson).getValue() instanceof Json.JsonObject)) {
-            return printed(packageJson);
-        }
-        Json.Document doc = (Json.Document) packageJson;
-        Json.JsonObject root = (Json.JsonObject) doc.getValue();
-        Json.JsonObject projected = projected(root, null);
-        return projected == root ? printed(doc) : printed(doc.withValue(projected));
-    }
-
-    private static Json.JsonObject projected(Json.JsonObject object, @Nullable Set<String> within) {
-        List<JsonRightPadded<Json>> members = object.getPadding().getMembers();
-        List<JsonRightPadded<Json>> kept = new ArrayList<>(members.size());
-        boolean changed = false;
-        for (JsonRightPadded<Json> padded : members) {
-            Json element = padded.getElement();
-            String key = element instanceof Json.Member ? literalString(((Json.Member) element).getKey()) : null;
-            if (key == null) {
-                kept.add(padded);
-                continue;
-            }
-            if (within != null ? within.contains(key) : PROJECTED.contains(key) || key.startsWith("_")) {
-                kept.add(padded);
-            } else if (within == null && PROJECTED_WITHIN.containsKey(key) &&
-                       ((Json.Member) element).getValue() instanceof Json.JsonObject) {
-                Json.Member member = (Json.Member) element;
-                Json.JsonObject inner = projected((Json.JsonObject) member.getValue(), PROJECTED_WITHIN.get(key));
-                if (inner.getMembers().isEmpty() ||
-                    inner.getMembers().size() == 1 && inner.getMembers().get(0) instanceof Json.Empty) {
-                    changed = true;
-                } else {
-                    changed |= inner != member.getValue();
-                    kept.add(padded.withElement(member.withValue(inner)));
-                }
-            } else {
-                changed = true;
-            }
-        }
-        if (!changed) {
-            return object;
-        }
-        if (kept.isEmpty()) {
-            return object.withMembers(Collections.singletonList(new Json.Empty(Tree.randomId(), Space.EMPTY,
-                    org.openrewrite.marker.Markers.EMPTY)));
-        }
-        // the space before the closing brace belongs to the last member
-        JsonRightPadded<Json> last = members.get(members.size() - 1);
-        int at = kept.size() - 1;
-        if (kept.get(at) != last) {
-            kept.set(at, kept.get(at).withAfter(last.getAfter()));
-        }
-        return object.getPadding().withMembers(kept);
     }
 
     /**

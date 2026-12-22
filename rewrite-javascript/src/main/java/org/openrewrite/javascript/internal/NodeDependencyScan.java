@@ -193,15 +193,15 @@ public final class NodeDependencyScan {
     }
 
     /**
-     * A package.json kept in place of its tree: its {@link PackageJsonHelper#projection}, the dependencies it declares,
-     * and what the recipes read of its markers, which parsing the projection again does not give back.
+     * A package.json kept in place of its tree: its {@link PackageJsonFacts}, the dependencies it declares, and what
+     * the recipes read of its markers, which parsing its facts again does not give back.
      */
     public static final class Manifest {
         @Getter
         private final Path path;
 
         @Getter
-        private final String text;
+        private final PackageJsonFacts facts;
 
         private final boolean json;
 
@@ -231,7 +231,7 @@ public final class NodeDependencyScan {
         private Manifest(SourceFile packageJson, @Nullable String resolved) {
             NodeResolutionResult marker = packageJson.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
             this.path = packageJson.getSourcePath();
-            this.text = PackageJsonHelper.projection(packageJson);
+            this.facts = PackageJsonFacts.of(packageJson);
             this.json = packageJson instanceof Json.Document;
             this.declared = PackageJsonHelper.declaredDependencies(packageJson);
             this.resolvedVersions = resolvedVersions(marker);
@@ -311,14 +311,14 @@ public final class NodeDependencyScan {
                     npmrcConfigs) : null;
         }
 
-        /** Its text parsed again, with its NodeRuntime and {@link #marker()}; null when it is no JSON. */
+        /** Its facts written out and parsed, with its NodeRuntime and {@link #marker()}; null when it is no JSON. */
         public Json.@Nullable Document document() {
-            return document(text);
+            return document(facts);
         }
 
-        /** {@code text}, another revision of it, parsed as {@link #document()} is. */
-        public Json.@Nullable Document document(String text) {
-            Json.Document document = parse(text);
+        /** {@code facts}, of another revision of it, parsed as {@link #document()} is. */
+        public Json.@Nullable Document document(PackageJsonFacts facts) {
+            Json.Document document = parse(facts);
             if (document == null) {
                 return null;
             }
@@ -334,10 +334,16 @@ public final class NodeDependencyScan {
         }
 
         /**
-         * {@code text}, another revision of it, parsed without markers. Null when either is no JSON.
+         * {@code facts}, of another revision of it, written out and parsed without markers. Null when either is no
+         * JSON.
          */
-        public Json.@Nullable Document parse(String text) {
-            return json ? PackageJsonHelper.parseJson(path, text) : null;
+        public Json.@Nullable Document parse(PackageJsonFacts facts) {
+            return parse(facts.toJson());
+        }
+
+        // JSON written out from facts, parsed as the file at its path
+        Json.@Nullable Document parse(String json) {
+            return this.json ? PackageJsonHelper.parseJson(path, json) : null;
         }
 
         // the package.json of each directory in the repository that a dependency of the manifest names, once
@@ -763,7 +769,7 @@ public final class NodeDependencyScan {
     // the manifest as the caller's recipe reads it, else as scanned
     private static String print(Function<Path, @Nullable String> before, Path path, ProjectState ps) {
         String text = before.apply(path);
-        return text != null ? text : requireNonNull(ps.capturedPackageJson).getText();
+        return text != null ? text : requireNonNull(ps.capturedPackageJson).getFacts().toJson();
     }
 
     /**
