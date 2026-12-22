@@ -45,14 +45,10 @@ import org.openrewrite.yaml.tree.Yaml;
 
 import java.lang.ref.Reference;
 import java.lang.ref.SoftReference;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -839,13 +835,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     private static String digest(Object file) {
-        String text = file instanceof PackageJsonFacts ? ((PackageJsonFacts) file).toJson() : (String) file;
-        try {
-            return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256")
-                    .digest(text.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return NodeDependencyScan.digest(file instanceof PackageJsonFacts ? ((PackageJsonFacts) file).toJson() :
+                (String) file);
     }
 
     private @Nullable Object leftAs(ExecutionContext ctx, Path path) {
