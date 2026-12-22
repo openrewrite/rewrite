@@ -193,6 +193,43 @@ public class DotNetUpgradePlanTests
         Assert.Empty(Rows(ctx));
     }
 
+    private const string NoTargets = """
+        <Project Sdk="Microsoft.Build.NoTargets">
+          <PropertyGroup>
+            <TargetFramework>net9.0</TargetFramework>
+          </PropertyGroup>
+        </Project>
+        """;
+
+    // The SDK pin names a version no machine has: the plan evaluates with the installed SDK.
+    private const string GlobalJson = """{ "sdk": { "version": "1.0.100" }, "msbuild-sdks": { "Microsoft.Build.NoTargets": "3.7.0" } }""";
+
+    [Fact]
+    public void TheGlobalJsonAProjectWasParsedWithResolvesItsSdksWithoutItsSdkPin()
+    {
+        var results = Run([new Retarget("net9.0", "net10.0")], new ExecutionContext(),
+            d => d.Markers.FindFirst<MSBuildProject>() is { } marker
+                ? d.WithMarkers(d.Markers.Remove<MSBuildProject>().Add(marker.WithGlobalJson("global.json", GlobalJson)))
+                : d,
+            ("Build/Build.csproj", NoTargets), ("App/App.csproj", Project("net9.0")));
+
+        Assert.Contains("<TargetFramework>net10.0</TargetFramework>", results["Build/Build.csproj"].Text);
+        Assert.Equal("global.json", results["Build/Build.csproj"].Marker!.GlobalJsonPath);
+        Assert.Contains("<TargetFramework>net10.0</TargetFramework>", results["App/App.csproj"].Text);
+    }
+
+    [Fact]
+    public void AProjectMSBuildCannotEvaluateIsLeftUnchangedAndTheOthersAreUpgraded()
+    {
+        var ctx = new ExecutionContext();
+        var results = Run([new Retarget("net9.0", "net10.0")], ctx, ("Build/Build.csproj", NoTargets), ("App/App.csproj", Project("net9.0")));
+
+        Assert.DoesNotContain("Build/Build.csproj", results.Keys);
+        Assert.Contains("<TargetFramework>net10.0</TargetFramework>", results["App/App.csproj"].Text);
+        Assert.Contains(Rows(ctx), r => r.Project == "Build/Build.csproj" && r.Result == "Not viable" &&
+                                        r.Reason.StartsWith("MSBuild cannot evaluate the project"));
+    }
+
     [Fact]
     public void AnAdvisoryWarningDoesNotMakeTheEndStateUnviable()
     {
@@ -316,9 +353,13 @@ public class DotNetUpgradePlanTests
     private static Dictionary<string, Output> Run(OpenRewrite.Core.Recipe[] recipes, params (string Path, string Text)[] files) =>
         Run(recipes, new ExecutionContext(), files);
 
-    private static Dictionary<string, Output> Run(OpenRewrite.Core.Recipe[] recipes, ExecutionContext ctx, params (string Path, string Text)[] files)
+    private static Dictionary<string, Output> Run(OpenRewrite.Core.Recipe[] recipes, ExecutionContext ctx, params (string Path, string Text)[] files) =>
+        Run(recipes, ctx, d => d, files);
+
+    private static Dictionary<string, Output> Run(OpenRewrite.Core.Recipe[] recipes, ExecutionContext ctx, Func<Document, Document> parsed,
+        params (string Path, string Text)[] files)
     {
-        var documents = new CsprojParser().ParseAll(files.Select(f => (f.Text, f.Path)).ToList());
+        var documents = new CsprojParser().ParseAll(files.Select(f => (f.Text, f.Path)).ToList()).Select(parsed).ToList();
         var results = RecipeScheduler.Run(new Composite(recipes), documents.Cast<SourceFile>().ToList(), ctx);
         return results.Where(r => r.After is Document).ToDictionary(
             r => ((Document)r.After!).SourcePath,

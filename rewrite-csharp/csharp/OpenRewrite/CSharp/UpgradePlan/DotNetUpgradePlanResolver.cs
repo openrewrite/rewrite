@@ -101,11 +101,8 @@ internal static class DotNetUpgradePlanResolver
 
         var (evaluations, evaluationFailures) = plan.Evaluate(context);
         timings.Lap("evaluate");
-        if (evaluationFailures.Count > 0)
-        {
-            var (path, error) = evaluationFailures.First();
-            throw new CheckFailedException($"MSBuild cannot evaluate {path}: {error}");
-        }
+        if (evaluationFailures.TryGetValue("*", out var failure))
+            throw new CheckFailedException($"MSBuild cannot evaluate the projects: {failure}");
 
         using var walk = new PackageGraphWalk(NuGetResolver.LoadSettings(originalRoot));
         var versions = new Dictionary<string, IReadOnlyCollection<NuGetVersion>>(StringComparer.OrdinalIgnoreCase);
@@ -120,13 +117,18 @@ internal static class DotNetUpgradePlanResolver
 
         // 1. The planned state, written and confirmed.
         var notViable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // A project MSBuild cannot evaluate is left unchanged, with the projects tied to it; the others go ahead.
+        foreach (var project in candidates)
+            if (evaluationFailures.TryGetValue(project.SourcePath.Replace('\\', '/'), out var error) ||
+                evaluationFailures.TryGetValue(project.SourcePath, out error))
+                notViable[project.SourcePath] = "MSBuild cannot evaluate the project: " + error;
         var work = new Dictionary<string, ProjectWork>(StringComparer.OrdinalIgnoreCase);
         foreach (var project in candidates)
             work[project.SourcePath] = await PlannedWork(project, Pick);
 
         var planned = PlannedStateWriter.Write(documents, evaluations, work.Values.Select(w => w.Target()));
         foreach (var (path, reason) in planned.Failures)
-            notViable[path] = "the planned change cannot be written: " + reason;
+            notViable.TryAdd(path, "the planned change cannot be written: " + reason);
         var plannedRoot = workspace.Create("planned");
         context.MaterializeAll(plannedRoot, planned.Edits);
         timings.Lap("write");
@@ -343,6 +345,8 @@ internal static class DotNetUpgradePlanResolver
             var projectDirectory = Path.GetDirectoryName(Path.Combine(finalRoot, path))!;
             var marker = MSBuildProjectHelper.CreateMarker(BuildFileEdit.Apply(document, final.Edits.Where(e => e.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase))),
                 finalLock, projectDirectory);
+            if (document.Markers.FindFirst<MSBuildProject>() is { } recorded)
+                marker = marker.WithGlobalJson(recorded.GlobalJsonPath, recorded.GlobalJson);
             var credited = final.Edits.Where(e => e.SourcePath.Equals(path, StringComparison.OrdinalIgnoreCase) && e.Recipe != null)
                 .Select(e => e.Recipe!).ToList();
             var owner = credited.Count > 0 ? credited.MaxBy(r => registered.IndexOf(r))! : registered[0];
@@ -382,6 +386,11 @@ internal static class DotNetUpgradePlanResolver
             else
                 resolvedProjects[path] = ResolvedUpgradePlan.Unchanged(project, null);
         }
+        // A project MSBuild cannot evaluate may be one a recipe would have changed: report it, as it stays unchanged.
+        foreach (var (path, error) in evaluationFailures)
+            if (!resolvedProjects.ContainsKey(path) && documents.ContainsKey(path))
+                resolvedProjects[path] = new ResolvedProject(path, [], new Dictionary<string, IReadOnlyDictionary<string, string>>(), false,
+                    "MSBuild cannot evaluate the project: " + error);
         timings.Lap("markers");
         Log.Information("DotNetUpgradePlan: resolved {Projects} projects, {Planned} planned, {Affected} restored, {NotViable} not viable, " +
                         "{Conflicting} upgraded with conflicts in {Timings}",

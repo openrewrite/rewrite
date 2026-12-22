@@ -126,9 +126,9 @@ public static class MSBuildProjectHelper
                 return new MSBuildProject(Tree.RandomId(), sdk);
 
             var projectDir = Path.GetDirectoryName(projectPath)!;
-            return CreateFromLockFile(sdk, lockFile, projectDir,
+            return WithGlobalJson(CreateFromLockFile(sdk, lockFile, projectDir,
                 includeDeclaredPackageReferences: !HasPackagesConfigSibling(projectDir),
-                properties: ReadProjectProperties(projectPath, Path.GetFullPath(rootDir)));
+                properties: ReadProjectProperties(projectPath, Path.GetFullPath(rootDir))), projectDir, Path.GetFullPath(rootDir));
         }
         catch (Exception ex)
         {
@@ -145,9 +145,41 @@ public static class MSBuildProjectHelper
     {
         var sdk = doc.Root.GetAttributeValue("Sdk");
         var projectPath = Path.GetFullPath(Path.Combine(projectDir, Path.GetFileName(doc.SourcePath)));
-        return CreateFromLockFile(sdk, lockFile, projectDir,
+        var rootDir = RootDirOf(projectPath, doc.SourcePath);
+        var marker = CreateFromLockFile(sdk, lockFile, projectDir,
             includeDeclaredPackageReferences: !HasPackagesConfigSibling(projectDir),
-            properties: ReadProjectProperties(projectPath, RootDirOf(projectPath, doc.SourcePath)));
+            properties: ReadProjectProperties(projectPath, rootDir));
+        return rootDir == null ? marker : WithGlobalJson(marker, projectDir, rootDir);
+    }
+
+    /// <summary>
+    ///     Records on <paramref name="marker"/> the nearest <c>global.json</c> at or above <paramref name="projectDir"/>
+    ///     within <paramref name="rootDir"/>, the one the .NET SDK applies to the project.
+    /// </summary>
+    internal static MSBuildProject WithGlobalJson(MSBuildProject marker, string projectDir, string rootDir)
+    {
+        var root = Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar);
+        for (var dir = Path.GetFullPath(projectDir); dir != null; dir = Path.GetDirectoryName(dir))
+        {
+            if (RelativeToRoot(dir, root) == null && !dir.Equals(root, StringComparison.Ordinal))
+                break;
+            var file = Path.Combine(dir, "global.json");
+            if (File.Exists(file))
+            {
+                try
+                {
+                    return marker.WithGlobalJson(Path.GetRelativePath(root, file).Replace('\\', '/'), File.ReadAllText(file));
+                }
+                catch (IOException ex)
+                {
+                    Log.Debug("Failed to read {Path}: {Error}", file, ex.Message);
+                    return marker;
+                }
+            }
+            if (dir.Equals(root, StringComparison.Ordinal))
+                break;
+        }
+        return marker;
     }
 
     private static readonly string[] VersionProperties = ["Version", "VersionPrefix", "VersionSuffix", "PackageVersion"];
@@ -581,7 +613,7 @@ public static class MSBuildProjectHelper
             var newMarker = CreateMarker(updated, repositoryDir);
             if (newMarker != null)
             {
-                newMarker = newMarker.WithId(existingMarker.Id);
+                newMarker = newMarker.WithId(existingMarker.Id).WithGlobalJson(existingMarker.GlobalJsonPath, existingMarker.GlobalJson);
                 updated = updated.WithMarkers(
                     updated.Markers.Remove<MSBuildProject>().Add(newMarker));
             }
@@ -639,7 +671,7 @@ public static class MSBuildProjectHelper
         var newMarker = CreateMarker(updated);
         if (newMarker != null)
         {
-            newMarker = newMarker.WithId(existingMarker.Id);
+            newMarker = newMarker.WithId(existingMarker.Id).WithGlobalJson(existingMarker.GlobalJsonPath, existingMarker.GlobalJson);
             updated = updated.WithMarkers(
                 updated.Markers.Remove<MSBuildProject>().Add(newMarker));
         }

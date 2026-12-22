@@ -253,9 +253,49 @@ public class DotNetBuildContext
             pending.Add((ResolveDestination(root, relativePath), null, doc));
         }
 
+        // The global.json files the projects' markers recorded: MSBuild resolves SDKs such as Arcade through their
+        // msbuild-sdks. The SDK pin is left out, so the installed SDK evaluates them.
+        var written = new HashSet<string>(pending.Select(p => p.Destination), StringComparer.OrdinalIgnoreCase);
+        foreach (var marker in lstFiles.Values.Select(d => d.Markers.FindFirst<MSBuildProject>()).OfType<MSBuildProject>())
+        {
+            if (marker.GlobalJsonPath is not { } path || marker.GlobalJson is not { } globalJson)
+                continue;
+            string destination;
+            try
+            {
+                destination = ResolveDestination(root, path);
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+            if (written.Add(destination))
+                pending.Add((destination, WithoutSdkPin(globalJson), null));
+        }
+
         foreach (var (destination, content, document) in pending)
         {
             WriteFile(destination, document == null ? content! : XmlParser.Print(transform == null ? document : transform(document)));
+        }
+    }
+
+    /// <summary><paramref name="globalJson"/> without its <c>sdk</c> section, or unchanged when it cannot be read as JSON.</summary>
+    internal static string WithoutSdkPin(string globalJson)
+    {
+        try
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(globalJson, documentOptions: new System.Text.Json.JsonDocumentOptions
+            {
+                CommentHandling = System.Text.Json.JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
+            if (node is not System.Text.Json.Nodes.JsonObject json || !json.Remove("sdk"))
+                return globalJson;
+            return json.ToJsonString();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return globalJson;
         }
     }
 
