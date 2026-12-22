@@ -71,7 +71,8 @@ public final class PdmLockEngine {
         try {
             lock = PdmLockReader.parse(oldLockContent);
         } catch (PdmLockFormatException e) {
-            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, null, null,
+            // the reader also refuses keys that a newer PDM writes and reads
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.MALFORMED_LOCK, null, null,
                     "Existing pdm.lock could not be parsed: " + e.getMessage()));
         }
         Toml.Document pyproject = parseToml(pyprojectContent);
