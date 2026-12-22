@@ -356,6 +356,12 @@ class XmlParserTest implements RewriteTest {
       <v>&lt; &gt;</v>                  | < >
       <v>Q&amp;A</v>                    | Q&A
       <v> plain text </v>               | plain text
+      <v>&amp;</v>                      | &
+      <v> &#65; </v>                    | A
+      <v>&custom;</v>                   | &custom;
+      <v><![CDATA[&lt;]]></v>           | &lt;
+      <v><![CDATA[&lt;]]> x</v>         | &lt; x
+      <v>a <![CDATA[b]]> &amp; c</v>    | a b & c
       """)
     void tagValueKeepsWhitespaceAroundEntities(String source, String expected) {
         assertThat(new XmlParser().parse(source))
