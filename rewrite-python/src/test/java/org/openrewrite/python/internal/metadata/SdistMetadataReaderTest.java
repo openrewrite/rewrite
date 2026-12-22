@@ -107,6 +107,16 @@ class SdistMetadataReaderTest {
     }
 
     @Test
+    void eggInfoOfASrcLayoutIsTheSdistsOwn() {
+        byte[] sdist = targz(
+          tarFile("pkg-1.0/src/pkg.egg-info/requires.txt", "plumbum\n\n[docs]\nsphinx\n"),
+          tarFile("pkg-1.0/tests/data/other.egg-info/requires.txt", "wrong\n"));
+
+        assertThat(SdistMetadataReader.eggInfoRequirements(http, serve("pkg-1.0.tar.gz", sdist)))
+          .containsExactly("plumbum", "sphinx; extra == 'docs'");
+    }
+
+    @Test
     void metadata22IsStaticallyTrustworthy() {
         byte[] sdist = targz(tarFile("pkg-1.0/PKG-INFO", PKG_INFO_22));
         CoreMetadata metadata = SdistMetadataReader.read(http, serve("pkg-1.0.tar.gz", sdist));
