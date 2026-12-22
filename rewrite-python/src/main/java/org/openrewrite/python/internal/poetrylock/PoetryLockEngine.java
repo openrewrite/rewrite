@@ -92,7 +92,8 @@ public final class PoetryLockEngine {
         try {
             lock = PoetryLockReader.parse(oldLockContent);
         } catch (PoetryLockFormatException e) {
-            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, null, null,
+            // the reader also refuses keys that a newer Poetry writes and reads
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.MALFORMED_LOCK, null, null,
                     "Existing poetry.lock could not be parsed: " + e.getMessage()));
         }
         if (edited.getProjection() == null) {

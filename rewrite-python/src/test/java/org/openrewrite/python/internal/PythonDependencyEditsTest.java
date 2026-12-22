@@ -136,7 +136,7 @@ class PythonDependencyEditsTest {
             assertThat(((SourceFile) warned.withMarkers(before.getMarkers())).printAll()).isEqualTo(before.printAll());
         }
         assertThat(failures()).singleElement()
-          .satisfies(row -> assertThat(row.getKind()).isEqualTo("PM_REJECTS"));
+          .satisfies(row -> assertThat(row.getKind()).isEqualTo("CANNOT_KNOW"));
     }
 
     @Test
@@ -155,9 +155,11 @@ class PythonDependencyEditsTest {
     }
 
     @Test
-    void lockOfAnotherPackageManagerIsLeftAlone() {
+    void lockOfAnotherPackageManagerIsLeftAloneAndReported() {
         SourceFile poetryLock = parse(TomlParser.builder(), "poetry.lock", "[metadata]\nlock-version = \"2.1\"\n");
         assertThat(run(1, poetryLock, pyproject(PYPROJECT), new Remove("six"))).containsOnlyKeys("pyproject.toml");
+        assertThat(rows.getRows(PythonDependencyEditsDeclined.class.getName(), null)).singleElement().satisfies(row ->
+          assertThat(((PythonDependencyEditsDeclined.Row) row).getReason()).startsWith("poetry.lock was not updated"));
     }
 
     @Test

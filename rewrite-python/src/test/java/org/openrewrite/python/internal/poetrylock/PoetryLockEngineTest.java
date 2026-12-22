@@ -129,6 +129,7 @@ class PoetryLockEngineTest {
         Result result = PoetryLockEngine.regenerate(resource("e-groups/pyproject.toml"), lock, ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_LOCK);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail())
           .contains("Unsupported poetry.lock lock-version: " + lockVersion + "; the native engine reads only lock-version 2.1");
     }
