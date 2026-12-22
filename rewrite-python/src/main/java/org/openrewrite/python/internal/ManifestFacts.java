@@ -26,6 +26,8 @@ import org.openrewrite.toml.tree.Toml;
 import java.nio.file.Path;
 import java.util.*;
 
+import static java.util.Objects.requireNonNull;
+
 /**
  * The parsed values of a pyproject.toml or Pipfile that a dependency edit or a lock engine reads. The dependency
  * recipes keep this between files in place of the manifest's text or tree.
@@ -50,6 +52,14 @@ class ManifestFacts {
         return new ManifestFacts(manifest.getSourcePath(), packageManager,
                 packageManager == PackageManager.Pipenv ? pipfile(PipfileProjection.of(manifest)) : pyproject(manifest),
                 regeneration.inputs(manifest));
+    }
+
+    /**
+     * The same pyproject.toml, with the inputs {@code packageManager} locks from.
+     */
+    ManifestFacts withPackageManager(PackageManager packageManager) {
+        LockFileRegeneration regeneration = requireNonNull(LockFileRegeneration.forPackageManager(packageManager));
+        return new ManifestFacts(path, packageManager, values, regeneration.inputs(requireNonNull(toDocument())));
     }
 
     private static Map<String, ManifestValue> pyproject(Toml.Document manifest) {
