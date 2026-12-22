@@ -40,6 +40,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.openrewrite.Cursor.ROOT_VALUE;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.internal.ListUtils.*;
 import static org.openrewrite.internal.StringUtils.*;
 import static org.openrewrite.yaml.MergeYaml.InsertMode.*;
@@ -397,7 +398,9 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
 
         boolean isSequenceOfScalars = s2.getEntries().stream().allMatch(entry -> entry.getBlock() instanceof Yaml.Scalar);
         if (isSequenceOfScalars) {
-            List<Yaml.Sequence.Entry> incomingEntries = new ArrayList<>(s2.getEntries());
+            boolean isFlowStyle = s1.getOpeningBracketPrefix() != null;
+            List<Yaml.Sequence.Entry> incomingEntries = new ArrayList<>(isFlowStyle ?
+                    map(s2.getEntries(), MergeYamlVisitor::toFlowEntry) : s2.getEntries());
             nextEntry:
             for (Yaml.Sequence.Entry entry : s1.getEntries()) {
                 if (entry.getBlock() instanceof Yaml.Scalar) {
@@ -411,11 +414,10 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                 }
             }
 
-            boolean isFlowStyle = s1.getOpeningBracketPrefix() != null;
             String flowSeparator = flowEntrySeparator(s1.getEntries());
             List<Yaml.Sequence.Entry> newEntries;
             if (isFlowStyle) {
-                newEntries = ListUtils.map(incomingEntries, it -> it.withPrefix("").withDash(false)
+                newEntries = ListUtils.map(incomingEntries, it -> it.withId(randomId()).withPrefix("").withDash(false)
                         .withBlock(it.getBlock().withPrefix(flowSeparator)).withTrailingCommaPrefix(null));
             } else {
                 String existingEntryPrefix = s1.getEntries().get(0).getPrefix();
@@ -494,6 +496,30 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
     }
 
+    /// A plain scalar in a block sequence can be empty, or hold characters that have a meaning of their own in a
+    /// flow sequence. One that starts with a brace can only be a template expression, which is left as is.
+    private static Yaml.Sequence.Entry toFlowEntry(Yaml.Sequence.Entry entry) {
+        Yaml.Scalar scalar = (Yaml.Scalar) entry.getBlock();
+        String value = scalar.getValue();
+        if (!entry.isDash() || scalar.getStyle() != Yaml.Scalar.Style.PLAIN || value.startsWith("{")) {
+            return entry;
+        }
+        if (value.isEmpty()) {
+            return scalar.getAnchor() == null && scalar.getTag() == null ? entry.withBlock(scalar.withValue("null")) : entry;
+        }
+        if (!value.startsWith(":") && !value.startsWith("?") && !containsAny(value, ",[]{}")) {
+            return entry;
+        }
+        if (value.contains("'") && !containsAny(value, "\"\\")) {
+            return entry.withBlock(scalar.withStyle(Yaml.Scalar.Style.DOUBLE_QUOTED));
+        }
+        return entry.withBlock(scalar.withStyle(Yaml.Scalar.Style.SINGLE_QUOTED).withValue(value.replace("'", "''")));
+    }
+
+    private static boolean containsAny(String s, String chars) {
+        return s.chars().anyMatch(c -> chars.indexOf(c) >= 0);
+    }
+
     private static String flowEntrySeparator(List<Yaml.Sequence.Entry> entries) {
         if (entries.isEmpty()) {
             return " ";
@@ -541,7 +567,7 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         if (firstNew == 0) {
             String remaining = removeInlineComment(prefix);
             entries.set(firstNew, withFlowPrefix(added, comment + lastLine(prefix)));
-            entries.set(afterNew, withFlowPrefix(after, remaining.contains("#") ? remaining : separator));
+            entries.set(afterNew, withFlowPrefix(after, isBlank(remaining) ? separator : remaining));
         } else if (!comment.isEmpty()) {
             entries.set(firstNew, withFlowPrefix(added, comment + lastLine(prefix)));
             entries.set(afterNew, withFlowPrefix(after, removeInlineComment(prefix)));

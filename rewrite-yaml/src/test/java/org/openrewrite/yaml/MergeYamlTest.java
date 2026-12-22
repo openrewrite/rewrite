@@ -4747,6 +4747,159 @@ class MergeYamlTest implements RewriteTest {
               )
             );
         }
+
+        @Test
+        void insertQuotesPlainScalarsWithFlowIndicators() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  branches:
+                    - release/[0-9]+
+                    - it's {a,b}
+                    - lint
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  branches: [main, develop]
+                  """,
+                """
+                  branches: [main, develop, 'release/[0-9]+', "it's {a,b}", lint]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertBeforeFirstEntryKeepsHelmDirective() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - lint
+                  """,
+                false,
+                null,
+                null,
+                Before,
+                "build",
+                null
+              )),
+              yaml(
+                """
+                  stages: [
+                    {{- if .Values.build }}
+                    build,
+                    {{- end }}
+                    test
+                  ]
+                  """,
+                """
+                  stages: [
+                    lint,
+                    {{- if .Values.build }}
+                    build,
+                    {{- end }}
+                    test
+                  ]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertKeepsEmptyEntryAsNull() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    -
+                    - lint
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  stages: [build]
+                  """,
+                """
+                  stages: [build, null, lint]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertQuotesPlainScalarsWithLeadingFlowIndicators() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  stages:
+                    - :lint
+                    - ?scan
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  stages: [build]
+                  """,
+                """
+                  stages: [build, ':lint', '?scan']
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertAgainAfterInsertedEntryWasChanged() {
+            Yaml incoming = MergeYaml.parse("[lint]");
+            rewriteRun(
+              yaml(
+                "stages: [build]",
+                spec -> spec.afterRecipe(docs -> {
+                    Yaml.Documents merged = mergeStages(docs, incoming);
+                    Yaml.Documents changed = (Yaml.Documents) new YamlIsoVisitor<Integer>() {
+                        @Override
+                        public Yaml.Scalar visitScalar(Yaml.Scalar scalar, Integer p) {
+                            return "lint".equals(scalar.getValue()) ? scalar.withValue("check") : scalar;
+                        }
+                    }.visitNonNull(merged, 0);
+                    assertThat(mergeStages(changed, incoming).printAll()).isEqualTo("stages: [build, check, lint]");
+                })
+              )
+            );
+        }
+
+        private Yaml.Documents mergeStages(Yaml.Documents docs, Yaml incoming) {
+            Yaml.Mapping mapping = (Yaml.Mapping) docs.getDocuments().get(0).getBlock();
+            return (Yaml.Documents) new MergeYamlVisitor<Integer>(mapping.getEntries().get(0).getValue(), incoming,
+              false, null, null, null).visitNonNull(docs, 0);
+        }
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/5135")
