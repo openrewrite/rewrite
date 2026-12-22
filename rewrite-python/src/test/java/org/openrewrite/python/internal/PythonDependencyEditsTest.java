@@ -150,12 +150,49 @@ class PythonDependencyEditsTest {
     }
 
     @Test
-    void manifestChangedAfterItsLockWasWrittenIsReported() {
-        Map<String, SourceFile> after = run(1, lock(LOCK), pyproject(PYPROJECT),
-          new ChangeValue("project.requires-python", "\">=3.13\""), new Remove("six"));
-        assertThat(after.get("pyproject.toml").getMarkers().findFirst(Markup.Warn.class)).isPresent();
+    void lockWrittenBeforeAnEarlierRecipesEditFollowsInTheNextCycle() {
+        Recipe[] recipes = {new ChangeValue("project.requires-python", "\">=3.13\""), new Remove("six")};
+        run(1, lock(LOCK), pyproject(PYPROJECT), recipes);
         assertThat(failures()).singleElement()
-          .satisfies(row -> assertThat(row.getDetail()).contains("regenerated from other dependencies"));
+          .satisfies(row -> assertThat(row.getDetail()).contains("another recipe cycle", "an earlier recipe changed"));
+
+        Map<String, SourceFile> after = run(3, lock(LOCK), pyproject(PYPROJECT), recipes);
+        assertThat(after.get("pyproject.toml").printAll()).contains(">=3.13").doesNotContain("six");
+        assertThat(after.get("uv.lock").printAll()).contains("requires-python = \">=3.13\"").doesNotContain("\"six\"");
+        assertThat(failures()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void lockStaleBeforeTheRunIsRefused(boolean lockFirst) {
+        SourceFile manifest = pyproject(PYPROJECT.replace("version = \"0.1.0\"", "version = \"0.2.0\""));
+        Map<String, SourceFile> after = lockFirst ?
+          run(3, lock(LOCK), manifest, new Remove("six")) : run(3, manifest, lock(LOCK), new Remove("six"));
+        assertThat(after.get("pyproject.toml").getMarkers().findFirst(Markup.Warn.class)).isPresent();
+        assertThat(failures()).singleElement().satisfies(row -> assertThat(row.getKind()).isEqualTo("PM_REJECTS"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "[tool.pdm.build]\nincludes = []\n"})
+    void lockBesideTheManifestSaysWhichPackageManagerItHas(String tool) {
+        SourceFile manifest = pyproject(PYPROJECT.replace("[tool.uv]\n", tool));
+        for (boolean lockFirst : new boolean[]{true, false}) {
+            Map<String, SourceFile> after = lockFirst ?
+              run(3, lock(LOCK), manifest, new Remove("six")) : run(3, manifest, lock(LOCK), new Remove("six"));
+            assertThat(after).containsOnlyKeys("pyproject.toml", "uv.lock");
+            assertThat(after.get("pyproject.toml").printAll()).contains("click").doesNotContain("six");
+            assertThat(after.get("uv.lock").printAll()).contains("\"click\"").doesNotContain("\"six\"");
+            assertThat(failures()).isEmpty();
+        }
+    }
+
+    @Test
+    void manifestWithSeveralLocksAndNoPackageManagerIsLeftAloneAndReported() {
+        SourceFile poetryLock = parse(TomlParser.builder(), "poetry.lock", "[metadata]\nlock-version = \"2.1\"\n");
+        assertThat(run(3, List.of(pyproject(PYPROJECT.replace("[tool.uv]\n", "")), poetryLock, lock(LOCK)), new Remove("six")))
+          .isEmpty();
+        assertThat(rows.getRows(PythonDependencyEditsDeclined.class.getName(), null)).singleElement().satisfies(row ->
+          assertThat(((PythonDependencyEditsDeclined.Row) row).getReason()).startsWith("it has poetry.lock and uv.lock"));
     }
 
     @Test
@@ -167,7 +204,8 @@ class PythonDependencyEditsTest {
     @Test
     void lockOfAnotherPackageManagerIsLeftAloneAndReported() {
         SourceFile poetryLock = parse(TomlParser.builder(), "poetry.lock", "[metadata]\nlock-version = \"2.1\"\n");
-        assertThat(run(1, poetryLock, pyproject(PYPROJECT), new Remove("six"))).containsOnlyKeys("pyproject.toml");
+        assertThat(run(1, List.of(poetryLock, lock(LOCK), pyproject(PYPROJECT)), new Remove("six")))
+          .containsOnlyKeys("pyproject.toml", "uv.lock");
         assertThat(rows.getRows(PythonDependencyEditsDeclined.class.getName(), null)).singleElement().satisfies(row ->
           assertThat(((PythonDependencyEditsDeclined.Row) row).getReason()).startsWith("poetry.lock was not updated"));
     }
@@ -260,10 +298,13 @@ class PythonDependencyEditsTest {
     }
 
     private Map<String, SourceFile> run(int cycles, SourceFile first, @Nullable SourceFile second, Recipe... recipes) {
+        return run(cycles, second == null ? List.of(first) : List.of(first, second), recipes);
+    }
+
+    private Map<String, SourceFile> run(int cycles, List<SourceFile> inOrder, Recipe... recipes) {
         rows = new InMemoryDataTableStore();
         DataTableExecutionContextView.view(ctx).setDataTableStore(rows);
         Map<String, SourceFile> after = new HashMap<>();
-        List<SourceFile> inOrder = second == null ? List.of(first) : List.of(first, second);
         for (Result result : new CompositeRecipe(List.of(recipes))
           .run(new InMemoryLargeSourceSet(inOrder), ctx, cycles).getChangeset().getAllResults()) {
             after.put(result.getAfter().getSourcePath().toString(), result.getAfter());

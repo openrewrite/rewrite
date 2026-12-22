@@ -227,13 +227,14 @@ public abstract class LockFileRegeneration {
         @Override
         @SuppressWarnings("unchecked")
         Result regenerate(LockInputs<?> edited, LockInputs<?> original, String existingLockContent, ExecutionContext ctx) {
-            return UvLockEngine.regenerate((LockInputs<UvProjection>) edited, existingLockContent, ctx);
+            return UvLockEngine.regenerate((LockInputs<UvProjection>) edited, (LockInputs<UvProjection>) original, existingLockContent, ctx);
         }
 
         @Override
         public Result regenerate(String dependenciesContent, @Nullable String originalDependenciesContent,
                                  @Nullable String existingLockContent, Map<String, String> environment,
                                  ExecutionContext ctx) {
+            // no original: the text alone doesn't tell a lock stale before the run from one an earlier recipe outdated
             return UvLockEngine.regenerate(dependenciesContent, existingLockContent, ctx);
         }
     }
