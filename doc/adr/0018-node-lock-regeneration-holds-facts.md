@@ -96,6 +96,11 @@ instead, and the scan records it: scan order and visit order are the same.
   `CANNOT_KNOW`. That is 2 real repositories of 1,386 that hold a pnpm lock.
 - `pnpm-workspace.yaml` is pruned in place, comments kept, so it is still kept whole. Rebuilding it from parsed YAML
   would lose its comments. It is small and one per workspace.
+- A regeneration also reads manifests outside its lock, such as an ancestor's on the walk to a workspace root. It
+  learns whether that project's own lock rejects its edit only at that lock's visit. If the inputs then change, the
+  waiting edit is withdrawn as `CANNOT_KNOW`, so a lock never carries an edit its manifest lacks. 10 of 5,265 real
+  repositories lose an edit main made this way.
+- A lock's importers that install alike share one regeneration, so a large workspace stays within one file's time limit.
 - `generate`'s decisions see facts. A decision that depended on a dropped member would differ at the visit,
   which decides again from the file in hand; the overturn rules above handle that.
 
