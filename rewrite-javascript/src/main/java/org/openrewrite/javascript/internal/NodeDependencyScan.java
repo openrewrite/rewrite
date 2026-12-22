@@ -737,6 +737,31 @@ public final class NodeDependencyScan {
         return new ProjectFiles(manifests, files, paths, pm);
     }
 
+    /**
+     * The manifests another lock installs that {@code lock}'s package manager reads only as files under its root: none
+     * is an importer of {@code lock}, an ancestor of its directory, or a directory one of its importers depends on.
+     * Their edits are decided by their own lock.
+     */
+    public static Set<Path> installedByOtherLocks(Accumulator acc, Path lock) {
+        Set<Path> own = new HashSet<>(lockImporters(acc, lock));
+        Map<Path, String> targets = new HashMap<>();
+        linkTargets(acc, p -> null, own, targets, new HashSet<>());
+        Path lockDir = directory(lock);
+        Set<Path> others = new HashSet<>();
+        for (Path other : acc.lockToPackage.keySet()) {
+            if (other.equals(lock)) {
+                continue;
+            }
+            for (Path project : lockImporters(acc, other)) {
+                if (!own.contains(project) && !targets.containsKey(project) &&
+                    !above(directory(project), Collections.singleton(lockDir))) {
+                    others.add(project);
+                }
+            }
+        }
+        return others;
+    }
+
     // a dependency on a directory makes the package manager read the package.json there, wherever in the repository
     // it is, and that one's dependencies on directories in turn
     private static void linkTargets(Accumulator acc, Function<Path, @Nullable String> before, Set<Path> manifests,
