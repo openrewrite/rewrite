@@ -140,6 +140,11 @@ public final class LockFileRegeneration {
          */
         boolean runAtLockRoot;
 
+        /**
+         * Files not in hand, as the package manager parses them ({@link #readBeside}), by path.
+         */
+        Map<Path, Object> reads;
+
         // editedFiles: the files the edit changes or creates beside the manifest, which the other fields then hold
         @Builder
         private Request(String packageJson, @Nullable String lock, @Nullable NodeResolutionResult marker,
@@ -147,7 +152,8 @@ public final class LockFileRegeneration {
                         @Singular("manifest") Map<Path, String> manifests,
                         @Singular("packageManagerFile") Map<Path, String> packageManagerFiles,
                         @Singular("editedFile") Map<Path, String> editedFiles, @Nullable Set<Path> projectPaths,
-                        boolean runAtLockRoot) {
+                        boolean runAtLockRoot, @Singular("read") Map<Path, Object> reads) {
+            this.reads = reads;
             this.packageJson = packageJson;
             this.lock = lock;
             this.marker = marker;
@@ -264,6 +270,23 @@ public final class LockFileRegeneration {
          */
         Map<String, String> files;
 
+        /**
+         * Of those files, the ones held as the values they are printed from, which outlive their text.
+         */
+        Map<String, Object> printed;
+
+        public Result(@Nullable String lockFileContent, @Nullable Failure failure, Map<String, String> files) {
+            this(lockFileContent, failure, files, emptyMap());
+        }
+
+        public Result(@Nullable String lockFileContent, @Nullable Failure failure, Map<String, String> files,
+                      Map<String, Object> printed) {
+            this.lockFileContent = lockFileContent;
+            this.failure = failure;
+            this.files = files;
+            this.printed = printed;
+        }
+
         public static Result success(String lockFileContent) {
             return new Result(lockFileContent, null, emptyMap());
         }
@@ -272,8 +295,22 @@ public final class LockFileRegeneration {
             return new Result(lockFileContent, null, unmodifiableMap(new LinkedHashMap<>(files)));
         }
 
+        public static Result success(String lockFileContent, Map<String, String> files, Map<String, Object> printed) {
+            return new Result(lockFileContent, null, unmodifiableMap(new LinkedHashMap<>(files)),
+                    unmodifiableMap(new LinkedHashMap<>(printed)));
+        }
+
         public static Result failure(Failure failure) {
             return new Result(null, failure, emptyMap());
+        }
+
+        /**
+         * A file written besides the lock, from its text or the value it is printed from; null when none is.
+         */
+        public @Nullable String file(String path) {
+            String text = files.get(path);
+            Object value = text == null ? printed.get(path) : null;
+            return text != null ? text : value == null ? null : value.toString();
         }
 
         public boolean isSuccess() {
@@ -355,6 +392,14 @@ public final class LockFileRegeneration {
      */
     public boolean writesBesideLock(String fileName) {
         return port.writesBesideLock(fileName);
+    }
+
+    /**
+     * What the package manager reads of {@code text}, a file of this name beside its lock that it rewrites, without
+     * the text; null when it needs the text.
+     */
+    public @Nullable Object readBeside(String fileName, String text) {
+        return port.readBeside(fileName, text);
     }
 
     /**

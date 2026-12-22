@@ -387,6 +387,8 @@ public final class Shrinkwrap {
                     yarnLock.parse(yarn);
                 } catch (RuntimeException ignored) {
                 }
+            } else if (files.getYarnLockRead() != null) {
+                yarnLock = files.getYarnLockRead().in(resolveOptions.getRelease());
             }
 
             JsonParseEvenBetterErrors.Parsed parsed = loadedFromDisk ? Objects.requireNonNull(lock).parsed() :
@@ -1187,7 +1189,15 @@ public final class Shrinkwrap {
      * The yarn.lock save writes beside the lock, rebuilt from the tree by {@link #commit()}; null when it writes none.
      */
     public @Nullable String yarnLockText() {
-        return yarnLock == null || yarnLock.getEntries().isEmpty() ? null : yarnLock.toString();
+        YarnLock written = yarnLockWritten();
+        return written == null ? null : written.toString();
+    }
+
+    /**
+     * That yarn.lock as the value it is printed from.
+     */
+    public @Nullable YarnLock yarnLockWritten() {
+        return yarnLock == null || yarnLock.getEntries().isEmpty() ? null : yarnLock;
     }
 
     public Map<String, Object> toJSON() {

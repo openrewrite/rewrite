@@ -24,6 +24,7 @@ import org.openrewrite.javascript.internal.lock.npm.NpmManifestRules;
 import org.openrewrite.javascript.internal.lock.npm.NpmRelease;
 import org.openrewrite.javascript.internal.lock.npm.NpmReleases;
 import org.openrewrite.javascript.internal.lock.npm.Shrinkwrap;
+import org.openrewrite.javascript.internal.lock.npm.YarnLock;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
 import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
@@ -66,6 +67,12 @@ final class NpmInputs implements Port {
     }
 
     @Override
+    public @Nullable Object readBeside(String fileName, String text) {
+        // Shrinkwrap#load keeps only the entries it parses
+        return "yarn.lock".equals(fileName) ? YarnLock.Read.of(text) : null;
+    }
+
+    @Override
     public Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client) {
         return regenerate(dir, host, client, false);
     }
@@ -99,6 +106,7 @@ final class NpmInputs implements Port {
                 .release(NpmReleases.installedAs(host.packageManagerVersion(PackageManager.Npm)))
                 .lock(dir.getLock())
                 .yarnLock(dir.file("yarn.lock"))
+                .yarnLockRead((YarnLock.Read) dir.read("yarn.lock"))
                 .npmrc(dir.file(".npmrc"))
                 .userNpmrc(host.userNpmrcWithNetwork(HostInputs.GLOBAL_AND_USER))
                 .paths(dir.getPaths())

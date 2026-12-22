@@ -105,6 +105,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private @Nullable String inHand;
     // the digest each lock was visited with this cycle
     private final Map<Path, String> visitedLocks = new HashMap<>();
+    // the locks whose regeneration wrote, this cycle, the files beside them that their package manager rewrites
+    private final Set<Path> wroteBeside = new HashSet<>();
     // the locks visited after an edit they install, which this cycle tries without writing, and the manifests left
     // for the next cycle to write with them
     private final Set<Path> awaiting = new HashSet<>();
@@ -506,10 +508,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         inHandPath = p;
         inHand = text;
         visitedLocks.put(p, NodeDependencyScan.digest(text));
+        readBeside(ctx, p, text);
         try {
             // a lock an earlier recipe leaves for the next cycle is left by this one too, so the earlier one's verdict
             // still holds then
-            if (awaiting.contains(p) || PackageJsonHelper.waitedBefore(ctx, this, p)) {
+            // so is one whose package manager rewrites a file visited before it this cycle
+            if (awaiting.contains(p) || PackageJsonHelper.waitedBefore(ctx, this, p) ||
+                rewritesVisited(p) && edits(NodeDependencyScan.lockImporters(scan, p))) {
                 awaiting.add(p);
                 tryAhead(ctx, p);
                 left.put(p, digest(lockLeft(ctx, p)));
@@ -589,6 +594,79 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         ctx.putMessage(VERDICTS, verdicts);
     }
 
+    // a file beside a lock its package manager rewrites (npm's yarn.lock), kept as it parses it while an edit that
+    // regenerates that lock is pending, since the two are never in hand together
+    private void readBeside(ExecutionContext ctx, Path beside, String text) {
+        for (Map.Entry<Path, LockFileRegeneration> lock : besideOf(beside).entrySet()) {
+            if (!edits(NodeDependencyScan.lockImporters(scan, lock.getKey()))) {
+                continue;
+            }
+            Object read = lock.getValue().readBeside(String.valueOf(beside.getFileName()), text);
+            if (read != null) {
+                BesideReads reads = ctx.computeMessageIfAbsent(BESIDE_READS, k -> new BesideReads(ctx));
+                reads.byPath.put(beside, new BesideRead(NodeDependencyScan.digest(text), read));
+                ctx.putMessage(BESIDE_READS, reads);
+            }
+        }
+    }
+
+    // the locks in beside's directory whose package manager rewrites a file of its name, with their regeneration
+    private Map<Path, LockFileRegeneration> besideOf(Path beside) {
+        Map<Path, LockFileRegeneration> locks = new LinkedHashMap<>();
+        for (Map.Entry<Path, NodeDependencyScan.LockFacts> lock : scan.locks.entrySet()) {
+            if (lock.getKey().equals(beside) || !Objects.equals(lock.getKey().getParent(), beside.getParent())) {
+                continue;
+            }
+            for (PackageManager pm : lock.getValue().getWrittenBy()) {
+                LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(pm);
+                if (regeneration != null && regeneration.writesBesideLock(String.valueOf(beside.getFileName()))) {
+                    locks.put(lock.getKey(), regeneration);
+                }
+            }
+        }
+        return locks;
+    }
+
+    private boolean rewritesVisited(Path lock) {
+        for (Path beside : visitedLocks.keySet()) {
+            if (!beside.equals(lock) && !wroteBeside.contains(lock) && besideOf(beside).containsKey(lock)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean edits(List<Path> importers) {
+        for (Path importer : importers) {
+            Decision decision = decisions.get(importer);
+            if (decision != null && !decision.withdrawn && decision.edits()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // what the regeneration of lock reads of the files beside it that it rewrites: always their parse, kept at their
+    // visit, so that a verdict reads the same whether or not one of them is in hand
+    private NodeDependencyScan.ProjectFiles withBesideReads(ExecutionContext ctx, Path lock,
+                                                           NodeDependencyScan.ProjectFiles files, StringBuilder key) {
+        LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(files.getPackageManager());
+        BesideReads reads = ctx.getMessage(BESIDE_READS);
+        if (regeneration == null || reads == null) {
+            return files;
+        }
+        for (Map.Entry<Path, BesideRead> read : new TreeMap<>(reads.byPath).entrySet()) {
+            Path beside = read.getKey();
+            if (Objects.equals(beside.getParent(), lock.getParent()) &&
+                regeneration.writesBesideLock(String.valueOf(beside.getFileName())) &&
+                read.getValue().digest.equals(lockDigest(beside))) {
+                files = files.withRead(beside, read.getValue().read);
+                key.append('\0').append(beside).append('=').append(read.getValue().digest);
+            }
+        }
+        return files;
+    }
+
     // the lock's text is dropped once its visit is over; what it resolves is kept for the manifests not yet visited
     private void release(Path lock) {
         for (Path importer : NodeDependencyScan.lockImporters(scan, lock)) {
@@ -603,8 +681,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     private static LockFileRegeneration.@Nullable Result withoutLock(LockFileRegeneration.@Nullable Result result) {
-        return result == null || result.getLockFileContent() == null ? result :
-                new LockFileRegeneration.Result(null, result.getFailure(), result.getFiles());
+        if (result == null || result.getLockFileContent() == null && result.getPrinted().isEmpty()) {
+            return result;
+        }
+        // a file held as the value it is printed from keeps only that value
+        Map<String, String> files = new LinkedHashMap<>(result.getFiles());
+        files.keySet().removeAll(result.getPrinted().keySet());
+        return new LockFileRegeneration.Result(null, result.getFailure(), files, result.getPrinted());
     }
 
     // leave path's edit to the next cycle, which writes it with its lock once this cycle's visit of the lock tried it;
@@ -677,10 +760,15 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             if (lock.equals(p) || !Objects.equals(lock.getParent(), p.getParent())) {
                 continue;
             }
+            // written with the lock beside it, not while that waits for the next cycle
+            if (awaiting.contains(lock)) {
+                continue;
+            }
             Path importer = importerOf(ctx, NodeDependencyScan.lockImporters(scan, lock));
             LockFileRegeneration.Result result = importer == null ? null : regeneration(ctx, importer).result;
-            String text = result == null ? null : result.getFiles().get(String.valueOf(p.getFileName()));
+            String text = result == null ? null : result.file(String.valueOf(p.getFileName()));
             if (text != null) {
+                wroteBeside.add(lock);
                 return text;
             }
         }
@@ -957,6 +1045,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
     private static final String DEFERRED = "org.openrewrite.javascript.dependencyEditsDeferred";
     private static final String VERDICTS = "org.openrewrite.javascript.lockVerdicts";
+    private static final String BESIDE_READS = "org.openrewrite.javascript.besideReads";
 
     // by importer and what its regeneration read, the verdicts a lock's visit made on edits the next cycle writes
     // a visit outside a recipe run, as a test harness makes, is in the first cycle
@@ -970,7 +1059,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (cycle == null) {
             return;
         }
-        for (String key : Arrays.asList(DEFERRED, VERDICTS)) {
+        for (String key : Arrays.asList(DEFERRED, VERDICTS, BESIDE_READS)) {
             RunState state = ctx.getMessage(key);
             if (state != null && state.lastCycle != cycle && cycle(ctx) <= state.lastNumber) {
                 ctx.pollMessage(key);
@@ -993,6 +1082,20 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             lastCycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
             lastNumber = cycle(ctx);
         }
+    }
+
+    private static final class BesideReads extends RunState {
+        final Map<Path, BesideRead> byPath = new HashMap<>();
+
+        BesideReads(ExecutionContext ctx) {
+            super(ctx);
+        }
+    }
+
+    @Value
+    private static class BesideRead {
+        String digest;
+        Object read;
     }
 
     private static final class Verdicts extends RunState {
@@ -1207,7 +1310,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 importer);
         Map<Path, String> edited = editedFiles(ctx, importer, files);
         Path lock = NodeDependencyScan.lockFor(scan, importer);
-        String inputs = inputs(pkg, editedManifest(importer, pkg), files, edited, lock == null ? null : lockDigest(lock));
+        StringBuilder lockKey = new StringBuilder();
+        if (lock != null) {
+            lockKey.append(lockDigest(lock));
+            files = withBesideReads(ctx, lock, files, lockKey);
+        }
+        String inputs = inputs(pkg, editedManifest(importer, pkg), files, edited, lock == null ? null :
+                lockKey.toString());
         Regeneration last = regenerations.get(importer);
         // the lock in hand is regenerated from itself, not taken from a verdict an earlier visit made
         if (last != null && last.inputs.equals(inputs) &&
@@ -1221,8 +1330,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         LockFileRegeneration.Result result = null;
         PackageJsonHelper.Resolved resolved = null;
         boolean unknown = false;
-        if (needed && lock.equals(inHandPath)) {
-            Path beside = unreadBeside(lock, files);
+        Path beside = needed && lock.equals(inHandPath) ? unreadBeside(lock, files) : null;
+        if (beside != null && !visitedLocks.containsKey(beside)) {
+            // its visit, later this cycle, keeps what the package manager reads of it for the next
+            unknown = true;
+        } else if (needed && lock.equals(inHandPath)) {
             result = beside != null ? LockFileRegeneration.Result.failure(new LockFileRegeneration.Failure(
                     LockFileRegeneration.Kind.CANNOT_KNOW, LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null,
                     "the package manager reads " + beside + " beside " + lock + ", which is not in hand at its visit")) :
@@ -1253,7 +1365,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             }
         }
         Regeneration r = new Regeneration(inputs, result, files.getPackageManager(), readFiles, packageManagerFiles,
-                needed, unknown, needed && lock.equals(inHandPath), resolved);
+                needed, unknown, needed && lock.equals(inHandPath) && !unknown, resolved);
         regenerations.put(importer, r);
         return r;
     }
@@ -1285,7 +1397,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         for (Path other : scan.locks.keySet()) {
             if (!other.equals(lock) && Objects.equals(other.getParent(), lock.getParent()) &&
                 regeneration.writesBesideLock(String.valueOf(other.getFileName())) &&
-                !files.getPackageManagerFiles().containsKey(other)) {
+                !files.getPackageManagerFiles().containsKey(other) && !files.getReads().containsKey(other)) {
                 return other;
             }
         }

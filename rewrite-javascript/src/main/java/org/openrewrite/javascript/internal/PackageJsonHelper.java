@@ -1391,6 +1391,7 @@ public class PackageJsonHelper {
                 .editedFiles(editedFiles)
                 .projectPaths(projectFiles.getPaths())
                 .runAtLockRoot(projectFiles.isRunAtLockRoot())
+                .reads(projectFiles.getReads())
                 .build(), ctx, reconcileNpmPeerDependencies);
     }
 }

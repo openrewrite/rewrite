@@ -23,6 +23,13 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Tree;
+import org.openrewrite.Result;
+import org.openrewrite.SourceFile;
+import org.openrewrite.json.JsonParser;
+import org.openrewrite.json.tree.Json;
+import org.openrewrite.internal.InMemoryLargeSourceSet;
+import org.openrewrite.RecipeRun;
+import org.openrewrite.text.PlainText;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.javascript.internal.lock.npm.NpmRelease;
 import org.openrewrite.javascript.internal.lock.npm.NpmReleases;
@@ -43,10 +50,15 @@ import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static java.util.Collections.singletonList;
+import static java.util.stream.Collectors.joining;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -195,7 +207,10 @@ class AddDependencyLockRegenTest implements RewriteTest {
         routes.put("https://registry.npmjs.org/kind-of/6.0.3", resource(scenario + "http/kind-of-6.0.3"));
 
         rewriteRun(
-                spec -> spec.recipe(new AddDependency("kind-of", "^6.0.0", "dependencies")).executionContext(ctx),
+                // package.json and package-lock.json visited before yarn.lock: the first cycle keeps what npm reads
+                // of yarn.lock, the second tries the lock with it, the third writes all three
+                spec -> spec.recipe(new AddDependency("kind-of", "^6.0.0", "dependencies")).executionContext(ctx)
+                        .cycles(3).expectedCyclesThatMakeChanges(1),
                 packageJson(resource(scenario + "pkg-before"), null,
                         nodeResolutionResult(PackageManager.Npm, dependency("is-odd", "3.0.1")),
                                 s -> s.after(actual -> {
@@ -206,6 +221,54 @@ class AddDependencyLockRegenTest implements RewriteTest {
                 text(resource(scenario + "before-yarn"), resource(scenario + "after-yarn"),
                         s -> s.path("yarn.lock").noTrim())
         );
+    }
+
+    // npm's parse of yarn.lock is kept at its visit, so every visit order writes both locks and the manifest together
+    @Test
+    void anNpmProjectsYarnLockIsRewrittenInEveryVisitOrder() {
+        String scenario = "lock/npm/open-yarn-lock-incremental/";
+        routes.put("https://registry.npmjs.org/kind-of", resource(scenario + "http/kind-of"));
+        routes.put("https://registry.npmjs.org/kind-of/6.0.3", resource(scenario + "http/kind-of-6.0.3"));
+        Json.Document manifest = (Json.Document) JsonParser.builder().build()
+                .parse(ctx, resource(scenario + "pkg-before")).findFirst().orElseThrow();
+        SourceFile pkg = manifest.withSourcePath(Paths.get("package.json")).withMarkers(manifest.getMarkers()
+                .add(nodeResolutionResult(PackageManager.Npm, dependency("is-odd", "3.0.1"))));
+        SourceFile lock = JsonParser.builder().build().parse(ctx, resource(scenario + "before")).findFirst()
+                .orElseThrow().withSourcePath(Paths.get("package-lock.json"));
+        SourceFile yarn = PlainText.builder().sourcePath(Paths.get("yarn.lock")).text(resource(scenario + "before-yarn"))
+                .build();
+        for (List<SourceFile> order : orders(Arrays.asList(pkg, lock, yarn))) {
+            String visited = order.stream().map(file -> file.getSourcePath().toString()).collect(joining(", "));
+            RecipeRun run = new AddDependency("kind-of", "^6.0.0", "dependencies")
+                    .run(new InMemoryLargeSourceSet(order), ctx);
+            Map<String, String> written = new HashMap<>();
+            for (Result result : run.getChangeset().getAllResults()) {
+                SourceFile after = requireNonNull(result.getAfter());
+                written.put(after.getSourcePath().toString(), after.printAll());
+            }
+            assertThat(written.get("package.json")).as(visited).contains("kind-of")
+                    .doesNotContain("lock regeneration failed");
+            assertThat(written.get("package-lock.json")).as(visited).isEqualTo(resource(scenario + "after"));
+            assertThat(written.get("yarn.lock")).as(visited).isEqualTo(resource(scenario + "after-yarn"));
+            assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).as(visited).isEmpty();
+        }
+    }
+
+    private static List<List<SourceFile>> orders(List<SourceFile> files) {
+        if (files.size() <= 1) {
+            return singletonList(files);
+        }
+        List<List<SourceFile>> orders = new ArrayList<>();
+        for (SourceFile first : files) {
+            List<SourceFile> rest = new ArrayList<>(files);
+            rest.remove(first);
+            for (List<SourceFile> order : orders(rest)) {
+                List<SourceFile> withFirst = new ArrayList<>(singletonList(first));
+                withFirst.addAll(order);
+                orders.add(withFirst);
+            }
+        }
+        return orders;
     }
 
     @Test
