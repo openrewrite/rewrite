@@ -30,6 +30,7 @@ import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 import org.openrewrite.python.internal.LockInputs;
 import org.openrewrite.python.internal.ManifestValue;
+import org.openrewrite.python.internal.SupportedPythons;
 import org.openrewrite.python.internal.index.*;
 import org.openrewrite.python.internal.metadata.CoreMetadata;
 import org.openrewrite.python.internal.metadata.LazyWheelMetadataReader;
@@ -165,7 +166,7 @@ public final class PoetryLockEngine {
         private final SimpleIndexClient simpleClient;
         private final FlatIndexClient flatClient;
         private final List<PythonPackageIndex> indexes;
-        private final @Nullable PythonVersion pythonLowerBound;
+        private final SupportedPythons pythons;
 
         private List<PoetryLockPackage> packages;
 
@@ -177,7 +178,7 @@ public final class PoetryLockEngine {
             this.simpleClient = new SimpleIndexClient(http);
             this.flatClient = new FlatIndexClient(http);
             this.indexes = IndexDiscovery.discover(ctx, null, null, Environment.SYSTEM);
-            this.pythonLowerBound = lowerBound(lock.getPythonVersions());
+            this.pythons = supportedPythons(lock.getPythonVersions());
         }
 
         Result regenerate() {
@@ -419,7 +420,12 @@ public final class PoetryLockEngine {
 
             Listing listing = fetchListing(change.canonicalName);
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, change.canonicalName);
-            PythonVersion target = selectVersion(byVersion, change.constraint);
+            PythonVersion target = selectVersion(byVersion, change.constraint, pythons);
+            if ((oldPkg.getMarker() != null || oldPkg.getGroupMarkers() != null) && !Objects.equals(target, selectVersion(byVersion, change.constraint, SupportedPythons.ANY))) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                        change.canonicalName + " is locked under a marker, so poetry need not choose a version that supports " +
+                                "every Python the project does; that requires resolution");
+            }
             if (target == null) {
                 throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_CONFLICT, change.canonicalName,
                         "No version of " + change.canonicalName + " matching the declared constraint is " +
@@ -510,11 +516,11 @@ public final class PoetryLockEngine {
         }
 
         private @Nullable PythonVersion selectVersion(Map<PythonVersion, List<PackageFile>> byVersion,
-                                                      PythonVersionSpecifierSet constraint) {
+                                                      PythonVersionSpecifierSet constraint, SupportedPythons pythons) {
             PythonVersion best = null;
             for (Map.Entry<PythonVersion, List<PackageFile>> candidate : byVersion.entrySet()) {
                 PythonVersion version = candidate.getKey();
-                if (!constraint.contains(version, true) || !versionAdmitsPython(candidate.getValue())) {
+                if (!constraint.contains(version, true) || candidate.getValue().stream().noneMatch(file -> pythons.allIn(file.getRequiresPython()))) {
                     continue;
                 }
                 if (best == null || version.compareTo(best) > 0) {
@@ -522,23 +528,6 @@ public final class PoetryLockEngine {
                 }
             }
             return best;
-        }
-
-        private boolean versionAdmitsPython(List<PackageFile> files) {
-            if (pythonLowerBound == null) {
-                return true;
-            }
-            for (PackageFile file : files) {
-                String requires = file.getRequiresPython();
-                if (requires == null) {
-                    return true;
-                }
-                PythonVersionSpecifierSet set = PythonVersionSpecifierSet.parse(requires);
-                if (set == null || set.contains(pythonLowerBound, true)) {
-                    return true;
-                }
-            }
-            return false;
         }
 
         private CoreMetadata fetchMetadata(String pkg, PythonPackageIndex index, List<PackageFile> files) {
@@ -657,24 +646,18 @@ public final class PoetryLockEngine {
         }
     }
 
-    /**
-     * The lower Python bound of a poetry {@code python-versions} constraint (caret/tilde/{@code >=}),
-     * used to skip a candidate version whose Requires-Python would exclude the project.
-     */
-    static @Nullable PythonVersion lowerBound(@Nullable String pythonVersions) {
+    private static SupportedPythons supportedPythons(@Nullable String pythonVersions) {
         if (pythonVersions == null) {
-            return null;
+            return SupportedPythons.ANY;
         }
-        String s = pythonVersions.trim();
-        if (s.startsWith("^") || s.startsWith("~")) {
-            return PythonVersion.parse(s.substring(1).trim());
+        List<PythonVersionSpecifierSet> ranges = new ArrayList<>();
+        for (String alternative : pythonVersions.split("\\|\\|?")) {
+            String range = "*".equals(alternative.trim()) ? "" : PoetryConstraint.toPep440(alternative);
+            PythonVersionSpecifierSet parsed = PythonVersionSpecifierSet.parse(range);
+            if (parsed != null) {
+                ranges.add(parsed);
+            }
         }
-        if (s.startsWith(">=")) {
-            return PythonVersion.parse(s.substring(2).trim());
-        }
-        if (s.startsWith(">")) {
-            return PythonVersion.parse(s.substring(1).trim());
-        }
-        return null;
+        return SupportedPythons.of(ranges, false);
     }
 }
