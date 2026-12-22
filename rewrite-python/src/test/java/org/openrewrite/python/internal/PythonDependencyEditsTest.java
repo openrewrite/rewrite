@@ -122,6 +122,16 @@ class PythonDependencyEditsTest {
         assertThat(failures()).isEmpty();
     }
 
+    @Test
+    void runDoesNotSeeWhatAnEarlierRunWithTheSameContextDid() {
+        run(1, lock(LOCK), pyproject(PYPROJECT), new Remove("six"));
+        // another project, whose files have the same paths
+        Map<String, SourceFile> after = run(1, lock(LOCK), pyproject(PYPROJECT), new Remove("six"));
+        assertThat(after).containsOnlyKeys("pyproject.toml", "uv.lock");
+        assertThat(after.get("uv.lock").printAll()).doesNotContain("\"six\"");
+        assertThat(failures()).isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void failedRegenerationLeavesBothFilesAndIsReportedOnce(boolean lockFirst) {
