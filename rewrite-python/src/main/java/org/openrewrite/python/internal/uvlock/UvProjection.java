@@ -49,7 +49,7 @@ public class UvProjection {
     boolean buildSystem;
 
     /**
-     * Null when the manifest has no {@code [tool.uv]} table.
+     * Null when the manifest's {@code [tool.uv]} sets none of these.
      */
     @Nullable
     Uv uv;
@@ -87,6 +87,8 @@ public class UvProjection {
 
     @Value
     public static class Uv {
+        private static final Uv UNSET = new Uv(null, null, emptyList(), emptyList(), null, false, false, null);
+
         /**
          * {@code package}, or null when unset or not a boolean.
          */
@@ -161,7 +163,8 @@ public class UvProjection {
 
         return new UvProjection(project, dependencyGroups,
                 UvLockToml.findTable(pyproject, "build-system") != null,
-                uv,
+                // so that a [tool.uv] with none of these equals the one that [tool.uv.sources] alone implies
+                Uv.UNSET.equals(uv) ? null : uv,
                 UvIndexSettings.of(pyproject, "tool.uv"),
                 unmodifiableMap(UvIndexDiscovery.sourceIndexPins(pyproject)),
                 unmodifiableSet(nonRegistrySources(pyproject)));

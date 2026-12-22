@@ -198,6 +198,15 @@ class PythonDependencyEditsTest {
           click = { index = "corp" }
           """, PackageManager.Uv);
         assertRoundTrip(PyProjectTomlParser.builder(), "pyproject.toml", """
+          [project]
+          name = "app"
+          version = "0.1.0"
+          dependencies = ["client"]
+
+          [tool.uv.sources]
+          client = { path = "client", editable = true }
+          """, PackageManager.Uv);
+        assertRoundTrip(PyProjectTomlParser.builder(), "pyproject.toml", """
           [tool.poetry]
           name = "app"
           version = "0.1.0"
