@@ -20,10 +20,14 @@ import lombok.Value;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.marker.GitProvenance;
 import org.openrewrite.maven.UpdateScmFromGitOrigin.GitOrigin;
+import org.openrewrite.xml.internal.PlainTextValue;
+import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
+import java.util.List;
 import java.util.regex.Pattern;
 
 @Value
@@ -59,7 +63,12 @@ public class UpdateProjectUrlFromGitOrigin extends Recipe {
                     gitOrigin = new GitOrigin(PORT.matcher(gitOrigin.getHost()).replaceFirst(""), gitOrigin.getPath());
                 }
                 String updatedUrl = gitOrigin.replaceHostAndPath(originalUrl);
-                return originalUrl.equals(updatedUrl) ? document : document.withRoot(project.withChildValue("url", updatedUrl));
+                if (originalUrl.equals(updatedUrl)) {
+                    return document;
+                }
+                //noinspection unchecked
+                return document.withRoot(project.withContent(ListUtils.map((List<Content>) project.getContent(), c ->
+                        c == project.getChild("url").orElse(null) ? PlainTextValue.set((Xml.Tag) c, updatedUrl) : c)));
             }
         };
     }

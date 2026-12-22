@@ -20,14 +20,16 @@ import lombok.Getter;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.MavenIsoVisitor;
-import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.XPathMatcher;
+import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 public class UseHttpsForRepositories extends Recipe {
@@ -55,10 +57,9 @@ public class UseHttpsForRepositories extends Recipe {
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 if (isRepositoryUrlTag()) {
                     if (isInsecureTag(tag)) {
-                        @SuppressWarnings("OptionalGetWithoutIsPresent")
-                        String newValue = replaceInsecure(tag.getValue().get());
-                        doAfterVisit(new ChangeTagValueVisitor<>(tag, newValue));
-                    } else if (tag.getValue().map(v -> v.startsWith("$")).orElse(false)) {
+                        return replaceInsecure(super.visitTag(tag, ctx));
+                    }
+                    if (tag.getValue().map(v -> v.startsWith("$")).orElse(false)) {
                         String repositoryUrlProperty = tag.getValue().get();
                         doAfterVisit(new UpdateMavenPropertyToHttpsVisitor(
                             repositoryUrlProperty.substring(2, repositoryUrlProperty.length() - 1)
@@ -85,9 +86,7 @@ public class UseHttpsForRepositories extends Recipe {
         @Override
         public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
             if (isPropertyTag() && propertyName.equals(tag.getName()) && isInsecureTag(tag)) {
-                @SuppressWarnings("OptionalGetWithoutIsPresent")
-                String newValue = replaceInsecure(tag.getValue().get());
-                doAfterVisit(new ChangeTagValueVisitor<>(tag, newValue));
+                return replaceInsecure(super.visitTag(tag, ctx));
             }
             return super.visitTag(tag, ctx);
         }
@@ -100,6 +99,13 @@ public class UseHttpsForRepositories extends Recipe {
     @SuppressWarnings("HttpUrlsUsage")
     private static boolean isInsecure(String value) {
         return value.startsWith("http://") || value.startsWith("ftp://");
+    }
+
+    /// The protocol is in the first piece of text; the others are left alone to keep entity references escaped.
+    @SuppressWarnings("unchecked")
+    private static Xml.Tag replaceInsecure(Xml.Tag tag) {
+        return tag.withContent(ListUtils.mapFirst((List<Content>) tag.getContent(), c -> c instanceof Xml.CharData ?
+                ((Xml.CharData) c).withText(replaceInsecure(((Xml.CharData) c).getText())) : c));
     }
 
     private static String replaceInsecure(String value) {

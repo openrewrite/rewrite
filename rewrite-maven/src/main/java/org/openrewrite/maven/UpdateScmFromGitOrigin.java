@@ -22,12 +22,15 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.marker.GitProvenance;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.xml.AddToTagVisitor;
-import org.openrewrite.xml.ChangeTagValueVisitor;
+import org.openrewrite.xml.internal.PlainTextValue;
+import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -105,22 +108,23 @@ public class UpdateScmFromGitOrigin extends Recipe {
                     return super.visitTag(tag, ctx);
                 } else if ("scm".equals(tag.getName())) {
                     // Update existing tags, preserving their URL structure
-                    tag = updateScmTag(tag, "url", ctx);
-                    tag = updateScmTag(tag, "connection", ctx);
-                    tag = updateScmTag(tag, "developerConnection", ctx);
+                    tag = updateScmTag(tag, "url");
+                    tag = updateScmTag(tag, "connection");
+                    tag = updateScmTag(tag, "developerConnection");
                 }
                 return tag;
             }
 
-            private Xml.Tag updateScmTag(Xml.Tag tag, String tagName, ExecutionContext ctx) {
+            private Xml.Tag updateScmTag(Xml.Tag tag, String tagName) {
                 Optional<Xml.Tag> maybeChild = tag.getChild(tagName);
                 if (maybeChild.isPresent()) {
                     Xml.Tag childTag = maybeChild.get();
                     String originalUrl = childTag.getValue().orElse("");
                     String updatedUrl = gitOrigin.replaceHostAndPath(originalUrl);
                     if (!originalUrl.equals(updatedUrl)) {
-                        tag = (Xml.Tag) new ChangeTagValueVisitor<>(childTag, updatedUrl)
-                                .visitNonNull(tag, ctx, getCursor().getParentTreeCursor());
+                        //noinspection unchecked
+                        return tag.withContent(ListUtils.map((List<Content>) tag.getContent(), c ->
+                                c == childTag ? PlainTextValue.set(childTag, updatedUrl) : c));
                     }
                 }
                 return tag;
