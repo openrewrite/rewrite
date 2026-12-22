@@ -168,6 +168,11 @@ public final class PythonDependencyEdits {
         @Nullable Edit edit;
         @Nullable Verdict verdict;
         @Nullable Edit written;
+
+        /**
+         * The manifest as this recipe found it, when it is visited before its lock. Later recipes may have changed it since.
+         */
+        @Nullable ManifestFacts visited;
     }
 
     /**
@@ -403,6 +408,7 @@ public final class PythonDependencyEdits {
         Verdict tried = deferrals == null ? null : deferrals.verdicts.get(key);
         if (!lockFirst) {
             inCycle.manifests.put(path, at);
+            project.visited = at;
             if (tried != null && sameInputs(tried.edit.before, at)) {
                 SourceFile out = writeManifest(sf, file, at, tried, ctx);
                 if (tried.failure == null && out != sf) {
@@ -459,7 +465,8 @@ public final class PythonDependencyEdits {
         }
 
         Tried tried = inCycle.tried;
-        ManifestFacts before = tried != null ? tried.manifest : editedBefore(ctx, manifest, scanned);
+        ManifestFacts before = tried != null ? tried.manifest :
+                project.visited != null ? project.visited : editedBefore(ctx, manifest, scanned);
         String content = tried != null ? tried.content : print(sf);
         Key key = new Key(recipe, manifest);
         Deferrals deferrals = ctx.getMessage(DEFERRED);
