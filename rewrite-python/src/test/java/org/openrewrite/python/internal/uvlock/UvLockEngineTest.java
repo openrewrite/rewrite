@@ -195,6 +195,10 @@ class UvLockEngineTest {
           """;
         String edited = original.replace(", \"six>=1.16\"", "");
         assertThat(UvLockEngine.regenerate(edited, original, lock, ctx).getErrorMessage()).isNull();
+        // uv records it once
+        assertThat(UvLockEngine.regenerate(edited.replace("\"idna\"", "\"idna\", \"idna\""),
+          original.replace("\"idna\"", "\"idna\", \"idna\""), lock, ctx).getLockFileContent())
+          .isEqualTo(UvLockEngine.regenerate(edited, original, lock, ctx).getLockFileContent());
 
         Result result = UvLockEngine.regenerate(edited.replace(current, drifted), original.replace(current, drifted), lock, ctx);
         assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
