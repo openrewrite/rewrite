@@ -95,6 +95,11 @@ class PdmLockEngineTest {
         Result result = PdmLockEngine.regenerate(pyproject, marked, ctx);
         assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail()).contains("locked under a marker");
+
+        // each target may take a release of its own
+        String targets = lock.replace("requires_python = \">=3.10,<3.14\"",
+          "requires_python = \">=3.10,<3.14\"\n\n[[metadata.targets]]\nrequires_python = \"==3.9.*\"");
+        assertThat(PdmLockEngine.regenerate(pyproject, targets, ctx).getFailure().getDetail()).contains("for several targets");
     }
 
     @Test

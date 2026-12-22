@@ -538,7 +538,8 @@ public final class PoetryLockEngine {
             Listing listing = fetchListing(change.canonicalName);
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, change.canonicalName);
             PythonVersion target = selectVersion(byVersion, change.constraint, pythons);
-            if ((oldPkg.getMarker() != null || oldPkg.getGroupMarkers() != null) && !Objects.equals(target, selectVersion(byVersion, change.constraint, SupportedPythons.ANY))) {
+            if ((oldPkg.getMarker() != null || oldPkg.getGroupMarkers() != null) &&
+                !Objects.equals(target, selectVersion(byVersion, change.constraint, SupportedPythons.ANY))) {
                 throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         change.canonicalName + " is locked under a marker, so poetry need not choose a version that supports " +
                                 "every Python the project does; that requires resolution");
