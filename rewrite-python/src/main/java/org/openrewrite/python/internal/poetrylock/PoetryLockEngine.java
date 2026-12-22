@@ -629,7 +629,7 @@ public final class PoetryLockEngine {
             }
             Listing listing = fetchListing(name);
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, name);
-            PythonVersion target = selectVersion(byVersion, constraint);
+            PythonVersion target = selectVersion(byVersion, constraint, pythons);
             if (target == null) {
                 throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_CONFLICT, name,
                         "No version of " + name + " matching the declared constraint is available at " +
