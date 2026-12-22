@@ -17,9 +17,13 @@ package org.openrewrite.maven.trait;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.marker.SearchResult;
+import org.openrewrite.maven.ChangePropertyValue;
+import org.openrewrite.maven.MavenIsoVisitor;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.xml.tree.Xml;
 
 import static org.openrewrite.maven.Assertions.pomXml;
 
@@ -211,7 +215,8 @@ class MavenDependencyTest implements RewriteTest {
             .pluginDependencies()
             .annotationProcessorPaths()
             .asVisitor(dep -> SearchResult.found(dep.getTree(),
-              (dep.isPluginDependency() ? "plugin dependency " : dep.isAnnotationProcessorPath() ? "processor path " : "") +
+              (dep.isPluginDependency() ? "plugin dependency " :
+                dep.isAnnotationProcessorPath() ? "processor path " : "") +
               dep.getResolvedDependency().getGav() + (dep.isResolved() ? "" : ", declared only"))))),
           pomXml(
             """
@@ -585,4 +590,76 @@ class MavenDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void childSeesItsParentsEditFromEarlierInTheRun() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangePropertyValue("guava.version", "30.1-jre", false, false),
+            RewriteTest.toRecipe(() -> new MavenDependency.Matcher().asVisitor(dep ->
+              SearchResult.found(dep.getTree(), dep.getResolvedDependency().getGav().toString())))),
+          pomXml(PARENT, PARENT.replace("29.0-jre", "30.1-jre")),
+          pomXml(
+            CHILD,
+            CHILD.replace("<dependency>", "<!--~~(com.google.guava:guava:30.1-jre)~~>--><dependency>"),
+            spec -> spec.path("child/pom.xml")
+          )
+        );
+    }
+
+    @Test
+    void mavenVisitorAndTraitSeeTheSameModel() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangePropertyValue("guava.version", "30.1-jre", false, false),
+            RewriteTest.toRecipe(() -> new MavenIsoVisitor<>() {
+                @Override
+                public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+                    Xml.Tag t = super.visitTag(tag, ctx);
+                    return new MavenDependency.Matcher().get(getCursor())
+                      .map(dep -> SearchResult.found(t, dep.getVersion() + " " + findDependency(t).getVersion()))
+                      .orElse(t);
+                }
+            })),
+          pomXml(PARENT, PARENT.replace("29.0-jre", "30.1-jre")),
+          pomXml(
+            CHILD,
+            CHILD.replace("<dependency>", "<!--~~(30.1-jre 30.1-jre)~~>--><dependency>"),
+            spec -> spec.path("child/pom.xml")
+          )
+        );
+    }
+
+    private static final String PARENT = """
+      <project>
+        <groupId>com.mycompany.app</groupId>
+        <artifactId>parent</artifactId>
+        <version>1</version>
+        <packaging>pom</packaging>
+        <modules>
+          <module>child</module>
+        </modules>
+        <properties>
+          <guava.version>29.0-jre</guava.version>
+        </properties>
+      </project>
+      """;
+
+    private static final String CHILD = """
+      <project>
+        <parent>
+          <groupId>com.mycompany.app</groupId>
+          <artifactId>parent</artifactId>
+          <version>1</version>
+        </parent>
+        <artifactId>child</artifactId>
+        <dependencies>
+          <dependency>
+            <groupId>com.google.guava</groupId>
+            <artifactId>guava</artifactId>
+            <version>${guava.version}</version>
+          </dependency>
+        </dependencies>
+      </project>
+      """;
 }

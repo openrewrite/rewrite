@@ -82,9 +82,11 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
                     (Xml.Document) tree :
                     getCursor().firstEnclosing(Xml.Document.class);
             if (doc != null) {
-                doc.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(marker ->
-                        resolutionResult = MavenExecutionContextView.view((ExecutionContext) p)
-                                .getResolutionResult(marker));
+                doc.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(marker -> {
+                    resolutionResult = MavenExecutionContextView.view((ExecutionContext) p).getResolutionResult(marker);
+                    // Traits read the model from here, so they match against the same one as this visitor.
+                    getCursor().putMessage(MavenResolutionResult.class.getName(), resolutionResult);
+                });
             }
         }
         return super.preVisit(tree, p);
