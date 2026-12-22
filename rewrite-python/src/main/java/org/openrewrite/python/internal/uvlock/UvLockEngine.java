@@ -979,6 +979,45 @@ public final class UvLockEngine {
                     .equals(new HashSet<>(orEmpty(declared.getProvidesExtras())));
         }
 
+        /**
+         * Whether the lock records what the manifest declares, by the requirements whose recorded form is known: not
+         * those from {@code [tool.uv.sources]} or a URL, nor any in a project whose extras name each other, which uv
+         * records expanded.
+         */
+        private static boolean sameRegistryRequirements(UvLockMetadata recorded, UvLockMetadata declared, String project,
+                                                        Set<String> nonRegistrySources) {
+            Map<String, List<UvLockRequirement>> recordedDev = recorded.getRequiresDev() != null ? recorded.getRequiresDev() : emptyMap();
+            Map<String, List<UvLockRequirement>> declaredDev = declared.getRequiresDev() != null ? declared.getRequiresDev() : emptyMap();
+            List<List<UvLockRequirement>> recordedLists = new ArrayList<>(singletonList(recorded.getRequiresDist()));
+            List<List<UvLockRequirement>> declaredLists = new ArrayList<>(singletonList(declared.getRequiresDist()));
+            for (String group : declaredDev.keySet()) {
+                recordedLists.add(recordedDev.get(group));
+                declaredLists.add(declaredDev.get(group));
+            }
+            for (List<UvLockRequirement> requirements : declaredLists) {
+                if (requirements != null && requirements.stream().anyMatch(r -> r.getName().equals(Pep508Requirement.canonicalize(project)))) {
+                    return true;
+                }
+            }
+            for (int i = 0; i < declaredLists.size(); i++) {
+                if (!registryKeys(recordedLists.get(i), nonRegistrySources).equals(registryKeys(declaredLists.get(i), nonRegistrySources))) {
+                    return false;
+                }
+            }
+            return recordedDev.keySet().equals(declaredDev.keySet());
+        }
+
+        private static Set<String> registryKeys(@Nullable List<UvLockRequirement> requirements, Set<String> nonRegistrySources) {
+            List<UvLockRequirement> registry = new ArrayList<>();
+            for (UvLockRequirement r : requirements != null ? requirements : Collections.<UvLockRequirement>emptyList()) {
+                if (!nonRegistrySources.contains(r.getName()) && r.getUrl() == null && r.getGit() == null &&
+                    r.getDirectory() == null && r.getEditable() == null) {
+                    registry.add(r);
+                }
+            }
+            return requirementKeys(registry).keySet();
+        }
+
         private static List<String> orEmpty(@Nullable List<String> list) {
             return list != null ? list : emptyList();
         }
@@ -1111,9 +1150,10 @@ public final class UvLockEngine {
             try {
                 stale = !Objects.equals(projectVersion(project, root.getVersion()), root.getVersion()) ? "version" :
                         !normalizeRequiresPython(project.getRequiresPython()).equals(lock.getRequiresPython()) ? "requires-python" :
-                                !satisfies(oldMetadata, new UvLockMetadataBuilder(original, oldMetadata,
+                                !sameRegistryRequirements(oldMetadata, new UvLockMetadataBuilder(original, oldMetadata,
                                         UvIndexDiscovery.discover(ctx, original.getIndexSettings(), null, Environment.SYSTEM),
-                                        original.getSourceIndexPins(), original.getNonRegistrySources()).build(project)) ?
+                                        original.getSourceIndexPins(), original.getNonRegistrySources()).build(project), root.getName(),
+                                        original.getNonRegistrySources()) ?
                                         "dependencies" : null;
             } catch (EngineFailure e) {
                 // a declaration the engine can't read, which the edit may be what removes
