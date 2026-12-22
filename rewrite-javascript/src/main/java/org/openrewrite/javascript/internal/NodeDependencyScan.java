@@ -193,8 +193,8 @@ public final class NodeDependencyScan {
     }
 
     /**
-     * A package.json kept in place of its tree: its text, the dependencies it declares, and what the recipes read of
-     * its markers, which parsing the text again does not give back.
+     * A package.json kept in place of its tree: its {@link PackageJsonHelper#projection}, the dependencies it declares,
+     * and what the recipes read of its markers, which parsing the projection again does not give back.
      */
     public static final class Manifest {
         @Getter
@@ -231,7 +231,7 @@ public final class NodeDependencyScan {
         private Manifest(SourceFile packageJson, @Nullable String resolved) {
             NodeResolutionResult marker = packageJson.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
             this.path = packageJson.getSourcePath();
-            this.text = PackageJsonHelper.printed(packageJson);
+            this.text = PackageJsonHelper.projection(packageJson);
             this.json = packageJson instanceof Json.Document;
             this.declared = PackageJsonHelper.declaredDependencies(packageJson);
             this.resolvedVersions = resolvedVersions(marker);
