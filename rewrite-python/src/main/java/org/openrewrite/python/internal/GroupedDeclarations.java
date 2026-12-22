@@ -42,7 +42,8 @@ public final class GroupedDeclarations {
 
     /**
      * Poetry's groups: {@code [project]} dependencies, optional dependencies and {@code [tool.poetry.dependencies]}
-     * are {@code main}, each {@code [tool.poetry.group.<name>]} and PEP 735 group its own.
+     * are {@code main}, {@code [tool.poetry.dev-dependencies]} is {@code dev}, each {@code [tool.poetry.group.<name>]}
+     * and PEP 735 group its own.
      */
     public static GroupedDeclarations poetry(PoetryProjection pyproject) {
         GroupedDeclarations d = new GroupedDeclarations();
@@ -56,6 +57,7 @@ public final class GroupedDeclarations {
             d.addPep508(group.getKey(), group.getValue());
         }
         d.addPoetry("main", pyproject.getPoetryDependencies());
+        d.addPoetry("dev", pyproject.getDevDependencies());
         if (pyproject.getGroups() != null) {
             for (Map.Entry<String, PoetryProjection.Group> group : pyproject.getGroups().entrySet()) {
                 d.addPoetry(group.getKey(), group.getValue().getDependencies());

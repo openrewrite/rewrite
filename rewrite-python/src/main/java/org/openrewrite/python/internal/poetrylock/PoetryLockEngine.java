@@ -609,6 +609,7 @@ public final class PoetryLockEngine {
                 addPep508List(deps, group);
             }
             addPoetryDeps(deps, pyproject.getPoetryDependencies());
+            addPoetryDeps(deps, pyproject.getDevDependencies());
             if (pyproject.getGroups() != null) {
                 for (PoetryProjection.Group group : pyproject.getGroups().values()) {
                     addPoetryDeps(deps, group.getDependencies());
