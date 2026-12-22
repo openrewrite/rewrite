@@ -41,6 +41,8 @@ import org.openrewrite.python.table.PythonLockRegenerationFailures;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.python.marker.PythonResolutionResult;
+import org.openrewrite.python.marker.PythonResolutionResult.PackageManager;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
@@ -385,6 +387,29 @@ class ChainedDependencyRecipesTest implements RewriteTest {
     @Timeout(120)
     void uvLockVisitedBeforeManifest() {
         uvChain(reversed(uvProject()));
+    }
+
+    /**
+     * Nothing in this manifest names uv: the parser knows it from the uv.lock beside it.
+     */
+    private static List<SourceFile> uvProjectWithoutToolTable() {
+        SourceFile manifest = parsed(PyProjectTomlParser.builder(), "pyproject.toml", UV_PYPROJECT.replace("[tool.uv]\n", ""));
+        PythonResolutionResult marker = manifest.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow();
+        return List.of(
+          manifest.withMarkers(manifest.getMarkers().setByType(marker.withPackageManager(PackageManager.Uv))),
+          parsed(TomlParser.builder(), "uv.lock", UV_LOCK));
+    }
+
+    @Test
+    @Timeout(120)
+    void uvWithoutToolTableManifestVisitedBeforeLock() {
+        uvChain(uvProjectWithoutToolTable());
+    }
+
+    @Test
+    @Timeout(120)
+    void uvWithoutToolTableLockVisitedBeforeManifest() {
+        uvChain(reversed(uvProjectWithoutToolTable()));
     }
 
     private void poetryChain(List<SourceFile> inOrder) {

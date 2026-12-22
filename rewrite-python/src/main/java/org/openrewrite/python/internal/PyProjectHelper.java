@@ -175,6 +175,10 @@ public class PyProjectHelper {
                 // parseProject may have taken it from another of the project's manifests, which the edit leaves alone
                 newMarker = newMarker.withRequiresPython(existing.getRequiresPython());
             }
+            if (newMarker.getPackageManager() == null) {
+                // a manifest with no [tool.uv] doesn't name uv, which the parser knew from the uv.lock beside it
+                newMarker = newMarker.withPackageManager(existing.getPackageManager());
+            }
             return depsFile.withMarkers(depsFile.getMarkers().setByType(newMarker.withId(existing.getId())));
         }
         return depsFile;
