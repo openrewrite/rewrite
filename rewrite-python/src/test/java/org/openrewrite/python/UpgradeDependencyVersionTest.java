@@ -622,4 +622,41 @@ class UpgradeDependencyVersionTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void stringsThatOnlyStartWithThePackageNameAreLeftAlone() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("pytest", ">=8.4.2", null, null)),
+          pyproject(
+            """
+              [project]
+              name = "myapp"
+              description = "pytest helpers"
+              keywords = ["pytest"]
+              dependencies = []
+
+              [dependency-groups]
+              pytest = ["pytest>=8"]
+              dev = [{ include-group = "pytest" }]
+
+              [tool.poe.tasks]
+              test = "pytest tests/"
+              """,
+            """
+              [project]
+              name = "myapp"
+              description = "pytest helpers"
+              keywords = ["pytest"]
+              dependencies = []
+
+              [dependency-groups]
+              pytest = ["pytest>=8.4.2"]
+              dev = [{ include-group = "pytest" }]
+
+              [tool.poe.tasks]
+              test = "pytest tests/"
+              """
+          )
+        );
+    }
 }
