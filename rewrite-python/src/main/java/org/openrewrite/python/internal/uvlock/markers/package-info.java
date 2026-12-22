@@ -45,7 +45,7 @@
  */
 @NullMarked
 @NonNullFields
-package org.openrewrite.python.internal.uvlock.marker;
+package org.openrewrite.python.internal.uvlock.markers;
 
 import org.jspecify.annotations.NullMarked;
 import org.openrewrite.internal.lang.NonNullFields;
