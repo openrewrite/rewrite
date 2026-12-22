@@ -164,6 +164,17 @@ class PythonDependencyEditsTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void sameEditTwiceIsMadeOnce(boolean lockFirst) {
+        Recipe[] recipes = {new Remove("six"), new Remove("six")};
+        Map<String, SourceFile> after = lockFirst ?
+          run(3, lock(LOCK), pyproject(PYPROJECT), recipes) : run(3, pyproject(PYPROJECT), lock(LOCK), recipes);
+        assertThat(after.get("pyproject.toml").printAll()).contains("click").doesNotContain("six");
+        assertThat(after.get("uv.lock").printAll()).contains("\"click\"").doesNotContain("\"six\"");
+        assertThat(failures()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void lockStaleBeforeTheRunIsRefused(boolean lockFirst) {
         SourceFile manifest = pyproject(PYPROJECT.replace("version = \"0.1.0\"", "version = \"0.2.0\""));
         Map<String, SourceFile> after = lockFirst ?
