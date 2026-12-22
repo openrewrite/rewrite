@@ -232,9 +232,10 @@ internal class PatternMatchingComparator
             case Literal p:
             {
                 var c = (Literal)candidate;
-                return Equals(p.Value, c.Value)
+                return LiteralValuesEqual(p.Value, c.Value)
                     && p.ValueSource == c.ValueSource
-                    && MatchValue(p.UnicodeEscapes, c.UnicodeEscapes, cursor);
+                    && (p.UnicodeEscapes is null or { Count: 0 } && c.UnicodeEscapes is null or { Count: 0 }
+                        || MatchValue(p.UnicodeEscapes, c.UnicodeEscapes, cursor));
             }
             case FieldAccess p:
             {
@@ -595,6 +596,35 @@ internal class PatternMatchingComparator
         // Primitive values (string, int, enum, bool, etc.)
         return Equals(patternValue, candidateValue);
     }
+
+    /// <summary>
+    /// A literal received over RPC carries its value as the JSON wire type (a number as
+    /// <c>long</c> or <c>double</c>, a character as a one-character string; see
+    /// <c>JavaReceiver.MaterializeScalar</c>) and an empty rather than absent list of unicode
+    /// escapes, while a pattern parsed in process carries the literal's CLR type. Compare the
+    /// values, not their boxed types.
+    /// </summary>
+    private static bool LiteralValuesEqual(object? pattern, object? candidate)
+    {
+        if (Equals(pattern, candidate))
+            return true;
+        if (IsIntegral(pattern) && IsIntegral(candidate))
+            return Convert.ToDecimal(pattern) == Convert.ToDecimal(candidate);
+        if (IsNumeric(pattern) && IsNumeric(candidate))
+            return Convert.ToDouble(pattern).Equals(Convert.ToDouble(candidate));
+        return (pattern, candidate) switch
+        {
+            (char ch, string str) => str.Length == 1 && str[0] == ch,
+            (string str, char ch) => str.Length == 1 && str[0] == ch,
+            _ => false
+        };
+    }
+
+    private static bool IsIntegral(object? value) =>
+        value is sbyte or byte or short or ushort or int or uint or long or ulong;
+
+    private static bool IsNumeric(object? value) =>
+        IsIntegral(value) || value is float or double or decimal;
 
     /// <summary>
     /// Compare elements inside padded wrappers (JRightPadded or JLeftPadded).
