@@ -70,7 +70,7 @@ import static org.openrewrite.Tree.randomId;
 /**
  * The dependency recipes' one engine: the scan, each manifest's decision this cycle (made in generate from the
  * documents as the earlier recipes leave them, and again at a visit that finds one otherwise), and what it writes. It
- * keeps the text of each file it reads, not its tree, from one source file to the next.
+ * keeps each manifest's projection and the text of each other file it reads, not their trees.
  */
 public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
@@ -404,7 +404,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         for (String warning : decision == null ? Collections.<String>emptySet() : decision.warnings) {
             out = warn(out, warning);
         }
-        left.put(p, print(out));
+        // the projection the decision leaves, which a later decision is compared with
+        left.put(p, out == sf ? at.getText() : editedManifest(p, at.getText()));
         return out;
     }
 
