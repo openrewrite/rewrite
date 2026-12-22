@@ -28,7 +28,7 @@ class ContentOutsideRootError extends Error {
 }
 
 const ACCEPTED_FILE_EXTENSIONS = new Set([
-    "xml", "wsdl", "xhtml", "xsd", "xsl", "xslt", "xmi", "tld", "jxb", "xjb", "jsp", "jspx", "tagx",
+    "xml", "wsdl", "xhtml", "xsd", "xsl", "xslt", "xmi", "tld", "jxb", "xjb", "jsp", "jspx", "tag", "tagx",
     "mapxmi", "tblxmi", "dbxmi", "schxmi",
     "det", "pjb", "qjb", "sjb", "prt", "srt", "psc", "ssc", "tbd", "tfm", "dqs", "stp", "dcn", "pst",
     "csproj", "vbproj", "fsproj", "props", "targets", "slnx",
@@ -106,7 +106,7 @@ export class XmlParser extends Parser {
 
 function isHtmlLike(sourcePath: string): boolean {
     const p = sourcePath.toLowerCase();
-    return p.endsWith(".jsp") || p.endsWith(".html") || p.endsWith(".htm");
+    return p.endsWith(".jsp") || p.endsWith(".tag") || p.endsWith(".html") || p.endsWith(".htm");
 }
 
 const NAME_START_CHAR = ":A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF" +

@@ -807,6 +807,7 @@ class XmlParserTest implements RewriteTest {
       "index.html",
       "index.HTML",
       "legacy/page.htm",
+      "WEB-INF/tags/layout.tag",
       "WEB-INF/tags/greeting.tagx",
       "ejbModule/META-INF/Map.mapxmi",
       "ejbModule/META-INF/Schema/CUSTOMER.tblxmi",

@@ -104,7 +104,8 @@ public class XmlParser implements Parser {
             "html",
             "htm",
             "jsp",
-            "jspf"
+            "jspf",
+            "tag"
     ));
 
     @Override

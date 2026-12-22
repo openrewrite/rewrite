@@ -478,6 +478,18 @@ describe("XML parsing", () => {
         expect(notJsp.kind).toEqual(ParseErrorKind);
     });
 
+    test("tag file is parsed as HTML", async () => {
+        // when
+        const tag = await parseDocument(`<%@ tag body-content="scriptless" %>
+<label><input type="text"><jsp:doBody/></label>
+`, "WEB-INF/tags/field.tag");
+
+        // then
+        expect(tag.roots.map(r => r.kind)).toEqual([Xml.Kind.JspDirective, Xml.Kind.Tag]);
+        const input = getChildren(getRoot(tag)!)[0];
+        expect(input.markers.markers.map(m => m.kind)).toEqual([Xml.MarkersKind.HtmlVoidElement]);
+    });
+
     test("frame is an HTML void element", async () => {
         // given
         const source = `<html>\n  <frameset cols="20%,80%">\n    <frame src="menu.jsp">\n    <frame src="content.jsp">\n  </frameset>\n</html>`;
@@ -567,6 +579,7 @@ describe("XML parsing", () => {
         expect(XmlParser.accept("Web.Release.config")).toBe(true);
         expect(XmlParser.accept("nuget.config")).toBe(true);
         expect(XmlParser.accept("src/main/webapp/.wmproject.properties")).toBe(true);
+        expect(XmlParser.accept("WEB-INF/tags/layout.tag")).toBe(true);
         expect(XmlParser.accept("application.properties")).toBe(false);
         expect(XmlParser.accept("index.html")).toBe(false);
         expect(XmlParser.accept("other.config")).toBe(false);

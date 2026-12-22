@@ -487,6 +487,30 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
+    void tagFileIsParsedAsHtml() {
+        rewriteRun(
+          xml(
+            """
+              <%@ tag body-content="scriptless" %>
+              <%@ attribute name="field" required="true" %>
+              <label for="${field}"><jsp:doBody/></label>
+              <input type="text" id="${field}" name="${field}">
+              """,
+            spec -> spec.path("WEB-INF/tags/field.tag").afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.JspDirective.class,
+                  Xml.JspDirective.class,
+                  Xml.Tag.class,
+                  Xml.Tag.class
+                );
+                assertThat(doc.getRoot().getName()).isEqualTo("label");
+            })
+          )
+        );
+    }
+
+    @Test
     void jspDirectivesAreReplacedWhereTheyStand() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
