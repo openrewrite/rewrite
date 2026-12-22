@@ -205,7 +205,8 @@ public abstract class LockFileRegeneration {
         public Result regenerate(String dependenciesContent, @Nullable String originalDependenciesContent,
                                  @Nullable String existingLockContent, Map<String, String> environment,
                                  ExecutionContext ctx) {
-            return UvLockEngine.regenerate(dependenciesContent, originalDependenciesContent, existingLockContent, ctx);
+            // no original: the text alone doesn't tell a lock stale before the run from one an earlier recipe outdated
+            return UvLockEngine.regenerate(dependenciesContent, existingLockContent, ctx);
         }
     }
 
