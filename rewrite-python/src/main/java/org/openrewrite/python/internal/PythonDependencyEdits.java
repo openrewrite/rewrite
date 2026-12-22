@@ -362,9 +362,18 @@ public final class PythonDependencyEdits {
                 Path manifest = manifestOf(sf);
                 if (manifest != null) {
                     Project project = projects.get(manifest);
-                    return project == null || project.facts == null || !applies.test(manifest) ||
-                           !sf.getSourcePath().endsWith(requireNonNull(lockName(project.facts.getPackageManager()))) ?
-                            sf : visitLock(sf, manifest, project, ctx);
+                    if (project == null || project.facts == null || !applies.test(manifest)) {
+                        return sf;
+                    }
+                    String lock = requireNonNull(lockName(project.facts.getPackageManager()));
+                    if (sf.getSourcePath().endsWith(lock)) {
+                        return visitLock(sf, manifest, project, ctx);
+                    }
+                    if (project.edit != null && ctx.getCycle() <= 1) {
+                        rows.declined(ctx, manifest, sf.getSourcePath() + " was not updated, because " + lock +
+                                                     " is the lock this project's package manager writes");
+                    }
+                    return sf;
                 }
                 PythonDependencyFile file = matcher.get(getCursor()).orElse(null);
                 return file == null || !applies.test(sf.getSourcePath()) ? sf : visitManifest(sf, file, ctx);
