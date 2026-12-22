@@ -301,7 +301,18 @@ export function getValue(tag: Xml.Tag): string | undefined {
         return tag.content[0].text;
     }
     if (tag.content.every(isCharData)) {
-        return tag.content.map(c => unescapeXml((c as Xml.CharData).text)).join("");
+        // An entity reference is character data of its own, so the whitespace around it is part of the value
+        let value = "";
+        let whitespace = "";
+        for (const charData of tag.content as Xml.CharData[]) {
+            whitespace += charData.prefix;
+            if (charData.text) {
+                value += (value ? whitespace : "") + unescapeXml(charData.text);
+                whitespace = "";
+            }
+            whitespace += charData.afterText;
+        }
+        return value;
     }
     return undefined;
 }
