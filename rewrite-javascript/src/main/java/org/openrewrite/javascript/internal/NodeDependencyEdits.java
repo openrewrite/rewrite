@@ -603,8 +603,23 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // tried from the lock in hand, and its verdict kept for the next cycle, which writes the edit and the lock
     private void tryAhead(ExecutionContext ctx, Path lock) {
         Verdicts verdicts = ctx.computeMessageIfAbsent(VERDICTS, k -> new Verdicts(ctx));
-        for (Path importer : NodeDependencyScan.lockImporters(scan, lock)) {
-            if (captured(importer) == null) {
+        List<Path> importers = NodeDependencyScan.lockImporters(scan, lock);
+        // a verdict is read again only for an edit, one that waited, or the importer the lock takes, now or with the
+        // lock out of hand: each other member of a workspace would cost a regeneration that nothing reads; the lock's
+        // own manifest goes first, as the others share its install
+        Set<Path> read = new HashSet<>();
+        read.add(importers.isEmpty() ? null : importers.get(0));
+        read.add(importerOf(ctx, importers));
+        for (int i = importers.size() - 1; i >= 0; i--) {
+            if (captured(importers.get(i)) != null && regeneration(ctx, importers.get(i)).needed) {
+                read.add(importers.get(i));
+                break;
+            }
+        }
+        for (Path importer : importers) {
+            Decision decision = decisions.get(importer);
+            if (captured(importer) == null || !read.contains(importer) && !waitedOn.containsKey(importer) &&
+                                              (decision == null || decision.withdrawn || !decision.edits())) {
                 continue;
             }
             Regeneration r = regeneration(ctx, importer);
