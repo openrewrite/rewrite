@@ -186,6 +186,16 @@ public final class PythonDependencyEdits {
         @Nullable ManifestFacts facts;
 
         /**
+         * Whether the package manager was settled by the locks found, not by the manifest, so no edit is decided for it yet.
+         */
+        boolean undecided;
+
+        /**
+         * Several locks, none of them of the package manager the manifest names.
+         */
+        boolean ambiguous;
+
+        /**
          * The edit of the manifest as scanned, or as visited when it is visited first.
          */
         @Nullable Edit edit;
@@ -239,11 +249,6 @@ public final class PythonDependencyEdits {
         int cycle;
         final Map<Key, Verdict> verdicts = new HashMap<>();
         final Map<Key, Pending> pending = new LinkedHashMap<>();
-
-        /**
-         * What a lock was regenerated for, where its manifest was found changed only after the lock's visit.
-         */
-        final Map<Path, ManifestFacts> locked = new HashMap<>();
     }
 
     @Value
@@ -260,14 +265,20 @@ public final class PythonDependencyEdits {
         final Map<Path, ManifestFacts> manifests = new HashMap<>();
 
         /**
-         * What the locks these recipes wrote were regenerated for.
+         * Failures already reported in this run, since a later cycle finds the same one again.
+         */
+        final Map<Key, Failure> reported = new HashMap<>();
+
+        /**
+         * What each manifest declared when its lock was last in step with it: as first scanned in this run, or as a
+         * recipe last wrote the lock for. A lock behind more than this was stale before the run.
          */
         final Map<Path, ManifestFacts> locked = new HashMap<>();
 
         /**
-         * Failures already reported in this run, since a later cycle finds the same one again.
+         * Manifests edited after their lock was written, whose lock the next cycle regenerates.
          */
-        final Map<Key, Failure> reported = new HashMap<>();
+        final Set<Path> behind = new HashSet<>();
 
         /**
          * The lock in hand as the recipes before this one would write it next cycle. Held only during that lock's visit.
@@ -315,10 +326,17 @@ public final class PythonDependencyEdits {
         if (file != null && file.getTree() instanceof Toml.Document) {
             Project project = projects.computeIfAbsent(sf.getSourcePath(), k -> new Project());
             project.scanned = true;
-            LockFileRegeneration regeneration = regeneration(file);
-            if (regeneration != null) {
-                project.facts = facts(sf, file.getMarker().getPackageManager());
+            PackageManager packageManager = file.getMarker().getPackageManager();
+            if (LockFileRegeneration.forPackageManager(packageManager) != null) {
+                project.facts = facts(sf, packageManager);
                 project.edit = decider == null ? null : edit(decide(file), project.facts);
+            } else if (packageManager == null && sf.getSourcePath().endsWith("pyproject.toml")) {
+                // Poetry and uv need no table of their own; the locks still to be scanned say which it is
+                project.facts = facts(sf, PackageManager.Uv);
+                project.undecided = true;
+            }
+            if (project.facts != null && ctx.getCycle() <= 1) {
+                inCycle(ctx).locked.putIfAbsent(sf.getSourcePath(), project.facts);
             }
         }
     }
@@ -355,8 +373,39 @@ public final class PythonDependencyEdits {
         }
     }
 
-    private static @Nullable LockFileRegeneration regeneration(PythonDependencyFile file) {
-        return LockFileRegeneration.forPackageManager(file.getMarker().getPackageManager());
+    /**
+     * Once everything is scanned, take the package manager from the lock beside the manifest where the manifest names
+     * none or one whose lock is not there: {@code [tool.pdm.build]} only configures a build backend.
+     */
+    private static void settlePackageManager(@Nullable Project project) {
+        if (project == null || project.facts == null || project.locks.isEmpty() ||
+            !project.undecided && project.locks.containsKey(lockName(project.facts.getPackageManager()))) {
+            return;
+        }
+        if (project.locks.size() > 1) {
+            project.ambiguous = true;
+            return;
+        }
+        PackageManager packageManager = packageManagerOf(project.locks.keySet().iterator().next());
+        if (project.facts.getPackageManager() != packageManager) {
+            project.facts = project.facts.withPackageManager(packageManager);
+            project.edit = null;
+            project.undecided = true;
+        }
+    }
+
+    private static String whyAmbiguous(Project project) {
+        return "it has " + String.join(" and ", new TreeSet<>(project.locks.keySet())) +
+               " beside it, and does not say which its package manager keeps";
+    }
+
+    private static PackageManager packageManagerOf(String lock) {
+        for (PackageManager packageManager : PackageManager.values()) {
+            if (lock.equals(lockName(packageManager))) {
+                return packageManager;
+            }
+        }
+        throw new IllegalArgumentException(lock);
     }
 
     private static ManifestFacts facts(SourceFile manifest, @Nullable PackageManager packageManager) {
@@ -404,7 +453,8 @@ public final class PythonDependencyEdits {
                 Path manifest = manifestOf(sf);
                 if (manifest != null) {
                     Project project = projects.get(manifest);
-                    if (project == null || project.facts == null || !applies.test(manifest)) {
+                    settlePackageManager(project);
+                    if (project == null || project.facts == null || project.ambiguous || !applies.test(manifest)) {
                         return sf;
                     }
                     String lock = requireNonNull(lockName(project.facts.getPackageManager()));
@@ -429,7 +479,22 @@ public final class PythonDependencyEdits {
     private SourceFile visitManifest(SourceFile sf, PythonDependencyFile file, ExecutionContext ctx) {
         Path path = sf.getSourcePath();
         Project project = projects.get(path);
-        String lock = lockName(file.getMarker().getPackageManager());
+        settlePackageManager(project);
+        if (project != null && project.ambiguous) {
+            if (decide(file).edited() != null && ctx.getCycle() <= 1) {
+                rows.declined(ctx, path, whyAmbiguous(project));
+            }
+            return sf;
+        }
+        PackageManager packageManager = file.getMarker().getPackageManager();
+        if (project != null && project.facts != null && !project.locks.isEmpty() &&
+            project.facts.getPackageManager() != packageManager) {
+            // the recipe edits a manifest by what its package manager reads
+            packageManager = project.facts.getPackageManager();
+            file = matcher.get(new Cursor(new Cursor(null, Cursor.ROOT_VALUE), sf.withMarkers(sf.getMarkers()
+                    .setByType(file.getMarker().withPackageManager(packageManager))))).orElse(file);
+        }
+        String lock = lockName(packageManager);
         Boolean lockFirst = project == null || lock == null ? null : project.locks.get(lock);
         if (lockFirst == null || project.facts == null) {
             Decision decision = decide(file);
@@ -440,7 +505,7 @@ public final class PythonDependencyEdits {
 
         ManifestFacts at = facts(sf, project.facts.getPackageManager());
         if (lockFirst && project.verdict != null) {
-            return writeManifest(sf, file, at, project.verdict, ctx);
+            return writeManifest(sf, file, at, project, project.verdict, ctx);
         }
         InCycle inCycle = inCycle(ctx);
         Key key = new Key(recipe, path);
@@ -450,7 +515,7 @@ public final class PythonDependencyEdits {
             inCycle.manifests.put(path, at);
             project.visited = at;
             if (tried != null && sameInputs(tried.edit.before, at)) {
-                SourceFile out = writeManifest(sf, file, at, tried, ctx);
+                SourceFile out = writeManifest(sf, file, at, project, tried, ctx);
                 if (tried.failure == null && out != sf) {
                     project.written = new Edit(at, facts(out, at.getPackageManager()), tried.edit.edit);
                     inCycle.manifests.put(path, project.written.after);
@@ -473,17 +538,24 @@ public final class PythonDependencyEdits {
     /**
      * Make the edit whose lock was regenerated, on the manifest in hand.
      */
-    private SourceFile writeManifest(SourceFile sf, PythonDependencyFile file, ManifestFacts at, Verdict verdict,
-                                     ExecutionContext ctx) {
+    private SourceFile writeManifest(SourceFile sf, PythonDependencyFile file, ManifestFacts at, Project project,
+                                     Verdict verdict, ExecutionContext ctx) {
         if (verdict.failure != null) {
             return warn(sf, FAILED + verdict.failure.getDetail());
         }
         SourceFile edited = apply(verdict.edit.edit, file);
         if (edited == null || !sameInputs(verdict.edit.after, facts(edited, at.getPackageManager()))) {
+            if (project.verdict == verdict) {
+                // the next cycle regenerates the lock for what an earlier recipe changed since the lock's visit
+                defer(ctx, new Key(recipe, sf.getSourcePath()), "an earlier recipe changed " + sf.getSourcePath() + " after " +
+                        lockName(at.getPackageManager()) + " was visited");
+                inCycle(ctx).behind.add(sf.getSourcePath());
+                return edited == null ? sf : PyProjectHelper.refreshMarker(edited);
+            }
             String why = lockName(at.getPackageManager()) + " was regenerated from other dependencies than " +
                          sf.getSourcePath() + " now declares";
             failed(ctx, sf.getSourcePath(), cannotKnow(why));
-            return warn(edited == null ? sf : PyProjectHelper.refreshMarker(edited), why);
+            return warn(sf, why);
         }
         return PyProjectHelper.withResolvedDependencies(PyProjectHelper.refreshMarker(edited),
                 PythonResolutionLinker.buildGraph(requireNonNull(verdict.resolved)));
@@ -494,7 +566,7 @@ public final class PythonDependencyEdits {
         boolean lockFirst = project.locks.get(sf.getSourcePath().getFileName().toString());
         InCycle inCycle = inCycle(ctx);
         if (project.written != null) {
-            Result result = regenerate(project.written, print(sf), ctx);
+            Result result = regenerate(project.written.before, project.written.after, print(sf), ctx);
             if (result.isSuccess()) {
                 inCycle.locked.put(manifest, project.written.after);
                 return write(sf, requireNonNull(result.getLockFileContent()));
@@ -515,13 +587,25 @@ public final class PythonDependencyEdits {
         if (previous != null && previous.failure != null && sameInputs(previous.edit.before, before)) {
             return warn(sf, FAILED + previous.failure.getDetail());
         }
-        Edit edit = before.equals(project.edit == null ? scanned : project.edit.before) ? project.edit :
+        SourceFile caughtUp = sf;
+        if (inCycle.behind.remove(manifest)) {
+            Result result = regenerate(before, before, content, ctx);
+            if (!result.isSuccess()) {
+                Failure failure = requireNonNull(result.getFailure());
+                failed(ctx, manifest, failure);
+                return warn(sf, "lock regeneration failed: " + failure.getDetail());
+            }
+            content = requireNonNull(result.getLockFileContent());
+            caughtUp = write(sf, content);
+            inCycle.locked.put(manifest, before);
+        }
+        Edit edit = !project.undecided && before.equals(project.edit == null ? scanned : project.edit.before) ? project.edit :
                 editFacts(before, content);
         if (edit == null) {
-            return sf;
+            return caughtUp;
         }
 
-        Result result = regenerate(edit, content, ctx);
+        Result result = regenerate(edit.before, edit.after, content, ctx);
         Verdict verdict = new Verdict(edit, result.isSuccess() ? PythonResolutionLinker.unlink(
                 PyProjectHelper.parseResolvedDependencies(before.getPackageManager(),
                         requireNonNull(result.getLockFileContent()))) : null, result.getFailure());
@@ -534,7 +618,7 @@ public final class PythonDependencyEdits {
             Failure failure = requireNonNull(result.getFailure());
             failed(ctx, manifest, failure);
             if (lockFirst) {
-                return warn(sf, FAILED + failure.getDetail());
+                return warn(caughtUp, FAILED + failure.getDetail());
             }
             // both files are warned in the next cycle
             requireNonNull(ctx.<Deferrals>getMessage(DEFERRED)).pending.remove(key);
@@ -558,40 +642,36 @@ public final class PythonDependencyEdits {
         if (project == null || project.facts == null) {
             return sf;
         }
+        settlePackageManager(project);
         String lock = requireNonNull(lockName(project.facts.getPackageManager()));
         Boolean lockFirst = project.locks.get(lock);
         ManifestFacts at = facts(sf, project.facts.getPackageManager());
-        ManifestFacts locked = lockedFor(ctx, path, project.facts);
         project.visited = at;
-        if (lockFirst == null || sameInputs(locked, at) ||
+        if (project.locks.isEmpty() || sameInputs(lockedFor(ctx, path, project.facts), at) ||
             project.regenerated != null && sameInputs(project.regenerated, at)) {
             return sf;
         }
-        if (lockFirst) {
-            defer(ctx, new Key(recipe, path), "an earlier recipe changed " + path + " after " + lock + " was visited")
-                    .locked.put(path, locked);
+        if (project.ambiguous) {
+            String why = whyAmbiguous(project);
+            failed(ctx, path, cannotKnow(why));
+            return warn(PyProjectHelper.refreshMarker(sf), "lock regeneration failed: " + why);
+        }
+        if (Boolean.TRUE.equals(lockFirst)) {
+            defer(ctx, new Key(recipe, path), "an earlier recipe changed " + path + " after " + lock + " was visited");
         }
         return PyProjectHelper.refreshMarker(sf);
     }
 
     private SourceFile visitLockOfEdited(SourceFile sf, Path manifest, Project project, ExecutionContext ctx) {
         ManifestFacts scanned = requireNonNull(project.facts);
-        ManifestFacts locked = lockedFor(ctx, manifest, scanned);
         ManifestFacts now = project.visited != null ? project.visited : editedBefore(ctx, manifest, scanned);
-        Deferrals deferrals = ctx.getMessage(DEFERRED);
-        if (deferrals != null) {
-            deferrals.locked.remove(manifest);
-        }
-        if (sameInputs(locked, now)) {
+        if (sameInputs(lockedFor(ctx, manifest, scanned), now)) {
             return sf;
         }
         project.regenerated = now;
         String content = print(sf);
-        // a recipe that regenerates the lock itself leaves it recording this manifest already
-        if (now.getPackageManager() != PackageManager.Uv && regenerate(new Edit(now, now, m -> m), content, ctx).isSuccess()) {
-            return sf;
-        }
-        Result result = regenerate(new Edit(locked, now, m -> m), content, ctx);
+        // a recipe that regenerates the lock itself leaves it recording this manifest already, and then nothing changes
+        Result result = regenerate(now, now, content, ctx);
         if (!result.isSuccess()) {
             Failure failure = requireNonNull(result.getFailure());
             failed(ctx, manifest, failure);
@@ -603,15 +683,12 @@ public final class PythonDependencyEdits {
     }
 
     /**
-     * The facts of {@code manifest} that its lock was last regenerated for.
+     * The facts of {@code manifest} that its lock was last in step with.
      */
     private static ManifestFacts lockedFor(ExecutionContext ctx, Path manifest, ManifestFacts scanned) {
-        ManifestFacts written = inCycle(ctx).locked.get(manifest);
-        if (written != null) {
-            return written;
-        }
-        Deferrals deferrals = ctx.getMessage(DEFERRED);
-        return deferrals == null ? scanned : deferrals.locked.getOrDefault(manifest, scanned);
+        ManifestFacts locked = inCycle(ctx).locked.getOrDefault(manifest, scanned);
+        return locked.getPackageManager() == scanned.getPackageManager() ? locked :
+                locked.withPackageManager(scanned.getPackageManager());
     }
 
     /**
@@ -637,9 +714,24 @@ public final class PythonDependencyEdits {
         return file == null ? null : edit(decide(file), before);
     }
 
-    private static Result regenerate(Edit edit, String lockContent, ExecutionContext ctx) {
-        return requireNonNull(LockFileRegeneration.forPackageManager(edit.before.getPackageManager()))
-                .regenerate(edit.after.getInputs(), edit.before.getInputs(), lockContent, ctx);
+    /**
+     * Regenerate the lock that {@code before} is taken to be in step with. Where it isn't, another recipe of this run may
+     * have edited the manifest alone, so the lock is also tried against what it was last in step with.
+     */
+    private static Result regenerate(ManifestFacts before, ManifestFacts after, String lockContent, ExecutionContext ctx) {
+        LockFileRegeneration regeneration = requireNonNull(LockFileRegeneration.forPackageManager(before.getPackageManager()));
+        Result result = regeneration.regenerate(after.getInputs(), before.getInputs(), lockContent, ctx);
+        ManifestFacts locked = lockedFor(ctx, before.getPath(), before);
+        if (!isStale(result) || sameInputs(locked, before)) {
+            return result;
+        }
+        Result sinceLocked = regeneration.regenerate(after.getInputs(), locked.getInputs(), lockContent, ctx);
+        return isStale(sinceLocked) ? result : sinceLocked;
+    }
+
+    private static boolean isStale(Result result) {
+        Failure failure = result.getFailure();
+        return failure != null && failure.getKind() == Kind.PM_REJECTS && failure.getReason() == Reason.RESOLUTION_REQUIRED;
     }
 
     // without the warnings a recipe left on the file, which are not part of it
@@ -688,7 +780,6 @@ public final class PythonDependencyEdits {
         if (inCycle.cycle != ctx.getCycle()) {
             inCycle.cycle = ctx.getCycle();
             inCycle.manifests.clear();
-            inCycle.locked.clear();
             inCycle.tried = null;
         }
         return inCycle;
@@ -728,7 +819,6 @@ public final class PythonDependencyEdits {
             }
             deferrals.pending.clear();
             deferrals.verdicts.clear();
-            deferrals.locked.clear();
         }
     }
 }

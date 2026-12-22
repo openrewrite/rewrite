@@ -137,6 +137,19 @@ public final class UvLockEngine {
     }
 
     public static Result regenerate(String pyprojectContent, @Nullable String oldLockContent, ExecutionContext ctx) {
+        return regenerate(pyprojectContent, null, oldLockContent, ctx);
+    }
+
+    /**
+     * @param originalPyprojectContent the manifest before the edit, which the lock is then required to be current with
+     */
+    public static Result regenerate(String pyprojectContent, @Nullable String originalPyprojectContent,
+                                    @Nullable String oldLockContent, ExecutionContext ctx) {
+        return regenerate(inputs(pyprojectContent), originalPyprojectContent == null ? null :
+                inputs(originalPyprojectContent), oldLockContent, ctx);
+    }
+
+    private static LockInputs<UvProjection> inputs(String pyprojectContent) {
         String[] parseError = new String[1];
         Toml.Document pyproject = parseToml(pyprojectContent, parseError);
         if (pyproject == null) {
@@ -144,9 +157,9 @@ public final class UvLockEngine {
             if (parseError[0] != null && !parseError[0].isEmpty()) {
                 detail += ": " + parseError[0];
             }
-            return regenerate(LockInputs.unreadable(detail), oldLockContent, ctx);
+            return LockInputs.unreadable(detail);
         }
-        return regenerate(inputs(pyproject), oldLockContent, ctx);
+        return inputs(pyproject);
     }
 
     public static LockInputs<UvProjection> inputs(Toml.Document pyproject) {
@@ -157,7 +170,8 @@ public final class UvLockEngine {
         }
     }
 
-    public static Result regenerate(LockInputs<UvProjection> pyproject, @Nullable String oldLockContent, ExecutionContext ctx) {
+    public static Result regenerate(LockInputs<UvProjection> pyproject, @Nullable LockInputs<UvProjection> original,
+                                    @Nullable String oldLockContent, ExecutionContext ctx) {
         if (oldLockContent == null) {
             return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null,
                     "No existing uv.lock; locking from scratch requires full dependency resolution, " +
@@ -178,7 +192,7 @@ public final class UvLockEngine {
             return Result.failure(requireNonNull(pyproject.getFailure()));
         }
         try {
-            Result result = new Run(projection, lock, ctx).regenerate();
+            Result result = new Run(projection, original == null ? null : original.getProjection(), lock, ctx).regenerate();
             // uv leaves a lock that satisfies the manifest untouched, whatever spellings it reads it in
             if (result.isSuccess() && UvLockWriter.write(lock).equals(result.getLockFileContent())) {
                 return Result.success(oldLockContent, result.getDetail());
@@ -288,7 +302,9 @@ public final class UvLockEngine {
 
     private static final class Run {
         private final UvProjection pyproject;
+        private final @Nullable UvProjection original;
         private final UvLock lock;
+        private final ExecutionContext ctx;
         private final HttpSender http;
         private final SimpleIndexClient simpleClient;
         private final FlatIndexClient flatClient;
@@ -342,8 +358,10 @@ public final class UvLockEngine {
         // uv lists only the files uploaded before this moment
         private final @Nullable Instant excludeNewerCutoff;
 
-        Run(UvProjection pyproject, UvLock lock, ExecutionContext ctx) {
+        Run(UvProjection pyproject, @Nullable UvProjection original, UvLock lock, ExecutionContext ctx) {
             this.pyproject = pyproject;
+            this.original = original;
+            this.ctx = ctx;
             this.lock = lock;
             this.http = HttpSenderExecutionContextView.view(ctx).getHttpSender();
             this.simpleClient = new SimpleIndexClient(http);
@@ -392,9 +410,10 @@ public final class UvLockEngine {
             String projectName = project.getName();
             if (projectName == null ||
                     !Pep508Requirement.canonicalize(projectName).equals(Pep508Requirement.canonicalize(root.getName()))) {
-                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, projectName,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_REQUIRED, projectName,
                         "The [project] name does not match the lock's root package " + root.getName());
             }
+            requireCurrentBeforeTheEdit(root);
 
             String newRequiresPython = normalizeRequiresPython(project.getRequiresPython());
             boolean pythonChanged = !newRequiresPython.equals(lock.getRequiresPython());
@@ -1078,6 +1097,33 @@ public final class UvLockEngine {
                         "No root package (source virtual/editable \".\") found in the lock");
             }
             return found;
+        }
+
+        /**
+         * uv relocks a lock that was already out of date, and that drift would end up in the recipe's change.
+         */
+        private void requireCurrentBeforeTheEdit(UvLockPackage root) {
+            UvProjection.Project project = original == null ? null : original.getProject();
+            if (project == null) {
+                return;
+            }
+            String stale;
+            try {
+                stale = !Objects.equals(projectVersion(project, root.getVersion()), root.getVersion()) ? "version" :
+                        !normalizeRequiresPython(project.getRequiresPython()).equals(lock.getRequiresPython()) ? "requires-python" :
+                                !satisfies(oldMetadata, new UvLockMetadataBuilder(original, oldMetadata,
+                                        UvIndexDiscovery.discover(ctx, original.getIndexSettings(), null, Environment.SYSTEM),
+                                        original.getSourceIndexPins(), original.getNonRegistrySources()).build(project)) ?
+                                        "dependencies" : null;
+            } catch (EngineFailure e) {
+                // a declaration the engine can't read, which the edit may be what removes
+                return;
+            }
+            if (stale != null) {
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_REQUIRED, null,
+                        "uv.lock is out of date with pyproject.toml before the edit (it records other " + stale +
+                                "); uv would relock that drift, which the native engine does not reproduce");
+            }
         }
 
         private @Nullable String projectVersion(UvProjection.Project project, @Nullable String oldVersion) {
