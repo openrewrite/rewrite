@@ -95,6 +95,10 @@ final class PluginConfigurations {
         Iterator<Map.Entry<String, JsonNode>> fields = object.fields();
         while (fields.hasNext()) {
             Map.Entry<String, JsonNode> field = fields.next();
+            if (field.getKey().isEmpty()) {
+                // Jackson keeps text beside child elements under an empty name. Maven ignores such text.
+                continue;
+            }
             JsonNode value = field.getValue();
             if (value.isArray()) {
                 for (JsonNode element : value) {

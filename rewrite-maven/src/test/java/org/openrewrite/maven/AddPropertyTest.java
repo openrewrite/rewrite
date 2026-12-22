@@ -140,20 +140,6 @@ class AddPropertyTest implements RewriteTest {
                   </parent>
                   <artifactId>my-child</artifactId>
                 </project>
-                """,
-              """
-                <project>
-                  <parent>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>my-parent</artifactId>
-                    <version>1</version>
-                    <relativePath>../pom.xml</relativePath>
-                  </parent>
-                  <artifactId>my-child</artifactId>
-                  <properties>
-                    <key>value</key>
-                  </properties>
-                </project>
                 """
             )
           )
@@ -265,19 +251,6 @@ class AddPropertyTest implements RewriteTest {
                     <version>1</version>
                   </parent>
                   <artifactId>my-child</artifactId>
-                </project>
-                """,
-              """
-                <project>
-                  <parent>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>my-parent</artifactId>
-                    <version>1</version>
-                  </parent>
-                  <artifactId>my-child</artifactId>
-                  <properties>
-                    <key>value</key>
-                  </properties>
                 </project>
                 """
             )

@@ -204,7 +204,7 @@ class EffectiveModelBuilderTest {
 
         Map<Path, Pom> projectPoms = new HashMap<>();
         projectPoms.put(parentPath, parse(reactorParent("workspace1"), parentPath));
-        ReactorWorkspace reactor = new ReactorWorkspace(projectPoms, bytesByPath::get);
+        ReactorWorkspace reactor = new ReactorWorkspace(projectPoms, pom -> bytesByPath.get(pom.getSourcePath()));
 
         try (MockMavenServer server = new MockMavenServer();
              RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
@@ -253,7 +253,7 @@ class EffectiveModelBuilderTest {
         bytesByPath.put(parentPath, parentXml.getBytes(StandardCharsets.UTF_8));
         Map<Path, Pom> projectPoms = new HashMap<>();
         projectPoms.put(parentPath, parse(parentXml, parentPath));
-        ReactorWorkspace reactor = new ReactorWorkspace(projectPoms, bytesByPath::get);
+        ReactorWorkspace reactor = new ReactorWorkspace(projectPoms, pom -> bytesByPath.get(pom.getSourcePath()));
 
         String rootXml = "<project xmlns='http://maven.apache.org/POM/4.0.0'>" +
                 "<modelVersion>4.0.0</modelVersion>" +
@@ -299,7 +299,7 @@ class EffectiveModelBuilderTest {
     }
 
     private static ReactorWorkspace emptyReactor() {
-        return new ReactorWorkspace(Collections.emptyMap(), (Function<Path, byte[]>) p -> null);
+        return new ReactorWorkspace(Collections.emptyMap(), (Function<Pom, byte[]>) p -> null);
     }
 
     private static Pom requestedPom() {

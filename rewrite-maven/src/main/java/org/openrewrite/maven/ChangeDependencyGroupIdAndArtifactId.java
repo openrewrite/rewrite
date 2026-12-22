@@ -261,7 +261,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     return;
                 }
                 if (pom.getProperties().containsKey(propertyName)) {
-                    acc.getPomProperties().add(new PomProperty(pom.getSourcePath(), propertyName, newValue));
+                    acc.pomProperties.add(new PomProperty(pom.getSourcePath(), propertyName, newValue));
                     return;
                 }
                 storeParentPomProperty(parent.getParent(), propertyName, newValue, acc);
@@ -351,7 +351,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 // Update version properties in parent POMs based on scanner results
                 if (isPropertyTag()) {
                     Path pomSourcePath = getResolutionResult().getPom().getRequested().getSourcePath();
-                    for (PomProperty prop : acc.getPomProperties()) {
+                    for (PomProperty prop : acc.pomProperties) {
                         if (!prop.getPomFilePath().equals(pomSourcePath) || !prop.getPropertyName().equals(tag.getName())) {
                             continue;
                         }

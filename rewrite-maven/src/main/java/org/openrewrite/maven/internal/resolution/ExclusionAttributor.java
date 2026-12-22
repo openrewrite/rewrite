@@ -85,14 +85,10 @@ final class ExclusionAttributor {
 
     private static @Nullable GroupArtifact firstMatch(List<GroupArtifact> exclusions, String groupId, String artifactId) {
         for (GroupArtifact exclusion : exclusions) {
-            if (matches(exclusion.getGroupId(), groupId) && matches(exclusion.getArtifactId(), artifactId)) {
+            if (exclusion.excludes(groupId, artifactId)) {
                 return exclusion;
             }
         }
         return null;
-    }
-
-    private static boolean matches(String pattern, String value) {
-        return "*".equals(pattern) || pattern.equals(value);
     }
 }

@@ -457,6 +457,14 @@ describe("XML parsing", () => {
         expect(document.root!.content!.every(isTag)).toBe(true);
     });
 
+    test("tag value keeps the whitespace around entities", async () => {
+        // when
+        const document = await parseDocument(`<root><v>Orders &amp; Returns</v><v> 1 &lt; 2 &gt; 0 </v><v>&lt; &gt;</v><v>&amp;</v><v><![CDATA[&lt;]]></v><v><![CDATA[&lt;]]> x</v></root>`);
+
+        // then
+        expect(getChildren(document.root!, "v").map(getValue)).toEqual(["Orders & Returns", "1 < 2 > 0", "< >", "&", "&lt;", "&lt; x"]);
+    });
+
     test("HTML void elements only in HTML-like files", async () => {
         // when
         const jsp = await parseDocument(`<p><br></p>`, "index.jsp");
@@ -557,6 +565,8 @@ describe("XML parsing", () => {
         expect(XmlParser.accept("src/App.csproj")).toBe(true);
         expect(XmlParser.accept("Web.Release.config")).toBe(true);
         expect(XmlParser.accept("nuget.config")).toBe(true);
+        expect(XmlParser.accept("src/main/webapp/.wmproject.properties")).toBe(true);
+        expect(XmlParser.accept("application.properties")).toBe(false);
         expect(XmlParser.accept("index.html")).toBe(false);
         expect(XmlParser.accept("other.config")).toBe(false);
         expect(XmlParser.accept(".xml")).toBe(false);

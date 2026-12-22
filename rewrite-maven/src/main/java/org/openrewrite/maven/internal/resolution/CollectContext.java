@@ -23,6 +23,7 @@ import org.eclipse.aether.RepositorySystemSession;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 
 import java.nio.file.Path;
@@ -52,10 +53,11 @@ class CollectContext {
     List<MavenRepository> requestRepositories;
     Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions;
 
-    // Shared by every collect on the collector. A pom reused from the cache skips PomArtifactDescriptorReader, so these
-    // must keep what an earlier collect recorded.
+    // Shared by collects within the same reactor state. A pom reused from the cache skips PomArtifactDescriptorReader,
+    // so these keep what an earlier collect in the same reactor state recorded.
     Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy;
     Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
+    Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
 
     Map<GroupArtifactVersion, DescriptorFailure> descriptorFailures = new ConcurrentHashMap<>();
 

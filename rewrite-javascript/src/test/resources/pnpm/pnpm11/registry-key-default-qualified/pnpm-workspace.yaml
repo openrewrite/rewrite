@@ -1,0 +1,3 @@
+namedRegistries:
+  zeta: http://localhost:5453/
+  work: http://localhost:5453/

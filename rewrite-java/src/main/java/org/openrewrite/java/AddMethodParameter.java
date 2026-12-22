@@ -57,7 +57,7 @@ public class AddMethodParameter extends Recipe {
     String parameterName;
 
     @Option(displayName = "Parameter index",
-            description = "A zero-based index that indicates the position at which the parameter will be added. At the end by default.",
+            description = "A zero-based index that indicates the position at which the parameter will be added. At the end by default, or before a trailing varargs parameter.",
             example = "0",
             required = false)
     @Nullable
@@ -109,29 +109,31 @@ public class AddMethodParameter extends Recipe {
 
         private J.MethodDeclaration addParameter(J.MethodDeclaration method, J.VariableDeclarations parameter) {
             List<Statement> originalParameters = method.getParameters();
+            Integer index = parameterIndex == null && method.getMethodType() != null && method.getMethodType().hasFlags(Flag.Varargs) ?
+                    Integer.valueOf(originalParameters.size() - 1) : parameterIndex;
             if (method.getParameters().isEmpty() || method.getParameters().size() == 1 && method.getParameters().get(0) instanceof J.Empty) {
                 originalParameters = new ArrayList<>();
             } else {
-                if (parameterIndex == null || parameterIndex != 0) {
+                if (index == null || index != 0) {
                     parameter = parameter.withPrefix(Space.SINGLE_SPACE);
                 } else {
                     originalParameters = ListUtils.mapFirst(originalParameters, p -> p.getPrefix().isEmpty() ? p.withPrefix(Space.SINGLE_SPACE) : p);
                 }
             }
 
-            if (parameterIndex == null) {
+            if (index == null) {
                 method = method.withParameters(ListUtils.concat(originalParameters, parameter));
             } else {
-                method = method.withParameters(ListUtils.insert(originalParameters, parameter, parameterIndex));
+                method = method.withParameters(ListUtils.insert(originalParameters, parameter, index));
             }
 
             JavaType.Method methodType = method.getMethodType();
             if (methodType != null) {
-                int index = parameterIndex == null ? methodType.getParameterNames().size() : parameterIndex;
+                int typeIndex = index == null ? methodType.getParameterNames().size() : index;
                 JavaType type = parameter.getType() == null ? JavaType.Unknown.getInstance() : parameter.getType();
                 methodType = methodType
-                        .withParameterNames(ListUtils.insert(methodType.getParameterNames(), parameterName, index))
-                        .withParameterTypes(ListUtils.insert(methodType.getParameterTypes(), type, index));
+                        .withParameterNames(ListUtils.insert(methodType.getParameterNames(), parameterName, typeIndex))
+                        .withParameterTypes(ListUtils.insert(methodType.getParameterTypes(), type, typeIndex));
                 method = method.withMethodType(methodType).withName(method.getName().withType(methodType));
             }
 

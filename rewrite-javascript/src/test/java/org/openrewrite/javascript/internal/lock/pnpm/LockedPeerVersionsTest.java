@@ -15,7 +15,10 @@
  */
 package org.openrewrite.javascript.internal.lock.pnpm;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -25,7 +28,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * installing/deps-resolver/test/lockedPeerVersions.test.ts of pnpm 11.28.7.
+ * installing/deps-resolver/test/lockedPeerVersions.test.ts of pnpm 11.28.7 and 11.28.12.
  */
 class LockedPeerVersionsTest {
 
@@ -107,10 +110,70 @@ class LockedPeerVersionsTest {
     }
 
     private static Map<String, Set<String>> lockedPeerVersions(String version, String packages, String snapshots) {
+        return LockedPeerVersions.getImporterLockedPeerVersions(lockfile(version, packages, snapshots), ".");
+    }
+
+    private static LockfileObject lockfile(String version, String packages, String snapshots) {
         String lock = "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    dependencies:\n      a:\n" +
                       "        specifier: 1.0.0\n        version: " + version + "\n" +
                       (packages.isEmpty() ? "" : "\npackages:\n" + packages) +
                       (snapshots.isEmpty() ? "" : "\nsnapshots:\n" + snapshots);
-        return LockedPeerVersions.getImporterLockedPeerVersions(LockfileReader.read(lock).getLockfile(), ".");
+        return LockfileReader.read(lock).getLockfile();
+    }
+
+    /**
+     * 11.28.12's: a provider whose own suffix the dep path leaves out, as peer cycles are, gives its peers too, where
+     * the dep path names no other version of them.
+     */
+    @ParameterizedTest
+    @CsvSource(nullValues = "none", value = {"none, 1.0.0, 4.0.0", "1.0.0, 1.0.0, 4.0.0", "3.0.0, 3.0.0, none"})
+    void recoversATruncatedTransitiveProviderWithoutReplacingAnEncodedPin(
+      @Nullable String encodedNested, String nested, @Nullable String deep) {
+        String version = "1.0.0(peer@2.0.0)" + (encodedNested == null ? "" : "(nested@" + encodedNested + ")");
+        Map<String, Set<String>> expected = new LinkedHashMap<>();
+        expected.put("peer", Collections.singleton("2.0.0"));
+        expected.put("nested", Collections.singleton(nested));
+        if (deep != null) {
+            expected.put("deep", Collections.singleton(deep));
+        }
+        assertThat(LockedPeerVersions.getImporterLockedPeerVersions(lockfile(version,
+            "  child@1.0.0:\n" +
+            "    resolution: {integrity: sha512-child}\n" +
+            "    peerDependencies:\n" +
+            "      peer: '*'\n" +
+            "  peer@2.0.0:\n" +
+            "    resolution: {integrity: sha512-peer}\n" +
+            "    peerDependencies:\n" +
+            "      nested: '*'\n",
+            "  a@" + version + ":\n" +
+            "    dependencies:\n" +
+            "      child: 1.0.0(peer@2.0.0)\n" +
+            "    transitivePeerDependencies:\n" +
+            "      - peer\n" +
+            "  child@1.0.0(peer@2.0.0):\n" +
+            "    dependencies:\n" +
+            "      peer: 2.0.0(nested@1.0.0)\n" +
+            "  peer@2.0.0(nested@1.0.0):\n" +
+            "    dependencies:\n" +
+            "      nested: 1.0.0(deep@4.0.0)\n"), ".", Collections.emptyMap())).isEqualTo(expected);
+    }
+
+    @Test
+    void aNewImporterTakesEveryPackagesPinsButNoDependencyThatIsNoPeer() {
+        LockfileObject lockfile = lockfile("1.0.0",
+          "  owner@1.0.0:\n" +
+          "    resolution: {integrity: sha512-owner}\n" +
+          "    peerDependencies:\n" +
+          "      ordinary: '*'\n" +
+          "      peer: '*'\n",
+          "  owner@1.0.0(patch_hash=abc)(" + HASH + "):\n" +
+          "    dependencies:\n" +
+          "      ordinary: 1.0.0\n" +
+          "      peer: 2.0.0\n");
+        Map<String, Set<String>> takenPeers = Collections.singletonMap("owner@1.0.0(patch_hash=abc)",
+          Collections.singleton("peer"));
+        assertThat(LockedPeerVersions.getImporterLockedPeerVersions(lockfile, null, takenPeers))
+          .isEqualTo(Collections.singletonMap("peer", Collections.singleton("2.0.0")));
+        assertThat(LockedPeerVersions.getImporterLockedPeerVersions(lockfile, ".", takenPeers)).isEmpty();
     }
 }

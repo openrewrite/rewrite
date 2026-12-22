@@ -512,15 +512,34 @@ public interface Xml extends Tree {
                 return Optional.empty();
             }
             if (content.size() == 1 && content.get(0) instanceof Xml.CharData) {
-                return Optional.of(((CharData) content.get(0)).getText());
+                CharData charData = (CharData) content.get(0);
+                // The parser gives a reference its own piece; other text, such as that of an HTML <script>, is literal
+                boolean reference = charData.getText().startsWith("&") && charData.getText().endsWith(";");
+                return Optional.of(reference ? unescape(charData) : charData.getText());
             }
             if (content.stream().allMatch(Xml.CharData.class::isInstance)) {
-                return Optional.of(content.stream()
-                        .map(c -> ((CharData) c).getText())
-                        .map(StringEscapeUtils::unescapeXml)
-                        .collect(joining()));
+                // An entity reference is character data of its own, so the whitespace around it is part of the value
+                StringBuilder value = new StringBuilder();
+                StringBuilder whitespace = new StringBuilder();
+                for (Content c : content) {
+                    CharData charData = (CharData) c;
+                    whitespace.append(charData.getPrefix());
+                    if (!charData.getText().isEmpty()) {
+                        if (value.length() > 0) {
+                            value.append(whitespace);
+                        }
+                        value.append(unescape(charData));
+                        whitespace.setLength(0);
+                    }
+                    whitespace.append(charData.getAfterText());
+                }
+                return Optional.of(value.toString());
             }
             return Optional.empty();
+        }
+
+        private static String unescape(CharData charData) {
+            return charData.isCdata() ? charData.getText() : StringEscapeUtils.unescapeXml(charData.getText());
         }
 
         /**

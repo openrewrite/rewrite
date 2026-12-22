@@ -17,6 +17,8 @@ package org.openrewrite.maven.internal.resolution;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
@@ -233,6 +235,106 @@ class DependencyGraphMapperTest {
     }
 
     @Test
+    void transitiveRequestedKeepsDeclaredScopeAndExclusions(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "direct", "1", project("direct", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>transitive</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>%1$s</groupId><artifactId>excluded-by-direct</artifactId></exclusion>
+                        </exclusions>
+                      </dependency>
+                      %2$s
+                    </dependencies>
+                    """.formatted(G, scoped("runtime-transitive", "1", "runtime"))))
+                    .pom(G, "transitive", "1", project("transitive", "jar",
+                            "<dependencies>" + dep("nested-transitive", "1") + "</dependencies>"))
+                    .pom(G, "nested-transitive", "1", project("nested-transitive", "jar", ""))
+                    .pom(G, "runtime-transitive", "1", project("runtime-transitive", "jar", ""));
+            String rootXml = project("root", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>direct</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>%1$s</groupId><artifactId>excluded-by-root</artifactId></exclusion>
+                        </exclusions>
+                      </dependency>
+                    </dependencies>
+                    """.formatted(G));
+
+            List<ResolvedDependency> runtime = map(server, tmp, ctx(), rootXml).get(Scope.Runtime);
+
+            assertThat(byArtifact(runtime, "runtime-transitive").getRequested().getScope()).isEqualTo("runtime");
+            assertThat(byArtifact(runtime, "transitive").getRequested().getExclusions())
+              .containsExactly(new GroupArtifact(G, "excluded-by-direct"), new GroupArtifact(G, "excluded-by-root"));
+            assertThat(byArtifact(runtime, "nested-transitive").getRequested().getExclusions())
+              .containsExactly(new GroupArtifact(G, "excluded-by-direct"), new GroupArtifact(G, "excluded-by-root"));
+        }
+    }
+
+    @Test
+    void transitiveExclusionWithoutArtifactIdExcludesNothing(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "direct", "1", project("direct", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>transitive</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>*</groupId></exclusion>
+                        </exclusions>
+                      </dependency>
+                    </dependencies>
+                    """.formatted(G)))
+                    .pom(G, "transitive", "1", project("transitive", "jar",
+                            "<dependencies>" + dep("nested-transitive", "1") + "</dependencies>"))
+                    .pom(G, "nested-transitive", "1", project("nested-transitive", "jar", ""));
+            String rootXml = project("root", "jar", "<dependencies>" + dep("direct", "1") + "</dependencies>");
+
+            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+
+            assertThat(coordinates(compile)).containsExactly("direct", "nested-transitive", "transitive");
+            assertThat(byArtifact(compile, "direct").findDependency(G, "nested-transitive")).isNotNull();
+            assertThat(byArtifact(compile, "direct").findDependencies(G, "nested-transitive")).hasSize(1);
+        }
+    }
+
+    @Test
+    void directExclusionWithoutArtifactIdExcludesNothing(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "direct", "1", project("direct", "jar",
+                            "<dependencies>" + dep("nested", "1") + "</dependencies>"))
+                    .pom(G, "nested", "1", project("nested", "jar", ""));
+            String rootXml = project("root", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>direct</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>*</groupId></exclusion>
+                        </exclusions>
+                      </dependency>
+                    </dependencies>
+                    """.formatted(G));
+
+            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+
+            assertThat(coordinates(compile)).containsExactly("direct", "nested");
+            ResolvedDependency direct = byArtifact(compile, "direct");
+            assertThat(direct.findDependency(G, "nested")).isNotNull();
+            assertThat(direct.findDependencies(G, "nested")).hasSize(1);
+            assertThat(direct.getEffectiveExclusions()).isEmpty();
+        }
+    }
+
+    @Test
     void effectiveExclusionsNameWhatTheDeclarerPruned(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", "<dependencies>" + dep("b", "1") + "</dependencies>"))
@@ -250,6 +352,40 @@ class DependencyGraphMapperTest {
         }
     }
 
+    @CsvSource({
+      "*, nest*",
+      "*, neste?",
+      "*, NESTED",
+      "te*, nested"
+    })
+    @ParameterizedTest
+    void exclusionMatchesOnlyExactNameOrBareWildcard(String groupId, String artifactId,
+                                                     @TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "direct", "1", project("direct", "jar",
+                            "<dependencies>" + dep("nested", "1") + "</dependencies>"))
+                    .pom(G, "nested", "1", project("nested", "jar", ""));
+            String rootXml = project("root", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>direct</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>%2$s</groupId><artifactId>%3$s</artifactId></exclusion>
+                        </exclusions>
+                      </dependency>
+                    </dependencies>
+                    """.formatted(G, groupId, artifactId));
+
+            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+
+            assertThat(coordinates(compile)).containsExactly("direct", "nested");
+            assertThat(byArtifact(compile, "direct").findDependency(G, "nested")).isNotNull();
+            assertThat(byArtifact(compile, "direct").findDependencies(G, "nested")).hasSize(1);
+        }
+    }
+
     // ---- harness ----
 
     private Map<Scope, List<ResolvedDependency>> map(MockMavenServer server, Path tmp, ExecutionContext ctx,
@@ -258,7 +394,7 @@ class DependencyGraphMapperTest {
         List<MavenRepository> repositories = singletonList(
                 new MavenRepository("mock", server.baseUrl(), "true", "true", false, null, null, null, null));
         EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), emptyMap(), null);
-        ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Path, byte[]>) p -> null);
+        ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Pom, byte[]>) p -> null);
 
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {

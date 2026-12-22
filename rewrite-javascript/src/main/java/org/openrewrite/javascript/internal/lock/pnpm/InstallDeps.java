@@ -184,7 +184,7 @@ final class InstallDeps {
      * immature pick under minimumReleaseAgeStrict; null when it is not active.
      */
     static @Nullable Consumer<List<ResolveDependencies.PolicyViolation>> setupPolicyHandlers(PnpmOptions opts) {
-        Double minimumReleaseAge = opts.getNumber("minimumReleaseAge");
+        Double minimumReleaseAge = opts.getMinimumReleaseAge();
         if (minimumReleaseAge == null || minimumReleaseAge == 0) {
             return null;
         }

@@ -298,12 +298,29 @@ export function getValue(tag: Xml.Tag): string | undefined {
         return undefined;
     }
     if (tag.content.length === 1 && isCharData(tag.content[0])) {
-        return tag.content[0].text;
+        const charData = tag.content[0];
+        // The parser gives a reference its own piece; other text, such as that of an HTML <script>, is literal
+        return charData.text.startsWith("&") && charData.text.endsWith(";") ? unescapeCharData(charData) : charData.text;
     }
     if (tag.content.every(isCharData)) {
-        return tag.content.map(c => unescapeXml((c as Xml.CharData).text)).join("");
+        // An entity reference is character data of its own, so the whitespace around it is part of the value
+        let value = "";
+        let whitespace = "";
+        for (const charData of tag.content as Xml.CharData[]) {
+            whitespace += charData.prefix;
+            if (charData.text) {
+                value += (value ? whitespace : "") + unescapeCharData(charData);
+                whitespace = "";
+            }
+            whitespace += charData.afterText;
+        }
+        return value;
     }
     return undefined;
+}
+
+function unescapeCharData(charData: Xml.CharData): string {
+    return charData.cdata ? charData.text : unescapeXml(charData.text);
 }
 
 export function getChildValue(tag: Xml.Tag, name: string): string | undefined {

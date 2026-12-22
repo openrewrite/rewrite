@@ -23,6 +23,7 @@ import org.eclipse.aether.graph.DependencyNode;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 
 import java.util.List;
@@ -43,6 +44,9 @@ public class CollectedGraph {
 
     /** The dependencies each pom declares, including inherited ones, for the exclusion report. */
     Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
+
+    /** Parsed reactor poms served during collection, kept off the shared {@code MavenPomCache}. */
+    Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
 
     List<DependencyCycle> cycles;
 

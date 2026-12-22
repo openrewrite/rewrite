@@ -18,6 +18,8 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Kind;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
+import org.openrewrite.javascript.internal.lock.Host;
+import org.openrewrite.javascript.internal.lock.RootRelativePath;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -42,16 +44,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  * A project real pnpm installed with {@code install --lockfile-only} against a stub registry, in
  * {@code src/test/resources/pnpm/pnpm<major>/<name>/}: the files it ran over, the packuments the registry served in
  * full ({@code packuments-full.json}) and abbreviated ({@code packuments-abbreviated.json}), and in {@code outcomes/}
- * what each release wrote ({@code <release>.yaml}) or failed with ({@code <release>.err}). Each {@code package.json}
+ * what each release wrote ({@code <release>.yaml}, beside it the pnpm-workspace.yaml it changed in {@code
+ * <release>.workspace.yaml}) or failed with ({@code <release>.err}). Each {@code package.json}
  * is stored as {@code package.json.fixture}, so that tools building the repository don't install the recordings.
  * The stub registry the project's {@code .npmrc} names is the user's too, as the recorder's HOME {@code .npmrc} names
- * it, and {@code .recording-env} holds the environment variables the recorder set, if any. Where pnpm ran in a
- * workspace member that installs into its own lock, {@code .recording-dir} names that member's directory, which holds
- * the lock.
+ * it, and {@code .recording-env} holds the environment variables the recorder set, if any. Where the outcome depends
+ * on the recorder's machine, {@code .recording-host} holds its {@code nodeVersion}, {@code os} and {@code cpu}. Where
+ * pnpm ran in a workspace member that installs into its own lock, {@code .recording-dir} names that member's
+ * directory, which holds the lock.
  */
 final class PnpmRecording {
     private static final String MANIFEST = "package.json.fixture";
     private static final String RECORDING_ENV = ".recording-env";
+    private static final String RECORDING_HOST = ".recording-host";
     private static final String RECORDING_DIR = ".recording-dir";
     private static final Pattern PNPM_ERROR = Pattern.compile("ERR_PNPM_[A-Z0-9_]+");
     private static final Pattern PNPM_MESSAGE = Pattern.compile("ERROR\\W+(.+)");
@@ -79,7 +84,7 @@ final class PnpmRecording {
     }
 
     /**
-     * The recording at {@code path} regenerated as {@code version}: the lock it wrote, or a failure of pnpm's own
+     * The recording at {@code path} regenerated as {@code version}: the files it wrote, or a failure of pnpm's own
      * where it failed, its error code or message where it printed one.
      */
     static void assertRecorded(String path, String version) {
@@ -89,6 +94,7 @@ final class PnpmRecording {
         if (lock != null) {
             assertThat(result.isSuccess()).as(result.getErrorMessage()).isTrue();
             assertThat(result.getLockFileContent()).isEqualTo(lock);
+            assertThat(result.getFiles()).isEqualTo(recording.files(version));
             return;
         }
         assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
@@ -107,13 +113,14 @@ final class PnpmRecording {
     Result regenerate(String version) {
         Map<String, String> manifests = new LinkedHashMap<>();
         Map<String, String> files = new LinkedHashMap<>();
-        String lockDir = Files.isRegularFile(dir.resolve(RECORDING_DIR)) ? read(dir.resolve(RECORDING_DIR)).trim() : "";
+        String lockDir = lockDir();
         String lockFile = lockDir.isEmpty() ? "pnpm-lock.yaml" : lockDir + "/pnpm-lock.yaml";
         try (Stream<Path> walk = Files.walk(dir)) {
             for (Path path : walk.filter(Files::isRegularFile).sorted().collect(Collectors.toList())) {
                 String relative = dir.relativize(path).toString().replace('\\', '/');
                 if (relative.startsWith("outcomes/") || relative.startsWith("packuments-") ||
-                    lockFile.equals(relative) || RECORDING_ENV.equals(relative) || RECORDING_DIR.equals(relative)) {
+                    lockFile.equals(relative) || RECORDING_ENV.equals(relative) || RECORDING_HOST.equals(relative) ||
+                    RECORDING_DIR.equals(relative)) {
                     continue;
                 }
                 if (relative.equals(MANIFEST) || relative.endsWith("/" + MANIFEST)) {
@@ -134,7 +141,8 @@ final class PnpmRecording {
           .manifests(manifests)
           .files(files)
           .paths(PnpmScenarios.paths(files, manifests, lockDir))
-          .env(recordingEnv())
+          .env(properties(RECORDING_ENV))
+          .host(recordingHost())
           .userNpmrc(userNpmrc(files.get(".npmrc")))
           .now(Instant.parse("2026-11-25T00:00:00Z"))
           .release(PnpmRelease.of(version))
@@ -168,6 +176,19 @@ final class PnpmRecording {
     }
 
     /**
+     * The files {@code version} wrote beside the lock, by path from the lock's directory.
+     */
+    Map<String, String> files(String version) {
+        Path workspace = dir.resolve("outcomes/" + version + ".workspace.yaml");
+        return Files.isRegularFile(workspace) ? Collections.singletonMap(RootRelativePath.relative(lockDir(),
+          "pnpm-workspace.yaml"), read(workspace)) : Collections.emptyMap();
+    }
+
+    private String lockDir() {
+        return Files.isRegularFile(dir.resolve(RECORDING_DIR)) ? read(dir.resolve(RECORDING_DIR)).trim() : "";
+    }
+
+    /**
      * The pnpm error code {@code version} failed with, or its message where it gave no code, null where it printed
      * no error.
      */
@@ -179,12 +200,19 @@ final class PnpmRecording {
             return m.group();
         }
         Matcher message = PNPM_MESSAGE.matcher(err);
-        return message.find() ? message.group(1).trim() : null;
+        // the port names a file from the project's root, where pnpm names it in full
+        return message.find() ? message.group(1).trim().replace("/project/", "") : null;
     }
 
-    // the variables the recorder set for pnpm, one NAME=value a line
-    private Map<String, String> recordingEnv() {
-        Path file = dir.resolve(RECORDING_ENV);
+    private Host recordingHost() {
+        Map<String, String> host = properties(RECORDING_HOST);
+        return host.isEmpty() ? Host.UNKNOWN : Host.builder().nodeVersion(host.get("nodeVersion")).os(host.get("os"))
+          .cpu(host.get("cpu")).build();
+    }
+
+    // one NAME=value a line, none without the file
+    private Map<String, String> properties(String name) {
+        Path file = dir.resolve(name);
         Map<String, String> env = new LinkedHashMap<>();
         if (Files.isRegularFile(file)) {
             for (String line : read(file).split("\n")) {

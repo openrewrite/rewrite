@@ -57,6 +57,7 @@ import static org.openrewrite.Tree.randomId;
 
 public class YamlParser implements org.openrewrite.Parser {
     private static final Path GITHUB_ACTIONS_LOCKFILE = Paths.get(".github", "workflows", "actions.lock");
+    private static final Path KUSTOMIZATION = Paths.get("Kustomization");
 
     private static final Pattern VARIABLE_PATTERN = Pattern.compile(":\\s+(@[^\n\r@]+@)");
     // Match single-brace placeholder templates like {C App} that contain at least one space
@@ -1128,7 +1129,8 @@ public class YamlParser implements org.openrewrite.Parser {
     public boolean accept(Path path) {
         String fileName = path.toString();
         return fileName.endsWith(".yml") || fileName.endsWith(".yaml") ||
-               path.endsWith(GITHUB_ACTIONS_LOCKFILE);
+               path.endsWith(GITHUB_ACTIONS_LOCKFILE) ||
+               path.endsWith(KUSTOMIZATION);
     }
 
     @Override

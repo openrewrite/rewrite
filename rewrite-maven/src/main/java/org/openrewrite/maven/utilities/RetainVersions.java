@@ -23,6 +23,7 @@ import org.openrewrite.Validated;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.maven.AddManagedDependencyVisitor;
 import org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId;
+import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenVisitor;
 import org.openrewrite.maven.search.FindDependency;
 import org.openrewrite.maven.search.FindManagedDependency;
@@ -74,7 +75,7 @@ public class RetainVersions {
      * for dependencies matching the GAVs in param `retainVersions`
      */
     public static List<Recipe> plan(MavenVisitor<?> visitor, List<String> retainVersions) {
-        return plan(visitor, retainVersions, emptyList(), null, null);
+        return planRecipes(visitor, retainVersions, emptyList(), null, null);
     }
 
     /**
@@ -98,6 +99,24 @@ public class RetainVersions {
                                                              List<ResolvedManagedDependency> forModules,
                                                              @Nullable Set<GroupArtifact> upgradedBoms) {
         Xml.Document document = visitor.getCursor().firstEnclosingOrThrow(Xml.Document.class);
+        return planVisitors(visitor, retainVersions, forModules, upgradedBoms,
+                document.getMarkers().findFirst(MavenResolutionResult.class).orElse(null));
+    }
+
+    public static List<TreeVisitor<?, ExecutionContext>> plan(MavenVisitor<?> visitor, List<String> retainVersions,
+                                                             List<ResolvedManagedDependency> forModules,
+                                                             @Nullable Set<GroupArtifact> upgradedBoms,
+                                                             ExecutionContext ctx) {
+        Xml.Document document = visitor.getCursor().firstEnclosingOrThrow(Xml.Document.class);
+        return planVisitors(visitor, retainVersions, forModules, upgradedBoms,
+                MavenExecutionContextView.view(ctx).getResolutionResult(document).orElse(null));
+    }
+
+    private static List<TreeVisitor<?, ExecutionContext>> planVisitors(MavenVisitor<?> visitor, List<String> retainVersions,
+                                                                      List<ResolvedManagedDependency> forModules,
+                                                                      @Nullable Set<GroupArtifact> upgradedBoms,
+                                                                      @Nullable MavenResolutionResult mrr) {
+        Xml.Document document = visitor.getCursor().firstEnclosingOrThrow(Xml.Document.class);
         // AddManagedDependencyVisitor adds nothing for a groupId and artifactId the pom already manages.
         Set<GroupArtifact> addedGroupArtifacts = new HashSet<>();
         List<ResolvedManagedDependency> added = new ArrayList<>();
@@ -108,8 +127,7 @@ public class RetainVersions {
             }
         }
         List<TreeVisitor<?, ExecutionContext>> visitors = new ArrayList<>();
-        for (Recipe recipe : plan(visitor, retainVersions, added,
-                document.getMarkers().findFirst(MavenResolutionResult.class).orElse(null), upgradedBoms)) {
+        for (Recipe recipe : planRecipes(visitor, retainVersions, added, mrr, upgradedBoms)) {
             visitors.add(recipe.getVisitor());
         }
         for (ResolvedManagedDependency dependency : added) {
@@ -120,9 +138,9 @@ public class RetainVersions {
         return visitors;
     }
 
-    private static List<Recipe> plan(MavenVisitor<?> visitor, List<String> retainVersions,
-                                     List<ResolvedManagedDependency> managedHere, @Nullable MavenResolutionResult mrr,
-                                     @Nullable Set<GroupArtifact> upgradedBoms) {
+    private static List<Recipe> planRecipes(MavenVisitor<?> visitor, List<String> retainVersions,
+                                            List<ResolvedManagedDependency> managedHere, @Nullable MavenResolutionResult mrr,
+                                            @Nullable Set<GroupArtifact> upgradedBoms) {
         ResolvedPom pom = mrr == null ? null : mrr.getPom();
         List<Recipe> recipes = new ArrayList<>();
         for (String gav : retainVersions) {

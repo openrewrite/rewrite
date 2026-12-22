@@ -22,6 +22,7 @@ import org.openrewrite.DataTable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.internal.UriPasswords;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenMetadata;
 import org.openrewrite.maven.tree.MavenRepository;
@@ -82,7 +83,7 @@ public class MavenMetadataFailures extends DataTable<MavenMetadataFailures.Row> 
                         failedOn.getGroupId(),
                         failedOn.getArtifactId(),
                         failedOn.getVersion(),
-                        repositoryResponse.getKey().getUri(),
+                        UriPasswords.redact(repositoryResponse.getKey().getUri()),
                         repositoryResponse.getKey().getSnapshots(),
                         repositoryResponse.getKey().getReleases(),
                         repositoryResponse.getValue()

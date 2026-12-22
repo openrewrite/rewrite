@@ -242,6 +242,15 @@ class Pnpm8Test {
     }
 
     /**
+     * An os of negations alone, which pnpm refuses under several supportedArchitectures until 11.0.2
+     * (pnpm/pnpm#11375).
+     */
+    @Test
+    void aNegatedOsOfSeveralArchitectures() {
+        PnpmRecording.assertRecorded("pnpm8/negated-os-of-several-architectures", "8.15.9");
+    }
+
+    /**
      * ignoredOptionalDependencies, which pnpm reads from 9.0.0 (pnpm/pnpm#7714): pnpm 8 never reads it, keeping the
      * optional dependency and writing no list to the lock.
      */

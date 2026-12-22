@@ -60,6 +60,7 @@ export class XmlParser extends Parser {
         }
         const lower = fileName.toLowerCase();
         return lower === "nuget.config" || lower === "packages.config" ||
+            lower === ".wmproject.properties" ||
             ((lower.startsWith("app.") || lower.startsWith("web.")) && lower.endsWith(".config"));
     }
 

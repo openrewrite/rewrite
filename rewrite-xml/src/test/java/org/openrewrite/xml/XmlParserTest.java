@@ -349,6 +349,27 @@ class XmlParserTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+      <v>Orders &amp; Returns</v>       | Orders & Returns
+      <v> 1 &lt; 2 &gt; 0 </v>          | 1 < 2 > 0
+      <v>&lt; &gt;</v>                  | < >
+      <v>Q&amp;A</v>                    | Q&A
+      <v> plain text </v>               | plain text
+      <v>&amp;</v>                      | &
+      <v> &#65; </v>                    | A
+      <v>&custom;</v>                   | &custom;
+      <v><![CDATA[&lt;]]></v>           | &lt;
+      <v><![CDATA[&lt;]]> x</v>         | &lt; x
+      <v>a <![CDATA[b]]> &amp; c</v>    | a b & c
+      """)
+    void tagValueKeepsWhitespaceAroundEntities(String source, String expected) {
+        assertThat(new XmlParser().parse(source))
+          .singleElement()
+          .extracting(doc -> ((Xml.Document) doc).getRoot().getValue().orElseThrow())
+          .isEqualTo(expected);
+    }
+
     @Test
     void parseXmlDocument() {
         rewriteRun(
@@ -782,6 +803,8 @@ class XmlParserTest implements RewriteTest {
       "nuget.config",
       "NuGet.config",
       "NuGet.Config",
+      ".wmproject.properties",
+      "src/main/webapp/themes/default/.wmproject.properties",
       "Directory.Build.targets",
       "Some.TARGETS",
       "MySolution.slnx",
@@ -812,6 +835,7 @@ class XmlParserTest implements RewriteTest {
       "file.cpp",
       "/foo/bar/baz.xml.txt",
       "log4net.config",
+      "application.properties",
       "appsettings.config",
       "webhook.config",
       "build.proj",

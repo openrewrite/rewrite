@@ -39,6 +39,7 @@ import java.util.regex.Pattern;
  */
 final class DepPath {
 
+    private static final String PACKAGE_ROOT_LINK_PREFIX = "link:<root>/";
     private static final Pattern RUNTIME_DEP_PATH_RE = Pattern.compile("^(?:node|bun|deno)@runtime:");
     private static final Pattern FILENAME_UNSAFE = Pattern.compile("[\\\\/:*?\"<>|#]");
 
@@ -197,8 +198,8 @@ final class DepPath {
 
     /**
      * deps.path's {@code parsePeerBindings} (11.28.7): the peer providers a dep path's suffix records, its segments
-     * (a provider's dep path or a {@code patch_hash=} marker) or, for the hash written past peersSuffixMaxLength, an
-     * empty list with {@code hashed}; null without a suffix or where it is no flat run of balanced groups.
+     * (a provider's dep path or a {@code patch_hash=} marker) or the hash written past peersSuffixMaxLength;
+     * null without a suffix or where it is no flat run of balanced groups.
      */
     static @Nullable PeerBindings parsePeerBindings(String depPath) {
         String peerDepGraphHash = parse(depPath).getPeerDepGraphHash();
@@ -216,15 +217,21 @@ final class DepPath {
             }
         }
         if (providerSegments.size() == 1 && isPeerSuffixHash(providerSegments.get(0))) {
-            return new PeerBindings(true, Collections.emptyList());
+            return new PeerBindings(providerSegments.get(0), Collections.emptyList());
         }
-        return new PeerBindings(false, segments);
+        return new PeerBindings(null, segments);
     }
 
     @Value
     static class PeerBindings {
-        boolean hashed;
+        @Nullable
+        String hash;
+
         List<String> segments;
+
+        boolean isHashed() {
+            return hash != null;
+        }
 
         /**
          * {@code getPeerBindingProviders}: the providers' dep paths among the segments, in suffix order.
@@ -245,7 +252,7 @@ final class DepPath {
          */
         @Nullable
         Set<String> boundProviders() {
-            if (hashed) {
+            if (isHashed()) {
                 return null;
             }
             Set<String> bound = new LinkedHashSet<>();
@@ -294,6 +301,24 @@ final class DepPath {
             }
         }
         return true;
+    }
+
+    /**
+     * {@code packageRootLinkTarget} (11.28.1): the path a {@code link:<root>/} reference names inside the package that
+     * declares it, null for any other reference.
+     */
+    static @Nullable String packageRootLinkTarget(String reference) {
+        if (!reference.startsWith(PACKAGE_ROOT_LINK_PREFIX)) {
+            return null;
+        }
+        String target = reference.substring(PACKAGE_ROOT_LINK_PREFIX.length());
+        for (String segment : target.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment) || segment.contains("\\") ||
+                segment.contains(":")) {
+                return null;
+            }
+        }
+        return target;
     }
 
     static String removeSuffix(String relDepPath) {

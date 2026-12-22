@@ -19,8 +19,10 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.apache.maven.model.building.ModelBuildingResult;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 
+import java.util.Collections;
 import java.util.Map;
 
 /**
@@ -37,17 +39,35 @@ public class ModelBuildingOutcome {
 
     Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy;
 
+    Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes;
+
+    Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
+
     public boolean isSuccess() {
         return result != null;
     }
 
     public static ModelBuildingOutcome success(ModelBuildingResult result,
                                                Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
-        return new ModelBuildingOutcome(result, null, servedBy);
+        return success(result, servedBy, Collections.emptyMap(), Collections.emptyMap());
+    }
+
+    public static ModelBuildingOutcome success(ModelBuildingResult result,
+                                               Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+                                               Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes,
+                                               Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
+        return new ModelBuildingOutcome(result, null, servedBy, reactorPomBytes, reactorPoms);
     }
 
     public static ModelBuildingOutcome failure(Throwable failure,
                                                Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
-        return new ModelBuildingOutcome(null, failure, servedBy);
+        return failure(failure, servedBy, Collections.emptyMap(), Collections.emptyMap());
+    }
+
+    public static ModelBuildingOutcome failure(Throwable failure,
+                                               Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+                                               Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes,
+                                               Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
+        return new ModelBuildingOutcome(null, failure, servedBy, reactorPomBytes, reactorPoms);
     }
 }

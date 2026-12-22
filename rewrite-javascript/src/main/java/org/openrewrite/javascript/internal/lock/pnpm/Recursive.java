@@ -74,7 +74,13 @@ final class Recursive {
                 importers.add(new Verification.Project(project.getRootDir(), FindPackages.getLockfileImporterId(
                         RootRelativePath.relative(lockDir, project.getRootDir())), project.getManifest()));
             }
-            return install.mutateModules(importers, null, installOpts);
+            Install.Result shared = install.mutateModules(importers, null, installOpts);
+            if (shared.getResolution() != null) {
+                install.updateWorkspaceManifestAfterWrite(written -> PruneResolvedLists.updateWorkspaceManifest(
+                        workspaceManifest(), opts, Collections.singletonList(written), false,
+                        () -> install.rereadEnvLockfile(opts.getRelease())));
+            }
+            return shared;
         }
         Verification.Project own = null;
         for (Verification.Project project : allProjects) {
@@ -107,7 +113,22 @@ final class Recursive {
             install.checkAfterWrite(written -> verifyPatchesOfLockfiles(ownLock ? append(otherLocks, written) :
                     otherLocks, patchedDependencies, opts));
         }
+        if (own != null && otherLocks.size() == allProjects.size() - 1) {
+            install.updateWorkspaceManifestAfterWrite(written -> PruneResolvedLists.updateWorkspaceManifest(
+                    workspaceManifest(), opts, append(otherLocks, written), true,
+                    () -> readRootEnvLockfile(opts.getRelease())));
+        }
         return result;
+    }
+
+    private @Nullable EnvLockfile readRootEnvLockfile(PnpmRelease release) {
+        return install.getLockDir().isEmpty() ? install.rereadEnvLockfile(release) :
+                new EnvLockfile.OnDisk(CannotKnow.requireRead(inputs.getFiles().get(LockfileReader.WANTED_LOCKFILE),
+                        inputs.getPaths(), LockfileReader.WANTED_LOCKFILE), release).readEnvLockfile();
+    }
+
+    private @Nullable String workspaceManifest() {
+        return inputs.getFiles().get(WorkspaceRootFinder.WORKSPACE_MANIFEST_FILENAME);
     }
 
     // verifyPatchesOfLockfiles (11.28.7): every configured patch applied in one of the projects' locks
@@ -121,7 +142,7 @@ final class Recursive {
                 PatchingConfig.groupPatchedDependencies(patchedDependencies, release);
         Set<String> appliedPatches = new LinkedHashSet<>();
         for (String lock : locks) {
-            appliedPatches.addAll(DepsResolver.getAppliedPatchKeys(LockfileReader.read(lock).getLockfile(),
+            appliedPatches.addAll(DepsResolver.getAppliedPatchKeys(LockfileReader.read(lock, release).getLockfile(),
                     patchGroups, release));
         }
         PatchingConfig.verifyPatches(patchGroups, appliedPatches, opts.isTrue("allowUnusedPatches"));

@@ -186,6 +186,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                     if (newerVersion != null) {
                         accumulator.upgradeProperty(declaringPom, propertyName, newerVersion);
+                    } else if (bom.getVersion() != null) {
+                        accumulator.capProperty(declaringPom, propertyName, bom.getVersion());
                     }
                 }
             }
@@ -207,6 +209,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                                 versionComparator, ctx);
                                         if (newerVersion != null) {
                                             accumulator.upgradeProperty(declaringPom, propertyName, newerVersion);
+                                        } else if (d.getVersion() != null) {
+                                            accumulator.capProperty(declaringPom, propertyName, d.getVersion());
                                         }
                                     } catch (MavenDownloadingException e) {
                                         return e.warn(tag);
@@ -296,13 +300,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     if (isPropertyTag()) {
                         Path pomSourcePath = getResolutionResult().getPom().getRequested().getSourcePath();
                         if (pomSourcePath != null) {
-                            String propertyValue = accumulator.pomProperties.get(new PomProperty(pomSourcePath, tag.getName()));
+                            PomProperty pomProperty = new PomProperty(pomSourcePath, tag.getName());
+                            String propertyValue = accumulator.upgradedPropertyValue(pomProperty);
                             if (propertyValue != null) {
                                 Optional<String> value = tag.getValue();
+                                String currentValue = value.map(v -> isProperty(v) ? getResolutionResult().getPom().getValue(v) : v)
+                                        .orElse(null);
                                 // A module scanned against a stale parent model may record a version older than
                                 // what an earlier recipe in the same run already set.
-                                if (!value.isPresent() || isProperty(value.get()) ||
-                                    LATEST_RELEASE.compare(null, value.get(), propertyValue) < 0) {
+                                if (currentValue == null || isProperty(currentValue) ||
+                                    LATEST_RELEASE.compare(null, currentValue, propertyValue) < 0) {
                                     doAfterVisit(new ChangeTagValueVisitor<>(tag, propertyValue));
                                     maybeUpdateModel();
                                 }
@@ -410,7 +417,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
                 if (!upgradedBoms.isEmpty()) {
                     // Plan against the old model before a version property's after-visitor can replace it.
-                    RetainVersions.plan(this, retainVersions, forModules, upgradedBoms).forEach(this::doAfterVisit);
+                    RetainVersions.plan(this, retainVersions, forModules, upgradedBoms, ctx).forEach(this::doAfterVisit);
                 }
                 if (failure != null) {
                     throw failure;
@@ -710,6 +717,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     public static class Accumulator {
         Set<GroupArtifact> projectArtifacts = new HashSet<>();
         Map<PomProperty, String> pomProperties = new HashMap<>();
+        Set<PomProperty> upgradedProperties = new HashSet<>();
 
         /**
          * Artifacts sharing a property share a current version and selector, so the lower candidate's artifact
@@ -717,8 +725,23 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          * instead would leave the applying visitor choosing between candidates by hash order.
          */
         void upgradeProperty(Path pomFilePath, String propertyName, String newerVersion) {
-            pomProperties.merge(new PomProperty(pomFilePath, propertyName), newerVersion,
+            PomProperty key = new PomProperty(pomFilePath, propertyName);
+            upgradedProperties.add(key);
+            capProperty(pomFilePath, propertyName, newerVersion);
+        }
+
+        /**
+         * Caps a shared property at {@code currentVersion} when a consumer is already at its highest matching
+         * version, without triggering a property rewrite if no consumer sharing the property actually upgrades.
+         */
+        void capProperty(Path pomFilePath, String propertyName, String currentVersion) {
+            pomProperties.merge(new PomProperty(pomFilePath, propertyName), currentVersion,
                     (existing, candidate) -> LATEST_RELEASE.compare(null, candidate, existing) < 0 ? candidate : existing);
+        }
+
+        @Nullable
+        String upgradedPropertyValue(PomProperty key) {
+            return upgradedProperties.contains(key) ? pomProperties.get(key) : null;
         }
     }
 
