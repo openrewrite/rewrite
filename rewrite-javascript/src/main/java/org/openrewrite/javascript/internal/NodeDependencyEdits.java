@@ -35,6 +35,7 @@ import org.openrewrite.javascript.internal.lock.Rejected;
 import org.openrewrite.javascript.internal.lock.SpecUtils;
 import org.openrewrite.javascript.marker.NodeResolutionResult;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
+import org.openrewrite.javascript.marker.NodeRuntime;
 import org.openrewrite.javascript.table.NodeDependencyEditsDeclined;
 import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 import org.openrewrite.json.tree.Json;
@@ -102,6 +103,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     // the lock being visited: the only lock text this recipe holds, and only for its visit
     private @Nullable Path inHandPath;
     private @Nullable String inHand;
+    // the first regeneration of the lock in hand by what the package manager reads, wherever it runs
+    private final Map<String, LockFileRegeneration.@Nullable Result> installs = new HashMap<>();
     // the digest each lock was visited with this cycle
     private final Map<Path, String> visitedLocks = new HashMap<>();
     // the locks whose regeneration wrote, this cycle, the files beside them that their package manager rewrites
@@ -523,6 +526,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         } finally {
             inHandPath = null;
             inHand = null;
+            installs.clear();
             release(p);
         }
     }
@@ -1337,8 +1341,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             result = beside != null ? LockFileRegeneration.Result.failure(new LockFileRegeneration.Failure(
                     LockFileRegeneration.Kind.CANNOT_KNOW, LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null,
                     "the package manager reads " + beside + " beside " + lock + ", which is not in hand at its visit")) :
-                    PackageJsonHelper.regenerateLockContent(PackageJsonHelper.refreshMarker(after),
-                            requireNonNull(inHand), files, changed, ctx, reconcileNpmPeerDependencies);
+                    install(ctx, PackageJsonHelper.refreshMarker(after), files, changed, lockKey.toString());
             resolved = resolved(after, result, files.getPackageManager());
         } else if (needed) {
             Verdict verdict = verdict(ctx, importer, inputs);
@@ -1367,6 +1370,60 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 needed, unknown, needed && lock.equals(inHandPath) && !unknown, resolved);
         regenerations.put(importer, r);
         return r;
+    }
+
+    // the lock in hand regenerated for an importer; another importer whose package manager reads the same files and
+    // host takes the first's result when, run where it runs from the first's lock, it writes that lock unchanged: a
+    // check that resolves little, since that lock already holds every edit
+    private LockFileRegeneration.@Nullable Result install(ExecutionContext ctx, SourceFile edited,
+                                                         NodeDependencyScan.ProjectFiles files,
+                                                         Map<Path, String> changed, String lock) {
+        Map<Path, String> manifests = new TreeMap<>(files.getManifests());
+        Map<Path, String> others = new TreeMap<>(files.getPackageManagerFiles());
+        for (Map.Entry<Path, String> file : changed.entrySet()) {
+            (manifests.containsKey(file.getKey()) ? manifests : others).put(file.getKey(), file.getValue());
+        }
+        manifests.put(edited.getSourcePath(), PackageJsonHelper.printed(edited));
+        StringBuilder in = new StringBuilder(lock).append('\1');
+        for (Map<Path, String> texts : Arrays.asList(manifests, others)) {
+            for (Map.Entry<Path, String> text : texts.entrySet()) {
+                in.append(text.getKey()).append('\0').append(text.getValue()).append('\0');
+            }
+            in.append('\1');
+        }
+        if (files.getPaths() != null) {
+            Set<Path> paths = new TreeSet<>(files.getPaths());
+            paths.addAll(changed.keySet());
+            for (Path path : paths) {
+                in.append(path).append('\0');
+            }
+        }
+        NodeResolutionResult marker = edited.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
+        NodeRuntime runtime = edited.getMarkers().findFirst(NodeRuntime.class).orElse(null);
+        in.append('\1').append(files.getPackageManager()).append('\0').append(files.isRunAtLockRoot())
+                .append('\0').append(files.getReads().keySet()).append('\0')
+                .append(marker == null ? null : marker.getPackageManager()).append('\0')
+                .append(marker == null ? null : marker.getNpmrcConfigs()).append('\0');
+        if (runtime != null) {
+            in.append(runtime.getNodeVersion()).append('\0').append(runtime.getOs()).append('\0')
+                    .append(runtime.getCpu()).append('\0').append(runtime.getLibc()).append('\0')
+                    .append(runtime.getPackageManager()).append('\0').append(runtime.getPackageManagerVersion());
+        }
+        String key = NodeDependencyScan.digest(in.toString());
+        LockFileRegeneration.Result first = installs.get(key);
+        LockFileRegeneration.Result result = null;
+        if (first != null && first.isSuccess()) {
+            String firstLock = requireNonNull(first.getLockFileContent());
+            LockFileRegeneration.Result again = PackageJsonHelper.regenerateLockContent(edited, firstLock, files,
+                    changed, ctx, reconcileNpmPeerDependencies);
+            result = again != null && again.isSuccess() && firstLock.equals(again.getLockFileContent()) ? first : null;
+        }
+        if (result == null) {
+            result = PackageJsonHelper.regenerateLockContent(edited, requireNonNull(inHand), files, changed, ctx,
+                    reconcileNpmPeerDependencies);
+        }
+        installs.putIfAbsent(key, result);
+        return result;
     }
 
     // the lock's packages a manifest's marker is relinked into, parsed once for all the manifests the lock installs
