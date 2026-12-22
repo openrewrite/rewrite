@@ -207,6 +207,10 @@ public final class PoetryLockEngine {
 
             LockedGraph graph = graph();
             GroupedDeclarations declarations = GroupedDeclarations.poetry(pyproject);
+            if (!declarations.getUndeclaredIncludes().isEmpty()) {
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
+                        "poetry refuses pyproject.toml: " + declarations.getUndeclaredIncludes().values().iterator().next());
+            }
             if (originalPyproject != null) {
                 regroup(graph, GroupedDeclarations.poetry(originalPyproject), declarations);
             }

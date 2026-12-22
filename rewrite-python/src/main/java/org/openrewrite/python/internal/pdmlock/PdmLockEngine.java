@@ -203,6 +203,13 @@ public final class PdmLockEngine {
 
             LockedGraph graph = graph();
             GroupedDeclarations declarations = GroupedDeclarations.pdm(pyproject);
+            for (String group : lock.getGroups()) {
+                String undeclared = declarations.getUndeclaredIncludes().get(Pep508Requirement.canonicalize(group));
+                if (undeclared != null) {
+                    throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
+                            "pdm refuses pyproject.toml: " + undeclared);
+                }
+            }
             if (originalPyproject != null) {
                 regroup(graph, GroupedDeclarations.pdm(originalPyproject), declarations);
             }

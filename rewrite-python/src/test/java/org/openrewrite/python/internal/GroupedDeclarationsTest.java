@@ -66,6 +66,25 @@ class GroupedDeclarationsTest {
           """)).isEqualTo("default: click; fix: click; x: toml; y: tabulate, toml");
     }
 
+    @Test
+    void aGroupThatIncludesAnUndeclaredOneIsNamed() {
+        String own = """
+          [project]
+          name = "demo"
+          [project.optional-dependencies]
+          x = ["demo[dev]"]
+          [dependency-groups]
+          dev = ["toml"]
+          all = ["demo[dev,x,tooling]"]
+          """;
+        assertThat(GroupedDeclarations.pdm(PdmProjection.of(parse(own))).getUndeclaredIncludes().values())
+          .containsExactly("group all includes tooling, which is not declared", "group x includes dev, which is not declared");
+        assertThat(GroupedDeclarations.poetry(PoetryProjection.of(parse("""
+          [dependency-groups]
+          all = [{include-group = "tooling"}]
+          """))).getUndeclaredIncludes()).containsOnlyKeys("all");
+    }
+
     private static String pdm(String pyproject) {
         return groups(GroupedDeclarations.pdm(PdmProjection.of(parse(pyproject))));
     }

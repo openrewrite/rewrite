@@ -43,6 +43,7 @@ public final class GroupedDeclarations {
      * The groups each group takes in whole.
      */
     private final Map<String, Set<String>> includes = new TreeMap<>();
+    private final Map<String, String> undeclaredIncludes = new TreeMap<>();
 
     private GroupedDeclarations() {
     }
@@ -74,6 +75,11 @@ public final class GroupedDeclarations {
                 }
             }
         }
+        Set<String> groups = new TreeSet<>(pyproject.getDependencyGroups().keySet());
+        if (pyproject.getGroups() != null) {
+            groups.addAll(pyproject.getGroups().keySet());
+        }
+        d.checkIncludes(groups, groups);
         d.expandIncludes();
         return d;
     }
@@ -99,6 +105,14 @@ public final class GroupedDeclarations {
         if (pyproject.getName() != null) {
             d.includeOwnExtras(Pep508Requirement.canonicalize(pyproject.getName()));
         }
+        Set<String> extras = new TreeSet<>(Collections.singleton("default"));
+        if (pyproject.getOptionalDependencies() != null) {
+            extras.addAll(pyproject.getOptionalDependencies().keySet());
+        }
+        d.checkIncludes(extras, extras);
+        Set<String> all = new TreeSet<>(extras);
+        all.addAll(pyproject.mergedDevGroups().keySet());
+        d.checkIncludes(pyproject.mergedDevGroups().keySet(), all);
         d.expandIncludes();
         return d;
     }
@@ -119,6 +133,19 @@ public final class GroupedDeclarations {
 
     private void include(String group, String included) {
         includes.computeIfAbsent(group(group), g -> new TreeSet<>()).add(Pep508Requirement.canonicalize(included));
+    }
+
+    private void checkIncludes(Set<String> groups, Set<String> includable) {
+        Set<String> declared = new HashSet<>();
+        includable.forEach(group -> declared.add(Pep508Requirement.canonicalize(group)));
+        for (String name : groups) {
+            String group = Pep508Requirement.canonicalize(name);
+            for (String included : includes.getOrDefault(group, Collections.emptySet())) {
+                if (!declared.contains(included)) {
+                    undeclaredIncludes.putIfAbsent(group, "group " + group + " includes " + included + ", which is not declared");
+                }
+            }
+        }
     }
 
     private void expandIncludes() {
@@ -159,6 +186,13 @@ public final class GroupedDeclarations {
             }
         }
         return null;
+    }
+
+    /**
+     * Why the package manager refuses each group that includes one the manifest does not declare.
+     */
+    public Map<String, String> getUndeclaredIncludes() {
+        return undeclaredIncludes;
     }
 
     List<Declaration> getDeclarations() {

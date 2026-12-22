@@ -174,6 +174,17 @@ class PdmLockEngineTest {
     }
 
     @Test
+    void aLockedGroupThatIncludesAnUndeclaredOneIsRefusedAsPdmDoes() {
+        String edited = resource("a-minimal/pyproject.toml") +
+                "\n[dependency-groups]\nall = [{include-group = \"tooling\"}]\n";
+        String lock = resource("a-minimal/pdm.lock").replace("groups = [\"default\"]", "groups = [\"default\", \"all\"]");
+        Result result = PdmLockEngine.regenerate(edited, lock, ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_MANIFEST);
+        assertThat(result.getFailure().getDetail()).contains("group all includes tooling");
+    }
+
+    @Test
     void newlyAddedDependencyTheIndexLacksIsRejected() {
         // With the original supplied, adding attrs is the change, so the index is asked for it. This one lacks it.
         String original = resource("a-minimal/pyproject.toml");
