@@ -16,7 +16,6 @@
 package org.openrewrite.javascript;
 
 import org.junit.jupiter.api.Test;
-import org.junitpioneer.jupiter.ExpectedToFail;
 import org.openrewrite.*;
 import org.openrewrite.config.CompositeRecipe;
 import org.openrewrite.internal.InMemoryLargeSourceSet;
@@ -103,7 +102,6 @@ class ChainedRecipesLockInHandTest {
         assertThat(chained).isEqualTo(sequential);
     }
 
-    @ExpectedToFail("the regeneration reads .npmrc as scanned, not as an earlier recipe left it")
     @Test
     void npmrcEditOfAnEarlierRecipeReachesTheLock() {
         Recipe downgrade = new FindAndReplace("lockfile-version=3", "lockfile-version=2", null, null, null, null,
