@@ -141,8 +141,11 @@ final class UvLockMetadataBuilder {
             if (decl.devGroup != null) {
                 List<UvLockRequirement> group = requiresDev.computeIfAbsent(decl.devGroup,
                         k -> new ArrayList<>());
-                group.add(requirement);
-            } else {
+                // uv records a requirement declared twice once
+                if (!group.contains(requirement)) {
+                    group.add(requirement);
+                }
+            } else if (!requiresDist.contains(requirement)) {
                 requiresDist.add(requirement);
             }
         }
