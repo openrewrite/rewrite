@@ -34,6 +34,7 @@ namespace OpenRewrite.CSharp;
 /// <param name="CoversTransitive">Whether the rule also covers packages the projects only have transitively.</param>
 /// <param name="TargetFramework">When set, only the planned target frameworks it names.</param>
 /// <param name="RaisesDirect">Whether the rule raises matching direct references; false for a rule about transitive packages only.</param>
+/// <param name="Frameworks">When set, only the planned target frameworks it accepts, by short folder name.</param>
 public sealed record PackageRule(
     string Pattern,
     PackageVersionSpec Version,
@@ -41,12 +42,14 @@ public sealed record PackageRule(
     Func<string, bool>? AppliesTo = null,
     bool CoversTransitive = false,
     string? TargetFramework = null,
-    bool RaisesDirect = true)
+    bool RaisesDirect = true,
+    Func<string, bool>? Frameworks = null)
 {
     public bool Matches(string packageId) => DotNetUpgradePlan.GlobMatches(packageId, Pattern);
 
     public bool AppliesToFramework(string framework) =>
-        TargetFramework == null || TargetFrameworkMatch.Matches(TargetFramework, framework);
+        (TargetFramework == null || TargetFrameworkMatch.Matches(TargetFramework, framework)) &&
+        Frameworks?.Invoke(framework) != false;
 }
 
 /// <summary>

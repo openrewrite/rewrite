@@ -167,11 +167,18 @@ internal static class PlannedStateWriter
                     continue;
                 }
                 // A property or central version that other projects keep is left to them: this project's own item gets
-                // the version, as an override under Central Package Management.
-                if (reference.Element == null || !reference.InProjectFile)
+                // the version, as an override under Central Package Management. An item an import declares is updated
+                // from the project file.
+                if (reference.Element == null)
                     throw new WriteException($"the version of {package.Id} is shared with projects that keep it");
-                var item = Tag(documents, reference.Element);
                 var metadata = framework.CentralVersions ? "VersionOverride" : "Version";
+                if (!reference.InProjectFile)
+                {
+                    additions.Add(new Addition(package.Framework,
+                        $"<PackageReference Update=\"{Escape(package.Id)}\" {metadata}=\"{version}\" />", package.Recipe));
+                    continue;
+                }
+                var item = Tag(documents, reference.Element);
                 var child = item.GetChildren().FirstOrDefault(c => BuildFileLocator.LocalName(c.Name).Equals(metadata, StringComparison.OrdinalIgnoreCase));
                 claims.Add(child != null
                     ? new Claim(project, reference.Element.File, child.Id, null, version, true, package.Recipe)

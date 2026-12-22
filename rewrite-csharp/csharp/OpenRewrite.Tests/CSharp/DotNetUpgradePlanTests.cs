@@ -311,6 +311,30 @@ public class DotNetUpgradePlanTests
     }
 
     [Fact]
+    public void AReferenceAnImportDeclaresIsUpdatedFromTheProjectFileWhenOtherProjectsKeepIt()
+    {
+        var results = Run(
+            [new Retarget("net8.0", "net9.0"), new Rule(Ext + "*", "9.0.x", frameworks: f => f == "net9.0")],
+            ("Directory.Build.props",
+                """
+                <Project>
+                  <ItemGroup>
+                    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
+                  </ItemGroup>
+                </Project>
+                """),
+            ("App/App.csproj", Project("net8.0")),
+            ("Lib/Lib.csproj", Project("netstandard2.0")));
+
+        Assert.Matches(@"<PackageReference Update=""Microsoft.Extensions.Logging.Abstractions"" Version=""9\.0\.\d+"" />",
+            results["App/App.csproj"].Text);
+        Assert.False(results.ContainsKey("Directory.Build.props"));
+        Assert.False(results.ContainsKey("Lib/Lib.csproj"));
+        Assert.StartsWith("9.", Assert.Single(results["App/App.csproj"].Marker!.TargetFrameworks).ResolvedPackages
+            .Single(p => p.Name == "Microsoft.Extensions.Logging.Abstractions").ResolvedVersion);
+    }
+
+    [Fact]
     public void ConditionsOnTheReplacedFrameworkMoveWithIt()
     {
         var results = Run(
@@ -500,11 +524,12 @@ public class DotNetUpgradePlanTests
         }
     }
 
-    private sealed class Rule(string pattern, string version, bool coversTransitive = false) : Planning
+    private sealed class Rule(string pattern, string version, bool coversTransitive = false, Func<string, bool>? frameworks = null) : Planning
     {
         public override string DisplayName => $"Rule {pattern} at {version}";
 
         protected override void Amend(DotNetUpgradePlan plan, ExecutionContext ctx) =>
-            plan.AddPackageRule(this, new PackageRule(pattern, PackageVersionSpec.Parse(version)!, CoversTransitive: coversTransitive), ctx);
+            plan.AddPackageRule(this, new PackageRule(pattern, PackageVersionSpec.Parse(version)!, CoversTransitive: coversTransitive,
+                Frameworks: frameworks), ctx);
     }
 }
