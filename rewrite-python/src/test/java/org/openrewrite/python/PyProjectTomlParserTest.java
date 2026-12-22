@@ -465,6 +465,62 @@ class PyProjectTomlParserTest {
         assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isEmpty();
     }
 
+    @Test
+    void poetryDependenciesWithoutALockCarryAParseWarning(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pyproject.toml"), """
+          [tool.poetry]
+          name = "my-project"
+          version = "1.0.0"
+
+          [tool.poetry.dependencies]
+          python = "^3.10"
+          requests = "^2"
+          """);
+
+        SourceFile parsed = parse(new PyProjectTomlParser((Path) null), tempDir);
+
+        PythonResolutionResult marker = parsed.getMarkers().findFirst(PythonResolutionResult.class).orElseThrow();
+        assertThat(marker.getPackageManager()).isEqualTo(PythonResolutionResult.PackageManager.Poetry);
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class).orElseThrow().getMessage())
+          .contains("declared-only");
+    }
+
+    @Test
+    void poetryGroupDependenciesWithoutALockCarryAParseWarning(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pyproject.toml"), """
+          [tool.poetry]
+          name = "my-project"
+          version = "1.0.0"
+
+          [tool.poetry.dependencies]
+          python = "^3.10"
+
+          [tool.poetry.group.dev]
+          dependencies = { pytest = "^8" }
+          """);
+
+        SourceFile parsed = parse(new PyProjectTomlParser((Path) null), tempDir);
+
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isPresent();
+    }
+
+    @Test
+    void poetryDeclaringOnlyPythonNoParseWarning(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pyproject.toml"), """
+          [tool.poetry]
+          name = "my-project"
+          version = "1.0.0"
+
+          [tool.poetry.dependencies]
+          python = "^3.10"
+          """);
+
+        SourceFile parsed = parse(new PyProjectTomlParser((Path) null), tempDir);
+
+        assertThat(parsed.getMarkers().findFirst(PythonResolutionResult.class)).isPresent();
+        assertThat(parsed.getMarkers().findFirst(ParseWarning.class)).isEmpty();
+    }
+
     private static SourceFile parse(PyProjectTomlParser parser, Path dir) {
         return parser.parseInputs(singletonList(Parser.Input.fromFile(dir.resolve("pyproject.toml"))), dir,
           new InMemoryExecutionContext(Throwable::printStackTrace)).findFirst().orElseThrow();

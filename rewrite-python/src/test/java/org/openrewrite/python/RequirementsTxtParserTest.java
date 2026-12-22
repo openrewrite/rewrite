@@ -267,6 +267,18 @@ class RequirementsTxtParserTest {
     }
 
     @Test
+    void declaredRequirementsSkipLocalArchives() {
+        List<Dependency> declared = RequirementsTxtParser.declaredRequirements("""
+                foo-1.0-py3-none-any.whl
+                bar-2.0.tar.gz
+                baz.zip ; python_version >= '3.8'
+                six
+                """, null, new HashSet<>());
+
+        assertThat(declared).extracting(Dependency::getName).containsExactly("six");
+    }
+
+    @Test
     void declaredRequirementsTheEnvLacksStayUnresolved(@TempDir Path tempDir) throws Exception {
         Files.writeString(tempDir.resolve("requirements.txt"), "click\nnot-installed>=1.0\n");
         Path venv = tempDir.resolve(".venv");

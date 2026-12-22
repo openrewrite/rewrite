@@ -61,6 +61,8 @@ public class RequirementsTxtParser implements Parser {
     );
     private static final Pattern INCLUDE = Pattern.compile("(?:-r|--requirement)(?:\\s*=\\s*|\\s+)?(\\S+)");
     private static final Pattern INLINE_COMMENT = Pattern.compile("\\s+#.*$");
+    private static final Pattern LOCAL_ARCHIVE = Pattern.compile(
+            "(?i)[^\\s;\\[]+\\.(whl|zip|tar\\.gz|tgz|tar\\.bz2|tar\\.xz|egg)(\\s*[;\\[].*)?");
     private static final Pattern REQUIREMENT_OPTION = Pattern.compile("\\s+--[a-zA-Z].*$");
 
     private final PlainTextParser plainTextParser = new PlainTextParser();
@@ -329,6 +331,11 @@ public class RequirementsTxtParser implements Parser {
             (spec.startsWith(".") || spec.contains("/") || spec.contains("\\"))) {
             // A URL or a local path, which names no distribution until it is built.
             // Other lines PEP 508 rejects, such as those with legacy versions, still name one.
+            return null;
+        }
+        if (LOCAL_ARCHIVE.matcher(spec).matches()) {
+            // A wheel or source archive beside the file, such as foo-1.0-py3-none-any.whl, which
+            // reads as a PEP 508 name although it is a file name
             return null;
         }
         return PythonDependencyParser.parsePep508(spec);

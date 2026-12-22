@@ -21,6 +21,7 @@ import org.openrewrite.ParseWarning;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.python.internal.InstalledEnvParser;
+import org.openrewrite.python.internal.PyProjectHelper;
 import org.openrewrite.python.internal.PythonDependencyParser;
 import org.openrewrite.python.internal.PdmLockParser;
 import org.openrewrite.python.internal.PoetryLockParser;
@@ -30,6 +31,7 @@ import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.marker.PythonResolutionResult.ResolvedDependency;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
+import org.openrewrite.toml.tree.TomlValue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -92,15 +94,6 @@ public class PyProjectTomlParser implements Parser {
         this(installedEnv);
     }
 
-    /**
-     * @deprecated Use {@link #PyProjectTomlParser(Path, String)}. The parser runs no {@code uv} process of its own.
-     */
-    @Deprecated
-    public PyProjectTomlParser(Map<String, String> subprocessEnvironment, @Nullable Path installedEnv,
-                               @Nullable String provisioningFailure) {
-        this(installedEnv, provisioningFailure);
-    }
-
     @Override
     public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
         return tomlParser.parseInputs(sources, relativeTo, ctx).map(sf -> {
@@ -116,7 +109,7 @@ public class PyProjectTomlParser implements Parser {
             PythonResolutionResult resolved = resolveDependencies(marker, doc, relativeTo);
             if (resolved == null) {
                 doc = doc.withMarkers(doc.getMarkers().addIfAbsent(marker));
-                return declaresDependencies(marker) ? doc.withMarkers(doc.getMarkers().add(unresolvedWarning())) : doc;
+                return declaresDependencies(marker) || declaresPoetryDependencies(doc) ? doc.withMarkers(doc.getMarkers().add(unresolvedWarning())) : doc;
             }
 
             return doc.withMarkers(doc.getMarkers().addIfAbsent(resolved));
@@ -190,6 +183,54 @@ public class PyProjectTomlParser implements Parser {
         for (List<PythonResolutionResult.Dependency> group : marker.getDependencyGroups().values()) {
             if (!group.isEmpty()) {
                 return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the file declares dependencies in Poetry's own tables, which the marker does not list:
+     * {@code [tool.poetry.dependencies]} other than {@code python}, {@code [tool.poetry.dev-dependencies]}
+     * or a {@code [tool.poetry.group.<name>.dependencies]}, each also as an inline table under its parent.
+     */
+    private static boolean declaresPoetryDependencies(Toml.Document doc) {
+        for (TomlValue value : doc.getValues()) {
+            if (!(value instanceof Toml.Table) || ((Toml.Table) value).getName() == null) {
+                continue;
+            }
+            Toml.Table table = (Toml.Table) value;
+            String name = table.getName().getName();
+            if (isPoetryDependencyTable(name) && declaresPackage(table)) {
+                return true;
+            }
+            if ("tool.poetry".equals(name) || name.startsWith("tool.poetry.group.")) {
+                for (Toml entry : table.getValues()) {
+                    if (entry instanceof Toml.KeyValue && ((Toml.KeyValue) entry).getValue() instanceof Toml.Table) {
+                        Toml.KeyValue kv = (Toml.KeyValue) entry;
+                        String key = PyProjectHelper.extractKeyName(kv);
+                        if (key != null && isPoetryDependencyTable(name + "." + key) && declaresPackage((Toml.Table) kv.getValue())) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isPoetryDependencyTable(String name) {
+        return "tool.poetry.dependencies".equals(name) ||
+               "tool.poetry.dev-dependencies".equals(name) ||
+               name.startsWith("tool.poetry.group.") && name.endsWith(".dependencies");
+    }
+
+    private static boolean declaresPackage(Toml.Table table) {
+        for (Toml entry : table.getValues()) {
+            if (entry instanceof Toml.KeyValue) {
+                Toml.KeyValue kv = (Toml.KeyValue) entry;
+                if (!"python".equals(PyProjectHelper.extractKeyName(kv))) {
+                    return true;
+                }
             }
         }
         return false;
