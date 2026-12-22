@@ -76,7 +76,7 @@ instead, and the scan records it: scan order and visit order are the same.
   facts it was made from, and the lock is regenerated again from the lock in hand and written.
 - A created package-manager file is added after the files that exist, so it is visited after its lock; a failed one is deleted.
 - An edited file read by several locks (a catalog shared by two pnpm locks) takes the second path for all of them.
-- A verdict is keyed by a digest of everything the regeneration read, and used only when the next cycle reads the
+- A verdict is keyed by a digest of what the regeneration read (below), and used only when the next cycle reads the
   same. A manifest that waits a second time on the same inputs is `CANNOT_KNOW`, so no run waits forever. One that
   waits on new inputs (a plain recipe changed it after its lock's visit) waits once more.
 - A lock an earlier recipe in the run leaves for the next cycle is left by every later recipe too, so the earlier
@@ -96,10 +96,10 @@ instead, and the scan records it: scan order and visit order are the same.
   `CANNOT_KNOW`. That is 2 real repositories of 1,386 that hold a pnpm lock.
 - `pnpm-workspace.yaml` is pruned in place, comments kept, so it is still kept whole. Rebuilding it from parsed YAML
   would lose its comments. It is small and one per workspace.
-- A regeneration also reads manifests outside its lock, such as an ancestor's on the walk to a workspace root. It
-  learns whether that project's own lock rejects its edit only at that lock's visit. If the inputs then change, the
-  waiting edit is withdrawn as `CANNOT_KNOW`, so a lock never carries an edit its manifest lacks. 10 of 5,265 real
-  repositories lose an edit main made this way.
+- A regeneration also reads manifests outside its lock, such as every `package.json` under its root. It learns
+  whether another project's lock rejects that project's edit only at that lock's visit. A rejection made from the lock
+  in hand is kept for the run, a verdict is keyed by each file as read with this cycle's edits, and manifests another
+  lock decides are left out of the key. So a reader's verdict still matches once those locks decide.
 - A lock's importers that install alike share one regeneration, so a large workspace stays within one file's time limit.
 - `generate`'s decisions see facts. A decision that depended on a dropped member would differ at the visit,
   which decides again from the file in hand; the overturn rules above handle that.
