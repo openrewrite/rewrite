@@ -570,7 +570,7 @@ internal class PatternMatchingComparator
         {
             if (patternValue != null && candidateValue == null && TreeHelper.IsContainer(patternValue))
                 return MatchContainerAgainstNull(patternValue, cursor);
-            return false;
+            return (patternValue ?? candidateValue) is IList { Count: 0 };
         }
 
         // J tree nodes — recursive structural match
