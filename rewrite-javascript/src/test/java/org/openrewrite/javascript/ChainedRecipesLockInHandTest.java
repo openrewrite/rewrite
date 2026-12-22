@@ -91,7 +91,6 @@ class ChainedRecipesLockInHandTest {
             }
             """;
 
-    @ExpectedToFail("the lock is regenerated from its scan-time text, not the lock in hand")
     @Test
     void lockEditOfAnEarlierRecipeSurvivesRegeneration() {
         Recipe repoint = new ChangeValue("$.packages['node_modules/is-number'].resolved", "\"" + MIRROR + "\"");

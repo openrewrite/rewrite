@@ -421,6 +421,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Path p = sf.getSourcePath();
         String text = print(sf);
         visited.put(p, text);
+        // the verdicts made from the lock as scanned stand for the lock in hand only if they agree
+        rejectFailedEdits(ctx);
         LockFileRegeneration.Failure rejected = rejectedLocks.get(p);
         if (rejected != null) {
             SourceFile out = warn(sf, failedRegenerationWarning + ": " + rejected.getDetail());
@@ -918,7 +920,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         NodeDependencyScan.ProjectFiles files = NodeDependencyScan.projectFiles(scan, p -> beforeText(ctx, p),
                 importer);
         Map<Path, String> edited = editedFiles(ctx, importer, files);
-        List<Object> inputs = Arrays.asList(pkg, editedManifest(importer, pkg), files, edited);
+        String lock = lockInHand(importer, ps);
+        List<Object> inputs = Arrays.asList(pkg, editedManifest(importer, pkg), files, edited,
+                lock == null ? "" : lock);
         Regeneration last = regenerations.get(importer);
         if (last != null && last.inputs.equals(inputs)) {
             return last;
@@ -927,9 +931,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Json.Document after = before == null ? null : editOf(importer).apply(before);
         Map<Path, String> changed = PackageJsonHelper.changedFiles(edited, files);
         LockFileRegeneration.Result result = after == null || after == before && changed.isEmpty() ||
-                                             ps.capturedLockContent == null ? null :
+                                             lock == null ? null :
                 PackageJsonHelper.regenerateLockContent(PackageJsonHelper.refreshMarker(after),
-                        ps.capturedLockContent, files, changed, ctx, reconcileNpmPeerDependencies);
+                        lock, files, changed, ctx, reconcileNpmPeerDependencies);
         Set<Path> readFiles = new HashSet<>(files.getManifests().keySet());
         readFiles.addAll(files.getPackageManagerFiles().keySet());
         readFiles.addAll(edited.keySet());
@@ -938,6 +942,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Regeneration r = new Regeneration(inputs, result, files.getPackageManager(), readFiles, packageManagerFiles);
         regenerations.put(importer, r);
         return r;
+    }
+
+    // the lock an importer's edits regenerate, in hand once this recipe visited it: an earlier recipe may have edited it
+    private @Nullable String lockInHand(Path importer, NodeDependencyScan.ProjectState ps) {
+        Path lock = NodeDependencyScan.lockFor(scan, importer);
+        String at = lock == null ? null : visited.get(lock);
+        return at != null ? at : ps.capturedLockContent;
     }
 
     // the edit this cycle's decision makes of a manifest, with the catalog edits of Bun's root manifest
