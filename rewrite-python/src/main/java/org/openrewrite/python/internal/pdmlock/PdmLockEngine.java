@@ -567,6 +567,11 @@ public final class PdmLockEngine {
             Listing listing = fetchListing(name);
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, name);
             PythonVersion target = selectVersion(byVersion, constraint, pythons);
+            if (lock.getTargets().size() > 1 && !Objects.equals(target, selectVersion(byVersion, constraint, SupportedPythons.ANY))) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                        "Adding " + name + " to a lock for several targets, each of which may need another version, " +
+                                "requires resolution");
+            }
             if (target == null) {
                 throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_CONFLICT, name,
                         "No version of " + name + " matching the declared constraint is available at " +
