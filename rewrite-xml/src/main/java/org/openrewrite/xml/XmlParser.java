@@ -192,6 +192,8 @@ public class XmlParser implements Parser {
         String fileName = path.getFileName().toString().toLowerCase();
         return "nuget.config".equals(fileName) ||
                 "packages.config".equals(fileName) ||
+                // WaveMaker project file, in the XML format of java.util.Properties
+                ".wmproject.properties".equals(fileName) ||
                 // .NET Framework app/web config and their XDT transform variants
                 // (e.g. Web.Release.config, App.Debug.config)
                 ((fileName.startsWith("app.") || fileName.startsWith("web.")) && fileName.endsWith(".config"));

@@ -3559,6 +3559,21 @@ class RewriteTestTest implements RewriteTest {
               text("foo")
             );
         }
+
+        @Test
+        void acceptSourceFileKeptInAccumulatorOfRecipeFromDependencyJar(@TempDir Path dir) throws Exception {
+            try (URLClassLoader dependency = loadFromJar(dir, KeepsWhatItScans.class)) {
+                Constructor<?> constructor = dependency.loadClass(KeepsWhatItScans.class.getName())
+                  .getDeclaredConstructor();
+                constructor.setAccessible(true);
+                Recipe recipe = (Recipe) constructor.newInstance();
+                assertThat(recipe.getClass()).isNotEqualTo(KeepsWhatItScans.class);
+                rewriteRun(
+                  spec -> spec.recipe(recipe).validateRecipeSerialization(false),
+                  text("foo", spec -> spec.path("foo.txt"))
+                );
+            }
+        }
     }
 
     @Nested

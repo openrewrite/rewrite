@@ -23,7 +23,8 @@ import static java.util.Collections.newSetFromMap;
 import static org.assertj.core.api.Assertions.fail;
 
 /// Finds the [Heavyweight] objects, such as trees, that ScanningRecipe accumulators keep. An accumulator lives from the
-/// first source file scanned until the cycle ends.
+/// first source file scanned until the cycle ends. Recipes a composite lists from dependency jars are left to the
+/// builds of the projects that own them.
 final class AccumulatorContents {
 
     /// The scanning recipes that ran in this cycle, in the order they first ran.
@@ -38,9 +39,14 @@ final class AccumulatorContents {
     }
 
     void ran(Recipe recipe) {
-        if (recipe instanceof ScanningRecipe && ran.add(recipe)) {
+        if (recipe instanceof ScanningRecipe && fromModuleUnderTest(recipe) && ran.add(recipe)) {
             scanningRecipes.add((ScanningRecipe<?>) recipe);
         }
+    }
+
+    /// An ad hoc recipe comes from the rewrite-test jar, but the test that builds it supplies its accumulator.
+    private static boolean fromModuleUnderTest(Recipe recipe) {
+        return recipe instanceof AdHocScanningRecipe || CompositeOrder.fromModuleUnderTest(recipe.getClass());
     }
 
     /// Walks the accumulator of each scanning recipe that ran in this cycle so far.
