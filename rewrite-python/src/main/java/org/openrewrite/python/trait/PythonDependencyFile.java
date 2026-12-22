@@ -103,47 +103,11 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
      * {@code "2.31.0"} and {@code ">=2.31.0"} are accepted.
      */
     static String rewritePep508Spec(String spec, String packageName, String newVersion) {
-        int nameEnd = packageName.length();
-
-        // Skip extras like [security]
-        if (nameEnd < spec.length() && spec.charAt(nameEnd) == '[') {
-            int extrasEnd = spec.indexOf(']', nameEnd);
-            if (extrasEnd >= 0) {
-                nameEnd = extrasEnd + 1;
-            }
-        }
-
-        int semiIdx = spec.indexOf(';', nameEnd);
-        int constraintEnd = semiIdx >= 0 ? semiIdx : spec.length();
-        String prefix = spec.substring(0, nameEnd);
-        String constraint = spec.substring(nameEnd, constraintEnd);
-        String marker = semiIdx >= 0 ? spec.substring(semiIdx) : "";
-        String newConstraint = PyProjectHelper.normalizeVersionConstraint(newVersion);
-
-        // No change when the version is already the target, ignoring whitespace.
-        if (constraint.replaceAll("\\s+", "").equals(newConstraint) ||
-                PyProjectHelper.startsAtOrAbove(constraint, newConstraint)) {
-            return spec;
-        }
-
-        // Same operator, single clause: swap only the version, keeping all whitespace.
-        // java.util.regex.Matcher is qualified to avoid the trait's own nested Matcher.
-        java.util.regex.Matcher current = SINGLE_CLAUSE.matcher(constraint.trim());
-        java.util.regex.Matcher target = SINGLE_CLAUSE.matcher(newConstraint);
-        if (current.matches() && target.matches() && current.group(1).equals(target.group(1))) {
-            int versionStart = constraint.indexOf(current.group(1)) + current.group(1).length();
-            while (versionStart < constraint.length() && Character.isWhitespace(constraint.charAt(versionStart))) {
-                versionStart++;
-            }
-            return prefix + constraint.substring(0, versionStart) + target.group(2) + marker;
-        }
-
-        // Otherwise keep the leading whitespace before the constraint and emit the new one.
-        int lead = 0;
-        while (lead < constraint.length() && Character.isWhitespace(constraint.charAt(lead))) {
-            lead++;
-        }
-        return prefix + constraint.substring(0, lead) + newConstraint + marker;
+        int constraintStart = PythonDependency.constraintStart(spec, packageName);
+        int semiIdx = spec.indexOf(';', constraintStart);
+        String constraint = spec.substring(constraintStart, semiIdx >= 0 ? semiIdx : spec.length());
+        return PyProjectHelper.startsAtOrAbove(constraint, newVersion) ? spec :
+                PythonDependency.withPep508Version(spec, packageName, PyProjectHelper.normalizeVersionConstraint(newVersion));
     }
 
     Pattern SINGLE_CLAUSE = Pattern.compile("(===|==|>=|<=|!=|~=|>|<)\\s*(\\S+)");

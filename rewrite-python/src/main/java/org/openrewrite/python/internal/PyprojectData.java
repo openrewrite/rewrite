@@ -127,7 +127,7 @@ public final class PyprojectData {
     }
 
     /** Split a possibly dotted, possibly quoted TOML key path into its segments. */
-    private static List<String> splitKey(String name) {
+    public static List<String> splitKey(String name) {
         List<String> parts = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inQuote = false;
