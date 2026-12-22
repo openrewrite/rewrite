@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
+import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 
 /**
@@ -148,7 +149,7 @@ public class PyProjectHelper {
         return original;
     }
 
-    private static Toml.@Nullable Document parseToml(Path sourcePath, String content) {
+    static Toml.@Nullable Document parseToml(Path sourcePath, String content) {
         TomlParser parser = new TomlParser();
         Parser.Input input = Parser.Input.fromString(sourcePath, content);
         List<SourceFile> parsed = new ArrayList<>();
@@ -186,7 +187,7 @@ public class PyProjectHelper {
     /**
      * Derive a pyproject.toml or Pipfile marker from the document's content alone, or {@code null} for other files.
      */
-    private static @Nullable PythonResolutionResult createMarker(SourceFile depsFile) {
+    static @Nullable PythonResolutionResult createMarker(SourceFile depsFile) {
         if (depsFile instanceof Toml.Document) {
             Toml.Document doc = (Toml.Document) depsFile;
             Path sourcePath = doc.getSourcePath();
@@ -213,44 +214,40 @@ public class PyProjectHelper {
         if (existing == null || existing.getPackageManager() == null) {
             return depsFile;
         }
-        List<PythonResolutionResult.ResolvedDependency> resolved;
-        PythonResolutionResult overlaid;
-        switch (existing.getPackageManager()) {
+        return withResolvedDependencies(depsFile,
+                parseResolvedDependencies(existing.getPackageManager(), regeneratedLockContent));
+    }
+
+    static List<PythonResolutionResult.ResolvedDependency> parseResolvedDependencies(
+            PythonResolutionResult.PackageManager packageManager, String lockContent) {
+        switch (packageManager) {
             case Uv:
-                resolved = UvLockParser.parse(regeneratedLockContent);
-                if (resolved.isEmpty()) {
-                    return depsFile;
-                }
-                overlaid = PythonResolutionLinker.applyPyproject(existing, resolved,
-                        PythonResolutionResult.PackageManager.Uv);
-                break;
+                return UvLockParser.parse(lockContent);
             case Poetry:
-                resolved = PoetryLockParser.parse(regeneratedLockContent);
-                if (resolved.isEmpty()) {
-                    return depsFile;
-                }
-                overlaid = PythonResolutionLinker.applyPyproject(existing, resolved,
-                        PythonResolutionResult.PackageManager.Poetry);
-                break;
+                return PoetryLockParser.parse(lockContent);
             case Pdm:
-                resolved = PdmLockParser.parse(regeneratedLockContent);
-                if (resolved.isEmpty()) {
-                    return depsFile;
-                }
-                overlaid = PythonResolutionLinker.applyPyproject(existing, resolved,
-                        PythonResolutionResult.PackageManager.Pdm);
-                break;
+                return PdmLockParser.parse(lockContent);
             case Pipenv:
-                resolved = PipfileLockParser.parse(regeneratedLockContent);
-                if (resolved.isEmpty()) {
-                    return depsFile;
-                }
-                overlaid = PythonResolutionLinker.applyPipfile(existing, resolved);
-                break;
+                return PipfileLockParser.parse(lockContent);
             default:
-                return depsFile;
+                return emptyList();
         }
-        return depsFile.withMarkers(depsFile.getMarkers().setByType(overlaid.withId(existing.getId())));
+    }
+
+    /**
+     * Link the packages a lock resolves to the declarations in the manifest's marker.
+     */
+    static SourceFile withResolvedDependencies(SourceFile depsFile,
+                                               List<PythonResolutionResult.ResolvedDependency> resolved) {
+        PythonResolutionResult existing = depsFile.getMarkers()
+                .findFirst(PythonResolutionResult.class).orElse(null);
+        if (existing == null || existing.getPackageManager() == null || resolved.isEmpty()) {
+            return depsFile;
+        }
+        PythonResolutionResult linked = existing.getPackageManager() == PythonResolutionResult.PackageManager.Pipenv ?
+                PythonResolutionLinker.applyPipfile(existing, resolved) :
+                PythonResolutionLinker.applyPyproject(existing, resolved, existing.getPackageManager());
+        return depsFile.withMarkers(depsFile.getMarkers().setByType(linked.withId(existing.getId())));
     }
 
     /**

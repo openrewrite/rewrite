@@ -31,6 +31,7 @@ import org.openrewrite.python.internal.LockFileRegeneration.Failure;
 import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
+import org.openrewrite.python.internal.LockInputs;
 import org.openrewrite.python.internal.index.DistFilename;
 import org.openrewrite.python.internal.index.Environment;
 import org.openrewrite.python.internal.index.FlatIndexClient;
@@ -136,6 +137,27 @@ public final class UvLockEngine {
     }
 
     public static Result regenerate(String pyprojectContent, @Nullable String oldLockContent, ExecutionContext ctx) {
+        String[] parseError = new String[1];
+        Toml.Document pyproject = parseToml(pyprojectContent, parseError);
+        if (pyproject == null) {
+            String detail = "Edited pyproject.toml could not be parsed as TOML";
+            if (parseError[0] != null && !parseError[0].isEmpty()) {
+                detail += ": " + parseError[0];
+            }
+            return regenerate(LockInputs.unreadable(detail), oldLockContent, ctx);
+        }
+        return regenerate(inputs(pyproject), oldLockContent, ctx);
+    }
+
+    public static LockInputs<UvProjection> inputs(Toml.Document pyproject) {
+        try {
+            return LockInputs.of(UvProjection.of(pyproject));
+        } catch (EngineFailure e) {
+            return LockInputs.failed(e.failure);
+        }
+    }
+
+    public static Result regenerate(LockInputs<UvProjection> pyproject, @Nullable String oldLockContent, ExecutionContext ctx) {
         if (oldLockContent == null) {
             return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null,
                     "No existing uv.lock; locking from scratch requires full dependency resolution, " +
@@ -150,20 +172,9 @@ public final class UvLockEngine {
             return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, null, null,
                     "Existing uv.lock could not be parsed: " + e.getMessage()));
         }
-        String[] parseError = new String[1];
-        Toml.Document pyproject = parseToml(pyprojectContent, parseError);
-        if (pyproject == null) {
-            String detail = "Edited pyproject.toml could not be parsed as TOML";
-            if (parseError[0] != null && !parseError[0].isEmpty()) {
-                detail += ": " + parseError[0];
-            }
-            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, null, detail));
-        }
-        UvProjection projection;
-        try {
-            projection = UvProjection.of(pyproject);
-        } catch (EngineFailure e) {
-            return Result.failure(e.failure);
+        UvProjection projection = pyproject.getProjection();
+        if (projection == null) {
+            return Result.failure(requireNonNull(pyproject.getFailure()));
         }
         try {
             Result result = new Run(projection, lock, ctx).regenerate();

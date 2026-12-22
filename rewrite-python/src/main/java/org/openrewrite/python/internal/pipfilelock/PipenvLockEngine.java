@@ -28,6 +28,7 @@ import org.openrewrite.python.internal.LockFileRegeneration.Failure;
 import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
+import org.openrewrite.python.internal.LockInputs;
 import org.openrewrite.python.internal.index.DistFilename;
 import org.openrewrite.python.internal.index.Environment;
 import org.openrewrite.python.internal.index.IndexDiscovery;
@@ -65,6 +66,7 @@ import java.util.TreeSet;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.singletonList;
+import static java.util.Objects.requireNonNull;
 import static java.util.Collections.singletonMap;
 
 /**
@@ -93,6 +95,29 @@ public final class PipenvLockEngine {
 
     public static Result regenerate(String pipfileContent, @Nullable String originalPipfileContent,
                                     @Nullable String oldLockContent, ExecutionContext ctx) {
+        // Parsed best-effort: a null or unparseable original falls back to whole-Pipfile reconciliation.
+        Toml.Document originalPipfile = originalPipfileContent == null ? null :
+                parsePipfile(originalPipfileContent, new String[1]);
+        LockInputs<PipfileProjection> original = originalPipfile == null ? null : inputs(originalPipfile);
+
+        String[] parseError = new String[1];
+        Toml.Document pipfile = parsePipfile(pipfileContent, parseError);
+        if (pipfile == null) {
+            String detail = "Edited Pipfile could not be parsed as TOML";
+            if (parseError[0] != null && !parseError[0].isEmpty()) {
+                detail += ": " + parseError[0];
+            }
+            return regenerate(LockInputs.unreadable(detail), original, oldLockContent, ctx);
+        }
+        return regenerate(inputs(pipfile), original, oldLockContent, ctx);
+    }
+
+    public static LockInputs<PipfileProjection> inputs(Toml.Document pipfile) {
+        return LockInputs.of(PipfileProjection.of(pipfile));
+    }
+
+    public static Result regenerate(LockInputs<PipfileProjection> edited, @Nullable LockInputs<PipfileProjection> original,
+                                    @Nullable String oldLockContent, ExecutionContext ctx) {
         if (oldLockContent == null) {
             return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null,
                     "No existing Pipfile.lock; locking from scratch requires full dependency resolution, " +
@@ -107,23 +132,12 @@ public final class PipenvLockEngine {
                     "Existing Pipfile.lock could not be parsed: " + e.getMessage()));
         }
 
-        String[] parseError = new String[1];
-        Toml.Document pipfile = parsePipfile(pipfileContent, parseError);
-        if (pipfile == null) {
-            String detail = "Edited Pipfile could not be parsed as TOML";
-            if (parseError[0] != null && !parseError[0].isEmpty()) {
-                detail += ": " + parseError[0];
-            }
-            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, null, detail));
+        if (edited.getProjection() == null) {
+            return Result.failure(requireNonNull(edited.getFailure()));
         }
 
-        // Parsed best-effort: a null or unparseable original falls back to whole-Pipfile
-        // reconciliation. The edited Pipfile already parsed above, so this rarely fails.
-        Toml.Document originalPipfile = originalPipfileContent == null ? null :
-                parsePipfile(originalPipfileContent, new String[1]);
-
         try {
-            return new Run(PipfileProjection.of(pipfile), originalPipfile == null ? null : PipfileProjection.of(originalPipfile),
+            return new Run(edited.getProjection(), original == null ? null : original.getProjection(),
                     lock, oldLockContent, ctx).regenerate();
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));

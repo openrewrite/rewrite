@@ -28,6 +28,7 @@ import org.openrewrite.python.internal.LockFileRegeneration.Failure;
 import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
+import org.openrewrite.python.internal.LockInputs;
 import org.openrewrite.python.internal.ManifestValue;
 import org.openrewrite.python.internal.index.*;
 import org.openrewrite.python.internal.metadata.CoreMetadata;
@@ -43,6 +44,7 @@ import org.openrewrite.toml.tree.Toml;
 import java.util.*;
 
 import static java.util.Collections.emptyMap;
+import static java.util.Objects.requireNonNull;
 import static java.util.Collections.emptySet;
 
 /**
@@ -63,6 +65,24 @@ public final class PoetryLockEngine {
 
     public static Result regenerate(String pyprojectContent, @Nullable String originalPyprojectContent,
                                     @Nullable String oldLockContent, ExecutionContext ctx) {
+        Toml.Document pyproject = parseToml(pyprojectContent);
+        // Best-effort: a null or unparseable original falls back to whole-pyproject reconciliation.
+        Toml.Document originalPyproject = originalPyprojectContent == null ? null : parseToml(originalPyprojectContent);
+        return regenerate(pyproject == null ?
+                        LockInputs.unreadable("Edited pyproject.toml could not be parsed as TOML") : inputs(pyproject),
+                originalPyproject == null ? null : inputs(originalPyproject), oldLockContent, ctx);
+    }
+
+    public static LockInputs<PoetryProjection> inputs(Toml.Document pyproject) {
+        try {
+            return LockInputs.of(PoetryProjection.of(pyproject));
+        } catch (IllegalArgumentException e) {
+            return LockInputs.unreadable("pyproject.toml is not what poetry reads: " + e.getMessage());
+        }
+    }
+
+    public static Result regenerate(LockInputs<PoetryProjection> edited, @Nullable LockInputs<PoetryProjection> original,
+                                    @Nullable String oldLockContent, ExecutionContext ctx) {
         if (oldLockContent == null) {
             return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null,
                     "No existing poetry.lock; locking from scratch requires full dependency resolution, " +
@@ -75,24 +95,14 @@ public final class PoetryLockEngine {
             return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, null, null,
                     "Existing poetry.lock could not be parsed: " + e.getMessage()));
         }
-        Toml.Document pyproject = parseToml(pyprojectContent);
-        if (pyproject == null) {
-            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, null,
-                    "Edited pyproject.toml could not be parsed as TOML"));
+        if (edited.getProjection() == null) {
+            return Result.failure(requireNonNull(edited.getFailure()));
         }
-        // Best-effort: a null or unparseable original falls back to whole-pyproject reconciliation.
-        Toml.Document originalPyproject = originalPyprojectContent == null ? null : parseToml(originalPyprojectContent);
-        PoetryProjection edited;
-        PoetryProjection original;
-        try {
-            edited = PoetryProjection.of(pyproject);
-            original = originalPyproject == null ? null : PoetryProjection.of(originalPyproject);
-        } catch (IllegalArgumentException e) {
-            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, null,
-                    "pyproject.toml is not what poetry reads: " + e.getMessage()));
+        if (original != null && original.getProjection() == null) {
+            return Result.failure(requireNonNull(original.getFailure()));
         }
         try {
-            return new Run(edited, original, lock, ctx).regenerate();
+            return new Run(edited.getProjection(), original == null ? null : original.getProjection(), lock, ctx).regenerate();
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));
         } catch (PoetryLockFormatException e) {
