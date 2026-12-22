@@ -75,6 +75,31 @@ class PoetryLockEngineTest {
     }
 
     @Test
+    void releaseMustSupportTheOldestPythonOfARangeWithAnUpperBound() {
+        http.route("https://pypi.org/simple/six/", """
+          {"name": "six", "files": [
+            {"filename": "six-1.17.0-py3-none-any.whl", "url": "https://files.example/six-1.17.0.whl", "hashes": {"sha256": "a"}, "requires-python": ">=3.10", "core-metadata": true},
+            {"filename": "six-1.18.0-py3-none-any.whl", "url": "https://files.example/six-1.18.0.whl", "hashes": {"sha256": "b"}, "requires-python": ">=3.11", "core-metadata": true}]}
+          """);
+        http.route("https://files.example/six-1.17.0.whl.metadata", "Metadata-Version: 2.1\nName: six\nVersion: 1.17.0\n");
+        String pyproject = resource("i-upgrade/pyproject.toml.after").replace("six = \"1.17.0\"", "six = \">=1.17.0\"")
+          .replace("python = \"^3.10\"", "python = \">=3.10,<3.14\"");
+        String lock = resource("i-upgrade/poetry.lock.before")
+          .replace("python-versions = \"^3.10\"", "python-versions = \">=3.10,<3.14\"");
+        assertThat(pyproject).contains(">=1.17.0", "<3.14");
+        assertThat(lock).contains("<3.14");
+        assertThat(PoetryLockEngine.regenerate(pyproject, lock, ctx).getLockFileContent())
+          .contains("version = \"1.17.0\"").doesNotContain("1.18.0");
+
+        // under this marker the release may drop the project's oldest Python
+        String marked = lock.replace("groups = [\"main\"]", "groups = [\"main\"]\nmarkers = \"python_version >= \\\"3.11\\\"\"");
+        assertThat(marked).isNotEqualTo(lock);
+        Result result = PoetryLockEngine.regenerate(pyproject, marked, ctx);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("locked under a marker");
+    }
+
+    @Test
     void noOpRelockIsByteIdenticalWithoutNetwork() {
         Result result = PoetryLockEngine.regenerate(
                 resource("i-upgrade/pyproject.toml.after"),

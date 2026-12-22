@@ -31,6 +31,7 @@ import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 import org.openrewrite.python.internal.LockInputs;
 import org.openrewrite.python.internal.ManifestValue;
+import org.openrewrite.python.internal.SupportedPythons;
 import org.openrewrite.python.internal.index.*;
 import org.openrewrite.python.internal.metadata.CoreMetadata;
 import org.openrewrite.python.internal.metadata.LazyWheelMetadataReader;
@@ -47,6 +48,7 @@ import java.util.*;
 import static java.util.Collections.emptyMap;
 import static java.util.Objects.requireNonNull;
 import static java.util.Collections.emptySet;
+import static java.util.Collections.singletonList;
 
 /**
  * Regenerates pdm.lock natively from an edited pyproject.toml. Scope (v1) mirrors the poetry engine:
@@ -164,7 +166,7 @@ public final class PdmLockEngine {
         private final HttpSender http;
         private final SimpleIndexClient simpleClient;
         private final List<PythonPackageIndex> indexes;
-        private final @Nullable PythonVersion pythonLowerBound;
+        private final SupportedPythons pythons;
 
         private List<PdmLockPackage> packages;
 
@@ -175,7 +177,7 @@ public final class PdmLockEngine {
             this.http = HttpSenderExecutionContextView.view(ctx).getHttpSender();
             this.simpleClient = new SimpleIndexClient(http);
             this.indexes = IndexDiscovery.discover(ctx, null, null, Environment.SYSTEM);
-            this.pythonLowerBound = lowerBound(targetRequiresPython(lock));
+            this.pythons = supportedPythons(targetRequiresPython(lock));
         }
 
         Result regenerate() {
@@ -474,7 +476,12 @@ public final class PdmLockEngine {
 
             Listing listing = fetchListing(change.canonicalName);
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, change.canonicalName);
-            PythonVersion target = selectVersion(byVersion, change.constraint);
+            PythonVersion target = selectVersion(byVersion, change.constraint, pythons);
+            if (oldPkg.getMarker() != null && !Objects.equals(target, selectVersion(byVersion, change.constraint, SupportedPythons.ANY))) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                        change.canonicalName + " is locked under a marker, so pdm need not choose a version that supports " +
+                                "every Python the project does; that requires resolution");
+            }
             if (target == null) {
                 throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_CONFLICT, change.canonicalName,
                         "No version of " + change.canonicalName + " matching the declared constraint is " +
@@ -640,11 +647,11 @@ public final class PdmLockEngine {
         }
 
         private @Nullable PythonVersion selectVersion(Map<PythonVersion, List<PackageFile>> byVersion,
-                                                      PythonVersionSpecifierSet constraint) {
+                                                      PythonVersionSpecifierSet constraint, SupportedPythons pythons) {
             PythonVersion best = null;
             for (Map.Entry<PythonVersion, List<PackageFile>> candidate : byVersion.entrySet()) {
                 PythonVersion version = candidate.getKey();
-                if (!constraint.contains(version, true) || !versionAdmitsPython(candidate.getValue())) {
+                if (!constraint.contains(version, true) || candidate.getValue().stream().noneMatch(file -> pythons.allIn(file.getRequiresPython()))) {
                     continue;
                 }
                 if (best == null || version.compareTo(best) > 0) {
@@ -652,23 +659,6 @@ public final class PdmLockEngine {
                 }
             }
             return best;
-        }
-
-        private boolean versionAdmitsPython(List<PackageFile> files) {
-            if (pythonLowerBound == null) {
-                return true;
-            }
-            for (PackageFile file : files) {
-                String requires = file.getRequiresPython();
-                if (requires == null) {
-                    return true;
-                }
-                PythonVersionSpecifierSet set = PythonVersionSpecifierSet.parse(requires);
-                if (set == null || set.contains(pythonLowerBound, true)) {
-                    return true;
-                }
-            }
-            return false;
         }
 
         private CoreMetadata fetchMetadata(String pkg, List<PackageFile> files) {
@@ -769,17 +759,8 @@ public final class PdmLockEngine {
         return null;
     }
 
-    static @Nullable PythonVersion lowerBound(@Nullable String requiresPython) {
-        if (requiresPython == null) {
-            return null;
-        }
-        String s = requiresPython.trim();
-        if (s.startsWith(">=")) {
-            return PythonVersion.parse(s.substring(2).trim());
-        }
-        if (s.startsWith(">")) {
-            return PythonVersion.parse(s.substring(1).trim());
-        }
-        return null;
+    private static SupportedPythons supportedPythons(@Nullable String requiresPython) {
+        PythonVersionSpecifierSet range = PythonVersionSpecifierSet.parse(requiresPython);
+        return range == null ? SupportedPythons.ANY : SupportedPythons.of(singletonList(range), true);
     }
 }
