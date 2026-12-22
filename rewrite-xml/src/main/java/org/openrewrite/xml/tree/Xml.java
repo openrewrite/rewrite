@@ -512,7 +512,10 @@ public interface Xml extends Tree {
                 return Optional.empty();
             }
             if (content.size() == 1 && content.get(0) instanceof Xml.CharData) {
-                return Optional.of(((CharData) content.get(0)).getText());
+                CharData charData = (CharData) content.get(0);
+                // The parser gives a reference its own piece; other text, such as that of an HTML <script>, is literal
+                boolean reference = charData.getText().startsWith("&") && charData.getText().endsWith(";");
+                return Optional.of(reference ? unescape(charData) : charData.getText());
             }
             if (content.stream().allMatch(Xml.CharData.class::isInstance)) {
                 // An entity reference is character data of its own, so the whitespace around it is part of the value
@@ -525,7 +528,7 @@ public interface Xml extends Tree {
                         if (value.length() > 0) {
                             value.append(whitespace);
                         }
-                        value.append(StringEscapeUtils.unescapeXml(charData.getText()));
+                        value.append(unescape(charData));
                         whitespace.setLength(0);
                     }
                     whitespace.append(charData.getAfterText());
@@ -533,6 +536,10 @@ public interface Xml extends Tree {
                 return Optional.of(value.toString());
             }
             return Optional.empty();
+        }
+
+        private static String unescape(CharData charData) {
+            return charData.isCdata() ? charData.getText() : StringEscapeUtils.unescapeXml(charData.getText());
         }
 
         /**
