@@ -25,6 +25,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonExecutionContextView;
 import org.openrewrite.python.PythonPackageIndex;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 
@@ -831,6 +832,7 @@ class UvLockEngineTest {
         Result result = UvLockEngine.regenerate(multiSectionPyproject(">=2"), MULTI_SECTION_LOCK, ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_CONFLICT);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getPackageName()).isEqualTo("six");
     }
 
@@ -940,6 +942,7 @@ class UvLockEngineTest {
           multiExtraPyproject("\n    \"six>=1.17; extra == 'a'\",\n"), MULTI_EXTRA_LOCK, ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail()).contains("multiple extras");
     }
 

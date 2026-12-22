@@ -23,6 +23,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonExecutionContextView;
 import org.openrewrite.python.PythonPackageIndex;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 
@@ -89,6 +90,7 @@ class PdmLockEngineTest {
         Result result = PdmLockEngine.regenerate(pyproject, resource("a-minimal/pdm.lock"), ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(http.requests).isEmpty();
     }
 
@@ -150,6 +152,7 @@ class PdmLockEngineTest {
         Result result = PdmLockEngine.regenerate(edited, original, resource("g-upgrade/pdm.lock.before"), ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getDetail()).contains("out of date");
         assertThat(http.requests).isEmpty();
     }

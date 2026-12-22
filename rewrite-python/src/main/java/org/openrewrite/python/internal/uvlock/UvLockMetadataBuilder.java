@@ -16,6 +16,7 @@
 package org.openrewrite.python.internal.uvlock;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.index.UvIndex;
 import org.openrewrite.python.internal.pep440.PythonVersionSpecifier;
@@ -108,11 +109,11 @@ final class UvLockMetadataBuilder {
     private Declared toDeclared(String spec, @Nullable String extraGroup, @Nullable String devGroup) {
         Pep508Requirement requirement = Pep508Requirement.parse(spec);
         if (requirement == null) {
-            throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+            throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
                     "Unparseable dependency declaration: " + spec);
         }
         if (requirement.getUrl() != null && !requirement.getUrl().startsWith("git+")) {
-            throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, requirement.getCanonicalName(),
+            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, requirement.getCanonicalName(),
                     "Direct URL dependencies are not supported by the native engine: " + spec);
         }
         int semi = spec.indexOf(';');
@@ -219,7 +220,7 @@ final class UvLockMetadataBuilder {
                 return withDeclaredExtrasAndMarker(old, extras, decl);
             }
             if (git == null) {
-                throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, decl.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, decl.canonicalName,
                         "Recording the git dependency " + url + " is not supported by the native engine");
             }
             return new UvLockRequirement(decl.canonicalName, extras, null, resolveMetadataMarker(decl), null, null,
@@ -228,7 +229,7 @@ final class UvLockMetadataBuilder {
         if (nonRegistrySources.contains(decl.canonicalName)) {
             UvLockRequirement old = findOldRequirement(decl);
             if (old == null) {
-                throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, decl.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, decl.canonicalName,
                         "Adding a git/path/editable dependency is not supported by the native engine");
             }
             return withDeclaredExtrasAndMarker(old, extras, decl);
@@ -239,7 +240,7 @@ final class UvLockMetadataBuilder {
             if (old != null) {
                 return old;
             }
-            throw new EngineFailure(Reason.RESOLUTION_REQUIRED, decl.canonicalName,
+            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, decl.canonicalName,
                     "Marker-gated multi-index pins are not supported by the native engine");
         }
         String specifier = normalizeSpecifier(decl);
@@ -276,7 +277,7 @@ final class UvLockMetadataBuilder {
         try {
             return UvLockNormalization.normalizeRequiresDistSpecifier(joined.toString());
         } catch (IllegalArgumentException e) {
-            throw new EngineFailure(Reason.RESOLUTION_REQUIRED, requirement.getCanonicalName(),
+            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, requirement.getCanonicalName(),
                     "Cannot normalize version specifier " + joined + ": " + e.getMessage());
         }
     }
@@ -287,7 +288,7 @@ final class UvLockMetadataBuilder {
                 return index.getIndex().getUrl();
             }
         }
-        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                 "Index " + indexName + " pinned via [tool.uv.sources] is not declared in configuration");
     }
 
@@ -309,7 +310,7 @@ final class UvLockMetadataBuilder {
         if (old != null && old.getMarker() != null && markersLooselyEqual(decl, old.getMarker())) {
             return old.getMarker();
         }
-        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, decl.canonicalName,
+        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, decl.canonicalName,
                 "Cannot reproduce uv's recorded form of marker \"" + decl.rawMarker + "\"; " +
                         "marker normalization outside the verified subset requires resolution");
     }

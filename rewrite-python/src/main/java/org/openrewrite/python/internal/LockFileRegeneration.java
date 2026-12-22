@@ -78,8 +78,26 @@ public abstract class LockFileRegeneration {
         MALFORMED_LOCK
     }
 
+    /**
+     * Whose verdict a failure is. Set where the failure is found, since one {@link Reason} can fall under either:
+     * {@code RESOLUTION_REQUIRED} is both an edit this engine can't resolve and a lock that was already stale.
+     */
+    public enum Kind {
+        /**
+         * The engine can't reproduce what the package manager would write.
+         */
+        CANNOT_KNOW,
+
+        /**
+         * The package manager's own verdict on the edit or the lock: an error of its own, or a lock it would discard
+         * and resolve again, such as one already out of date with its manifest before the edit.
+         */
+        PM_REJECTS
+    }
+
     @Value
     public static class Failure {
+        Kind kind;
         Reason reason;
         @Nullable String packageName;
         @Nullable String indexUrl;
@@ -132,6 +150,7 @@ public abstract class LockFileRegeneration {
         table.insertRow(ctx, new PythonLockRegenerationFailures.Row(
                 depsPath.toString(),
                 failure != null && failure.getPackageName() != null ? failure.getPackageName() : defaultPackageName,
+                failure != null ? failure.getKind().toString() : null,
                 failure != null ? failure.getReason().toString() : null,
                 failure != null ? failure.getDetail() : String.valueOf(result.getErrorMessage())));
     }

@@ -218,6 +218,7 @@ class UpgradeDependencyVersionPipfileLockTest implements RewriteTest {
             .dataTable(PythonLockRegenerationFailures.Row.class, rows -> {
                 assertThat(rows).hasSize(1);
                 assertThat(rows.get(0).getSourcePath()).isEqualTo("Pipfile");
+                assertThat(rows.get(0).getKind()).isEqualTo("PM_REJECTS");
                 assertThat(rows.get(0).getReason()).isEqualTo("RESOLUTION_REQUIRED");
                 assertThat(rows.get(0).getDetail()).contains("out of date");
             }),

@@ -29,6 +29,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.python.PythonExecutionContextView;
 import org.openrewrite.python.PythonPackageIndex;
 import org.openrewrite.python.internal.LockFileRegeneration;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 import org.openrewrite.toml.TomlParser;
@@ -515,6 +516,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getDetail()).contains("out of date");
     }
 
@@ -791,6 +793,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_CONFLICT);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getPackageName()).isEqualTo("requests");
         assertThat(result.getFailure().getIndexUrl()).isEqualTo(server.url("/simple").toString());
         // the version is simply not at the index (e.g. a lagging mirror), not a python exclusion
@@ -1187,6 +1190,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.PACKAGE_NOT_FOUND);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getPackageName()).isEqualTo("requests");
         assertThat(result.getFailure().getIndexUrl()).isEqualTo(server.url("/simple").toString());
     }
@@ -1223,6 +1227,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.AUTH_FAILED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getIndexUrl()).isEqualTo(server.url("/simple").toString());
     }
 
@@ -1283,6 +1288,7 @@ class PipenvLockEngineTest {
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getLockFileContent()).isNull();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_CONFLICT);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getPackageName()).isEqualTo("zzz-package");
     }
 
@@ -1831,6 +1837,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_LOCK);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
     }
 
     @Test
@@ -1839,6 +1846,7 @@ class PipenvLockEngineTest {
 
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
     }
 
     private static String sha256Hex(byte[] bytes) throws Exception {

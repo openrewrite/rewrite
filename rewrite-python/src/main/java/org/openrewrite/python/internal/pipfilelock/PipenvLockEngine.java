@@ -25,6 +25,7 @@ import org.openrewrite.python.PythonPackageIndex;
 import org.openrewrite.python.internal.Hashing;
 import org.openrewrite.python.internal.ManifestValue;
 import org.openrewrite.python.internal.LockFileRegeneration.Failure;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 import org.openrewrite.python.internal.index.DistFilename;
@@ -93,7 +94,7 @@ public final class PipenvLockEngine {
     public static Result regenerate(String pipfileContent, @Nullable String originalPipfileContent,
                                     @Nullable String oldLockContent, ExecutionContext ctx) {
         if (oldLockContent == null) {
-            return Result.failure(new Failure(Reason.RESOLUTION_REQUIRED, null, null,
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null,
                     "No existing Pipfile.lock; locking from scratch requires full dependency resolution, " +
                             "which the native engine does not yet support"));
         }
@@ -102,7 +103,7 @@ public final class PipenvLockEngine {
         try {
             lock = PipfileLockWriter.read(oldLockContent);
         } catch (IllegalArgumentException e) {
-            return Result.failure(new Failure(Reason.MALFORMED_LOCK, null, null,
+            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, null, null,
                     "Existing Pipfile.lock could not be parsed: " + e.getMessage()));
         }
 
@@ -113,7 +114,7 @@ public final class PipenvLockEngine {
             if (parseError[0] != null && !parseError[0].isEmpty()) {
                 detail += ": " + parseError[0];
             }
-            return Result.failure(new Failure(Reason.MALFORMED_MANIFEST, null, null, detail));
+            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, null, detail));
         }
 
         // Parsed best-effort: a null or unparseable original falls back to whole-Pipfile
@@ -159,7 +160,8 @@ public final class PipenvLockEngine {
             default:
                 reason = Reason.INDEX_UNREACHABLE;
         }
-        return new Failure(reason, packageName, e.getIndexUrl(), e.getMessage());
+        return new Failure(reason == Reason.PACKAGE_NOT_FOUND ? Kind.PM_REJECTS : Kind.CANNOT_KNOW,
+                reason, packageName, e.getIndexUrl(), e.getMessage());
     }
 
     /**
@@ -264,13 +266,13 @@ public final class PipenvLockEngine {
             // refreshing the hash over that drift would let `pipenv install --deploy` accept a lock missing what the
             // Pipfile declares
             if (originalPipfile != null && recordedHash() != null && recordedVariant() == null) {
-                return Result.failure(new Failure(Reason.RESOLUTION_REQUIRED, null, null,
+                return Result.failure(new Failure(Kind.PM_REJECTS, Reason.RESOLUTION_REQUIRED, null, null,
                         "Pipfile.lock is out of date with the Pipfile before the edit (its _meta.hash records another " +
                                 "Pipfile); pipenv would relock that drift, which the native engine does not reproduce"));
             }
             Map<String, Map<String, PipfileEntry>> pipfileCategories = readPipfileCategories(pipfile);
             if (pipfileCategories == null) {
-                return Result.failure(new Failure(Reason.UNSUPPORTED_ENTRY_TYPE, null, null,
+                return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, null, null,
                         "Pipfile contains a dependency entry the native engine cannot represent"));
             }
             declaredCategories = pipfileCategories;
@@ -466,7 +468,7 @@ public final class PipenvLockEngine {
                     String lockKey = lockKeysByCanonical.get(canonical);
                     if (lockKey == null) {
                         if (entry.unsupported) {
-                            return new Failure(Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
+                            return new Failure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
                                     "VCS/path/file/editable entries cannot be locked by the native engine");
                         }
                         edits.add(new Edit(lockCategory, entry, null, Edit.Kind.ADD));
@@ -478,23 +480,23 @@ public final class PipenvLockEngine {
                         if (entry.unsupported) {
                             continue; // both sides VCS/path/file/editable: pass through
                         }
-                        return new Failure(Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
                                 "Existing lock entry is a VCS/path/file/editable pin; re-targeting it to a " +
                                         "version constraint is not supported by the native engine");
                     }
                     if (entry.unsupported) {
-                        return new Failure(Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
                                 "Changing a versioned entry to a VCS/path/file/editable entry is not " +
                                         "supported by the native engine");
                     }
                     PythonVersion pinnedVersion = PythonVersion.parse(pinned);
                     if (pinnedVersion == null) {
-                        return new Failure(Reason.MALFORMED_LOCK, entry.keyAsWritten, null,
+                        return new Failure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, entry.keyAsWritten, null,
                                 "Locked version " + pinned + " is not a valid PEP 440 version");
                     }
                     PythonVersionSpecifierSet constraint = parseConstraint(entry.constraint);
                     if (constraint == null) {
-                        return new Failure(Reason.RESOLUTION_REQUIRED, entry.keyAsWritten, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, entry.keyAsWritten, null,
                                 "Unparseable version constraint: " + entry.constraint);
                     }
                     if (!constraint.contains(pinnedVersion, true)) {
@@ -596,7 +598,7 @@ public final class PipenvLockEngine {
                 }
             }
             if (!violations.isEmpty()) {
-                return new Failure(Reason.PIN_EXCLUDED_BY_PYTHON,
+                return new Failure(Kind.CANNOT_KNOW, Reason.PIN_EXCLUDED_BY_PYTHON,
                         violatingPackages.size() == 1 ? violatingPackages.get(0) : null,
                         null,
                         "Pinned versions incompatible with python_version " + newPython + ": " +
@@ -743,7 +745,7 @@ public final class PipenvLockEngine {
             PipfileEntry entry = edit.entry;
             PythonVersionSpecifierSet constraint = parseConstraint(entry.constraint);
             if (constraint == null) {
-                return new Failure(Reason.RESOLUTION_REQUIRED, entry.keyAsWritten, null,
+                return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, entry.keyAsWritten, null,
                         "Unparseable version constraint: " + entry.constraint);
             }
             // a pin an earlier edit's closure added answers to the packages that edit moved as well
@@ -772,7 +774,7 @@ public final class PipenvLockEngine {
             String pkg = entry.keyAsWritten;
             PythonVersionSpecifierSet constraint = parseConstraint(entry.constraint);
             if (constraint == null) {
-                return new Failure(Reason.RESOLUTION_REQUIRED, pkg, null,
+                return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg, null,
                         "Unparseable version constraint: " + entry.constraint);
             }
 
@@ -792,7 +794,7 @@ public final class PipenvLockEngine {
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing, pkg);
             PythonVersion selected = selectVersion(byVersion, constraint);
             if (selected == null) {
-                return new Failure(Reason.RESOLUTION_CONFLICT, pkg, index.getUrl(),
+                return new Failure(Kind.PM_REJECTS, Reason.RESOLUTION_CONFLICT, pkg, index.getUrl(),
                         explainNoVersion(byVersion, constraint, entry.constraint, index.getUrl()));
             }
             List<PackageFile> files = byVersion.get(selected);
@@ -812,7 +814,7 @@ public final class PipenvLockEngine {
             String versionString = selected.toString();
             List<String> hashes = collectHashes(pkg, index, versionString, files);
             if (hashes == null) {
-                return new Failure(Reason.HASH_UNAVAILABLE, pkg, index.getUrl(),
+                return new Failure(Kind.CANNOT_KNOW, Reason.HASH_UNAVAILABLE, pkg, index.getUrl(),
                         "The index lists a file of " + pkg + " " + versionString +
                                 " without a sha256 digest, and it could not be downloaded to hash");
             }
@@ -867,24 +869,24 @@ public final class PipenvLockEngine {
                     return result;
                 }
                 if (sdist == null) {
-                    result.failure = new Failure(Reason.INDEX_UNREACHABLE, pkg, index.getUrl(),
+                    result.failure = new Failure(Kind.CANNOT_KNOW, Reason.INDEX_UNREACHABLE, pkg, index.getUrl(),
                             "Could not fetch dependency metadata for " + wheel.getFilename());
                     return result;
                 }
             }
             if (sdist == null) {
-                result.failure = new Failure(Reason.RESOLUTION_CONFLICT, pkg, index.getUrl(),
+                result.failure = new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_CONFLICT, pkg, index.getUrl(),
                         "No wheel or sdist distribution available");
                 return result;
             }
             CoreMetadata metadata = SdistMetadataReader.read(http, sdist.getUrl());
             if (metadata == null) {
-                result.failure = new Failure(Reason.DYNAMIC_SDIST_METADATA, pkg, index.getUrl(),
+                result.failure = new Failure(Kind.CANNOT_KNOW, Reason.DYNAMIC_SDIST_METADATA, pkg, index.getUrl(),
                         "Could not read PKG-INFO from " + sdist.getFilename());
                 return result;
             }
             if (!metadata.hasStaticRequiresDist()) {
-                result.failure = new Failure(Reason.DYNAMIC_SDIST_METADATA, pkg, index.getUrl(),
+                result.failure = new Failure(Kind.CANNOT_KNOW, Reason.DYNAMIC_SDIST_METADATA, pkg, index.getUrl(),
                         "Sdist metadata of " + sdist.getFilename() + " does not declare static " +
                                 "Requires-Dist (PEP 643); resolving would require executing a build");
                 return result;
@@ -904,14 +906,14 @@ public final class PipenvLockEngine {
             for (String raw : metadata.getRequiresDist()) {
                 Pep508Requirement requirement = Pep508Requirement.parse(raw);
                 if (requirement == null) {
-                    return new Failure(Reason.RESOLUTION_REQUIRED, pkg, null,
+                    return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg, null,
                             "Unparseable requirement of the new version: " + raw);
                 }
                 if (!applies(requirement.getMarker(), extras)) {
                     continue;
                 }
                 if (requirement.getUrl() != null) {
-                    return new Failure(Reason.RESOLUTION_REQUIRED, pkg, null,
+                    return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg, null,
                             "The new version requires a direct URL dependency: " + raw);
                 }
                 String lockKey = canonicalKeys(lockEntries).get(requirement.getCanonicalName());
@@ -936,14 +938,14 @@ public final class PipenvLockEngine {
                 Map<String, Object> depEntry = entryMap(lockEntries.get(lockKey));
                 if (!requirement.getExtras().isEmpty() && !recordedExtras(depEntry).containsAll(
                         canonicalizeAll(requirement.getExtras()))) {
-                    return new Failure(Reason.RESOLUTION_REQUIRED, pkg, null,
+                    return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg, null,
                             "Requirement " + raw + " needs extras the existing pin of " + lockKey +
                                     " was not locked with; delta resolution is not yet supported");
                 }
                 PythonVersion pinnedVersion = PythonVersion.parse(pinnedVersion(depEntry));
                 if (pinnedVersion == null) {
                     if (requirement.getSpecifiers() != null && !requirement.getSpecifiers().isMatchAll()) {
-                        return new Failure(Reason.RESOLUTION_REQUIRED, pkg, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg, null,
                                 "Requirement " + raw + " constrains " + lockKey +
                                         ", which is pinned to a VCS/path/file source");
                     }
@@ -962,7 +964,7 @@ public final class PipenvLockEngine {
         /** Moves a transitive pin to the newest version every live requirement on it accepts. */
         private @Nullable Failure movePin(String lockKey, String category, Set<String> moving) {
             if (moving.contains(Pep508Requirement.canonicalize(lockKey))) {
-                return new Failure(Reason.RESOLUTION_REQUIRED, lockKey, null,
+                return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, lockKey, null,
                         "Moving " + lockKey + " again within one cascade would need backtracking, which the " +
                                 "native engine does not do");
             }
@@ -1004,7 +1006,7 @@ public final class PipenvLockEngine {
                 }
             }
             if (selected == null) {
-                return new Failure(Reason.RESOLUTION_CONFLICT, lockKey, index.getUrl(),
+                return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_CONFLICT, lockKey, index.getUrl(),
                         "No installable version of " + lockKey + " satisfies every requirement on it in the lock");
             }
             List<PackageFile> files = byVersion.get(selected);
@@ -1014,7 +1016,7 @@ public final class PipenvLockEngine {
             }
             List<String> hashes = collectHashes(lockKey, index, selected.toString(), files);
             if (hashes == null) {
-                return new Failure(Reason.HASH_UNAVAILABLE, lockKey, index.getUrl(),
+                return new Failure(Kind.CANNOT_KNOW, Reason.HASH_UNAVAILABLE, lockKey, index.getUrl(),
                         "The index lists a file of " + lockKey + " " + selected +
                                 " without a sha256 digest, and it could not be downloaded to hash");
             }
@@ -1055,7 +1057,7 @@ public final class PipenvLockEngine {
                 if (Pep508Requirement.canonicalize(declared.keyAsWritten).equals(canonical)) {
                     PythonVersionSpecifierSet constraint = parseConstraint(declared.constraint);
                     if (constraint == null) {
-                        return new Failure(Reason.RESOLUTION_REQUIRED, declared.keyAsWritten, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, declared.keyAsWritten, null,
                                 "Unparseable version constraint: " + declared.constraint);
                     }
                     constraints.add(constraint);
@@ -1079,7 +1081,7 @@ public final class PipenvLockEngine {
                 if (Pep508Requirement.canonicalize(declared.keyAsWritten).equals(canonical)) {
                     PythonVersionSpecifierSet constraint = parseConstraint(declared.constraint);
                     if (constraint == null) {
-                        return new Failure(Reason.RESOLUTION_REQUIRED, declared.keyAsWritten, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, declared.keyAsWritten, null,
                                 "Unparseable version constraint: " + declared.constraint);
                     }
                     constraints.add(constraint);
@@ -1097,7 +1099,7 @@ public final class PipenvLockEngine {
                     if (pinnedVersion(otherEntry) == null || PythonVersion.parse(pinnedVersion(otherEntry)) == null) {
                         continue; // a VCS/path pin has no fetchable metadata
                     }
-                    return new Failure(Reason.RESOLUTION_REQUIRED, other.getKey(), null,
+                    return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, other.getKey(), null,
                             "Metadata of " + other.getKey() + " could not be read to bound " + canonical);
                 }
                 for (String raw : metadata.getRequiresDist()) {

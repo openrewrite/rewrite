@@ -25,6 +25,7 @@ import org.openrewrite.python.PythonPackageIndex;
 import org.openrewrite.python.internal.GroupedDeclarations;
 import org.openrewrite.python.internal.Hashing;
 import org.openrewrite.python.internal.LockFileRegeneration.Failure;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 import org.openrewrite.python.internal.ManifestValue;
@@ -63,7 +64,7 @@ public final class PoetryLockEngine {
     public static Result regenerate(String pyprojectContent, @Nullable String originalPyprojectContent,
                                     @Nullable String oldLockContent, ExecutionContext ctx) {
         if (oldLockContent == null) {
-            return Result.failure(new Failure(Reason.RESOLUTION_REQUIRED, null, null,
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null,
                     "No existing poetry.lock; locking from scratch requires full dependency resolution, " +
                             "which the native engine does not support"));
         }
@@ -71,12 +72,12 @@ public final class PoetryLockEngine {
         try {
             lock = PoetryLockReader.parse(oldLockContent);
         } catch (PoetryLockFormatException e) {
-            return Result.failure(new Failure(Reason.MALFORMED_LOCK, null, null,
+            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, null, null,
                     "Existing poetry.lock could not be parsed: " + e.getMessage()));
         }
         Toml.Document pyproject = parseToml(pyprojectContent);
         if (pyproject == null) {
-            return Result.failure(new Failure(Reason.MALFORMED_MANIFEST, null, null,
+            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, null,
                     "Edited pyproject.toml could not be parsed as TOML"));
         }
         // Best-effort: a null or unparseable original falls back to whole-pyproject reconciliation.
@@ -87,7 +88,7 @@ public final class PoetryLockEngine {
             edited = PoetryProjection.of(pyproject);
             original = originalPyproject == null ? null : PoetryProjection.of(originalPyproject);
         } catch (IllegalArgumentException e) {
-            return Result.failure(new Failure(Reason.MALFORMED_MANIFEST, null, null,
+            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, null,
                     "pyproject.toml is not what poetry reads: " + e.getMessage()));
         }
         try {
@@ -95,7 +96,7 @@ public final class PoetryLockEngine {
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));
         } catch (PoetryLockFormatException e) {
-            return Result.failure(new Failure(Reason.MALFORMED_LOCK, null, null,
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.MALFORMED_LOCK, null, null,
                     "Regenerated lock could not be emitted in poetry's format: " + e.getMessage()));
         }
     }
@@ -120,7 +121,8 @@ public final class PoetryLockEngine {
             default:
                 reason = Reason.INDEX_UNREACHABLE;
         }
-        return new Failure(reason, packageName, e.getIndexUrl(), e.getMessage());
+        return new Failure(reason == Reason.PACKAGE_NOT_FOUND ? Kind.PM_REJECTS : Kind.CANNOT_KNOW,
+                reason, packageName, e.getIndexUrl(), e.getMessage());
     }
 
     private static final class Change {
@@ -138,9 +140,9 @@ public final class PoetryLockEngine {
     private static final class EngineFailure extends RuntimeException {
         final Failure failure;
 
-        EngineFailure(Reason reason, @Nullable String packageName, String detail) {
+        EngineFailure(Kind kind, Reason reason, @Nullable String packageName, String detail) {
             super(detail);
-            this.failure = new Failure(reason, packageName, null, detail);
+            this.failure = new Failure(kind, reason, packageName, null, detail);
         }
     }
 
@@ -182,7 +184,7 @@ public final class PoetryLockEngine {
             // poetry relocks that drift too, which the engine does not reproduce; refreshing the hash over it would
             // also make a stale lock pass `poetry check --lock`
             if (originalPyproject != null && !PoetryContentHash.hash(originalPyproject).equals(lock.getContentHash())) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_REQUIRED, null,
                         "poetry.lock is out of date with pyproject.toml before the edit (its content-hash records " +
                                 "another manifest); poetry would relock that drift, which the native engine does not reproduce");
             }
@@ -212,7 +214,7 @@ public final class PoetryLockEngine {
                 }
                 Integer idx = byName.get(dep.getKey());
                 if (idx == null) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, dep.getKey(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, dep.getKey(),
                             "Declared dependency " + dep.getKey() + " is not in the existing lock; " +
                                     "adding a dependency requires resolution, which the native engine does not support");
                 }
@@ -255,7 +257,7 @@ public final class PoetryLockEngine {
                 changed = locked != null && !now.isEmpty() && now.stream().noneMatch(c -> samePython(c, locked));
             }
             if (changed) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                         "The edit changes the project's Python constraint, which poetry records as the lock's " +
                                 "python-versions and in package markers; that requires resolution");
             }
@@ -290,7 +292,7 @@ public final class PoetryLockEngine {
         private void requireSameGroups(GroupedDeclarations before, GroupedDeclarations after) {
             String reshaped = before.firstReshaped(after);
             if (reshaped != null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, reshaped,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, reshaped,
                         "The edit changes more than the version of " + reshaped + "'s declaration (its extras, marker " +
                                 "or source), which changes the groups and markers poetry records; that requires resolution");
             }
@@ -300,7 +302,7 @@ public final class PoetryLockEngine {
                 String name = Pep508Requirement.canonicalize(pkg.getName());
                 Set<String> groups = now.get(name);
                 if (groups != null && !groups.equals(was.get(name))) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
                             "The edit changes the groups that reach " + pkg.getName() + " from " +
                                     (was.containsKey(name) ? was.get(name) : "none") + " to " + groups +
                                     ", which changes the groups and markers poetry records; that requires resolution");
@@ -350,7 +352,7 @@ public final class PoetryLockEngine {
             for (PoetryLockPackage pkg : packages) {
                 String canonical = Pep508Requirement.canonicalize(pkg.getName());
                 if (!reachable.contains(canonical) && !tolerated.contains(canonical)) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
                             "Locked package " + pkg.getName() + " is not reachable from the declared " +
                                     "dependencies; pruning or adding a dependency requires resolution");
                 }
@@ -395,12 +397,12 @@ public final class PoetryLockEngine {
         private void applyLeafChange(Change change) {
             PoetryLockPackage oldPkg = packages.get(change.packageIndex);
             if (oldPkg.getDependencies() != null || oldPkg.getExtras() != null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         "Changing " + change.canonicalName + ", which has its own dependencies or extras, " +
                                 "requires resolution; the native engine only changes leaf packages");
             }
             if (oldPkg.getSource() != null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         "Changing the non-registry (source) package " + change.canonicalName + " is not supported");
             }
 
@@ -408,7 +410,7 @@ public final class PoetryLockEngine {
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, change.canonicalName);
             PythonVersion target = selectVersion(byVersion, change.constraint);
             if (target == null) {
-                throw new EngineFailure(Reason.RESOLUTION_CONFLICT, change.canonicalName,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_CONFLICT, change.canonicalName,
                         "No version of " + change.canonicalName + " matching the declared constraint is " +
                                 "available at " + listing.index.getUrl());
             }
@@ -416,7 +418,7 @@ public final class PoetryLockEngine {
             List<PackageFile> files = byVersion.get(target);
             CoreMetadata metadata = fetchMetadata(change.canonicalName, listing.index, files);
             if (!metadata.getRequiresDist().isEmpty() || !metadata.getProvidesExtra().isEmpty()) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         "Version " + target + " of " + change.canonicalName + " declares dependencies or extras; " +
                                 "the native engine only regenerates leaf packages");
             }
@@ -474,7 +476,7 @@ public final class PoetryLockEngine {
             if (notFound != null) {
                 throw notFound;
             }
-            throw new EngineFailure(Reason.PACKAGE_NOT_FOUND, canonicalName, "No configured index lists " + canonicalName);
+            throw new EngineFailure(Kind.PM_REJECTS, Reason.PACKAGE_NOT_FOUND, canonicalName, "No configured index lists " + canonicalName);
         }
 
         private Map<PythonVersion, List<PackageFile>> groupByVersion(PackageListing listing, String pkg) {
@@ -555,12 +557,12 @@ public final class PoetryLockEngine {
                 }
             }
             if (sdist == null) {
-                throw new EngineFailure(Reason.INDEX_UNREACHABLE, pkg,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.INDEX_UNREACHABLE, pkg,
                         "Could not fetch dependency metadata for " + pkg);
             }
             CoreMetadata metadata = SdistMetadataReader.read(http, sdist.getUrl());
             if (metadata == null || !metadata.hasStaticRequiresDist()) {
-                throw new EngineFailure(Reason.DYNAMIC_SDIST_METADATA, pkg,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.DYNAMIC_SDIST_METADATA, pkg,
                         "Sdist metadata of " + sdist.getFilename() + " does not declare static Requires-Dist (PEP 643)");
             }
             return metadata;
@@ -577,7 +579,7 @@ public final class PoetryLockEngine {
             } catch (Exception ignored) {
                 // fall through to the failure below
             }
-            throw new EngineFailure(Reason.HASH_UNAVAILABLE, pkg,
+            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.HASH_UNAVAILABLE, pkg,
                     "The index lists " + file.getFilename() + " without a sha256 digest, and it could not be downloaded to hash");
         }
 

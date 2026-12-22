@@ -17,6 +17,7 @@ package org.openrewrite.python.internal.uvlock;
 
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.index.UvIndexDiscovery;
 import org.openrewrite.python.internal.index.UvIndexSettings;
@@ -187,7 +188,7 @@ public class UvProjection {
             Toml.KeyValue kv = (Toml.KeyValue) value;
             String extra = UvLockToml.keyName(kv);
             if (extra == null || !(kv.getValue() instanceof Toml.Array)) {
-                throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
                         "Unreadable [project.optional-dependencies] entry");
             }
             extras.put(extra, UvLockToml.stringArrayValues((Toml.Array) kv.getValue(), "optional-dependencies"));
