@@ -754,7 +754,11 @@ public class RewriteRpcServer
         }
 
         var folders = PackageCompileAssets.PackageFolders();
+        // A restore that read the package from its feed did not install it: download it now that its files are needed.
         var package = PackageCompileAssets.FindPackageDirectory(request.Id, request.Version, folders)
+            ?? (NuGetResolver.InstallToGlobalPackagesAsync(request.Id, request.Version, CancellationToken.None).GetAwaiter().GetResult()
+                ? PackageCompileAssets.FindPackageDirectory(request.Id, request.Version, PackageCompileAssets.PackageFolders())
+                : null)
             ?? throw new DirectoryNotFoundException(
                 $"Package {request.Id} {request.Version} not found in {string.Join(", ", folders)}");
         var own = PackageCompileAssets.CompileAssemblies(package, NuGetFramework.Parse(request.TargetFramework));

@@ -92,6 +92,7 @@ internal static class DotNetUpgradePlanResolver
         var timings = new Timings();
         var documents = context.DocumentSnapshot();
         using var workspace = new Workspace();
+        workspace.AddPackageSources(projects.SelectMany(p => p.OriginalMarker.PackageSources));
         var originalRoot = workspace.Create("original");
         context.MaterializeAll(originalRoot);
 
@@ -107,8 +108,6 @@ internal static class DotNetUpgradePlanResolver
         var versions = new Dictionary<string, IReadOnlyCollection<NuGetVersion>>(StringComparer.OrdinalIgnoreCase);
         async Task<NuGetVersion?> Pick(string id, PackageVersionSpec spec)
         {
-            if (spec.Exact != null)
-                return spec.Exact;
             if (!versions.TryGetValue(id, out var available))
                 versions[id] = available = await walk.ListVersionsAsync(id, ct);
             return spec.Pick(available);
@@ -151,6 +150,7 @@ internal static class DotNetUpgradePlanResolver
         timings.Lap("confirm");
 
         // 2 and 3. The package graph of each planned project, and the final references derived from it.
+        var walked = new HashSet<(string Id, NuGetVersion Version)>();
         var removals = new List<(string Path, PlannedFramework Framework, string Id, Intent? Before)>();
         foreach (var (path, dgSpec) in specs)
         {
@@ -192,6 +192,8 @@ internal static class DotNetUpgradePlanResolver
                 roots.AddRange(ruleRoots.Select(r => r.Root));
 
                 var graph = await walk.WalkAsync(tfi.FrameworkName, roots, ct);
+                foreach (var (id, selected) in graph.Selected)
+                    walked.Add((id.ToLowerInvariant(), selected));
                 if (graph.Unresolved.Count > 0)
                 {
                     if (walk.FailedSources.Count > 0)
@@ -259,6 +261,13 @@ internal static class DotNetUpgradePlanResolver
 
         var editedFiles = final.Edits.Select(e => e.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var affected = Affected(projects, evaluations, editedFiles, consumers);
+        // Every package the restores below need, read from the feeds at once rather than one by one as they come to it.
+        await RemotePackageFileCache.PrefetchAsync(NuGetResolver.LoadSettings(originalRoot),
+            walked.Concat(affected.SelectMany(path => work.GetValueOrDefault(path)?.Project.OriginalMarker.TargetFrameworks ?? [])
+                .SelectMany(t => t.ResolvedPackages)
+                .Select(p => NuGetVersion.TryParse(p.ResolvedVersion, out var v) ? (p.Name.ToLowerInvariant(), v) : default)
+                .Where(p => p.Item1 != null)), ct);
+        timings.Lap("prefetch");
         var finalLocks = await RestoreAsync(finalRoot, affected, ct);
         timings.Lap("restore final");
         Dictionary<string, LockFile> originalLocks;
@@ -599,7 +608,7 @@ internal static class DotNetUpgradePlanResolver
         var merged = GraphOf(root, projects);
         if (merged == null)
             return new Dictionary<string, LockFile>(StringComparer.OrdinalIgnoreCase);
-        var lockFiles = await NuGetResolver.RestoreAsync(merged, commit: false, ct);
+        var lockFiles = await NuGetResolver.RestoreAsync(merged, commit: false, readPackagesFromFeeds: true, ct);
         var result = new Dictionary<string, LockFile>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in projects)
             if (lockFiles.TryGetValue(Path.GetFullPath(Path.Combine(root, path)), out var lockFile))
@@ -680,6 +689,9 @@ internal static class DotNetUpgradePlanResolver
             Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "openrewrite-plan-" + Tree.RandomId().ToString("N")[..8])).FullName);
 
         public string Create(string name) => Directory.CreateDirectory(Path.Combine(_root, name)).FullName;
+
+        /// <summary>Makes the package sources the projects were built with visible to every restore in the workspace.</summary>
+        public void AddPackageSources(IEnumerable<PackageSource> sources) => NuGetResolver.WriteInheritedPackageSources(_root, sources);
 
         public void Dispose()
         {

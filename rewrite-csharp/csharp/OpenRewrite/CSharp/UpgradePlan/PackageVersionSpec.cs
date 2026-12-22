@@ -74,7 +74,7 @@ public sealed class PackageVersionSpec
     public NuGetVersion? Pick(IReadOnlyCollection<NuGetVersion> available)
     {
         if (Exact != null)
-            return Exact;
+            return available.Count == 0 || available.Contains(Exact) ? Exact : null;
         var candidates = IncludePrerelease ? available : available.Where(v => !v.IsPrerelease).ToList();
         if (IsLatest)
             return candidates.Count == 0 ? null : candidates.Max();

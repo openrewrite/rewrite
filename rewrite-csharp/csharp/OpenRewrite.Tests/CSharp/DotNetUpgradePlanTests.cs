@@ -100,6 +100,17 @@ public class DotNetUpgradePlanTests
     }
 
     [Fact]
+    public void AFamilyRuleLeavesAPackageWithoutThatReleaseAlone()
+    {
+        var results = Run([new Rule(Ext + "*", "9.0.0")],
+            ("App/App.csproj", Project("net9.0", (Ext + "Logging", "8.0.0"), (Ext + "PlatformAbstractions", "1.1.0"))));
+
+        var app = results["App/App.csproj"].Text;
+        Assert.Contains(@"Include=""Microsoft.Extensions.Logging"" Version=""9.0.0""", app);
+        Assert.Contains(@"Include=""Microsoft.Extensions.PlatformAbstractions"" Version=""1.1.0""", app);
+    }
+
+    [Fact]
     public void AnAdvisoryWarningDoesNotMakeTheEndStateUnviable()
     {
         var results = Run([new Retarget("net8.0", "net10.0")],

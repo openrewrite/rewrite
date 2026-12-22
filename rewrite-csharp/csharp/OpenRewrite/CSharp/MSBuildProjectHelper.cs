@@ -515,94 +515,25 @@ public static class MSBuildProjectHelper
     }
 
     /// <summary>
-    ///     Reads package sources by walking up the directory tree from projectDir to the root,
-    ///     collecting nuget.config files (case-insensitive). Processes them from farthest to
-    ///     closest, honoring &lt;clear/&gt; and &lt;remove/&gt; elements in packageSources.
+    ///     The enabled package sources NuGet uses for a project in <paramref name="projectDir"/>: the NuGet.Config
+    ///     files from the directory up to the root, then the user and machine configuration, merged by NuGet itself,
+    ///     with local sources as absolute paths.
     /// </summary>
     private static List<PackageSource> ReadPackageSourcesFromTree(string projectDir)
     {
-        // Collect nuget.config files from project dir up to root
-        var configFiles = new List<string>();
-        var dir = projectDir;
-        while (dir != null)
-        {
-            var configPath = FindNuGetConfig(dir);
-            if (configPath != null)
-                configFiles.Add(configPath);
-
-            var parent = Path.GetDirectoryName(dir);
-            if (parent == dir) break; // root
-            dir = parent;
-        }
-
-        // Process from farthest (root) to closest (project) so that closer configs
-        // can override or clear sources from farther ones
-        configFiles.Reverse();
-
-        var sources = new List<PackageSource>();
-        foreach (var configFile in configFiles)
-            try
-            {
-                ApplyPackageSources(configFile, sources);
-            }
-            catch (Exception ex)
-            {
-                Log.Debug("Failed to read nuget.config at {Path}: {Error}", configFile, ex.Message);
-            }
-
-        return sources;
-    }
-
-    /// <summary>
-    ///     Finds a nuget.config file in the given directory using case-insensitive matching.
-    /// </summary>
-    private static string? FindNuGetConfig(string directory)
-    {
         try
         {
-            foreach (var file in Directory.EnumerateFiles(directory))
-                if (Path.GetFileName(file).Equals("nuget.config", StringComparison.OrdinalIgnoreCase))
-                    return file;
+            var settings = global::NuGet.Configuration.Settings.LoadDefaultSettings(projectDir);
+            return new global::NuGet.Configuration.PackageSourceProvider(settings).LoadPackageSources()
+                .Where(s => s.IsEnabled)
+                .Select(s => new PackageSource(s.Name, s.Source))
+                .ToList();
         }
-        catch
+        catch (Exception ex)
         {
-            // Permission denied or other IO error
+            Log.Debug("Failed to read the NuGet configuration for {Path}: {Error}", projectDir, ex.Message);
+            return [];
         }
-
-        return null;
-    }
-
-    /// <summary>
-    ///     Applies package sources from a nuget.config file, honoring &lt;clear/&gt; elements.
-    ///     A &lt;clear/&gt; element removes all previously accumulated sources.
-    /// </summary>
-    private static void ApplyPackageSources(string configPath, List<PackageSource> sources)
-    {
-        var xmlDoc = XDocument.Load(configPath);
-        var packageSources = xmlDoc.Root?.Element("packageSources");
-        if (packageSources == null) return;
-
-        foreach (var element in packageSources.Elements())
-            if (element.Name.LocalName.Equals("clear", StringComparison.OrdinalIgnoreCase))
-            {
-                sources.Clear();
-            }
-            else if (element.Name.LocalName.Equals("add", StringComparison.OrdinalIgnoreCase))
-            {
-                var key = element.Attribute("key")?.Value;
-                var url = element.Attribute("value")?.Value;
-                if (key != null && url != null)
-                {
-                    // Remove existing source with same key before adding (closer config wins)
-                    sources.RemoveAll(s => s.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-                    sources.Add(new PackageSource(key, url));
-                }
-            }
-            else if (element.Name.LocalName.Equals("remove", StringComparison.OrdinalIgnoreCase))
-            {
-                var key = element.Attribute("key")?.Value;
-                if (key != null) sources.RemoveAll(s => s.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-            }
     }
 
     #endregion
@@ -631,20 +562,23 @@ public static class MSBuildProjectHelper
         {
             tempDir = Path.Combine(Path.GetTempPath(), "openrewrite-dotnet-" + Tree.RandomId().ToString("N")[..8]);
             Directory.CreateDirectory(tempDir);
+            // The repository copy goes one level down, below the package sources it inherited from outside itself.
+            NuGetResolver.WriteInheritedPackageSources(tempDir, existingMarker.PackageSources);
+            var repositoryDir = Directory.CreateDirectory(Path.Combine(tempDir, "repository")).FullName;
 
             // Materialize all captured build files from the repository context
             var buildContext = DotNetBuildContext.Get(ctx);
-            if (buildContext != null) buildContext.MaterializeAll(tempDir, updated.SourcePath);
+            if (buildContext != null) buildContext.MaterializeAll(repositoryDir, updated.SourcePath);
 
             // Write the modified .csproj file (overwrites any version from build context)
-            var csprojPath = Path.Combine(tempDir, updated.SourcePath);
+            var csprojPath = Path.Combine(repositoryDir, updated.SourcePath);
             var csprojDir = Path.GetDirectoryName(csprojPath);
             if (csprojDir != null)
                 Directory.CreateDirectory(csprojDir);
             File.WriteAllText(csprojPath, content);
 
             // In-process restore + marker rebuild from the in-memory lock file
-            var newMarker = CreateMarker(updated, tempDir);
+            var newMarker = CreateMarker(updated, repositoryDir);
             if (newMarker != null)
             {
                 newMarker = newMarker.WithId(existingMarker.Id);
