@@ -4243,6 +4243,215 @@ class MergeYamlTest implements RewriteTest {
         );
     }
 
+    @Test
+    void insertIntoFlowStyleSequenceAfterProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              stages:
+                - lint
+                - scan
+              """,
+            false,
+            null,
+            null,
+            After,
+            "build",
+            null
+          )),
+          yaml(
+            """
+              stages: [build, test, deploy]
+              """,
+            """
+              stages: [build, lint, scan, test, deploy]
+              """
+          )
+        );
+    }
+
+    @Test
+    void insertIntoFlowStyleSequenceBeforeProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              stages:
+                - lint
+                - scan
+              """,
+            false,
+            null,
+            null,
+            Before,
+            "test",
+            null
+          )),
+          yaml(
+            """
+              stages: [build, test, deploy]
+              """,
+            """
+              stages: [build, lint, scan, test, deploy]
+              """
+          )
+        );
+    }
+
+    @Test
+    void insertIntoFlowStyleSequenceBeforeFirstEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              stages:
+                - lint
+                - scan
+              """,
+            false,
+            null,
+            null,
+            Before,
+            "build",
+            null
+          )),
+          yaml(
+            """
+              stages: [build, test]
+              """,
+            """
+              stages: [lint, scan, build, test]
+              """
+          )
+        );
+    }
+
+    @Test
+    void insertIntoFlowStyleSequenceBeforeOnlyEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              stages:
+                - lint
+                - scan
+              """,
+            false,
+            null,
+            null,
+            Before,
+            "build",
+            null
+          )),
+          yaml(
+            """
+              stages: [build]
+              """,
+            """
+              stages: [lint, scan, build]
+              """
+          )
+        );
+    }
+
+    @Test
+    void insertIntoMultilineFlowStyleSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              stages:
+                - lint
+              """,
+            false,
+            null,
+            null,
+            After,
+            "build",
+            null
+          )),
+          yaml(
+            """
+              stages: [
+                build,
+                test,
+              ]
+              """,
+            """
+              stages: [
+                build,
+                lint,
+                test,
+              ]
+              """
+          )
+        );
+    }
+
+    @Test
+    void appendBlockStyleEntriesToFlowStyleSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              stages:
+                - lint
+                - scan
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              stages: [build, test]
+              """,
+            """
+              stages: [build, test, lint, scan]
+              """
+          )
+        );
+    }
+
+    @Test
+    void appendBlockStyleEntriesToEmptyFlowStyleSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              stages:
+                - lint
+                - scan
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              stages: []
+              """,
+            """
+              stages: [lint, scan]
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/5135")
     @Test
     void mergeYamlPreservesInlineCommentOnDocumentEnd() {

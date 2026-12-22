@@ -412,10 +412,11 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             }
 
             boolean isFlowStyle = s1.getOpeningBracketPrefix() != null;
+            String flowSeparator = flowEntrySeparator(s1.getEntries());
             List<Yaml.Sequence.Entry> newEntries;
             if (isFlowStyle) {
-                newEntries = ListUtils.map(incomingEntries, it ->
-                        it.withPrefix("").withBlock(it.getBlock().withPrefix(" ")).withTrailingCommaPrefix(null));
+                newEntries = ListUtils.map(incomingEntries, it -> it.withPrefix("").withDash(false)
+                        .withBlock(it.getBlock().withPrefix(flowSeparator)).withTrailingCommaPrefix(null));
             } else {
                 String existingEntryPrefix = s1.getEntries().get(0).getPrefix();
                 String newEntryPrefix = existingEntryPrefix.substring(existingEntryPrefix.lastIndexOf('\n'));
@@ -435,13 +436,9 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                 return "";
             }).ls;
 
-            // For flow-style sequences, ensure commas are correct: add a trailing comma
-            // on the entry before the first new entry, and remove any trailing comma from the last entry
-            if (isFlowStyle && !newEntries.isEmpty() && mutatedEntries.size() > s1.getEntries().size()) {
-                int lastExistingIdx = s1.getEntries().size() - 1;
-                mutatedEntries.set(lastExistingIdx, mutatedEntries.get(lastExistingIdx).withTrailingCommaPrefix(""));
-                int lastIdx = mutatedEntries.size() - 1;
-                mutatedEntries.set(lastIdx, mutatedEntries.get(lastIdx).withTrailingCommaPrefix(null));
+            if (isFlowStyle) {
+                return newEntries.isEmpty() ? s1 :
+                        s1.withEntries(punctuateFlowEntries(s1.getEntries(), mutatedEntries, flowSeparator));
             }
 
             return s1.withEntries(keepInlineCommentOnItsLine(s1, mutatedEntries));
@@ -495,6 +492,32 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                 }).ls;
 
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
+    }
+
+    private static String flowEntrySeparator(List<Yaml.Sequence.Entry> entries) {
+        if (entries.isEmpty()) {
+            return " ";
+        }
+        String lastPrefix = entries.get(entries.size() - 1).getBlock().getPrefix();
+        int lineBreak = lastPrefix.lastIndexOf('\n');
+        if (lineBreak >= 0) {
+            return lastPrefix.substring(lineBreak);
+        }
+        return entries.size() == 1 ? " " : lastPrefix;
+    }
+
+    private static List<Yaml.Sequence.Entry> punctuateFlowEntries(List<Yaml.Sequence.Entry> existing,
+                                                                  List<Yaml.Sequence.Entry> merged, String separator) {
+        Yaml.Sequence.Entry previousFirst = existing.isEmpty() ? null : existing.get(0);
+        String firstPrefix = previousFirst == null ? "" : previousFirst.getBlock().getPrefix();
+        return map(merged, (i, it) -> {
+            if (i == 0) {
+                it = it.withBlock(it.getBlock().withPrefix(firstPrefix));
+            } else if (it.equals(previousFirst)) {
+                it = it.withBlock(it.getBlock().withPrefix(separator));
+            }
+            return i < merged.size() - 1 && it.getTrailingCommaPrefix() == null ? it.withTrailingCommaPrefix("") : it;
+        });
     }
 
     // Added entries are never merged key by key, which is where multiline scalars get their indent
