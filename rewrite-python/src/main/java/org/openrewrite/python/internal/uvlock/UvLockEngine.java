@@ -158,8 +158,14 @@ public final class UvLockEngine {
             }
             return Result.failure(new Failure(Reason.MALFORMED_MANIFEST, null, null, detail));
         }
+        UvProjection projection;
         try {
-            Result result = new Run(UvLockInputs.projection(pyproject), lock, ctx).regenerate();
+            projection = UvProjection.of(pyproject);
+        } catch (EngineFailure e) {
+            return Result.failure(e.failure);
+        }
+        try {
+            Result result = new Run(projection, lock, ctx).regenerate();
             // uv leaves a lock that satisfies the manifest untouched, whatever spellings it reads it in
             if (result.isSuccess() && UvLockWriter.write(lock).equals(result.getLockFileContent())) {
                 return Result.success(oldLockContent, result.getDetail());
@@ -265,7 +271,7 @@ public final class UvLockEngine {
     }
 
     private static final class Run {
-        private final Toml.Document pyproject;
+        private final UvProjection pyproject;
         private final UvLock lock;
         private final HttpSender http;
         private final SimpleIndexClient simpleClient;
@@ -320,15 +326,15 @@ public final class UvLockEngine {
         // uv lists only the files uploaded before this moment
         private final @Nullable Instant excludeNewerCutoff;
 
-        Run(Toml.Document pyproject, UvLock lock, ExecutionContext ctx) {
+        Run(UvProjection pyproject, UvLock lock, ExecutionContext ctx) {
             this.pyproject = pyproject;
             this.lock = lock;
             this.http = HttpSenderExecutionContextView.view(ctx).getHttpSender();
             this.simpleClient = new SimpleIndexClient(http);
             this.flatClient = new FlatIndexClient(http);
-            this.indexes = UvIndexDiscovery.discover(ctx, pyproject, null, Environment.SYSTEM);
-            this.indexPins = UvIndexDiscovery.sourceIndexPins(pyproject);
-            this.nonRegistrySources = UvLockMetadataBuilder.readNonRegistrySources(pyproject);
+            this.indexes = UvIndexDiscovery.discover(ctx, pyproject.getIndexSettings(), null, Environment.SYSTEM);
+            this.indexPins = pyproject.getSourceIndexPins();
+            this.nonRegistrySources = pyproject.getNonRegistrySources();
             this.uvVersion = PythonExecutionContextView.view(ctx).getUvVersion();
             Instant now = ctx.getMessage(CURRENT_TIME);
             this.excludeNewerCutoff = excludeNewerCutoff(lock.getOptions(), now != null ? now : Instant.now());
@@ -362,19 +368,19 @@ public final class UvLockEngine {
             readConstraintDependencies();
             readOverrideDependencies();
 
-            Toml.Table project = UvLockToml.findTable(pyproject, "project");
+            UvProjection.Project project = pyproject.getProject();
             if (project == null) {
                 throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
                         "pyproject.toml has no [project] table");
             }
-            String projectName = UvLockToml.literalString(project, "name");
+            String projectName = project.getName();
             if (projectName == null ||
                     !Pep508Requirement.canonicalize(projectName).equals(Pep508Requirement.canonicalize(root.getName()))) {
                 throw new EngineFailure(Reason.RESOLUTION_REQUIRED, projectName,
                         "The [project] name does not match the lock's root package " + root.getName());
             }
 
-            String newRequiresPython = normalizeRequiresPython(UvLockToml.literalString(project, "requires-python"));
+            String newRequiresPython = normalizeRequiresPython(project.getRequiresPython());
             boolean pythonChanged = !newRequiresPython.equals(lock.getRequiresPython());
             range = PyRange.parse(newRequiresPython);
             if (pythonChanged) {
@@ -983,12 +989,7 @@ public final class UvLockEngine {
 
         /** {@code [tool.uv] default-groups} as uv records it: {@code "all"}, or the sorted normalized names, never {@code ["dev"]}. */
         private @Nullable List<String> declaredEnvironments() {
-            Toml.Table uv = UvLockToml.findTable(pyproject, "tool.uv");
-            if (uv == null || !UvLockToml.hasKey(uv, "environments")) {
-                return null;
-            }
-            String single = UvLockToml.literalString(uv, "environments");
-            return single != null ? singletonList(single) : UvLockToml.stringArray(uv, "environments");
+            return pyproject.getUv() == null ? null : pyproject.getUv().getEnvironments();
         }
 
         private static boolean sameEnvironments(@Nullable List<String> declared, @Nullable List<String> recorded) {
@@ -1012,15 +1013,15 @@ public final class UvLockEngine {
         }
 
         private @Nullable Object declaredDefaultGroups() {
-            Toml.Table uv = UvLockToml.findTable(pyproject, "tool.uv");
-            if (uv == null || !UvLockToml.hasKey(uv, "default-groups")) {
+            UvProjection.Uv uv = pyproject.getUv();
+            if (uv == null || uv.isAllDefaultGroups()) {
+                return uv == null ? null : "all";
+            }
+            if (uv.getDefaultGroups() == null) {
                 return null;
             }
-            if ("all".equals(UvLockToml.literalString(uv, "default-groups"))) {
-                return "all";
-            }
             TreeSet<String> groups = new TreeSet<>();
-            for (String group : UvLockToml.stringArray(uv, "default-groups")) {
+            for (String group : uv.getDefaultGroups()) {
                 groups.add(Pep508Requirement.canonicalize(group));
             }
             return groups.equals(Collections.singleton("dev")) ? null : new ArrayList<>(groups);
@@ -1032,9 +1033,9 @@ public final class UvLockEngine {
          * {@code PyProjectToml::is_package} decides. A lock recording the other kind no longer satisfies the manifest.
          */
         private UvLockSource rootSource(UvLockSource recorded) {
-            boolean isPackage = Optional.ofNullable(UvLockToml.findTable(pyproject, "tool.uv"))
-                    .map(uv -> UvLockToml.literalBoolean(uv, "package"))
-                    .orElseGet(() -> UvLockToml.findTable(pyproject, "build-system") != null);
+            boolean isPackage = Optional.ofNullable(pyproject.getUv())
+                    .map(UvProjection.Uv::getPackaged)
+                    .orElseGet(pyproject::isBuildSystem);
             UvLockSource.Type type = isPackage ? UvLockSource.Type.EDITABLE : UvLockSource.Type.VIRTUAL;
             return recorded.getType() == type ? recorded : recorded.withType(type);
         }
@@ -1063,8 +1064,8 @@ public final class UvLockEngine {
             return found;
         }
 
-        private @Nullable String projectVersion(Toml.Table project, @Nullable String oldVersion) {
-            String version = UvLockToml.literalString(project, "version");
+        private @Nullable String projectVersion(UvProjection.Project project, @Nullable String oldVersion) {
+            String version = project.getVersion();
             if (version == null) {
                 return oldVersion;
             }
@@ -2582,17 +2583,9 @@ public final class UvLockEngine {
         }
 
         private void checkNoUvResolutionOverrides(String pkg) {
-            Toml.Table uvTable = UvLockToml.findTable(pyproject, "tool.uv");
-            if (uvTable != null) {
-                for (Toml value : uvTable.getValues()) {
-                    if (value instanceof Toml.KeyValue) {
-                        String key = UvLockToml.keyName((Toml.KeyValue) value);
-                        if ("required-environments".equals(key)) {
-                            throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
-                                    "Version selection under [tool.uv] " + key + " is not supported");
-                        }
-                    }
-                }
+            if (pyproject.getUv() != null && pyproject.getUv().isRequiredEnvironments()) {
+                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+                        "Version selection under [tool.uv] required-environments is not supported");
             }
         }
 
@@ -2600,11 +2593,10 @@ public final class UvLockEngine {
 
         // only the plain name-and-specifier shape uv records under [manifest] constraints is reproduced
         private void readConstraintDependencies() {
-            Toml.Table uv = UvLockToml.findTable(pyproject, "tool.uv");
-            if (uv == null) {
+            if (pyproject.getUv() == null) {
                 return;
             }
-            for (String spec : UvLockToml.stringArray(uv, "constraint-dependencies")) {
+            for (String spec : pyproject.getUv().getConstraintDependencies()) {
                 Pep508Requirement requirement = Pep508Requirement.parse(spec);
                 if (requirement == null) {
                     throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
@@ -2624,9 +2616,9 @@ public final class UvLockEngine {
 
         // only one plain override per package, as uv records it under [manifest] overrides, is reproduced
         private void readOverrideDependencies() {
-            Toml.Table uv = UvLockToml.findTable(pyproject, "tool.uv");
             List<UvLockRequirement> declared = new ArrayList<>();
-            List<String> specs = uv == null ? Collections.<String>emptyList() : UvLockToml.stringArray(uv, "override-dependencies");
+            List<String> specs = pyproject.getUv() == null ? Collections.<String>emptyList() :
+                    pyproject.getUv().getOverrideDependencies();
             for (String spec : specs) {
                 Pep508Requirement requirement = Pep508Requirement.parse(spec);
                 if (requirement == null) {
