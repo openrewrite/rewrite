@@ -63,6 +63,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
@@ -950,8 +951,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 importer);
         Map<Path, String> edited = editedFiles(ctx, importer, files);
         String lock = lockInHand(importer, ps);
-        List<Object> inputs = Arrays.asList(pkg, editedManifest(importer, pkg), files, edited,
-                lock == null ? "" : lock);
+        String inputs = inputs(pkg, editedManifest(importer, pkg), files, edited, lock);
         Regeneration last = regenerations.get(importer);
         if (last != null && last.inputs.equals(inputs)) {
             return last;
@@ -966,11 +966,43 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Set<Path> readFiles = new HashSet<>(files.getManifests().keySet());
         readFiles.addAll(files.getPackageManagerFiles().keySet());
         readFiles.addAll(edited.keySet());
-        Map<Path, String> packageManagerFiles = new HashMap<>(files.getPackageManagerFiles());
-        packageManagerFiles.putAll(edited);
+        Map<Path, String> packageManagerFiles = new HashMap<>();
+        for (Map.Entry<Path, String> file : files.getPackageManagerFiles().entrySet()) {
+            if (managed.get(file.getKey()) != null) {
+                packageManagerFiles.put(file.getKey(), file.getValue());
+            }
+        }
+        for (Map.Entry<Path, String> file : edited.entrySet()) {
+            if (managed.get(file.getKey()) != null) {
+                packageManagerFiles.put(file.getKey(), file.getValue());
+            }
+        }
         Regeneration r = new Regeneration(inputs, result, files.getPackageManager(), readFiles, packageManagerFiles);
         regenerations.put(importer, r);
         return r;
+    }
+
+    // a digest of what a regeneration reads, which every importer's regeneration is asked for again and again: the
+    // texts written out from facts are new strings each time, so keeping them would copy every manifest per importer
+    private static String inputs(PackageJsonFacts before, PackageJsonFacts after,
+                                 NodeDependencyScan.ProjectFiles files, Map<Path, String> edited,
+                                 @Nullable String lock) {
+        StringBuilder in = new StringBuilder();
+        in.append(before.toJson()).append('\0').append(after.toJson()).append('\0');
+        for (Map<Path, String> texts : Arrays.asList(files.getManifests(), files.getPackageManagerFiles(), edited)) {
+            for (Map.Entry<Path, String> text : new TreeMap<>(texts).entrySet()) {
+                in.append(text.getKey()).append('\0').append(text.getValue()).append('\0');
+            }
+            in.append('\1');
+        }
+        if (files.getPaths() != null) {
+            for (Path path : new TreeSet<>(files.getPaths())) {
+                in.append(path).append('\0');
+            }
+        }
+        in.append('\1').append(files.getPackageManager()).append('\0').append(files.isRunAtLockRoot()).append('\0')
+                .append(lock == null ? "\2" : lock);
+        return NodeDependencyScan.digest(in.toString());
     }
 
     // the lock an importer's edits regenerate, in hand once this recipe visited it: an earlier recipe may have edited it
@@ -1623,7 +1655,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
     // what a regeneration read, and its result
     private static final class Regeneration {
-        final List<Object> inputs;
+        final String inputs;
         final LockFileRegeneration.@Nullable Result result;
         final Set<Path> readFiles;
 
@@ -1633,7 +1665,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         // the package manager that installs the manifest where its marker names another; null for the marker's
         final @Nullable PackageManager installs;
 
-        Regeneration(List<Object> inputs, LockFileRegeneration.@Nullable Result result,
+        Regeneration(String inputs, LockFileRegeneration.@Nullable Result result,
                      @Nullable PackageManager installs, Set<Path> readFiles,
                      Map<Path, String> packageManagerFiles) {
             this.inputs = inputs;
