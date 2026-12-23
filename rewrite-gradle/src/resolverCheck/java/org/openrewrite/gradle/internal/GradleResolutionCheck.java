@@ -17,11 +17,15 @@ package org.openrewrite.gradle.internal;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.RecipeSerializer;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleDependencyConstraint;
 import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.maven.MavenCentralMirrorExtension;
+import org.openrewrite.maven.MavenExecutionContextView;
+import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.ResolvedDependency;
 
@@ -79,7 +83,7 @@ public class GradleResolutionCheck {
                     });
             GradleProject target = edited(build.get(edit.get("project")), edit);
             long start = System.nanoTime();
-            Map<String, GradleDependencyConfiguration> resolved = resolution.resolve(target, build, new InMemoryExecutionContext(Throwable::printStackTrace));
+            Map<String, GradleDependencyConfiguration> resolved = resolution.resolve(target, build, executionContext());
             long millis = (System.nanoTime() - start) / 1_000_000;
             StringBuilder diff = new StringBuilder();
             for (String conf : CONFIGURATIONS) {
@@ -171,5 +175,18 @@ public class GradleResolutionCheck {
                 .withGetterVisibility(com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.NONE)
                 .withIsGetterVisibility(com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.NONE)
                 .withFieldVisibility(com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.ANY));
+    }
+
+    /**
+     * Requests go through the Maven settings and the mirror of Maven Central that the tests use, rather than to Maven
+     * Central itself.
+     */
+    private static ExecutionContext executionContext() {
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext(Throwable::printStackTrace));
+        MavenSettings settings = MavenSettings.readMavenSettingsFromDisk(ctx);
+        if (settings != null) {
+            ctx.setMavenSettings(settings);
+        }
+        return MavenCentralMirrorExtension.withMavenCentralMirror(ctx);
     }
 }
