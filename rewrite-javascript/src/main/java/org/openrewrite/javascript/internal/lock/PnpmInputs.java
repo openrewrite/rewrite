@@ -17,11 +17,12 @@ package org.openrewrite.javascript.internal.lock;
 
 import org.openrewrite.javascript.internal.LockFileRegeneration.InstallRoot;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
-import org.openrewrite.javascript.internal.lock.pnpm.PnpmLockRegenerator;
+import org.openrewrite.javascript.internal.lock.pnpm.PnpmLockPrinter;
 import org.openrewrite.javascript.internal.lock.pnpm.PnpmLockRegenerator.Inputs;
+import org.openrewrite.javascript.internal.lock.pnpm.PnpmLockRegenerator;
 import org.openrewrite.javascript.internal.lock.pnpm.PnpmManifestRules;
-import org.openrewrite.javascript.internal.lock.pnpm.PnpmReleases;
 import org.openrewrite.javascript.internal.lock.pnpm.PnpmRelease;
+import org.openrewrite.javascript.internal.lock.pnpm.PnpmReleases;
 import org.openrewrite.javascript.internal.lock.pnpm.WorkspaceRootFinder;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
@@ -29,6 +30,7 @@ import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import java.nio.file.Paths;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -76,6 +78,11 @@ final class PnpmInputs implements Port {
     @Override
     public InstallRoot installRoot(LockDirectory dir) {
         return PnpmLockRegenerator.installRoot(project(dir).build());
+    }
+
+    @Override
+    public List<LockPrinter> printers(String written) {
+        return PnpmLockPrinter.of(written);
     }
 
     @Override

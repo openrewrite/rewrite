@@ -26,7 +26,9 @@ import org.openrewrite.Tree;
 import org.openrewrite.javascript.internal.NodeDependencyScan.Manifest;
 import org.openrewrite.javascript.marker.NodeResolutionResult;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
+import org.openrewrite.javascript.marker.NodeRuntime;
 import org.openrewrite.json.JsonParser;
+import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.quark.Quark;
 import org.openrewrite.text.PlainText;
@@ -41,6 +43,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
@@ -91,6 +94,29 @@ class NodeDependencyScanTest {
         assertThat(acc.paths).containsExactlyInAnyOrder(withText, withoutText);
         assertThat(acc.packageManagerFiles).containsOnly(entry(withText,
           ConfigFileFacts.of(withText, "packages:\n  - &a 'packages/*'\n")));
+    }
+
+    /**
+     * A verdict is reused only while the package manager, the npmrc settings and the Node runtime are the ones it was
+     * made with.
+     */
+    @Test
+    void theHostOfAManifestIsItsPackageManagerNpmrcAndRuntime() {
+        NodeResolutionResult pnpm = new NodeResolutionResult(Tree.randomId(), "p", null, null, "package.json", null,
+          emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), PackageManager.Pnpm, null, null);
+        NodeResolutionResult npmrc = pnpm.withNpmrcConfigs(singletonList(new NodeResolutionResult.Npmrc(
+          NodeResolutionResult.NpmrcScope.User, singletonMap("registry", "https://r.example/"))));
+        NodeRuntime node = new NodeRuntime(Tree.randomId(), "v24.0.0", "linux", "x64", null, null, null);
+
+        assertThat(host(pnpm)).isEqualTo(host(pnpm.withId(Tree.randomId())));
+        assertThat(host(pnpm, node)).isEqualTo(host(pnpm, node.withId(Tree.randomId())));
+        assertThat(Stream.of(host(pnpm), host(pnpm.withPackageManager(PackageManager.Npm)), host(npmrc),
+          host(pnpm, node), host(pnpm, node.withNodeVersion("v22.0.0")))).doesNotHaveDuplicates();
+    }
+
+    private static String host(Marker... markers) {
+        return Manifest.of(PlainText.builder().sourcePath(Paths.get("package.json")).text("{}")
+          .markers(Markers.build(Arrays.asList(markers))).build()).host();
     }
 
     private static ParseError parseError(Path path, String text) {
@@ -362,7 +388,7 @@ class NodeDependencyScanTest {
             ExecutionContext ctx = new InMemoryExecutionContext();
             LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(manifest,
               lock == null ? null : lock.getNameCount() == 1 ? "root lock" : "own lock",
-              NodeDependencyScan.projectFiles(acc, SCANNED, project), emptyMap(), ctx);
+              NodeDependencyScan.projectFiles(acc, SCANNED, project), emptyMap(), ctx, false);
             assertThat(result).isNotNull();
             assertThat(result.isSuccess()).isFalse();
             assertThat(result.getErrorMessage()).contains(reported);
@@ -433,7 +459,7 @@ class NodeDependencyScanTest {
                 NodeDependencyScan.linkWorkspaceMembers(acc);
                 ExecutionContext ctx = new InMemoryExecutionContext();
                 LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
-                  "root lock", NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER), emptyMap(), ctx);
+                  "root lock", NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER), emptyMap(), ctx, false);
 
                 assertThat(NodeDependencyScan.lockFor(acc, MEMBER)).isEqualTo(Paths.get("pnpm-lock.yaml"));
                 assertThat(result).isNotNull();
@@ -476,7 +502,7 @@ class NodeDependencyScanTest {
             if (ownLock) {
                 ExecutionContext ctx = new InMemoryExecutionContext();
                 LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
-                  "own lock", NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER), emptyMap(), ctx);
+                  "own lock", NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER), emptyMap(), ctx, false);
                 assertThat(result).isNotNull();
                 assertThat(result.getErrorMessage()).contains("pnpm fails on this edit");
             }
@@ -591,7 +617,7 @@ class NodeDependencyScanTest {
         ExecutionContext ctx = new InMemoryExecutionContext();
         LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
           lockText(acc, MEMBER), NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
-          emptyMap(), ctx);
+          emptyMap(), ctx, false);
         assertThat(result).isNotNull();
         assertThat(result.getFailure()).isNotNull();
         assertThat(result.getFailure().getKind()).isEqualTo(LockFileRegeneration.Kind.CANNOT_KNOW);
@@ -641,7 +667,7 @@ class NodeDependencyScanTest {
         ExecutionContext ctx = new InMemoryExecutionContext();
         LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
           lockText(acc, MEMBER), NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
-          emptyMap(), ctx);
+          emptyMap(), ctx, false);
         assertThat(result).isNotNull();
         assertThat(result.getFailure()).isNotNull();
         assertThat(result.getFailure().getKind()).isEqualTo(LockFileRegeneration.Kind.CANNOT_KNOW);
@@ -711,7 +737,7 @@ class NodeDependencyScanTest {
             ExecutionContext ctx = new InMemoryExecutionContext();
             LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
               lockText(acc, MEMBER), NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
-              emptyMap(), ctx);
+              emptyMap(), ctx, false);
             assertThat(result).isNotNull();
             assertThat(result.getFailure()).isNotNull();
             assertThat(result.getFailure().getKind()).isEqualTo(LockFileRegeneration.Kind.PM_REJECTS);
@@ -748,7 +774,7 @@ class NodeDependencyScanTest {
         ExecutionContext ctx = new InMemoryExecutionContext();
         LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
           lockText(acc, MEMBER), NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
-          emptyMap(), ctx);
+          emptyMap(), ctx, false);
 
         assertThat(NodeDependencyScan.lockFor(acc, MEMBER)).isEqualTo(Paths.get(lockName));
         assertThat(result).isNotNull();
@@ -778,7 +804,7 @@ class NodeDependencyScanTest {
         ExecutionContext ctx = new InMemoryExecutionContext();
         NodeDependencyScan.ProjectFiles files = NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER);
         LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
-          lockText(acc, MEMBER), files, emptyMap(), ctx);
+          lockText(acc, MEMBER), files, emptyMap(), ctx, false);
 
         assertThat(files.getPaths()).contains(unread);
         assertThat(result).isNotNull();

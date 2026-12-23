@@ -36,7 +36,6 @@ import org.openrewrite.yaml.tree.Yaml;
 
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
@@ -599,41 +598,6 @@ public class PackageJsonHelper {
             return value == null ? null : value.toString();
         }
         return null;
-    }
-
-    /**
-     * Re-derive {@code resolvedDependencies} on the marker from {@code lockContent}; throws on a parse failure, which
-     * {@link #editAndRegenerate} surfaces as a warning.
-     */
-    public static SourceFile overlayResolvedDeps(SourceFile pkg,
-                                                 String lockContent,
-                                                 NodeResolutionResult.PackageManager pm) {
-        NodeResolutionResult marker = pkg.getMarkers()
-                .findFirst(NodeResolutionResult.class).orElse(null);
-        if (marker == null) {
-            return pkg;
-        }
-        String npmV3;
-        switch (pm) {
-            case Npm:
-                npmV3 = lockContent;
-                break;
-            case Bun:
-                npmV3 = BunLockAdapter.toNpmV3(lockContent);
-                break;
-            case YarnClassic:
-                npmV3 = YarnClassicLockAdapter.toNpmV3(lockContent);
-                break;
-            case YarnBerry:
-                npmV3 = YarnBerryLockAdapter.toNpmV3(lockContent);
-                break;
-            case Pnpm:
-                npmV3 = PnpmLockAdapter.toNpmV3(lockContent);
-                break;
-            default:
-                return pkg; // unsupported PM
-        }
-        return overlayResolvedDeps(pkg, LockFileParser.parse(npmV3));
     }
 
     /**
@@ -1243,65 +1207,6 @@ public class PackageJsonHelper {
                 spacedValue);
     }
 
-    @Value
-    public static class EditAndRegenerateResult {
-        /**
-         * The package.json as the edit leaves it; null when the edit changes only {@link #editedFiles}.
-         */
-        @Nullable SourceFile modifiedPackageJson;
-
-        LockFileRegeneration.@Nullable Result regenResult;
-
-        /**
-         * The package-manager files the edit changes or creates, by path, which travel to the visitor as the lock does.
-         */
-        Map<Path, String> editedFiles;
-
-        /**
-         * Whether the edit changes the package.json or one of {@link #editedFiles}, and so the lock was regenerated.
-         */
-        public boolean isChanged() { return modifiedPackageJson != null || !editedFiles.isEmpty(); }
-
-        /**
-         * {@code visited} as the edit leaves it, parsed as it was, when it is one of {@link #editedFiles}; else null.
-         */
-        public @Nullable SourceFile editedFile(SourceFile visited) {
-            String content = editedFiles.get(visited.getSourcePath());
-            return content == null ? null : reparseLock(visited, content);
-        }
-
-        public static EditAndRegenerateResult unchanged() {
-            return new EditAndRegenerateResult(null, null, Collections.emptyMap());
-        }
-    }
-
-    /**
-     * Apply a recipe's edit to a package.json and the package-manager files it edits ({@code editedFiles}, by path),
-     * refresh its marker and regenerate the captured lock over {@code projectFiles}, the rest of the project.
-     */
-    public static EditAndRegenerateResult editAndRegenerate(
-            SourceFile packageJson,
-            Function<Json.Document, Json.Document> editFn,
-            Map<Path, String> editedFiles,
-            @Nullable String capturedLockContent,
-            NodeDependencyScan.ProjectFiles projectFiles,
-            ExecutionContext ctx) {
-        if (!(packageJson instanceof Json.Document)) {
-            return EditAndRegenerateResult.unchanged();
-        }
-        Json.Document before = (Json.Document) packageJson;
-        Json.Document after = editFn.apply(before);
-        Map<Path, String> changed = changedFiles(editedFiles, projectFiles);
-        if (after == before && changed.isEmpty()) {
-            return EditAndRegenerateResult.unchanged();
-        }
-        SourceFile refreshed = refreshMarker(after);
-        LockFileRegeneration.Result regen = capturedLockContent == null ? null
-                : regenerateLockContent(refreshed, capturedLockContent, projectFiles, changed, ctx);
-        return new EditAndRegenerateResult(after == before ? null :
-                withResolvedDeps(refreshed, regen, projectFiles.getPackageManager()), regen, changed);
-    }
-
     static Map<Path, String> changedFiles(Map<Path, String> editedFiles,
                                           NodeDependencyScan.ProjectFiles projectFiles) {
         Map<Path, String> changed = new LinkedHashMap<>();
@@ -1317,7 +1222,6 @@ public class PackageJsonHelper {
         return changed;
     }
 
-    // installs: the package manager that installs the manifest where its marker names another; null for the marker's
     /**
      * The packages a regenerated lock resolves, parsed once for every manifest it installs, or why they cannot be.
      */
@@ -1373,35 +1277,6 @@ public class PackageJsonHelper {
             default:
                 return lockContent;
         }
-    }
-
-    static SourceFile withResolvedDeps(SourceFile refreshed, LockFileRegeneration.@Nullable Result regen,
-                                       NodeResolutionResult.@Nullable PackageManager installs) {
-        if (regen == null || !regen.isSuccess()) {
-            return refreshed;
-        }
-        NodeResolutionResult marker = refreshed.getMarkers()
-                .findFirst(NodeResolutionResult.class).orElse(null);
-        NodeResolutionResult.PackageManager pm = installs != null || marker == null ? installs :
-                marker.getPackageManager();
-        if (marker == null || pm == null || !isOverlaySupported(pm)) {
-            return refreshed;
-        }
-        try {
-            return overlayResolvedDeps(refreshed, regen.getLockFileContent(), pm);
-        } catch (RuntimeException e) {
-            return Markup.markup(refreshed,
-                    new Markup.Warn(Tree.randomId(), "lock parse failed: " + e.getMessage(), null));
-        }
-    }
-
-    public static LockFileRegeneration.@Nullable Result regenerateLockContent(
-            SourceFile packageJson,
-            @Nullable String capturedLockContent,
-            NodeDependencyScan.ProjectFiles projectFiles,
-            Map<Path, String> editedFiles,
-            ExecutionContext ctx) {
-        return regenerateLockContent(packageJson, capturedLockContent, projectFiles, editedFiles, ctx, false);
     }
 
     public static LockFileRegeneration.@Nullable Result regenerateLockContent(

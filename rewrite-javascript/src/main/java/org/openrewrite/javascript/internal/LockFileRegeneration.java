@@ -24,6 +24,7 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.javascript.internal.lock.LockDirectory;
 import org.openrewrite.javascript.internal.lock.ManifestRules;
 import org.openrewrite.javascript.internal.lock.NativeLockEngine;
+import org.openrewrite.javascript.internal.lock.LockPrinter;
 import org.openrewrite.javascript.internal.lock.Port;
 import org.openrewrite.javascript.marker.NodeResolutionResult;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
@@ -445,6 +446,13 @@ public final class LockFileRegeneration {
      */
     public Result regenerate(Request request, ExecutionContext ctx) {
         return NativeLockEngine.regenerate(port, request, ctx);
+    }
+
+    /**
+     * What may print {@code written}, a lock the package manager wrote.
+     */
+    List<LockPrinter> printers(String written) {
+        return port.printers(written);
     }
 
     /**

@@ -35,8 +35,8 @@ Each port was traced for what it reads (`NpmInputs`, `PnpmInputs`, `YarnClassicI
 |---|---|---|
 | package.json (and pnpm's package.yaml/json5) | Its **facts** (`PackageJsonFacts`): the members some port or decider reads, as `JSON.parse` values, and the layout npm detects (the newlines and indent after `{`, the ending, a BOM). For a file `JSON.parse` rejects, only why. | Ports parse JSON and read named fields. `toJson()` writes the values out again, so a port parses the same values in the same key order, and npm writes the lock in the root's indent and newline. No source text is kept. |
 | A lock | Path, package managers that write one of its name, a digest. **No text.** | The lock in hand is the base at its visit. |
-| `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`, `.env*`, `pnpm-workspace.yaml` | Its **entries** (`ConfigFileFacts`) and their digest, without the comments and blank lines of a YAML or ini file, refreshed at its visit. | Ports read nearly every key. An edit is made to the file in hand, so its comments need not be kept. |
-| `*.patch` | The SHA-256 pnpm records of it (`PatchDigest`); its text only where the repository has a Yarn Berry lock. | Berry applies the patch to compute a checksum; pnpm and Bun read its hash or existence. |
+| `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`, `.env*`, `pnpm-workspace.yaml` | What its parser reads (`ConfigFileFacts`) and a digest of that, refreshed at its visit: settings and values, or for YAML its nodes with their styles and indents. **No text**, comments or blank lines. | Ports read nearly every key, and take a file printed from these. An edit is made to the file in hand, and only the styles and indents of the others decide whether it can be. |
+| `*.patch` | The SHA-256 pnpm records of it (`PatchDigest`), and where the repository has a Yarn Berry lock its parsed effects (`PatchFile`). | Berry hashes and applies the effects to compute a checksum; pnpm and Bun read the patch's hash or existence. |
 | Paths | Every path the scan saw. | Workspace globs, corepack and install-root walks read existence. |
 
 The facts keep `name`, `version`, `private`, `flat`, `workspaces`, the four dependency maps,
@@ -77,18 +77,23 @@ instead, and the scan records it: scan order and visit order are the same.
 - A created package-manager file is added after the files that exist, so it is visited after its lock; a failed one is deleted.
 - Locks that install the same edit are held back or written together: those that read one edited catalog file, and the
   lock of a workspace member beside the root lock of another package manager that installs the member too.
-- A verdict is keyed by a digest of what the regeneration read (below), and used only when the next cycle reads the
+- A verdict is keyed by a digest of what the regeneration read (below), the package manager, npmrc settings and Node
+  runtime of the project's markers included, and used only when the next cycle reads the
   same. A manifest that waits a second time on the same inputs is `CANNOT_KNOW`, so no run waits forever. One that
   waits on new inputs (a plain recipe changed it after its lock's visit) waits once more.
 - A lock an earlier recipe in the run leaves for the next cycle is left by every later recipe too. The earlier recipe
   hands on the lock its dry run made, for that visit only, so a later recipe tries its own edit from what it will find
   in the next cycle, and a chain of recipes needs no cycle for each. After a rejection it hands on the lock without its
   edit.
-- A verdict keeps what the dry run changed of the lock (`LockDelta`: offsets and new lines), not the lock. The next cycle
-  applies it when everything read is as it was, and regenerates otherwise.
+- A verdict keeps what the dry run changed of the lock, not the lock: the entries added, removed and changed of the lock
+  as its package manager parses it (`LockDelta`). The next cycle parses the lock in hand, changes those entries and
+  prints it as that package manager does (`LockPrinter`), when everything read is as it was. It regenerates otherwise,
+  and where no printer makes the dry run's text again. A later recipe in the same visit is handed these changes too.
 - Every row is written once per run, in whichever cycle finds it. `DataTable.insertRow` drops a row after the first
   cycle, as most recipes would write theirs again, so the engine writes later ones to the store itself, and
-  `SourcesFileResults` rows for the files a later cycle is the first to change.
+  `SourcesFileResults` rows for the files a later cycle is the first to change. Those have the rows and parents
+  the first cycle's would, from `RecipeRunCycle.getCurrentRecipeStack()`. A host whose core lacks it gets the recipe's own
+  row without a parent.
 
 ### Cost
 

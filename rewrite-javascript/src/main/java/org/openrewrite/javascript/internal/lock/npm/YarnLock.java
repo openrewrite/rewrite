@@ -263,7 +263,7 @@ public final class YarnLock {
         /**
          * As npm {@code release} reads it.
          */
-        public YarnLock in(NpmRelease release) {
+        YarnLock in(NpmRelease release) {
             YarnLock yarnLock = new YarnLock(release);
             yarnLock.entries = release.readsCrlfYarnLock() ? crlf : lf;
             return yarnLock;

@@ -15,76 +15,140 @@
  */
 package org.openrewrite.javascript.internal;
 
-import org.openrewrite.jgit.diff.Edit;
-import org.openrewrite.jgit.diff.EditList;
-import org.openrewrite.jgit.diff.HistogramDiff;
-import org.openrewrite.jgit.diff.RawText;
-import org.openrewrite.jgit.diff.RawTextComparator;
+import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.LockPrinter;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
- * What a regeneration changes of a lock: the lines it replaces, each with what replaces them. The next cycle writes the
- * lock in hand with it in place of resolving the same edit again.
+ * What a regeneration changes of a lock, as the values its package manager prints the lock from. The next cycle edits
+ * the lock in hand with it in place of resolving the same edit again.
  */
 final class LockDelta {
 
-    private final List<Change> changes = new ArrayList<>();
+    // null for a lock left as it is
+    private final @Nullable LockPrinter printer;
+    private final MapDelta changes;
 
-    private LockDelta() {
-    }
-
-    static LockDelta between(String before, String after) {
-        RawText from = new RawText(before.getBytes(StandardCharsets.UTF_8));
-        RawText to = new RawText(after.getBytes(StandardCharsets.UTF_8));
-        EditList edits = new HistogramDiff().diff(RawTextComparator.DEFAULT, from, to);
-        LockDelta delta = new LockDelta();
-        int[] starts = lineStarts(before);
-        int[] startsAfter = lineStarts(after);
-        for (Edit edit : edits) {
-            // offsets in the text, as its last line may end without a newline
-            delta.changes.add(new Change(starts[edit.getBeginA()], starts[edit.getEndA()],
-                    after.substring(startsAfter[edit.getBeginB()], startsAfter[edit.getEndB()])));
-        }
-        return delta;
+    private LockDelta(@Nullable LockPrinter printer, MapDelta changes) {
+        this.printer = printer;
+        this.changes = changes;
     }
 
     /**
-     * {@code before}, the text the delta was made from, as the regeneration leaves it.
+     * Null when none of the package manager's {@code printers} makes {@code after} of the edited values, so that the
+     * lock has to be regenerated again.
+     */
+    static @Nullable LockDelta between(String before, String after, List<LockPrinter> printers) {
+        if (before.equals(after)) {
+            return new LockDelta(null, new MapDelta());
+        }
+        for (LockPrinter printer : printers) {
+            try {
+                MapDelta changes = MapDelta.between(printer.read(before), printer.read(after));
+                LockDelta delta = new LockDelta(printer, changes);
+                if (after.equals(delta.applyTo(before))) {
+                    return delta;
+                }
+            } catch (RuntimeException ignored) {
+                // a lock this printer does not read is none it wrote
+            }
+        }
+        return null;
+    }
+
+    /**
+     * {@code before}, the lock the delta was made from, as the regeneration leaves it.
      */
     String applyTo(String before) {
-        StringBuilder after = new StringBuilder(before.length() + 1024);
-        int at = 0;
-        for (Change change : changes) {
-            after.append(before, at, change.from).append(change.text);
-            at = change.to;
-        }
-        return after.append(before, at, before.length()).toString();
+        return printer == null ? before : printer.print(changes.applyTo(printer.read(before)));
     }
 
-    // where each line starts, and the text's end
-    private static int[] lineStarts(String text) {
-        List<Integer> starts = new ArrayList<>();
-        for (int at = 0; at < text.length(); ) {
-            starts.add(at);
-            int newline = text.indexOf('\n', at);
-            at = newline < 0 ? text.length() : newline + 1;
+    // the members a map loses, those that differ, by value or by a delta of their own, and the added ones after the
+    // member each follows, null for the first
+    private static final class MapDelta {
+        final Set<String> removed = new HashSet<>();
+        final Map<String, @Nullable Object> changed = new HashMap<>();
+        final Map<@Nullable String, Map<String, @Nullable Object>> added = new HashMap<>();
+
+        static MapDelta between(Map<String, @Nullable Object> before, Map<String, @Nullable Object> after) {
+            MapDelta delta = new MapDelta();
+            for (String key : before.keySet()) {
+                if (!after.containsKey(key)) {
+                    delta.removed.add(key);
+                }
+            }
+            String last = null;
+            for (Map.Entry<String, @Nullable Object> member : after.entrySet()) {
+                String key = member.getKey();
+                Object value = member.getValue();
+                if (!before.containsKey(key)) {
+                    delta.added.computeIfAbsent(last, k -> new LinkedHashMap<>()).put(key, value);
+                    continue;
+                }
+                last = key;
+                Object was = before.get(key);
+                if (!same(was, value)) {
+                    delta.changed.put(key, was instanceof Map && value instanceof Map ?
+                            between(members(was), members(value)) : value);
+                }
+            }
+            return delta;
         }
-        starts.add(text.length());
-        return starts.stream().mapToInt(Integer::intValue).toArray();
+
+        Map<String, @Nullable Object> applyTo(Map<String, @Nullable Object> before) {
+            Map<String, @Nullable Object> after = new LinkedHashMap<>();
+            after.putAll(addedAfter(null));
+            for (Map.Entry<String, @Nullable Object> member : before.entrySet()) {
+                String key = member.getKey();
+                if (removed.contains(key)) {
+                    continue;
+                }
+                Object change = changed.get(key);
+                after.put(key, change instanceof MapDelta ? ((MapDelta) change).applyTo(members(member.getValue())) :
+                        changed.containsKey(key) ? change : member.getValue());
+                after.putAll(addedAfter(key));
+            }
+            return after;
+        }
+
+        private Map<String, @Nullable Object> addedAfter(@Nullable String key) {
+            Map<String, @Nullable Object> members = added.get(key);
+            return members == null ? new LinkedHashMap<>() : members;
+        }
+
+        @SuppressWarnings("unchecked")
+        private static Map<String, @Nullable Object> members(@Nullable Object map) {
+            return (Map<String, @Nullable Object>) Objects.requireNonNull(map);
+        }
     }
 
-    private static final class Change {
-        final int from;
-        final int to;
-        final String text;
-
-        Change(int from, int to, String text) {
-            this.from = from;
-            this.to = to;
-            this.text = text;
+    // equal with their members in the same order, which a lock is printed in
+    private static boolean same(@Nullable Object a, @Nullable Object b) {
+        if (a instanceof Map && b instanceof Map) {
+            return same(new ArrayList<Object>(((Map<?, ?>) a).keySet()), new ArrayList<Object>(((Map<?, ?>) b).keySet())) &&
+                   same(new ArrayList<Object>(((Map<?, ?>) a).values()), new ArrayList<Object>(((Map<?, ?>) b).values()));
         }
+        if (a instanceof List && b instanceof List) {
+            if (((List<?>) a).size() != ((List<?>) b).size()) {
+                return false;
+            }
+            Iterator<?> other = ((List<?>) b).iterator();
+            for (Object item : (List<?>) a) {
+                if (!same(item, other.next())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return Objects.equals(a, b);
     }
 }

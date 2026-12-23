@@ -160,13 +160,6 @@ final class PackageJsonFacts {
     }
 
     /**
-     * Why {@code JSON.parse} rejects the file; null when it parses.
-     */
-    @Nullable String getRejected() {
-        return rejected;
-    }
-
-    /**
      * A digest of {@link #toJson()}.
      */
     String digest() {

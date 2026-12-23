@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.function.Function;
 
 import static java.util.Collections.emptyList;
@@ -83,9 +84,8 @@ public final class NodeDependencyScan {
         final Map<List<Object>, Reads> reads = new HashMap<>();
         /** The same paths read by several projects, held once. */
         final Map<List<Path>, Path[]> shared = new HashMap<>();
-        /** {@link #paths} by directory, and the manifests' texts, kept only while the edits are decided. */
+        /** {@link #paths} by directory, kept only while the edits are decided. */
         @Nullable Map<Path, List<Path>> byDirectory;
-        final Map<Path, String> texts = new HashMap<>();
     }
 
     /**
@@ -93,7 +93,6 @@ public final class NodeDependencyScan {
      */
     static void decided(Accumulator acc) {
         acc.byDirectory = null;
-        acc.texts.clear();
     }
 
     private static Map<Path, List<Path>> byDirectory(Accumulator acc) {
@@ -268,11 +267,11 @@ public final class NodeDependencyScan {
     // a package-manager file at its visit, as the scan keeps it
     static ConfigFileFacts packageManagerFile(Accumulator acc, SourceFile sf) {
         ConfigFileFacts file = ConfigFileFacts.of(sf.getSourcePath(), PackageJsonHelper.printed(sf));
-        return keepsPatchText(acc) || !isPatch(sf.getSourcePath()) ? file : file.withoutPatchText();
+        return keepsPatchEffects(acc) || !isPatch(sf.getSourcePath()) ? file : file.withoutPatchEffects();
     }
 
-    // Berry applies a patch and hashes its text, the others read less of it
-    private static boolean keepsPatchText(Accumulator acc) {
+    // Berry applies a patch and hashes its effects, the others read a digest of it
+    private static boolean keepsPatchEffects(Accumulator acc) {
         return acc.locks.values().stream().anyMatch(lock -> lock.getWrittenBy().contains(PackageManager.YarnBerry));
     }
 
@@ -349,6 +348,8 @@ public final class NodeDependencyScan {
      * the recipes read of its markers, which parsing its facts again does not give back.
      */
     public static final class Manifest {
+        private static final UUID NO_ID = new UUID(0, 0);
+
         @Getter
         private final Path path;
 
@@ -378,6 +379,8 @@ public final class NodeDependencyScan {
 
         private final boolean resolves;
 
+        private final String host;
+
         private @Nullable List<Path> linkTargets;
 
         private Manifest(SourceFile packageJson, @Nullable String resolved) {
@@ -392,6 +395,17 @@ public final class NodeDependencyScan {
             this.npmrcConfigs = marker == null ? null : marker.getNpmrcConfigs();
             this.runtime = packageJson.getMarkers().findFirst(NodeRuntime.class).orElse(null);
             this.resolves = resolved == null || resolves(marker, resolved);
+            // digested, as npmrc settings may hold credentials
+            this.host = digest(packageManager + "\0" + npmrcConfigs + '\0' +
+                               (runtime == null ? null : runtime.withId(NO_ID)));
+        }
+
+        /**
+         * A digest of what a regeneration reads of its markers: the package manager, the npmrc settings and the
+         * machine and release that built the LST.
+         */
+        String host() {
+            return host;
         }
 
         public static Manifest of(SourceFile packageJson) {
@@ -535,8 +549,9 @@ public final class NodeDependencyScan {
         decided(acc);
         acc.shared.clear();
         Set<Path> written = new HashSet<>();
+        Map<Path, String> texts = new HashMap<>();
         for (Map.Entry<Path, ProjectState> project : acc.projects.entrySet()) {
-            Path lock = lockFor(acc, project.getKey());
+            Path lock = lockFor(acc, project.getKey(), texts);
             if (lock != null) {
                 written.add(lock);
             }
@@ -547,8 +562,8 @@ public final class NodeDependencyScan {
             }
         }
         acc.besideLock.clear();
-        if (!keepsPatchText(acc)) {
-            acc.packageManagerFiles.replaceAll((path, file) -> isPatch(path) ? file.withoutPatchText() : file);
+        if (!keepsPatchEffects(acc)) {
+            acc.packageManagerFiles.replaceAll((path, file) -> isPatch(path) ? file.withoutPatchEffects() : file);
         }
     }
 
@@ -557,10 +572,15 @@ public final class NodeDependencyScan {
      * a walk that stops goes to the lock it names, else the nearest, whose regeneration reports why.
      */
     public static @Nullable Path lockFor(Accumulator acc, Path packageJsonPath) {
+        return lockFor(acc, packageJsonPath, new HashMap<>());
+    }
+
+    // texts: the manifests written out so far, as each is for the walk from every other
+    private static @Nullable Path lockFor(Accumulator acc, Path packageJsonPath, Map<Path, String> texts) {
         LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager(acc,
-                packageJsonPath));
+                packageJsonPath, texts));
         Path own = lockBeside(acc, packageJsonPath, regeneration);
-        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath);
+        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath, texts);
         if (regeneration == null || walked == null) {
             return own;
         }
@@ -574,19 +594,20 @@ public final class NodeDependencyScan {
         return lock;
     }
 
-    private static LockFileRegeneration.@Nullable InstallRoot walked(Accumulator acc, Path packageJsonPath) {
+    private static LockFileRegeneration.@Nullable InstallRoot walked(Accumulator acc, Path packageJsonPath,
+                                                                     Map<Path, String> texts) {
         ProjectState ps = acc.projects.get(packageJsonPath);
         LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager(acc,
-                packageJsonPath));
+                packageJsonPath, texts));
         if (regeneration == null || ps == null || ps.capturedPackageJson == null) {
             return null;
         }
         return acc.installRoots.computeIfAbsent(packageJsonPath, k -> installRoot(acc, packageJsonPath, ps,
-                lockBeside(acc, packageJsonPath, regeneration), regeneration));
+                lockBeside(acc, packageJsonPath, regeneration), regeneration, texts));
     }
 
     static boolean runsAtLockRoot(Accumulator acc, Path packageJsonPath) {
-        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath);
+        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath, new HashMap<>());
         return walked != null && walked.isOnlyWhenRunThere() &&
                lockBeside(acc, packageJsonPath, LockFileRegeneration.forPackageManager(
                        packageManager(acc, packageJsonPath))) == null;
@@ -601,7 +622,7 @@ public final class NodeDependencyScan {
     public static @Nullable Path workspaceLockLeftStale(Accumulator acc, Path packageJsonPath) {
         LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager(acc,
                 packageJsonPath));
-        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath);
+        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath, new HashMap<>());
         if (walked == null || !walked.isOnlyWhenRunThere() ||
             lockBeside(acc, packageJsonPath, regeneration) == null) {
             return null;
@@ -619,10 +640,12 @@ public final class NodeDependencyScan {
         if (ps == null || ps.capturedPackageJson == null || regeneration == null) {
             return packageJsonPath;
         }
+        Map<Path, String> texts = new HashMap<>();
         LockFileRegeneration.InstallRoot walked = pm == packageManager(acc, packageJsonPath) ?
                 acc.installRoots.computeIfAbsent(packageJsonPath, k -> installRoot(acc, packageJsonPath, ps,
-                        lockBeside(acc, packageJsonPath, regeneration), regeneration)) :
-                installRoot(acc, packageJsonPath, ps, lockBeside(acc, packageJsonPath, regeneration), regeneration);
+                        lockBeside(acc, packageJsonPath, regeneration), regeneration, texts)) :
+                installRoot(acc, packageJsonPath, ps, lockBeside(acc, packageJsonPath, regeneration), regeneration,
+                        texts);
         if (!walked.isStopped()) {
             return walked.isOnlyWhenRunThere() && lockBeside(acc, packageJsonPath, regeneration) != null ?
                     packageJsonPath : up(packageJsonPath, walked.getDepth());
@@ -640,15 +663,21 @@ public final class NodeDependencyScan {
      * installed node_modules marked it as npm's, whatever its workspace is. Else its marker's.
      */
     public static @Nullable PackageManager packageManager(Accumulator acc, Path packageJsonPath) {
+        return packageManager(acc, packageJsonPath, new HashMap<>());
+    }
+
+    private static @Nullable PackageManager packageManager(Accumulator acc, Path packageJsonPath,
+                                                           Map<Path, String> texts) {
         ProjectState ps = acc.projects.get(packageJsonPath);
         if (ps == null || ps.capturedPackageJson == null) {
             return null;
         }
         return acc.packageManagers.computeIfAbsent(packageJsonPath,
-                k -> Optional.ofNullable(packageManager(acc, packageJsonPath, ps))).orElse(null);
+                k -> Optional.ofNullable(packageManager(acc, packageJsonPath, ps, texts))).orElse(null);
     }
 
-    private static @Nullable PackageManager packageManager(Accumulator acc, Path packageJsonPath, ProjectState ps) {
+    private static @Nullable PackageManager packageManager(Accumulator acc, Path packageJsonPath, ProjectState ps,
+                                                           Map<Path, String> texts) {
         Manifest marked = marked(ps);
         PackageManager named = marked == null ? lockWriterBeside(acc, packageJsonPath) : marked.getPackageManager();
         LockFileRegeneration own = LockFileRegeneration.forPackageManager(named);
@@ -668,7 +697,8 @@ public final class NodeDependencyScan {
             if (pm == named) {
                 return named;
             }
-            LockFileRegeneration.InstallRoot walked = installRoot(acc, packageJsonPath, ps, null, regeneration);
+            LockFileRegeneration.InstallRoot walked = installRoot(acc, packageJsonPath, ps, null, regeneration,
+                    texts);
             if (walked.isStopped() || walked.getDepth() == depth) {
                 return pm;
             }
@@ -697,16 +727,16 @@ public final class NodeDependencyScan {
 
     private static LockFileRegeneration.InstallRoot installRoot(Accumulator acc, Path packageJsonPath,
                                                                 ProjectState ps, @Nullable Path lock,
-                                                                LockFileRegeneration regeneration) {
+                                                                LockFileRegeneration regeneration,
+                                                                Map<Path, String> texts) {
         Manifest captured = requireNonNull(ps.capturedPackageJson);
-        // each manifest is written out for the walk from every other
-        Function<Path, @Nullable String> texts = p -> {
+        Function<Path, @Nullable String> text = p -> {
             ProjectState at = acc.projects.get(p);
             return at == null || at.capturedPackageJson == null ? null :
-                    acc.texts.computeIfAbsent(p, k -> at.capturedPackageJson.getFacts().toJson());
+                    texts.computeIfAbsent(p, k -> at.capturedPackageJson.getFacts().toJson());
         };
-        String manifest = print(texts, packageJsonPath, ps);
-        ProjectFiles files = projectFiles(acc, texts, packageJsonPath, singletonMap(packageJsonPath, manifest),
+        String manifest = print(text, packageJsonPath, ps);
+        ProjectFiles files = projectFiles(acc, text, packageJsonPath, singletonMap(packageJsonPath, manifest),
                 regeneration.getPackageManager());
         return regeneration.installRoot(LockFileRegeneration.Request.builder()
                 .packageJson(manifest)
@@ -809,7 +839,10 @@ public final class NodeDependencyScan {
             if (directories.contains(dir) || above(dir, directories) || file.getKey().toString().endsWith(".patch") ||
                 readAsManifest(regeneration, file.getKey()) && under(dir, directories)) {
                 String text = before.apply(file.getKey());
-                files.put(file.getKey(), text == null ? file.getValue().getEntries() : text);
+                text = text == null ? file.getValue().print() : text;
+                if (text != null) {
+                    files.put(file.getKey(), text);
+                }
             }
         }
         Path root = directory(manifests.isEmpty() ? packageJsonPath : manifests.keySet().iterator().next());

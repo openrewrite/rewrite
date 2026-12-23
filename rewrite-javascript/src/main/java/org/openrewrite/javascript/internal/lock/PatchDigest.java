@@ -32,15 +32,17 @@ public final class PatchDigest {
     }
 
     public static String of(String patch) {
-        return patch.isEmpty() || patch.startsWith(PREFIX) ? patch : PREFIX + hex(patch);
+        return patch.isEmpty() ? patch : PREFIX + hex(patch);
     }
 
     /**
-     * The hex sha256 pnpm records of {@code patch}, its text with CRLF read as LF, or {@link #of} it.
+     * The hex sha256 pnpm records of {@code patch}, its text with CRLF read as LF, or {@link #of} it, below which a
+     * patch Yarn Berry reads too goes on.
      */
     public static String hex(String patch) {
         if (patch.startsWith(PREFIX)) {
-            return patch.substring(PREFIX.length());
+            int end = patch.indexOf('\n');
+            return patch.substring(PREFIX.length(), end < 0 ? patch.length() : end);
         }
         try {
             StringBuilder hex = new StringBuilder(64);

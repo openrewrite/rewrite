@@ -31,6 +31,9 @@ public final class RootRelativePath {
      * Without {@code .} segments, {@code ..} resolved, no trailing slash.
      */
     public static String normalize(String path) {
+        if (isNormal(path)) {
+            return path;
+        }
         List<String> out = new ArrayList<>();
         for (String segment : path.split("/")) {
             if (segment.isEmpty() || ".".equals(segment)) {
@@ -45,13 +48,31 @@ public final class RootRelativePath {
         return String.join("/", out);
     }
 
+    // told without splitting the path, as it is asked of every path of a repository
+    private static boolean isNormal(String path) {
+        for (int at = 0, end; at < path.length(); at = end + 1) {
+            int slash = path.indexOf('/', at);
+            end = slash < 0 ? path.length() : slash;
+            if (end == at || end == path.length() - 1 || path.charAt(at) == '.' &&
+                                                         (end == at + 1 || end == at + 2 && path.charAt(at + 1) == '.')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static String join(String dir, String path) {
         return dir.isEmpty() ? normalize(path) : normalize(dir + "/" + path);
     }
 
     public static String relative(String from, String to) {
-        String[] f = normalize(from).isEmpty() ? new String[0] : normalize(from).split("/");
-        String[] t = normalize(to).isEmpty() ? new String[0] : normalize(to).split("/");
+        String root = normalize(from);
+        String file = normalize(to);
+        if (root.isEmpty() || file.startsWith(root) && file.length() > root.length() && file.charAt(root.length()) == '/') {
+            return root.isEmpty() ? file : file.substring(root.length() + 1);
+        }
+        String[] f = root.split("/");
+        String[] t = file.isEmpty() ? new String[0] : file.split("/");
         int common = 0;
         while (common < f.length && common < t.length && f[common].equals(t[common])) {
             common++;

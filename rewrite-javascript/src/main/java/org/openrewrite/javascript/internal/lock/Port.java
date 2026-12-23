@@ -21,6 +21,8 @@ import org.openrewrite.javascript.internal.LockFileRegeneration.InstallRoot;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
 
+import java.util.List;
+
 /**
  * What a regeneration asks one package manager's port: its lock, the project files it reads, where it installs, its
  * install over the lock, and what it reads of the files the recipes edit.
@@ -77,6 +79,11 @@ public interface Port {
     default @Nullable Object readBeside(String fileName, String text) {
         return null;
     }
+
+    /**
+     * What may print {@code written}, a lock its install wrote, by what the text shows of the release and the layout.
+     */
+    List<LockPrinter> printers(String written);
 
     /**
      * Where the package manager installs when run in the edited manifest's directory, by its own walk.

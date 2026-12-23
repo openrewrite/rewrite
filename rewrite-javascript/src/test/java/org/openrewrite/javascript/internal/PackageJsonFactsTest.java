@@ -88,7 +88,6 @@ class PackageJsonFactsTest {
     @Test
     void aFileJsonParseRejectsIsWrittenAsOneItRejects() {
         PackageJsonFacts facts = facts("{\n  // a comment\n  \"name\": \"app\"\n}\n");
-        assertThat(facts.getRejected()).isNotNull();
         assertThatThrownBy(() -> EcmaScript.jsonParse(facts.toJson())).isInstanceOf(EcmaScript.JsonSyntaxError.class);
     }
 
