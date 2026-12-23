@@ -291,6 +291,13 @@ public class PythonDependency implements Trait<Toml> {
         return BARE_KEY.matcher(name).matches() ? name : quote(name);
     }
 
+    /**
+     * Whether an entry's key says which environments the package is for, in a Poetry table or a Pipfile.
+     */
+    static boolean isCondition(@Nullable String key) {
+        return "markers".equals(key) || POETRY_CONDITIONS.contains(key) || PipenvLockEngine.MARKER_KEYS.contains(key);
+    }
+
     static int constraintStart(String spec, String packageName) {
         int nameEnd = packageName.length();
         // Skip extras like [security], which PEP 508 allows a space before

@@ -19,9 +19,12 @@ import org.openrewrite.text.PlainText;
 import org.openrewrite.text.PlainTextVisitor;
 import org.openrewrite.trait.SimpleTraitMatcher;
 
+import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+
+import static java.util.stream.Collectors.toList;
 
 @Value
 public class RequirementsFile implements PythonDependencyFile {
@@ -172,6 +175,111 @@ public class RequirementsFile implements PythonDependencyFile {
             return new RequirementsFile(new Cursor(cursor.getParentOrThrow(), newPt), marker);
         }
         return this;
+    }
+
+    @Override
+    public boolean lists(String packageName) {
+        return requirements(((PlainText) getTree()).getText().split("\n", -1)).stream()
+                .anyMatch(requirement -> RequirementEdit.declares(requirement.text, packageName));
+    }
+
+    @Override
+    public RequirementsFile withRequirementEdit(RequirementEdit edit) {
+        PlainText file = (PlainText) getTree();
+        String[] lines = file.getText().split("\n", -1);
+        List<Requirement> requirements = requirements(lines);
+        if (!edit.isAddition() && isExported(lines, requirements, edit) && (edit.isRemoval() || edit.isReplacement())) {
+            if (edit.isRemoval()) {
+                return this;
+            }
+            edit = edit.keepingPackage();
+        }
+        List<List<String>> edited = edit.applyTo(requirements.stream().map(r -> r.text).collect(toList()));
+        Map<Integer, List<String>> edits = new HashMap<>();
+        for (int i = 0; i < requirements.size(); i++) {
+            Requirement requirement = requirements.get(i);
+            List<String> becomes = edited.get(i);
+            if (becomes.equals(Collections.singletonList(requirement.text))) {
+                continue;
+            }
+            for (String text : becomes) {
+                if (edit.declaresNewPackage(text) && requirements.stream().anyMatch(r -> r.hashed)) {
+                    // pip installs none of a file that has hashes for only some of it
+                    return this;
+                }
+            }
+            edits.put(i, becomes);
+        }
+        if (edits.isEmpty()) {
+            return this;
+        }
+        List<String> kept = new ArrayList<>();
+        int next = 0;
+        for (int i = 0; i < requirements.size(); i++) {
+            Requirement requirement = requirements.get(i);
+            List<String> becomes = edits.get(i);
+            if (becomes == null) {
+                continue;
+            }
+            kept.addAll(Arrays.asList(lines).subList(next, requirement.first));
+            next = requirement.last + 1;
+            String line = lines[requirement.first];
+            int start = line.indexOf(requirement.text);
+            for (int j = 0; j < becomes.size(); j++) {
+                if (j == 0) {
+                    kept.add(line.substring(0, start) + becomes.get(0) + line.substring(start + requirement.text.length()));
+                    kept.addAll(Arrays.asList(lines).subList(requirement.first + 1, next));
+                } else {
+                    kept.add(becomes.get(j) + (line.endsWith("\r") ? "\r" : ""));
+                }
+            }
+        }
+        kept.addAll(Arrays.asList(lines).subList(next, lines.length));
+        return new RequirementsFile(new Cursor(cursor.getParentOrThrow(), file.withText(String.join("\n", kept))), marker);
+    }
+
+    /**
+     * A requirement without its options and comment, and the lines it takes up with them.
+     */
+    @Value
+    private static class Requirement {
+        int first;
+        int last;
+        String text;
+        boolean hashed;
+    }
+
+    private static List<Requirement> requirements(String[] lines) {
+        List<Requirement> requirements = new ArrayList<>();
+        for (int i = 0; i < lines.length; i++) {
+            int first = i;
+            i = lastLine(lines, first);
+            String line = lines[first].trim();
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("-")) {
+                continue;
+            }
+            String text = OPTIONS.matcher(COMMENT.matcher(line).replaceFirst("")).replaceFirst("").trim();
+            if (!text.isEmpty()) {
+                requirements.add(new Requirement(first, i, text, pinsHashes(lines, first)));
+            }
+        }
+        return requirements;
+    }
+
+    private static final Pattern EXPORT_HEADER = Pattern.compile(
+            "^\\s*#(?:.*(?:pip-compile|uv pip compile|uv export|poetry export|pdm export|pip freeze)|\\s+via\\b)");
+    private static final Pattern PINNED = Pattern.compile(
+            "[A-Za-z0-9][A-Za-z0-9._-]*\\s*(?:\\[[^]]*])?\\s*===?\\s*[^\\s,;*]+\\s*(?:;.*)?");
+
+    /**
+     * Whether the file lists a whole environment: every requirement is pinned, and a tool's comments say that it wrote
+     * them or each has a marker, as {@code poetry export} writes. The new package may have been added by hand since.
+     */
+    private static boolean isExported(String[] lines, List<Requirement> requirements, RequirementEdit edit) {
+        List<Requirement> exported = requirements.stream().filter(r -> !edit.declaresNewPackage(r.text)).collect(toList());
+        return exported.size() > 1 && exported.stream().allMatch(r -> PINNED.matcher(r.text).matches()) &&
+               (exported.stream().allMatch(r -> r.text.contains(";")) ||
+                Arrays.stream(lines).anyMatch(line -> EXPORT_HEADER.matcher(line).find()));
     }
 
     @Override
@@ -369,12 +477,54 @@ public class RequirementsFile implements PythonDependencyFile {
         return this;
     }
 
+    /**
+     * The names pip's users give these files, and those in a directory of them.
+     */
+    private static final Pattern FILE_NAME = Pattern.compile("(?:[\\w.-]*[-_.])?requirements(?:[-_.][\\w.-]*)?\\.(?:txt|in)");
+    private static final Pattern DIRECTORY_NAME = Pattern.compile("(?:[\\w.-]*[-_.])?requirements(?:[-_.][\\w.-]*)?");
+    private static final Pattern PROSE = Pattern.compile(
+            "(?i)(?:readme|licen[cs]e|notice|notes?|changelog|changes|history|authors|contributing|todo)(?:[-_.][\\w.-]*)?\\.(?:txt|in)");
+
+    /**
+     * Whether the file is in a directory of requirements files, such as {@code requirements/dev.txt}, which belong to
+     * the project in the directory above.
+     */
+    public boolean isInRequirementsDirectory() {
+        return isInRequirementsDirectory(getTree().getSourcePath());
+    }
+
+    private static boolean isInRequirementsDirectory(Path path) {
+        Path directory = path.getParent();
+        return directory != null && directory.getFileName() != null &&
+               DIRECTORY_NAME.matcher(directory.getFileName().toString()).matches();
+    }
+
+    private static boolean isRequirementsFile(Path path) {
+        String name = path.getFileName().toString();
+        return FILE_NAME.matcher(name).matches() || isInRequirementsDirectory(path) &&
+               (name.endsWith(".txt") || name.endsWith(".in")) && !PROSE.matcher(name).matches();
+    }
+
     public static class Matcher extends SimpleTraitMatcher<RequirementsFile> {
+        private boolean unresolved;
+
+        /**
+         * Match a file that the parser left without a marker too, whatever users call one. The trait's marker is then
+         * empty.
+         */
+        public Matcher unresolved() {
+            unresolved = true;
+            return this;
+        }
+
         @Override
         protected @Nullable RequirementsFile test(Cursor cursor) {
             Object value = cursor.getValue();
             if (value instanceof PlainText) {
                 PlainText pt = (PlainText) value;
+                if (unresolved && isRequirementsFile(pt.getSourcePath())) {
+                    return new RequirementsFile(cursor, RequirementLists.markerOf(pt));
+                }
                 if (PARSER.accept(pt.getSourcePath())) {
                     PythonResolutionResult marker = pt.getMarkers()
                             .findFirst(PythonResolutionResult.class).orElse(null);

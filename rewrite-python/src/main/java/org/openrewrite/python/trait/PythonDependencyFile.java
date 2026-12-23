@@ -133,6 +133,48 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
     PythonDependencyFile withChangedDependency(String oldPackageName, String newPackageName, @Nullable String newVersion, @Nullable String scope, @Nullable String groupName);
 
     /**
+     * Whether a requirement that {@link #withReplacedDependency} edits is of {@code packageName}.
+     */
+    boolean lists(String packageName);
+
+    /**
+     * Declare another package wherever this one is declared, with the markers of each declaration but not its extras.
+     * A list or table that declares the new package already only drops the old one. A requirements file exported from
+     * a whole environment gets the new package beside the old, which another package it lists may need.
+     *
+     * @param newPackageName null to remove the package
+     * @param newVersion     null for any version
+     * @param belowPython    declare the new package only for Pythons before this one, such as {@code 3.11}
+     */
+    default PythonDependencyFile withReplacedDependency(String packageName, @Nullable String newPackageName,
+                                                        @Nullable String newVersion, @Nullable String belowPython) {
+        return withRequirementEdit(RequirementEdit.replace(packageName, newPackageName, newVersion, belowPython));
+    }
+
+    /**
+     * Declare another package beside each declaration of this one, for a project that still uses both.
+     *
+     * @param newVersion  null for any version
+     * @param belowPython declare the new package only for Pythons before this one, such as {@code 3.11}
+     */
+    default PythonDependencyFile withDependencyBeside(String packageName, String newPackageName,
+                                                      @Nullable String newVersion, @Nullable String belowPython) {
+        return withRequirementEdit(RequirementEdit.addBeside(packageName, newPackageName, newVersion, belowPython));
+    }
+
+    /**
+     * Limit each declaration of a package to Pythons before {@code belowPython}, such as {@code 3.11}.
+     */
+    default PythonDependencyFile withPythonBelow(String packageName, String belowPython) {
+        return withRequirementEdit(RequirementEdit.limit(packageName, belowPython));
+    }
+
+    /**
+     * Make an edit from {@link #withReplacedDependency}, {@link #withDependencyBeside} or {@link #withPythonBelow}.
+     */
+    PythonDependencyFile withRequirementEdit(RequirementEdit edit);
+
+    /**
      * Add search result markers for vulnerable dependencies.
      *
      * @param packageMessages package name → vulnerability description message
@@ -191,6 +233,22 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
         private final RequirementsFile.Matcher reqMatcher = new RequirementsFile.Matcher();
         private final PyProjectFile.Matcher pyprojectMatcher = new PyProjectFile.Matcher();
         private final PipfileFile.Matcher pipfileMatcher = new PipfileFile.Matcher();
+        private final SetupPyFile.Matcher setupPyMatcher = new SetupPyFile.Matcher();
+        private final SetupCfgFile.Matcher setupCfgMatcher = new SetupCfgFile.Matcher();
+        private final ToxIniFile.Matcher toxIniMatcher = new ToxIniFile.Matcher();
+        private boolean everyFile;
+
+        /**
+         * Match every file that lists requirements, whether or not the parser resolved them, and those of setuptools
+         * and tox too.
+         */
+        public Matcher everyFile() {
+            everyFile = true;
+            reqMatcher.unresolved();
+            pyprojectMatcher.unresolved();
+            pipfileMatcher.unresolved();
+            return this;
+        }
 
         @Override
         protected @Nullable PythonDependencyFile test(Cursor cursor) {
@@ -202,7 +260,16 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
             if (r != null) {
                 return r;
             }
-            return pipfileMatcher.test(cursor);
+            r = pipfileMatcher.test(cursor);
+            if (r != null || !everyFile) {
+                return r;
+            }
+            r = setupPyMatcher.test(cursor);
+            if (r != null) {
+                return r;
+            }
+            r = setupCfgMatcher.test(cursor);
+            return r != null ? r : toxIniMatcher.test(cursor);
         }
     }
 }

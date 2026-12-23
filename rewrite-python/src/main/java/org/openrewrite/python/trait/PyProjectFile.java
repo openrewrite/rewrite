@@ -256,19 +256,52 @@ public class PyProjectFile implements PythonDependencyFile {
                     return (newVersion == null ? changed : changed.withDeclaredVersion(newVersion)).getTree();
                 }).visitNonNull(merged, 0, cursor.getParentOrThrow());
         Set<String> leftMain = namesLeavingPoetryMain(singleton(oldPackageName), doc, result);
-        if (!leftMain.isEmpty()) {
-            result = (Toml.Document) new TomlIsoVisitor<Integer>() {
-                @Override
-                public Toml.Literal visitLiteral(Toml.Literal literal, Integer p) {
-                    return isExtraOf(leftMain, getCursor()) ?
-                            literal.withSource(PythonDependency.quoteLike(literal.getSource(), newPackageName)).withValue(newPackageName) : literal;
-                }
-            }.visitNonNull(result, 0, cursor.getParentOrThrow());
-        }
+        result = withExtraRenamed(result, leftMain, newPackageName);
         if (result != doc) {
             return new PyProjectFile(new Cursor(cursor.getParentOrThrow(), result), marker);
         }
         return this;
+    }
+
+    private Toml.Document withExtraRenamed(Toml.Document doc, Set<String> leftMain, String newPackageName) {
+        return leftMain.isEmpty() ? doc : (Toml.Document) new TomlIsoVisitor<Integer>() {
+            @Override
+            public Toml.Literal visitLiteral(Toml.Literal literal, Integer p) {
+                return isExtraOf(leftMain, getCursor()) ?
+                        literal.withSource(PythonDependency.quoteLike(literal.getSource(), newPackageName)).withValue(newPackageName) : literal;
+            }
+        }.visitNonNull(doc, 0, cursor.getParentOrThrow());
+    }
+
+    @Override
+    public boolean lists(String packageName) {
+        return TomlRequirements.list((Toml.Document) getTree(), packageName);
+    }
+
+    @Override
+    public PyProjectFile withRequirementEdit(RequirementEdit edit) {
+        Toml.Document doc = (Toml.Document) getTree();
+        PoetryTables poetry = new PoetryTables(doc);
+        // a table can't hold the new name twice
+        Toml.Document unique = !edit.isRemoval() && !edit.isReplacement() ? doc : poetry.remove(
+                new PythonDependency.Matcher().packageName(edit.getPackageName()),
+                old -> edit.isRemoval() || poetry.declare(edit.getNewPackageName(), old.getScope(), old.getGroupName()));
+        Toml.Document tables = edit.isRemoval() ? unique :
+                TomlRequirements.inTables(unique, edit, "python", "<" + edit.getBelowPython());
+        Set<String> leftMain = namesLeavingPoetryMain(singleton(edit.getPackageName()), doc, tables);
+        Toml.Document extras = edit.isReplacement() ? withExtraRenamed(tables, leftMain, edit.getNewPackageName()) :
+                withoutExtras(tables, leftMain);
+        Toml.Document result = TomlRequirements.inArrays(extras, edit);
+        return result == doc ? this : new PyProjectFile(new Cursor(cursor.getParentOrThrow(), result), marker);
+    }
+
+    private Toml.Document withoutExtras(Toml.Document doc, Set<String> leftMain) {
+        return leftMain.isEmpty() ? doc : (Toml.Document) new TomlIsoVisitor<Integer>() {
+            @Override
+            public Toml.Array visitArray(Toml.Array array, Integer p) {
+                return without(super.visitArray(array, p), element -> isExtraOf(leftMain, new Cursor(getCursor(), element)));
+            }
+        }.visitNonNull(doc, 0, cursor.getParentOrThrow());
     }
 
     /**
@@ -456,6 +489,16 @@ public class PyProjectFile implements PythonDependencyFile {
     }
 
     public static class Matcher extends SimpleTraitMatcher<PyProjectFile> {
+        private boolean unresolved;
+
+        /**
+         * Match a file that the parser left without a marker too. The trait's marker then has what the file declares.
+         */
+        public Matcher unresolved() {
+            unresolved = true;
+            return this;
+        }
+
         @Override
         protected @Nullable PyProjectFile test(Cursor cursor) {
             Object value = cursor.getValue();
@@ -463,7 +506,8 @@ public class PyProjectFile implements PythonDependencyFile {
                 Toml.Document doc = (Toml.Document) value;
                 if (doc.getSourcePath().endsWith("pyproject.toml")) {
                     PythonResolutionResult marker = doc.getMarkers()
-                            .findFirst(PythonResolutionResult.class).orElse(null);
+                            .findFirst(PythonResolutionResult.class)
+                            .orElseGet(() -> unresolved ? PyProjectHelper.createMarker(doc) : null);
                     if (marker != null) {
                         return new PyProjectFile(cursor, marker);
                     }

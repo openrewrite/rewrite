@@ -97,6 +97,31 @@ public class PipfileFile implements PythonDependencyFile {
     }
 
     @Override
+    public boolean lists(String packageName) {
+        return TomlRequirements.list((Toml.Document) getTree(), packageName);
+    }
+
+    @Override
+    public PipfileFile withRequirementEdit(RequirementEdit edit) {
+        Toml.Document doc = (Toml.Document) getTree();
+        PythonDependency.Matcher declaration = new PythonDependency.Matcher().packageName(edit.getPackageName());
+        PythonDependency.Matcher newDeclaration = new PythonDependency.Matcher().packageName(edit.getNewPackageName());
+        Toml.Document unique = !edit.isRemoval() && !edit.isReplacement() ? doc : (Toml.Document) new TomlIsoVisitor<Integer>() {
+            @Override
+            public Toml.Table visitTable(Toml.Table table, Integer p) {
+                // a table can't hold the new name twice
+                boolean drops = edit.isRemoval() ||
+                                table.getValues().stream().anyMatch(value -> newDeclaration.get(value, getCursor()).isPresent());
+                return !drops ? table : table.withValues(map(table.getValues(), value ->
+                        declaration.get(value, getCursor()).isPresent() ? null : value));
+            }
+        }.visitNonNull(doc, 0, cursor.getParentOrThrow());
+        Toml.Document result = edit.isRemoval() ? unique :
+                TomlRequirements.inTables(unique, edit, "markers", "python_version < '" + edit.getBelowPython() + "'");
+        return result == doc ? this : new PipfileFile(new Cursor(cursor.getParentOrThrow(), result), marker);
+    }
+
+    @Override
     public PipfileFile withChangedDependency(String oldPackageName, String newPackageName, @Nullable String newVersion, @Nullable String scope, @Nullable String groupName) {
         if (newVersion != null && PyProjectHelper.normalizeVersionConstraint(newVersion) == null ||
             whyNotDeclared(newPackageName, oldPackageName, scope) != null) {
@@ -312,6 +337,16 @@ public class PipfileFile implements PythonDependencyFile {
     // endregion
 
     public static class Matcher extends SimpleTraitMatcher<PipfileFile> {
+        private boolean unresolved;
+
+        /**
+         * Match a file that the parser left without a marker too. The trait's marker then has what the file declares.
+         */
+        public Matcher unresolved() {
+            unresolved = true;
+            return this;
+        }
+
         @Override
         protected @Nullable PipfileFile test(Cursor cursor) {
             Object value = cursor.getValue();
@@ -319,7 +354,8 @@ public class PipfileFile implements PythonDependencyFile {
                 Toml.Document doc = (Toml.Document) value;
                 if (doc.getSourcePath().endsWith("Pipfile")) {
                     PythonResolutionResult marker = doc.getMarkers()
-                            .findFirst(PythonResolutionResult.class).orElse(null);
+                            .findFirst(PythonResolutionResult.class)
+                            .orElseGet(() -> unresolved ? PyProjectHelper.createMarker(doc) : null);
                     if (marker != null) {
                         return new PipfileFile(cursor, marker);
                     }

@@ -1,0 +1,75 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.python.trait;
+
+import lombok.Value;
+import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
+import org.openrewrite.SourceFile;
+import org.openrewrite.python.marker.PythonResolutionResult;
+import org.openrewrite.text.PlainText;
+import org.openrewrite.trait.SimpleTraitMatcher;
+
+import java.util.List;
+import java.util.function.Function;
+
+/**
+ * A tox.ini, whose environments list the requirements they install in {@code deps}.
+ */
+@Value
+public class ToxIniFile implements RequirementLists {
+
+    Cursor cursor;
+    PythonResolutionResult marker;
+
+    private static boolean holdsRequirements(String section, String key) {
+        return section.startsWith("testenv") && "deps".equals(key);
+    }
+
+    private static boolean isInScope(String section, String key, @Nullable String scope, @Nullable String groupName) {
+        return (scope == null || scope.equals(section)) && groupName == null;
+    }
+
+    private IniRequirements requirements() {
+        return IniRequirements.of(((PlainText) getTree()).getText(), ToxIniFile::holdsRequirements);
+    }
+
+    @Override
+    public boolean lists(String packageName) {
+        return requirements().requirements().stream().anyMatch(r -> RequirementEdit.declares(r, packageName));
+    }
+
+    @Override
+    public PythonDependencyFile withLists(@Nullable String scope, @Nullable String groupName,
+                                          Function<List<String>, List<List<String>>> edit) {
+        String edited = requirements().edited((section, key) -> isInScope(section, key, scope, groupName), edit);
+        return edited == null ? this : withTree(((PlainText) getTree()).withText(edited));
+    }
+
+    @Override
+    public ToxIniFile withTree(SourceFile tree) {
+        return new ToxIniFile(new Cursor(cursor.getParentOrThrow(), tree), marker);
+    }
+
+    public static class Matcher extends SimpleTraitMatcher<ToxIniFile> {
+        @Override
+        protected @Nullable ToxIniFile test(Cursor cursor) {
+            Object value = cursor.getValue();
+            return value instanceof PlainText && "tox.ini".equals(((PlainText) value).getSourcePath().getFileName().toString()) ?
+                    new ToxIniFile(cursor, RequirementLists.markerOf((PlainText) value)) : null;
+        }
+    }
+}

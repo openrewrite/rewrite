@@ -232,7 +232,7 @@ class PoetryTables {
                name.getValue() instanceof Toml.Literal && ((Toml.Literal) name.getValue()).getValue() instanceof String;
     }
 
-    private static Toml.Document withPrefixAt(Toml.Document doc, int index, Space prefix) {
+    static Toml.Document withPrefixAt(Toml.Document doc, int index, Space prefix) {
         return index == doc.getValues().size() ? doc.withEof(prefix) :
                 doc.withValues(mapAt(doc.getValues(), index, value -> value.withPrefix(prefix)));
     }
@@ -244,17 +244,17 @@ class PoetryTables {
     /**
      * The comment that ends the line before {@code next}.
      */
-    private static Space lineEnd(Space next) {
+    static Space lineEnd(Space next) {
         return next.getComments().isEmpty() || next.getWhitespace().contains("\n") ? Space.EMPTY :
                 Space.build(next.getWhitespace(), singletonList(next.getComments().get(0).withSuffix("")));
     }
 
-    private static Space afterLineEnd(Space next) {
+    static Space afterLineEnd(Space next) {
         return lineEnd(next).isEmpty() ? next : Space.build(next.getComments().get(0).getSuffix(),
                 new ArrayList<>(next.getComments().subList(1, next.getComments().size())));
     }
 
-    private static Space concatenate(Space first, Space second) {
+    static Space concatenate(Space first, Space second) {
         if (first.getComments().isEmpty()) {
             return Space.build(first.getWhitespace() + second.getWhitespace(), second.getComments());
         }

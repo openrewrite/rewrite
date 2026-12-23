@@ -27,15 +27,19 @@ import org.openrewrite.internal.InMemoryLargeSourceSet;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.python.PipfileParser;
 import org.openrewrite.python.PyProjectTomlParser;
+import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.marker.PythonResolutionResult.PackageManager;
 import org.openrewrite.python.table.PythonDependencyEditsDeclined;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
+import org.openrewrite.text.PlainText;
+import org.openrewrite.text.PlainTextParser;
 import org.openrewrite.toml.ChangeValue;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.stream.Stream;
 
 import static java.util.Collections.singleton;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -324,6 +328,70 @@ class PythonDependencyEditsTest {
           """, PackageManager.Pipenv);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void migrationDecidesOnceEverythingIsScanned(boolean lockFirst) {
+        SourceFile importing = parse(PlainTextParser.builder(), "app.py", "import six");
+        List<SourceFile> project = lockFirst ? List.of(lock(LOCK), pyproject(PYPROJECT)) : List.of(pyproject(PYPROJECT), lock(LOCK));
+        assertThat(run(3, Stream.concat(project.stream(), Stream.of(importing)).toList(), new RemoveUnlessImported("six"))).isEmpty();
+
+        Map<String, SourceFile> after = run(3, project, new RemoveUnlessImported("six"));
+        assertThat(after.get("pyproject.toml").printAll()).doesNotContain("six");
+        assertThat(after.get("uv.lock").printAll()).doesNotContain("\"six\"");
+        assertThat(failures()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void migrationEditsAManifestTheParserDidNotResolve(boolean lockFirst) {
+        SourceFile manifest = parse(TomlParser.builder(), "nested/pyproject.toml", PYPROJECT.replace("[tool.uv]\n", ""));
+        SourceFile lock = parse(TomlParser.builder(), "nested/uv.lock", LOCK);
+        Map<String, SourceFile> after = run(3, lockFirst ? List.of(lock, manifest) : List.of(manifest, lock), new RemoveUnlessImported("six"));
+        assertThat(after.get("nested/pyproject.toml").printAll()).doesNotContain("six");
+        assertThat(after.get("nested/pyproject.toml").getMarkers().findFirst(PythonResolutionResult.class)).isEmpty();
+        assertThat(after.get("nested/uv.lock").printAll()).doesNotContain("\"six\"");
+        assertThat(failures()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void migrationEditsTheManifestEvenIfItsLockCannotFollow(boolean lockFirst) {
+        SourceFile manifest = pyproject(PYPROJECT);
+        SourceFile lock = lock(LOCK.replace("revision = 3", "revision = 3\nunknown-key = true"));
+        Map<String, SourceFile> after = run(3, lockFirst ? List.of(lock, manifest) : List.of(manifest, lock), new RemoveUnlessImported("six"));
+        assertThat(after.get("pyproject.toml").printAll()).doesNotContain("\"six");
+        for (SourceFile file : after.values()) {
+            assertThat(file.getMarkers().findAll(Markup.Warn.class)).singleElement()
+              .satisfies(warn -> assertThat(warn.getMessage()).startsWith("Could not regenerate the lock file ("));
+        }
+        assertThat(after).containsKey("uv.lock");
+        assertThat(failures()).hasSize(1);
+    }
+
+    @Test
+    void migrationEditsAManifestThatSeveralLocksAreBeside() {
+        SourceFile manifest = pyproject(PYPROJECT.replace("[tool.uv]\n", ""));
+        SourceFile poetryLock = parse(TomlParser.builder(), "poetry.lock", "package = []\n");
+        Map<String, SourceFile> after = run(3, List.of(lock(LOCK), poetryLock, manifest), new RemoveUnlessImported("six"));
+        assertThat(after).containsOnlyKeys("pyproject.toml");
+        assertThat(after.get("pyproject.toml").printAll()).doesNotContain("\"six");
+        assertThat(failures()).singleElement().satisfies(row -> assertThat(row.getDetail()).contains("poetry.lock and uv.lock beside it"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void requirementThatNoLockFollowsIsEditedWithoutTheLock(boolean lockFirst) {
+        SourceFile manifest = pyproject(PYPROJECT + """
+
+          [tool.hatch.envs.test]
+          dependencies = ["mock"]
+          """);
+        Map<String, SourceFile> after = run(3, lockFirst ? List.of(lock(LOCK), manifest) : List.of(manifest, lock(LOCK)), new RemoveUnlessImported("mock"));
+        assertThat(after).containsOnlyKeys("pyproject.toml");
+        assertThat(after.get("pyproject.toml").printAll()).contains("dependencies = []");
+        assertThat(failures()).isEmpty();
+    }
+
     private static void assertRoundTrip(Parser.Builder parser, String path, String text, PackageManager packageManager) {
         LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager);
         ManifestFacts facts = ManifestFacts.of((Toml.Document) parse(parser, path, text), packageManager, regeneration);
@@ -394,6 +462,65 @@ class PythonDependencyEditsTest {
         @Override
         public TreeVisitor<?, ExecutionContext> getVisitor(PythonDependencyEdits edits) {
             return edits.visitor();
+        }
+
+        @Override
+        public boolean causesAnotherCycle() {
+            return PythonDependencyEdits.needsAnotherCycle();
+        }
+
+        @Override
+        public void onComplete(ExecutionContext ctx) {
+            PythonDependencyEdits.reportUnresolvedDeferrals(ctx);
+        }
+    }
+
+    /**
+     * Knows what the project imports only after its manifests are scanned.
+     */
+    @Value
+    @EqualsAndHashCode(callSuper = false)
+    static class RemoveUnlessImported extends ScanningRecipe<RemoveUnlessImported.Accumulator> {
+        transient PythonLockRegenerationFailures failures = new PythonLockRegenerationFailures(this);
+        transient PythonDependencyEditsDeclined declines = new PythonDependencyEditsDeclined(this);
+
+        String packageName;
+
+        String displayName = "Remove a dependency that is not imported";
+        String description = "Remove a dependency that is not imported.";
+
+        static class Accumulator {
+            PythonDependencyEdits edits;
+            boolean imported;
+        }
+
+        @Override
+        public Accumulator getInitialValue(ExecutionContext ctx) {
+            Accumulator acc = new Accumulator();
+            acc.edits = PythonDependencyEdits.ofMigration(this, PythonDependencyEdits.rows(failures, declines, packageName), decision -> {
+                if (!acc.imported) {
+                    decision.editManifestEvenIfNotLocked(m -> m.withReplacedDependency(packageName, null, null, null));
+                }
+            });
+            return acc;
+        }
+
+        @Override
+        public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+            return new TreeVisitor<Tree, ExecutionContext>() {
+                @Override
+                public Tree preVisit(Tree tree, ExecutionContext ctx) {
+                    stopAfterPreVisit();
+                    acc.edits.scan(getCursor(), ctx);
+                    acc.imported |= tree instanceof PlainText && ((PlainText) tree).getText().equals("import " + packageName);
+                    return tree;
+                }
+            };
+        }
+
+        @Override
+        public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+            return acc.edits.visitor();
         }
 
         @Override

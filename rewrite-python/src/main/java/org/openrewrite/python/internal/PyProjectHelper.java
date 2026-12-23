@@ -204,7 +204,7 @@ public class PyProjectHelper {
     /**
      * Derive a pyproject.toml or Pipfile marker from the document's content alone, or {@code null} for other files.
      */
-    static @Nullable PythonResolutionResult createMarker(SourceFile depsFile) {
+    public static @Nullable PythonResolutionResult createMarker(SourceFile depsFile) {
         if (depsFile instanceof Toml.Document) {
             Toml.Document doc = (Toml.Document) depsFile;
             Path sourcePath = doc.getSourcePath();

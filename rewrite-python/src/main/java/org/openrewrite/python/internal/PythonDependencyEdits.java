@@ -57,19 +57,32 @@ public final class PythonDependencyEdits {
     private final Recipe recipe;
     private final Rows rows;
     private final @Nullable Decider decider;
-    private final PythonDependencyFile.Matcher matcher = new PythonDependencyFile.Matcher();
+    /**
+     * Whether the decider is asked about every file that lists requirements, and only once everything is scanned.
+     */
+    private final boolean everyFile;
+    private final PythonDependencyFile.Matcher matcher;
     private final Map<Path, Project> projects = new HashMap<>();
 
     public PythonDependencyEdits(Recipe recipe, Rows rows, Decider decider) {
+        this(recipe, rows, decider, false);
+    }
+
+    private PythonDependencyEdits(Recipe recipe, Rows rows, @Nullable Decider decider, boolean everyFile) {
         this.recipe = recipe;
         this.rows = rows;
         this.decider = decider;
+        this.everyFile = everyFile;
+        this.matcher = everyFile ? new PythonDependencyFile.Matcher().everyFile() : new PythonDependencyFile.Matcher();
     }
 
-    private PythonDependencyEdits(Recipe recipe, Rows rows) {
-        this.recipe = recipe;
-        this.rows = rows;
-        this.decider = null;
+    /**
+     * Edits of a migration, whose decider goes by what the project's sources use. It is asked once everything is
+     * scanned, and about every file that lists requirements: also a nested or unresolved one, setup.py, setup.cfg and
+     * tox.ini.
+     */
+    public static PythonDependencyEdits ofMigration(Recipe recipe, Rows rows, Decider decider) {
+        return new PythonDependencyEdits(recipe, rows, decider, true);
     }
 
     /**
@@ -86,7 +99,7 @@ public final class PythonDependencyEdits {
             public void declined(ExecutionContext ctx, Path manifest, String reason) {
                 // there is no edit to decline
             }
-        });
+        }, null, false);
     }
 
     /**
@@ -108,6 +121,7 @@ public final class PythonDependencyEdits {
         private @Nullable String declined;
         private @Nullable String unchanged;
         private @Nullable String onlyIfLocked;
+        private boolean evenIfNotLocked;
 
         private Decision(PythonDependencyFile manifest, boolean locked) {
             this.manifest = manifest;
@@ -146,6 +160,15 @@ public final class PythonDependencyEdits {
                 editManifest(edit);
                 this.onlyIfLocked = packageName;
             }
+        }
+
+        /**
+         * Make the edit even if the lock can't follow it, for a migration whose sources need it already. The lock is
+         * then marked as out of step, and a row says why.
+         */
+        public void editManifestEvenIfNotLocked(UnaryOperator<PythonDependencyFile> edit) {
+            editManifest(edit);
+            this.evenIfNotLocked = true;
         }
 
         /**
@@ -276,6 +299,7 @@ public final class PythonDependencyEdits {
          * The package the lock has to hold for the edit to be made, if any.
          */
         @Nullable String onlyIfLocked;
+        boolean evenIfNotLocked;
     }
 
     /**
@@ -338,6 +362,11 @@ public final class PythonDependencyEdits {
          * Failures already reported in this run, since a later cycle finds the same one again.
          */
         final Map<Key, Failure> reported = new HashMap<>();
+
+        /**
+         * Edits a migration declined so far in the run.
+         */
+        final Set<Key> declined = new HashSet<>();
 
         /**
          * What each manifest declared when its lock was last in step with it: as first scanned in this run, or as a
@@ -499,6 +528,9 @@ public final class PythonDependencyEdits {
             project.changedSinceLocked = !sameInputs(lockedFor(ctx, path, scanned), scanned);
             file = fileOf(refreshed(file.getTree())).orElse(file);
         }
+        if (everyFile) {
+            return null;
+        }
         Edit edit = edit(decide(file, project.locks.containsKey(lockName(scanned.getPackageManager()))), scanned);
         if (edit != null && inCycle.made.contains(key)) {
             inCycle.undone.add(key);
@@ -587,7 +619,7 @@ public final class PythonDependencyEdits {
     private static @Nullable Edit edit(Decision decision, ManifestFacts before) {
         SourceFile edited = decision.edited();
         return edited == null ? null :
-                new Edit(before, facts(edited, before.getPackageManager()), requireNonNull(decision.edit), decision.onlyIfLocked);
+                new Edit(before, facts(edited, before.getPackageManager()), requireNonNull(decision.edit), decision.onlyIfLocked, decision.evenIfNotLocked);
     }
 
     private static @Nullable SourceFile apply(UnaryOperator<PythonDependencyFile> edit, PythonDependencyFile manifest) {
@@ -631,7 +663,7 @@ public final class PythonDependencyEdits {
                     if (sf.getSourcePath().endsWith(lock)) {
                         return decider == null ? visitLockOfEdited(sf, manifest, project, ctx) : visitLock(sf, manifest, project, ctx);
                     }
-                    if (project.edit != null && ctx.getCycle() <= 1) {
+                    if (ctx.getCycle() <= 1 && (project.edit != null || everyFile && editFacts(project.facts, "") != null)) {
                         rows.declined(ctx, manifest, sf.getSourcePath() + " was not updated, because " + lock +
                                                      " is the lock this project's package manager writes");
                     }
@@ -641,7 +673,13 @@ public final class PythonDependencyEdits {
                     return visitEdited(sf, ctx);
                 }
                 PythonDependencyFile file = matcher.get(getCursor()).orElse(null);
-                return file == null || !applies.test(sf.getSourcePath()) ? sf : visitManifest(sf, file, ctx);
+                if (file == null || !applies.test(sf.getSourcePath())) {
+                    return sf;
+                }
+                SourceFile edited = visitManifest(sf, file, ctx);
+                // recipes that need what the parser resolved go by the marker
+                return sf.getMarkers().findFirst(PythonResolutionResult.class).isPresent() ? edited :
+                        edited.withMarkers(edited.getMarkers().removeByType(PythonResolutionResult.class));
             }
         };
     }
@@ -651,7 +689,17 @@ public final class PythonDependencyEdits {
         Project project = projects.get(path);
         settlePackageManager(project);
         if (project != null && project.ambiguous) {
-            if (decide(file, true).edited() != null && ctx.getCycle() <= 1) {
+            Decision decision = decide(file, true);
+            SourceFile edited = decision.edited();
+            if (edited == null) {
+                return sf;
+            }
+            if (decision.evenIfNotLocked) {
+                String why = whyAmbiguous(project);
+                failed(ctx, path, cannotKnow(why));
+                return warn(PyProjectHelper.refreshMarker(edited), notLocked(why));
+            }
+            if (ctx.getCycle() <= 1) {
                 rows.declined(ctx, path, whyAmbiguous(project));
             }
             return sf;
@@ -695,7 +743,7 @@ public final class PythonDependencyEdits {
             if (tried != null && sameInputs(tried.edit.before, at)) {
                 SourceFile out = writeManifest(sf, file, at, project, tried, ctx);
                 if (tried.failure == null && out != sf) {
-                    project.written = new Edit(at, facts(out, at.getPackageManager()), tried.edit.edit, null);
+                    project.written = new Edit(at, facts(out, at.getPackageManager()), tried.edit.edit, null, false);
                     inCycle.manifests.put(path, project.written.after);
                 }
                 return out;
@@ -705,6 +753,10 @@ public final class PythonDependencyEdits {
         Decision decision = decide(file, true);
         project.edit = edit(decision, at);
         declined(ctx, path, decision);
+        if (everyFile && project.edit != null && sameInputs(project.edit.before, project.edit.after)) {
+            // of requirements that no lock follows, such as those of a Hatch environment
+            return refreshed(requireNonNull(apply(project.edit.edit, file)));
+        }
         if (project.edit != null) {
             if (lockFirst && inCycle.made.contains(key)) {
                 return writeAheadOfLock(requireNonNull(apply(project.edit.edit, file)), at, ctx);
@@ -722,7 +774,9 @@ public final class PythonDependencyEdits {
     private SourceFile writeManifest(SourceFile sf, PythonDependencyFile file, ManifestFacts at, Project project,
                                      Verdict verdict, ExecutionContext ctx) {
         if (verdict.failure != null) {
-            return warn(sf, FAILED + verdict.failure.getDetail());
+            SourceFile notLocked = verdict.edit.evenIfNotLocked ? apply(verdict.edit.edit, file) : null;
+            return notLocked != null ? warn(refreshed(notLocked), notLocked(verdict.failure.getDetail())) :
+                    warn(sf, FAILED + verdict.failure.getDetail());
         }
         SourceFile edited = apply(verdict.edit.edit, file);
         boolean madeBefore = !inCycle(ctx).made.add(new Key(recipe, sf.getSourcePath()));
@@ -788,7 +842,7 @@ public final class PythonDependencyEdits {
         Deferrals deferrals = ctx.getMessage(DEFERRED);
         Verdict previous = deferrals == null ? null : deferrals.verdicts.get(key);
         if (previous != null && previous.failure != null && sameInputs(previous.edit.before, before)) {
-            return warn(sf, FAILED + previous.failure.getDetail());
+            return warn(sf, whyNotWritten(previous));
         }
         SourceFile caughtUp = sf;
         if (inCycle.behind.remove(manifest)) {
@@ -799,7 +853,7 @@ public final class PythonDependencyEdits {
             content = print(caughtUp);
         }
         Edit edit = inCycle.undone.contains(key) ? null :
-                !project.undecided && before.equals(project.edit == null ? scanned : project.edit.before) ? project.edit :
+                !everyFile && !project.undecided && before.equals(project.edit == null ? scanned : project.edit.before) ? project.edit :
                 editFacts(before, content);
         if (edit == null) {
             return project.changedSinceLocked && tried == null && !sameInputs(lockedFor(ctx, manifest, before), before) ?
@@ -829,7 +883,7 @@ public final class PythonDependencyEdits {
             Failure failure = requireNonNull(result.getFailure());
             failed(ctx, manifest, failure);
             if (lockFirst) {
-                return warn(caughtUp, FAILED + failure.getDetail());
+                return warn(caughtUp, whyNotWritten(verdict));
             }
             // both files are warned in the next cycle
             requireNonNull(ctx.<Deferrals>getMessage(DEFERRED)).pending.remove(key);
@@ -842,6 +896,15 @@ public final class PythonDependencyEdits {
         }
         inCycle.tried = new Tried(sf.getSourcePath(), requireNonNull(result.getLockFileContent()), edit.after);
         return caughtUp;
+    }
+
+    private static String whyNotWritten(Verdict verdict) {
+        String detail = requireNonNull(verdict.failure).getDetail();
+        return verdict.edit.evenIfNotLocked ? notLocked(detail) : FAILED + detail;
+    }
+
+    private static String notLocked(String detail) {
+        return "Could not regenerate the lock file (" + detail + "); re-run the package manager's lock command.";
     }
 
     /**
@@ -1081,7 +1144,9 @@ public final class PythonDependencyEdits {
     }
 
     private void declined(ExecutionContext ctx, Path path, Decision decision) {
-        if (decision.declined != null && ctx.getCycle() <= 1) {
+        // a migration can wait a cycle for its sources to change
+        if (decision.declined != null &&
+            (everyFile ? inCycle(ctx).declined.add(new Key(recipe, path)) : ctx.getCycle() <= 1)) {
             rows.declined(ctx, path, decision.declined);
         }
     }
