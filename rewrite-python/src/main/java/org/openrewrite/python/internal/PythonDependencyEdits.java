@@ -352,7 +352,7 @@ public final class PythonDependencyEdits {
         final Set<Path> repeating = new HashSet<>();
 
         /**
-         * The recipes that use this engine, by identity.
+         * The recipes that change files only through this engine, by identity.
          */
         final Set<Recipe> dependencyRecipes = Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -566,7 +566,10 @@ public final class PythonDependencyEdits {
                 }
                 SourceFile sf = (SourceFile) tree;
                 InCycle inCycle = inCycle(ctx);
-                inCycle.dependencyRecipes.add(ctx.getCycleDetails().getCurrentRecipe());
+                Recipe current = ctx.getCycleDetails().getCurrentRecipe();
+                if (isThisRecipe(current)) {
+                    inCycle.dependencyRecipes.add(current);
+                }
                 checkVisited(sf.getSourcePath(), ctx);
                 if (inCycle.tried != null && !inCycle.tried.lock.equals(sf.getSourcePath())) {
                     inCycle.tried = null;
@@ -903,8 +906,20 @@ public final class PythonDependencyEdits {
     }
 
     /**
-     * Whether a recipe that does not use this engine made a change so far in this cycle, to whichever file.
+     * Whether {@code current} is this recipe, or a precondition around it. Any other recipe that runs this one's visitor
+     * can change the manifest itself too.
      */
+    private boolean isThisRecipe(@Nullable Recipe current) {
+        while (current instanceof Recipe.DelegatingRecipe && current != recipe) {
+            current = ((Recipe.DelegatingRecipe) current).getDelegate();
+        }
+        return current == recipe;
+    }
+
+    /**
+     * Whether a recipe that can change files without this engine made a change so far in this cycle, to whichever file.
+     */
+    // deprecated for adding to it, and nothing else tells which recipes made changes
     @SuppressWarnings("deprecation")
     private static boolean othersMadeChanges(ExecutionContext ctx) {
         Set<Recipe> dependencyRecipes = inCycle(ctx).dependencyRecipes;
