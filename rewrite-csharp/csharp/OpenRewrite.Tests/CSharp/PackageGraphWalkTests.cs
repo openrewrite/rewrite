@@ -63,6 +63,37 @@ public class PackageGraphWalkTests
         }
     }
 
+    [Fact]
+    public async Task AFeedPackagesDependenciesFollowTheFrameworksAssetTargetFallback()
+    {
+        var root = Directory.CreateTempSubdirectory("package-graph-walk-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "NuGet.Config"), $"""
+                <configuration>
+                  <config><add key="globalPackagesFolder" value="{Path.Combine(root, "packages")}" /></config>
+                  <packageSources>
+                    <clear />
+                    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+                  </packageSources>
+                </configuration>
+                """);
+
+            using var walk = new PackageGraphWalk(Settings.LoadDefaultSettings(root));
+            var netstandard = new AssetTargetFallbackFramework(NuGetFramework.Parse("netstandard2.0"),
+                new[] { "net461", "net462", "net47", "net471", "net472", "net48", "net481" }.Select(NuGetFramework.Parse).ToList());
+            var graph = await walk.WalkAsync(netstandard,
+                [new WalkRoot("Microsoft.SourceLink.GitHub", VersionRange.Parse("10.0.403"), WalkRootKind.Direct)], CancellationToken.None);
+
+            Assert.Equal("4.6.1", graph.Selected["System.Numerics.Vectors"].ToNormalizedString());
+            Assert.Empty(walk.FailedSources);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     private static async Task Install(string packages, string id, string version, params (string Id, string Range)[] dependencies)
     {
         var builder = new PackageBuilder
