@@ -319,7 +319,7 @@ class UpgradeDependencyVersionTomlCatalogTest implements RewriteTest {
     void symbolicVersionResolvedThroughTheBuildsRepositories() {
         rewriteRun(
           spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre")),
+            .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null)),
           settingsGradle(
             """
               rootProject.name = 'catalog-file'
@@ -328,11 +328,11 @@ class UpgradeDependencyVersionTomlCatalogTest implements RewriteTest {
           toml(
             """
               [libraries]
-              guava = { module = "com.google.guava:guava", version = "29.0-jre" }
+              caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version = "2.8.8" }
               """,
             """
               [libraries]
-              guava = { module = "com.google.guava:guava", version = "30.1.1-jre" }
+              caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version = "2.9.3" }
               """,
             spec -> spec.path("gradle/libs.versions.toml")
           ),
@@ -347,7 +347,7 @@ class UpgradeDependencyVersionTomlCatalogTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation libs.guava
+                  implementation libs.caffeine
               }
               """
           )

@@ -3029,7 +3029,7 @@ class AddDependencyTest implements RewriteTest {
     @Test
     void doNotAddDependencyToFunctionsInKotlinGradle() {
         rewriteRun(
-          spec -> spec.recipe(addDependency("org.apache.httpcomponents.client5:httpclient5:5.4.x")),
+          spec -> spec.recipe(addDependency("com.github.ben-manes.caffeine:caffeine:2.9.x")),
           mavenProject("project",
             buildGradleKts(
               """
@@ -3073,7 +3073,7 @@ class AddDependencyTest implements RewriteTest {
                 }
                 
                 dependencies {
-                    implementation("org.apache.httpcomponents.client5:httpclient5:5.4.4")
+                    implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
                 
                     testImplementation("org.apache.httpcomponents:httpclient:4.5.14")
                 }
@@ -3090,7 +3090,7 @@ class AddDependencyTest implements RewriteTest {
     @Test
     void addDependencyDependenciesButNotToFunctionsInKotlinGradle() {
         rewriteRun(
-          spec -> spec.recipe(addDependency("org.apache.httpcomponents.client5:httpclient5:5.4.x")),
+          spec -> spec.recipe(addDependency("com.github.ben-manes.caffeine:caffeine:2.9.x")),
           mavenProject("project",
             buildGradleKts(
               """
@@ -3134,7 +3134,7 @@ class AddDependencyTest implements RewriteTest {
                 }
                 
                 dependencies {
-                    implementation("org.apache.httpcomponents.client5:httpclient5:5.4.4")
+                    implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
                 }
                 """
             )
