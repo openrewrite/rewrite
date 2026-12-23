@@ -162,6 +162,29 @@ class PythonDependencyEditsTest {
         assertThat(failures()).isEmpty();
     }
 
+    /**
+     * ChangeValue sets its value again in every cycle, which undoes the edit made after it in the cycle before.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void editOfAnArrayAnEarlierRecipeSetsEveryCycleStaysInStepWithTheLock(boolean lockFirst) {
+        for (String array : List.of("[\"click>=8.0\", \"six>=1.16\"]", "[\"click>=8\", \"six>=1.16\"]")) {
+            Recipe[] recipes = {new ChangeValue("project.dependencies", array), new Remove("six")};
+            Map<String, SourceFile> after = lockFirst ?
+              run(3, lock(LOCK), pyproject(PYPROJECT), recipes) : run(3, pyproject(PYPROJECT), lock(LOCK), recipes);
+            assertThat(after.get("pyproject.toml").printAll()).contains("click").doesNotContain("six");
+            assertThat(after.get("uv.lock").printAll()).contains("\"click\"").doesNotContain("\"six\"");
+            assertThat(failures()).isEmpty();
+
+            recipes = new Recipe[]{recipes[0], new Remove("six"), new Remove("click"), new AnotherCycle()};
+            after = lockFirst ?
+              run(3, lock(LOCK), pyproject(PYPROJECT), recipes) : run(3, pyproject(PYPROJECT), lock(LOCK), recipes);
+            assertThat(after.get("pyproject.toml").printAll()).doesNotContain("click", "six");
+            assertThat(after.get("uv.lock").printAll()).doesNotContain("\"click\"", "\"six\"");
+            assertThat(failures()).isEmpty();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void sameEditTwiceIsMadeOnce(boolean lockFirst) {

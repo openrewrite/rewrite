@@ -22,15 +22,18 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.config.CompositeRecipe;
 import org.openrewrite.internal.InMemoryLargeSourceSet;
 import org.openrewrite.json.tree.Json;
 import org.openrewrite.python.internal.PyProjectHelper;
+import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
 import org.openrewrite.toml.tree.Toml;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -164,6 +167,23 @@ class RegenerateLockFilesTest {
         Map<String, String> expected = run(project.files(lockFirst), project.dependencyRecipe);
         assertThat(run(project.files(lockFirst), rewriting(project.manifest, s -> expected.get(project.manifest)),
           rewriting(project.lock, s -> expected.get(project.lock)), new RegenerateLockFiles())).isEqualTo(expected);
+        assertThat(failures()).isEmpty();
+    }
+
+    /**
+     * The parser resolves the pyproject.toml of such a project, and leaves its Pipfile without a marker.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void pipfileBesideAPyprojectIsFollowed(boolean lockFirst) {
+        Map<String, String> expected = run(Project.PIPENV.files(lockFirst), Project.PIPENV.dependencyRecipe);
+        List<SourceFile> files = new ArrayList<>();
+        for (SourceFile file : Project.PIPENV.files(lockFirst)) {
+            files.add(file.withMarkers(file.getMarkers().removeByType(PythonResolutionResult.class)));
+        }
+        files.add(PyProjectTomlParser.builder().build().parseInputs(List.of(Parser.Input.fromString(Path.of("pyproject.toml"),
+          "[project]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"click\", \"six\"]\n")), null, index.ctx).findFirst().orElseThrow());
+        assertThat(run(files, rewriting("Pipfile", Project.PIPENV.sameEdit), new RegenerateLockFiles())).isEqualTo(expected);
         assertThat(failures()).isEmpty();
     }
 
