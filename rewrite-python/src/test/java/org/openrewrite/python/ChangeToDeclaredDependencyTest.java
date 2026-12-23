@@ -217,6 +217,22 @@ class ChangeToDeclaredDependencyTest implements RewriteTest {
     }
 
     /**
+     * As in delta575/trading-api-wrappers, where hashes follow each requirement.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "httpx==0.27.0 \\\n    --hash=sha256:71d5465162c13681bff01ad59b2cc68dd838ea1f10e51574bac27103f00c91a5\nrequests==2.31.0 \\\n    --hash=sha256:58cd2187c01e70e6e26505bca751777aa9f2ee0b7f4300988b709f44e013003f\n",
+      "httpx==0.27.0 --hash=sha256:71d5465162c13681bff01ad59b2cc68dd838ea1f10e51574bac27103f00c91a5\nrequests==2.31.0 --hash=sha256:58cd2187c01e70e6e26505bca751777aa9f2ee0b7f4300988b709f44e013003f\n"
+    })
+    void requirementsWithHashesAreDeclined(String requirements) {
+        rewriteRun(
+          spec -> spec.recipe(toHttpx(">=0.28.1")).dataTable(PythonDependencyEditsDeclined.Row.class, rows ->
+            assertThat(rows).singleElement().satisfies(row -> assertThat(row.getReason()).startsWith("it already declares httpx, and hashes"))),
+          requirementsTxt(requirements)
+        );
+    }
+
+    /**
      * An array or a requirements file can hold a package once for each marker.
      */
     @Test

@@ -171,7 +171,8 @@ public class RequirementsFile implements PythonDependencyFile {
     @Override
     public RequirementsFile withChangedDependency(String oldPackageName, String newPackageName, @Nullable String newVersion, @Nullable String scope, @Nullable String groupName) {
         String newConstraint = newVersion == null ? null : PyProjectHelper.normalizeVersionConstraint(newVersion);
-        if (!matchesScope(scope) || newVersion != null && newConstraint == null) {
+        if (!matchesScope(scope) || newVersion != null && newConstraint == null ||
+            whyNotDeclared(newPackageName, oldPackageName, scope) != null) {
             return this;
         }
         PlainText pt = (PlainText) getTree();
@@ -222,21 +223,42 @@ public class RequirementsFile implements PythonDependencyFile {
         return this;
     }
 
+    @Override
+    public @Nullable String whyNotDeclared(String packageName, @Nullable String insteadOf, @Nullable String scope) {
+        if (insteadOf == null || !matchesScope(scope) ||
+            PythonResolutionResult.normalizeName(insteadOf).equals(PythonResolutionResult.normalizeName(packageName))) {
+            return null;
+        }
+        String[] lines = ((PlainText) getTree()).getText().split("\n", -1);
+        List<String> existing = declarations(lines, packageName);
+        List<String> replaced = declarations(lines, insteadOf);
+        return !existing.isEmpty() && !replaced.isEmpty() &&
+               (existing.stream().anyMatch(RequirementsFile::hasOptions) || replaced.stream().anyMatch(RequirementsFile::hasOptions)) ?
+                "it already declares " + packageName + ", and hashes or options of these requirements can't be merged" : null;
+    }
+
+    private static List<String> declarations(String[] lines, String packageName) {
+        List<String> declarations = new ArrayList<>();
+        for (String line : lines) {
+            String name = PyProjectHelper.extractPackageName(line.trim());
+            if (name != null && PythonResolutionResult.normalizeName(name).equals(PythonResolutionResult.normalizeName(packageName))) {
+                declarations.add(line);
+            }
+        }
+        return declarations;
+    }
+
     private static final Pattern COMMENT = Pattern.compile("\\s+#.*$");
 
     /**
-     * The line that declares {@code normalizedName} and covers the requirement of line {@code i}, or -1. One that goes
-     * on over more lines or pins hashes is left as it is.
+     * The line that declares {@code normalizedName} and covers the requirement of line {@code i}, or -1.
      */
     private static int coveringLine(String[] lines, int i, String normalizedName) {
-        if (hasOptions(lines[i])) {
-            return -1;
-        }
         PythonDependency.Conditions replaced = PythonDependency.Conditions.of(COMMENT.matcher(lines[i]).replaceFirst("").trim());
         for (int j = 0; j < lines.length; j++) {
             String requirement = COMMENT.matcher(lines[j]).replaceFirst("").trim();
             String name = PyProjectHelper.extractPackageName(requirement);
-            if (name != null && PythonResolutionResult.normalizeName(name).equals(normalizedName) && !hasOptions(lines[j]) &&
+            if (name != null && PythonResolutionResult.normalizeName(name).equals(normalizedName) &&
                 PythonDependency.Conditions.of(requirement).cover(replaced)) {
                 return j;
             }
