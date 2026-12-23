@@ -138,6 +138,9 @@ public class PythonDependency implements Trait<Toml> {
      */
     PythonDependency upgradeDeclaredVersion(String version) {
         String declared = getDeclaredVersion();
+        if (declared != null && getTree() instanceof Toml.KeyValue && !PDM_OVERRIDES.equals(scope)) {
+            declared = PipfileFile.withOperator(declared);
+        }
         return declared != null && PyProjectHelper.startsAtOrAbove(declared, version) ? this : withDeclaredVersion(version);
     }
 
@@ -195,9 +198,13 @@ public class PythonDependency implements Trait<Toml> {
 
     static int constraintStart(String spec, String packageName) {
         int nameEnd = packageName.length();
-        // Skip extras like [security]
-        if (nameEnd < spec.length() && spec.charAt(nameEnd) == '[') {
-            int extrasEnd = spec.indexOf(']', nameEnd);
+        // Skip extras like [security], which PEP 508 allows a space before
+        int extrasStart = nameEnd;
+        while (extrasStart < spec.length() && Character.isWhitespace(spec.charAt(extrasStart))) {
+            extrasStart++;
+        }
+        if (extrasStart < spec.length() && spec.charAt(extrasStart) == '[') {
+            int extrasEnd = spec.indexOf(']', extrasStart);
             if (extrasEnd >= 0) {
                 return extrasEnd + 1;
             }

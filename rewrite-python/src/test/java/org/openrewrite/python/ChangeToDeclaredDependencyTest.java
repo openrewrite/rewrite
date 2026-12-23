@@ -216,6 +216,51 @@ class ChangeToDeclaredDependencyTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+      "httpx [http2]>=0.28|httpx [http2]>=0.29",
+      "httpx [http2] (>=0.28,<1)|httpx [http2] >=0.29"
+    })
+    void extrasAfterASpaceAreKept(String existing, String raised) {
+        rewriteRun(
+          spec -> spec.recipe(toHttpx(">=0.29")),
+          pyproject(
+            """
+              [project]
+              name = "myapp"
+              version = "1.0.0"
+              dependencies = ["requests>=2.28", "%s"]
+              """.formatted(existing),
+            """
+              [project]
+              name = "myapp"
+              version = "1.0.0"
+              dependencies = ["%s"]
+              """.formatted(raised)
+          )
+        );
+    }
+
+    /**
+     * As in dreipol/pyattest. Pipenv reads a version without an operator as an exact one.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+      "\"0.28.0\"|>=0.27|\"0.28.0\"",
+      "\"0.28.0\"|>=0.29|\">=0.29\"",
+      "\"0.28.*\"|>=0.27|\"0.28.*\"",
+      "{version = \"0.28.0\", extras = [\"http2\"]}|>=0.27|{version = \"0.28.0\", extras = [\"http2\"]}"
+    })
+    void bareVersionInAPipfileIsNotLowered(String existing, String version, String merged) {
+        rewriteRun(
+          spec -> spec.recipe(toHttpx(version)),
+          pipfile(
+            "[packages]\nrequests = \"*\"\nhttpx = " + existing + "\n",
+            "[packages]\nhttpx = " + merged + "\n"
+          )
+        );
+    }
+
     /**
      * As in delta575/trading-api-wrappers, where hashes follow each requirement.
      */

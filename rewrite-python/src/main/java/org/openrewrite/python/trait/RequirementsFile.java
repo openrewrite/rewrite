@@ -27,6 +27,8 @@ import java.util.stream.Stream;
 public class RequirementsFile implements PythonDependencyFile {
     private static final RequirementsTxtParser PARSER = new RequirementsTxtParser();
     private static final Pattern SCOPE_PATTERN = Pattern.compile("requirements(?:-([\\w-]+))?\\.(?:txt|in)");
+    private static final Pattern COMMENT = Pattern.compile("\\s+#.*$");
+    private static final Pattern OPTIONS = Pattern.compile("\\s*(\\s--.*|\\\\)$");
 
     Cursor cursor;
     PythonResolutionResult marker;
@@ -301,9 +303,6 @@ public class RequirementsFile implements PythonDependencyFile {
         String requirement = COMMENT.matcher(line).replaceFirst("");
         return PythonDependencyFile.rewritePep508Spec(requirement, packageName, version) + line.substring(requirement.length());
     }
-
-    private static final Pattern COMMENT = Pattern.compile("\\s+#.*$");
-    private static final Pattern OPTIONS = Pattern.compile("\\s*(\\s--.*|\\\\)$");
 
     /**
      * The line that declares {@code normalizedName} and covers the requirement of line {@code i}, or -1.

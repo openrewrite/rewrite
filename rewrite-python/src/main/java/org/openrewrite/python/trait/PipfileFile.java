@@ -267,6 +267,14 @@ public class PipfileFile implements PythonDependencyFile {
         return "*".equals(version.trim()) ? "*" : PyProjectHelper.normalizeVersionConstraint(version);
     }
 
+    /**
+     * A declared version as Pipenv reads it, where one without an operator is exact.
+     */
+    static String withOperator(String declared) {
+        String trimmed = declared.trim();
+        return !trimmed.isEmpty() && Character.isDigit(trimmed.charAt(0)) ? "==" + trimmed : declared;
+    }
+
     private static Toml.Document addToTable(Toml.Document doc, String tableName, String packageName, String version) {
         String normalizedVersion = constraint(version);
         if (normalizedVersion == null) {

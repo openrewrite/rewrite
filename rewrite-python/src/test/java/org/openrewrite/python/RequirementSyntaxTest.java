@@ -27,6 +27,7 @@ import org.openrewrite.python.table.PythonDependencyEditsDeclined;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.python.Assertions.pipfile;
 import static org.openrewrite.python.Assertions.pyproject;
 import static org.openrewrite.python.Assertions.requirementsTxt;
 
@@ -73,6 +74,22 @@ class RequirementSyntaxTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(upgrade(">=0.27")),
           requirementsTxt(requirement + "\nclick\n")
+        );
+    }
+
+    @Test
+    void neverLowersABareVersionInAPipfile() {
+        rewriteRun(
+          spec -> spec.recipe(upgrade(">=0.27")),
+          pipfile("[packages]\nhttpx = \"0.28.0\"\n")
+        );
+    }
+
+    @Test
+    void upgradeKeepsExtrasAfterASpace() {
+        rewriteRun(
+          spec -> spec.recipe(upgrade(">=0.29")),
+          requirementsTxt("httpx [http2]>=0.28\n", "httpx [http2]>=0.29\n")
         );
     }
 
