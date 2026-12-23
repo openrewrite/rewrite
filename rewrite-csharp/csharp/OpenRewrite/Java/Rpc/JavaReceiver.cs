@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using System.Globalization;
 using System.Text.Json;
 using OpenRewrite.Core;
 using OpenRewrite.Core.Rpc;
@@ -437,6 +438,7 @@ public class JavaReceiver : JavaVisitor<RpcReceiveQueue>
             q.Receive(ue?.CodePoint)
         ));
         var type = q.Receive(literal.Type, t => (JavaType.Primitive)VisitType(t, q)!);
+        value = ToPrimitiveValue(value, (type as JavaType.Primitive)?.Kind);
         return literal.WithId(_pvId).WithPrefix(_pvPrefix).WithMarkers(_pvMarkers).WithValue(value).WithValueSource(valueSource).WithUnicodeEscapes(unicodeEscapes).WithType(type);
     }
 
@@ -867,7 +869,7 @@ public class JavaReceiver : JavaVisitor<RpcReceiveQueue>
     /// <c>[TemplatePart(Name = "...")]</c> part name, a <c>Literal</c>'s string — and match them
     /// against CLR types, so the scalar has to be materialised here. The wire does not carry the
     /// numeric subtype (see JavaSender), so integers arrive as <c>long</c> and reals as
-    /// <c>double</c>.
+    /// <c>double</c>; <see cref="VisitLiteral"/> restores a literal's subtype from its type.
     /// </summary>
     internal static object? MaterializeScalar(object? value) => value switch
     {
@@ -876,9 +878,39 @@ public class JavaReceiver : JavaVisitor<RpcReceiveQueue>
         JsonElement { ValueKind: JsonValueKind.False } => false,
         JsonElement { ValueKind: JsonValueKind.Null } => null,
         JsonElement { ValueKind: JsonValueKind.Number } e =>
-            e.TryGetInt64(out var l) ? l : e.GetDouble(),
+            e.TryGetInt64(out var l) ? l : (object)e.GetDouble(),
         _ => value
     };
+
+    /// <summary>
+    /// Restores the CLR type a literal's value has when parsed in-process (see
+    /// <c>CSharpParser.NormalizeNumericLiteral</c>), since the wire only carries JSON numbers
+    /// and strings: an <c>int</c> literal would otherwise arrive as <c>long</c> and a
+    /// <c>char</c> as <c>string</c>, and compare unequal to the same literal parsed locally.
+    /// </summary>
+    internal static object? ToPrimitiveValue(object? value, JavaType.PrimitiveKind? kind)
+    {
+        if (value is null or bool || kind is null)
+            return value;
+        try
+        {
+            return kind switch
+            {
+                JavaType.PrimitiveKind.Int => Convert.ToInt32(value, CultureInfo.InvariantCulture),
+                JavaType.PrimitiveKind.Long => Convert.ToInt64(value, CultureInfo.InvariantCulture),
+                JavaType.PrimitiveKind.Short => Convert.ToInt16(value, CultureInfo.InvariantCulture),
+                JavaType.PrimitiveKind.Byte => Convert.ToSByte(value, CultureInfo.InvariantCulture),
+                JavaType.PrimitiveKind.Float => Convert.ToSingle(value, CultureInfo.InvariantCulture),
+                JavaType.PrimitiveKind.Double => Convert.ToDouble(value, CultureInfo.InvariantCulture),
+                JavaType.PrimitiveKind.Char when value is string { Length: 1 } c => c[0],
+                _ => value
+            };
+        }
+        catch (Exception e) when (e is FormatException or InvalidCastException or OverflowException)
+        {
+            return value;
+        }
+    }
 
     // Utility methods
 

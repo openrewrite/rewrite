@@ -53,4 +53,60 @@ public class LiteralValueReceiveTest
         var s = Assert.IsType<string>(received.Value);
         Assert.Equal("PART_EditableTextBox", s);
     }
+
+    public static TheoryData<object, JavaType.PrimitiveKind, string> PrimitiveValues => new()
+    {
+        { 0, JavaType.PrimitiveKind.Int, "0" },
+        { 1970, JavaType.PrimitiveKind.Int, "1970" },
+        { 0L, JavaType.PrimitiveKind.Long, "0L" },
+        { (short)255, JavaType.PrimitiveKind.Short, "255" },
+        { (sbyte)-1, JavaType.PrimitiveKind.Byte, "-1" },
+        { 1.5f, JavaType.PrimitiveKind.Float, "1.5f" },
+        { 2.0, JavaType.PrimitiveKind.Double, "2.0" },
+        { 'a', JavaType.PrimitiveKind.Char, "'a'" },
+        { true, JavaType.PrimitiveKind.Boolean, "true" },
+    };
+
+    /// <summary>
+    /// The wire carries only JSON numbers and strings, so without restoring the subtype an
+    /// <c>int</c> literal arrives as <c>long</c> (and a <c>char</c> as <c>string</c>) and no
+    /// longer equals the same literal parsed in-process, as a <c>CSharpPattern</c>'s is.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PrimitiveValues))]
+    public void PrimitiveLiteralValueKeepsItsClrType(object value, JavaType.PrimitiveKind kind, string source)
+    {
+        var literal = new Literal(Guid.NewGuid(), Space.Empty, Markers.Empty,
+            value, source, null, JavaType.Primitive.Of(kind));
+
+        var received = SendAndReceive(literal);
+
+        Assert.Equal(value.GetType(), received.Value?.GetType());
+        Assert.Equal(value, received.Value);
+    }
+
+    [Theory]
+    [InlineData("42", typeof(long))]
+    [InlineData("1.5", typeof(double))]
+    public void ScalarNumberWithoutTypeMaterializesAsLongOrDouble(string json, Type expected)
+    {
+        var value = JavaReceiver.MaterializeScalar(JsonDocument.Parse(json).RootElement);
+
+        Assert.IsType(expected, value);
+    }
+
+    private static Literal SendAndReceive(Literal literal)
+    {
+        var data = new List<RpcObjectData>();
+        var sendQueue = new RpcSendQueue(1024, batch => data.AddRange(batch),
+            new RpcRefs(), null, false);
+        sendQueue.Send(literal, null, () => new JavaSender().Visit(literal, sendQueue));
+        sendQueue.Flush();
+
+        var wireData = JsonSerializer.Deserialize<List<RpcObjectData>>(
+            JsonSerializer.Serialize(data, RpcJson.Options), RpcJson.Options)!;
+        var receiveQueue = new RpcReceiveQueue(wireData, new Dictionary<int, object>(), null);
+        return (Literal)receiveQueue.Receive<J>(null,
+            t => new JavaReceiver().Visit(t, receiveQueue)!)!;
+    }
 }
