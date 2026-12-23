@@ -1860,6 +1860,72 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void upgradeBomImportThroughPropertyRemovesVersionTheUpgradedBomManages() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.camunda.bpm", "*", "7.24.x", null, null, null)),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.acme</groupId>
+                  <artifactId>orders</artifactId>
+                  <version>1.0.0</version>
+                  <properties>
+                      <camunda.version>7.17.0</camunda.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.camunda.bpm</groupId>
+                              <artifactId>camunda-bom</artifactId>
+                              <version>${camunda.version}</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.camunda.bpm</groupId>
+                          <artifactId>camunda-engine-spring-6</artifactId>
+                          <version>7.24.0</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.acme</groupId>
+                  <artifactId>orders</artifactId>
+                  <version>1.0.0</version>
+                  <properties>
+                      <camunda.version>7.24.0</camunda.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.camunda.bpm</groupId>
+                              <artifactId>camunda-bom</artifactId>
+                              <version>${camunda.version}</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.camunda.bpm</groupId>
+                          <artifactId>camunda-engine-spring-6</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
     void upgradeBomImportRemovesOnlyVersionsTheUpgradedBomManages() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson", "jackson-bom", "2.16.0", null, null, null)),
