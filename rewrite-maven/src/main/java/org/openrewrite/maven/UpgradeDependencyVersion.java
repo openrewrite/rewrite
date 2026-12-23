@@ -24,6 +24,7 @@ import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.trait.MavenDependency;
 import org.openrewrite.maven.trait.MavenManagedDependency;
+import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.maven.utilities.RetainVersions;
 import org.openrewrite.semver.LatestRelease;
@@ -166,10 +167,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         continue; // Every dependency the BOM manages repeats the same import
                     }
                     String requestedVersion = requestedBom.getVersion();
-                    if (!isProperty(requestedVersion)) {
+                    String propertyName = MavenProperty.propertyName(requestedVersion);
+                    if (propertyName == null || !isProperty(requestedVersion)) {
                         continue;
                     }
-                    String propertyName = requestedVersion.substring(2, requestedVersion.length() - 1);
                     Path declaringPom = pom.getRequested().getProperties().containsKey(propertyName) ?
                             sourcePath :
                             findParentPomDeclaringProperty(getResolutionResult().getParent(), propertyName);
@@ -200,8 +201,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     // A dependency that is a module in this build has no released version to upgrade to.
                     if (isExternalDependency(accumulator, d) && tag.getChild("version").isPresent()) {
                         String requestedVersion = d.getRequested().getVersion();
-                        if (isProperty(requestedVersion)) {
-                            String propertyName = requestedVersion.substring(2, requestedVersion.length() - 1);
+                        String propertyName = MavenProperty.propertyName(requestedVersion);
+                        if (propertyName != null && isProperty(requestedVersion)) {
                             if (!getResolutionResult().getPom().getRequested().getProperties().containsKey(propertyName)) {
                                 Path declaringPom = findParentPomDeclaringProperty(getResolutionResult().getParent(), propertyName);
                                 if (declaringPom != null) {
@@ -258,6 +259,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator accumulator) {
         return new MavenIsoVisitor<ExecutionContext>() {
             private final VersionComparator versionComparator = requireNonNull(Semver.validate(newVersion, versionPattern).getValue());
+            private final MavenProperty.Matcher properties = new MavenProperty.Matcher().matchProfiles(false);
             private final MavenDependency.Matcher dependencies = new MavenDependency.Matcher()
                     .groupId(groupId).artifactId(artifactId).pluginDependencies().annotationProcessorPaths();
             private final MavenManagedDependency.Matcher managedDependencies = new MavenManagedDependency.Matcher()
@@ -298,20 +300,19 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 Xml.Tag t = super.visitTag(tag, ctx);
                 try {
-                    if (isPropertyTag()) {
+                    Optional<MavenProperty> property = properties.get(getCursor());
+                    if (property.isPresent()) {
                         Path pomSourcePath = getResolutionResult().getPom().getRequested().getSourcePath();
                         if (pomSourcePath != null) {
-                            PomProperty pomProperty = new PomProperty(pomSourcePath, tag.getName());
+                            PomProperty pomProperty = new PomProperty(pomSourcePath, property.get().getName());
                             String propertyValue = accumulator.upgradedPropertyValue(pomProperty);
                             if (propertyValue != null) {
-                                Optional<String> value = tag.getValue();
-                                String currentValue = value.map(v -> isProperty(v) ? getResolutionResult().getPom().getValue(v) : v)
-                                        .orElse(null);
+                                String currentValue = property.get().getResolvedValue();
                                 // A module scanned against a stale parent model may record a version older than
                                 // what an earlier recipe in the same run already set.
                                 if (currentValue == null || isProperty(currentValue) ||
                                     LATEST_RELEASE.compare(null, currentValue, propertyValue) < 0) {
-                                    doAfterVisit(new ChangeTagValueVisitor<>(tag, propertyValue));
+                                    t = property.get().withValue(propertyValue).getTree();
                                     maybeUpdateModel();
                                 }
                             }
@@ -326,10 +327,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             if (managed.isPresent() && managed.get().isImport()) {
                                 doAfterVisit(new UpgradeDependencyManagementImportVisitor(managed.get().getBomGav()));
                             } else if (managed.isPresent()) {
-                                TreeVisitor<Xml, ExecutionContext> upgradeManagedDependency = upgradeManagedDependency(ctx, managed.get());
-                                if (upgradeManagedDependency != null) {
-                                    doAfterVisit(upgradeManagedDependency);
-                                }
+                                t = upgradeManagedDependency(ctx, managed.get());
                             }
                         }
                     }
@@ -524,11 +522,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // if a managed dependency is expressed as a property, change the property value
                 // do this only when a requested bom is absent, otherwise changing property has no effect
                 if (dm != null && isProperty(dm.getRequested().getVersion()) && dm.getRequestedBom() == null) {
-                    String propertyKey = dm.getRequested().getVersion().substring(2,
-                            dm.getRequested().getVersion().length() - 1);
+                    String propertyKey = MavenProperty.propertyName(dm.getRequested().getVersion());
                     // if a local parent declares this dependency or owns the property itself, it will
                     // handle the property change, and an override here would only shadow it
-                    if (!isDeclaredByLocalParent(d.getGroupId(), d.getArtifactId()) &&
+                    if (propertyKey != null && !isDeclaredByLocalParent(d.getGroupId(), d.getArtifactId()) &&
                         !isPropertyDeclaredByLocalParent(propertyKey)) {
                         doAfterVisit(new ChangePropertyValue(propertyKey,
                                 newerVersion, overrideManagedVersion, false).getVisitor());
@@ -556,10 +553,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return newerVersion == null ? t : changeChildTagValue(t, "version", newerVersion, overrideManagedVersion, ctx);
             }
 
-            private @Nullable TreeVisitor<Xml, ExecutionContext> upgradeManagedDependency(ExecutionContext ctx, MavenManagedDependency managed) throws MavenDownloadingException {
+            private Xml.Tag upgradeManagedDependency(ExecutionContext ctx, MavenManagedDependency managed) throws MavenDownloadingException {
+                Xml.Tag t = managed.getTree();
                 ResolvedManagedDependency managedDependency = managed.getResolvedManagedDependency();
                 if (managedDependency == null) {
-                    return null;
+                    return t;
                 }
                 String groupId = managedDependency.getGroupId();
                 String artifactId = managedDependency.getArtifactId();
@@ -568,9 +566,20 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     !accumulator.projectArtifacts.contains(new GroupArtifact(groupId, artifactId)) &&
                     matchesGlob(groupId, UpgradeDependencyVersion.this.groupId) &&
                     matchesGlob(artifactId, UpgradeDependencyVersion.this.artifactId)) {
-                    return upgradeVersion(ctx, getResolutionResult(), managed.getTree(), managedDependency.getRequested().getVersion(), groupId, artifactId, version);
+                    String newerVersion = findNewerVersion(groupId, artifactId, version, ctx);
+                    String requestedVersion = managedDependency.getRequested().getVersion();
+                    if (newerVersion == null) {
+                        return t;
+                    } else if (isProperty(requestedVersion)) {
+                        String propertyName = MavenProperty.propertyName(requestedVersion);
+                        if (propertyName != null) {
+                            doAfterVisit(new ChangePropertyValue(propertyName, newerVersion, overrideManagedVersion, false).getVisitor());
+                        }
+                    } else if (managed.getDeclaredVersion() != null) {
+                        return managed.withDeclaredVersion(newerVersion).getTree();
+                    }
                 }
-                return null;
+                return t;
             }
 
             private @Nullable TreeVisitor<Xml, ExecutionContext> upgradeImport(ExecutionContext ctx, MavenManagedDependency imported,
@@ -588,9 +597,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (newerVersion == null) {
                     return null;
                 } else if (isProperty(requestedVersion)) {
+                    String propertyName = MavenProperty.propertyName(requestedVersion);
                     //noinspection unchecked
-                    return (TreeVisitor<Xml, ExecutionContext>) new ChangePropertyValue(requestedVersion.substring(2, requestedVersion.length() - 1), newerVersion, overrideManagedVersion, false)
-                            .getVisitor();
+                    return propertyName == null ? null : (TreeVisitor<Xml, ExecutionContext>)
+                            new ChangePropertyValue(propertyName, newerVersion, overrideManagedVersion, false).getVisitor();
                 } else {
                     Xml.Tag childVersionTag = tag.getChild("version").orElse(null);
                     if (childVersionTag != null) {

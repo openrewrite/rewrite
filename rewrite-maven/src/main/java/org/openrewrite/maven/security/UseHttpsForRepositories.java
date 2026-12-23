@@ -21,6 +21,7 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.maven.MavenIsoVisitor;
+import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.xml.ChangeTagValue;
 import org.openrewrite.xml.XPathMatcher;
 import org.openrewrite.xml.tree.Xml;
@@ -56,11 +57,11 @@ public class UseHttpsForRepositories extends Recipe {
                 if (isRepositoryUrlTag()) {
                     if (isInsecureTag(tag)) {
                         doAfterVisit(replaceInsecure(tag));
-                    } else if (tag.getValue().map(v -> v.startsWith("$")).orElse(false)) {
-                        String repositoryUrlProperty = tag.getValue().get();
-                        doAfterVisit(new UpdateMavenPropertyToHttpsVisitor(
-                            repositoryUrlProperty.substring(2, repositoryUrlProperty.length() - 1)
-                        ));
+                    } else {
+                        String propertyName = MavenProperty.propertyName(tag.getValue().orElse(null));
+                        if (propertyName != null) {
+                            doAfterVisit(new UpdateMavenPropertyToHttpsVisitor(propertyName));
+                        }
                     }
                 }
                 return super.visitTag(tag, ctx);
