@@ -308,7 +308,18 @@ public final class GradleProjectBuilder {
         List<Configuration> configurations = new ArrayList<>(configurationContainer);
         for (Configuration conf : configurations) {
             try {
-                List<org.openrewrite.maven.tree.Dependency> requested = conf.getAllDependencies().stream()
+                List<Dependency> declared = new ArrayList<>(conf.getAllDependencies());
+                ResolvedConfiguration resolvedConf = null;
+                // Archives and default are redundant with other configurations
+                // Newer versions of gradle display warnings with long stack traces when attempting to resolve them
+                // Some Scala plugin we don't care about creates configurations that, for some unknown reason, are difficult to resolve
+                if (conf.isCanBeResolved() && !"archives".equals(conf.getName()) && !"default".equals(conf.getName()) && !conf.getName().startsWith("incrementalScalaAnalysis")) {
+                    resolvedConf = conf.getResolvedConfiguration();
+                }
+
+                // Read the excludes after resolving, since the Spring dependency management plugin adds its own to
+                // the dependencies as the configuration resolves
+                List<org.openrewrite.maven.tree.Dependency> requested = declared.stream()
                         .map(dep -> dependency(dep, conf))
                         .collect(toList());
 
@@ -318,11 +329,7 @@ public final class GradleProjectBuilder {
                 String exceptionType = null;
                 String exceptionMessage = null;
                 List<String> detectedCycles = new ArrayList<>();
-                // Archives and default are redundant with other configurations
-                // Newer versions of gradle display warnings with long stack traces when attempting to resolve them
-                // Some Scala plugin we don't care about creates configurations that, for some unknown reason, are difficult to resolve
-                if (conf.isCanBeResolved() && !"archives".equals(conf.getName()) && !"default".equals(conf.getName()) && !conf.getName().startsWith("incrementalScalaAnalysis")) {
-                    ResolvedConfiguration resolvedConf = conf.getResolvedConfiguration();
+                if (resolvedConf != null) {
                     if (resolvedConf.hasError()) {
                         try {
                             resolvedConf.rethrowFailure();
