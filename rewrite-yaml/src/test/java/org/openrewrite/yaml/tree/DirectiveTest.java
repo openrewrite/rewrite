@@ -16,6 +16,8 @@
 package org.openrewrite.yaml.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.yaml.YamlVisitor;
@@ -113,6 +115,47 @@ class DirectiveTest implements RewriteTest {
                 assertThat(directive.getValue()).isEqualTo("YAML 1.2");
                 // Note: the leading newline may be in document prefix or directive prefix depending on parsing
             })
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "%YAML 1.1\n\n---\nkey: value\n",
+      "%YAML 1.1\n# comment\n---\nkey: value\n",
+      "%YAML 1.1\n\n# comment\n\n---\nkey: value\n",
+      "%YAML 1.1\r\n\r\n# comment\r\n---\r\nkey: value\r\n",
+      "%YAML 1.1\n  \n  # indented comment\n---\nkey: value\n",
+      "# leading\n%YAML 1.1\n# comment\n---\nkey: value\n"
+    })
+    void textBetweenDirectiveAndDocumentStart(String source) {
+        rewriteRun(
+          yaml(
+            source,
+            spec -> spec.afterRecipe(y -> {
+                Yaml.Document doc = y.getDocuments().getFirst();
+                assertThat(doc.getDirectives()).singleElement()
+                  .extracting(Yaml.Directive::getValue).isEqualTo("YAML 1.1");
+                assertThat(doc.isExplicit()).isTrue();
+            })
+          )
+        );
+    }
+
+    @Test
+    void textBetweenLastOfMultipleDirectivesAndDocumentStart() {
+        rewriteRun(
+          yaml(
+            """
+              %YAML 1.2
+              # between
+              %TAG !yaml! tag:yaml.org,2002:
+
+              # comment
+              ---
+              key: value
+              """,
+            spec -> spec.afterRecipe(y -> assertThat(y.getDocuments().getFirst().getDirectives()).hasSize(2))
           )
         );
     }
