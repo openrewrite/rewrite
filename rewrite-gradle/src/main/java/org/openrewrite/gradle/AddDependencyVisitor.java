@@ -89,6 +89,11 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
             if (gdc.findRequestedDependency(groupId, artifactId) != null) {
                 return sourceFile;
             }
+            if (!gdc.isCanBeDeclared()) {
+                // As Gradle would fail the build
+                return Markup.warn(sourceFile, new IllegalStateException(
+                        "Dependencies can not be declared against the `" + configuration + "` configuration."));
+            }
 
             isKotlinDsl = sourceFile instanceof K.CompilationUnit;
             if (version != null) {
