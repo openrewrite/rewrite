@@ -22,6 +22,9 @@ import org.openrewrite.python.internal.PythonDependencyEdits;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.table.PythonDependencyEditsDeclined;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
+import org.openrewrite.python.trait.PythonDependencyFile;
+
+import java.util.function.BiFunction;
 
 
 import static java.util.Collections.singletonMap;
@@ -88,12 +91,18 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<PythonDep
 
     private void decide(PythonDependencyEdits.Decision decision) {
         PythonResolutionResult marker = decision.getManifest().getMarker();
-        if (marker.findDependency(packageName) == null &&
-            (marker.getPackageManager() != PythonResolutionResult.PackageManager.Uv ||
-             marker.getResolvedDependency(packageName) != null)) {
-            decision.editManifest(version, (m, constraint) -> m.withPinnedTransitiveDependencies(
-                    singletonMap(PythonResolutionResult.normalizeName(packageName), constraint), null, null),
-                    decision.getManifest().whyNotDeclared(packageName, null, null));
+        if (marker.findDependency(packageName) != null) {
+            return;
+        }
+        BiFunction<PythonDependencyFile, String, PythonDependencyFile> pin = (m, constraint) -> m.withPinnedTransitiveDependencies(
+                singletonMap(PythonResolutionResult.normalizeName(packageName), constraint), null, null);
+        // Poetry has no table for such pins, so the package becomes a dependency, which it must be needed for
+        boolean inPoetryTable = decision.getManifest().addsToPoetryTable();
+        if (marker.getResolvedDependency(packageName) != null ||
+            marker.getPackageManager() != PythonResolutionResult.PackageManager.Uv && !inPoetryTable) {
+            decision.editManifest(version, pin, decision.getManifest().whyNotDeclared(packageName, null, null));
+        } else if (inPoetryTable && marker.getResolvedDependencies().isEmpty()) {
+            decision.editManifestIfLocked(packageName, m -> pin.apply(m, version));
         }
     }
 

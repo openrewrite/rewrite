@@ -41,14 +41,15 @@ final class PoetryExtras {
     }
 
     /**
+     * @param withMarkers false for Poetry before 2.0, which leaves a requirement's marker out
      * @return Requirements by extra, or null when one is not behind an extra or is in a form poetry may reword.
      */
-    static @Nullable Map<String, List<String>> of(List<String> requiresDist) {
+    static @Nullable Map<String, List<String>> of(List<String> requiresDist, boolean withMarkers) {
         Map<String, List<String>> extras = new TreeMap<>();
         for (String requirement : requiresDist) {
             Pep508Requirement parsed = Pep508Requirement.parse(requirement);
             String extra = parsed == null || parsed.getMarker() == null ? null : parsed.getMarker().getRequiredExtra();
-            String written = extra == null ? null : write(parsed);
+            String written = extra == null ? null : write(parsed, withMarkers);
             if (written == null) {
                 return null;
             }
@@ -58,7 +59,7 @@ final class PoetryExtras {
         return extras;
     }
 
-    private static @Nullable String write(Pep508Requirement requirement) {
+    private static @Nullable String write(Pep508Requirement requirement, boolean withMarkers) {
         if (requirement.getUrl() != null) {
             return null;
         }
@@ -74,7 +75,7 @@ final class PoetryExtras {
             }
             written.append(" (").append(constraint).append(')');
         }
-        Marker rest = requirement.getMarker() == null ? null : requirement.getMarker().withoutRequiredExtra();
+        Marker rest = !withMarkers || requirement.getMarker() == null ? null : requirement.getMarker().withoutRequiredExtra();
         if (rest != null) {
             Matcher marker = VERBATIM_MARKER.matcher(rest.toString());
             if (!marker.matches()) {

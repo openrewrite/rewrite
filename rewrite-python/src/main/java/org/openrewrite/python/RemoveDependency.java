@@ -21,7 +21,6 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.python.search.UsesImport;
-import org.openrewrite.python.internal.PyProjectHelper;
 import org.openrewrite.python.internal.PythonDependencyEdits;
 import org.openrewrite.python.table.PythonDependencyEditsDeclined;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
@@ -59,7 +58,7 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
     String scope;
 
     @Option(displayName = "Group name",
-            description = "The group name, required when scope is `project.optional-dependencies` or `dependency-groups`.",
+            description = "The group name, required when scope is `project.optional-dependencies`, `dependency-groups` or `tool.poetry.group`.",
             example = "dev",
             required = false)
     @Nullable
@@ -94,7 +93,7 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
     @Override
     public Validated<Object> validate() {
         Validated<Object> v = super.validate();
-        if ("project.optional-dependencies".equals(scope) || "dependency-groups".equals(scope)) {
+        if ("project.optional-dependencies".equals(scope) || "dependency-groups".equals(scope) || "tool.poetry.group".equals(scope)) {
             v = v.and(Validated.required("groupName", groupName));
         }
         return v;
@@ -223,12 +222,14 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
     }
 
     private boolean declares(PythonDependencyFile file) {
-        return PyProjectHelper.findDependencyInScope(file.getMarker(), packageName, scope, groupName) != null;
+        return file.declares(packageName, scope, groupName);
     }
 
     private void decide(PythonDependencyEdits.Decision decision) {
         if (declares(decision.getManifest())) {
             decision.editManifest(m -> m.withRemovedDependencies(singleton(packageName), scope, groupName));
+        } else {
+            decision.decline(decision.getManifest().whyNotEdited(packageName, scope, groupName));
         }
     }
 

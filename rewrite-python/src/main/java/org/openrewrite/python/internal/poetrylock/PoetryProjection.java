@@ -19,18 +19,21 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.ManifestValue;
 import org.openrewrite.python.internal.PyprojectData;
+import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.toml.tree.Toml;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 import static org.openrewrite.python.internal.ManifestValue.*;
 
 /**
- * The parts of a pyproject.toml that Poetry hashes into {@code content-hash}, which are also all the lock engine
- * reads. A section is null when the manifest does not have it.
+ * The parts of a pyproject.toml that Poetry hashes into {@code content-hash}, which are also almost all the lock
+ * engine reads. A section is null when the manifest does not have it.
  */
 @Value
 public class PoetryProjection {
+    private static final List<String> DYNAMIC_DEPENDENCIES = Arrays.asList("dependencies", "optional-dependencies");
 
     // [project]
     @Nullable
@@ -41,6 +44,11 @@ public class PoetryProjection {
 
     @Nullable
     Map<String, List<ManifestValue>> optionalDependencies;
+
+    /**
+     * Whether {@code [project]} leaves its dependencies or its extras to {@code [tool.poetry]}. The hash leaves this out.
+     */
+    boolean dynamicDependencies;
 
     // [dependency-groups], PEP 735: requirements and include-group tables
     Map<String, List<ManifestValue>> dependencyGroups;
@@ -115,6 +123,8 @@ public class PoetryProjection {
                 present(project, "dependencies") ? array(project.get("dependencies").toJava(), "project.dependencies") : null,
                 present(project, "optional-dependencies") ?
                         tableOfArrays(project.get("optional-dependencies").toJava(), "project.optional-dependencies") : null,
+                present(project, "dynamic") && project.get("dynamic").toJava() instanceof List &&
+                        !Collections.disjoint((List<?>) project.get("dynamic").toJava(), DYNAMIC_DEPENDENCIES),
                 root.containsKey("dependency-groups") ?
                         tableOfArrays(root.get("dependency-groups"), "dependency-groups") : Collections.emptyMap(),
                 present(poetry, "dependencies") ? table(poetry.get("dependencies").toJava(), "tool.poetry.dependencies") : null,
@@ -123,6 +133,72 @@ public class PoetryProjection {
                 present(poetry, "dev-dependencies") ?
                         table(poetry.get("dev-dependencies").toJava(), "tool.poetry.dev-dependencies") : null,
                 groups == null ? null : Collections.unmodifiableMap(groups));
+    }
+
+    /**
+     * The entries of {@code [tool.poetry.dependencies]} that Poetry locks. Beside {@code [project]} dependencies, one
+     * says more about a package that those declare, and any other is ignored.
+     */
+    public Map<String, ManifestValue> lockedPoetryDependencies() {
+        if (poetryDependencies == null) {
+            return Collections.emptyMap();
+        }
+        Set<String> declared = new HashSet<>();
+        if (dependencies != null) {
+            addNames(dependencies, declared);
+        }
+        if (optionalDependencies != null) {
+            optionalDependencies.values().forEach(extra -> addNames(extra, declared));
+        }
+        if (dynamicDependencies || declared.isEmpty()) {
+            return poetryDependencies;
+        }
+        Map<String, ManifestValue> locked = new LinkedHashMap<>(poetryDependencies);
+        locked.keySet().removeIf(name -> !declared.contains(Pep508Requirement.canonicalize(name)));
+        return locked;
+    }
+
+    /**
+     * This without the entries of Poetry's tables that {@code left} picks. One that says more about a package of
+     * {@code [project]} stays.
+     */
+    PoetryProjection withoutEntries(Predicate<ManifestValue> left) {
+        Map<String, Group> keptGroups = null;
+        if (groups != null) {
+            keptGroups = new LinkedHashMap<>();
+            for (Map.Entry<String, Group> group : groups.entrySet()) {
+                keptGroups.put(group.getKey(), new Group(without(group.getValue().getDependencies(), left), group.getValue().getSettings()));
+            }
+        }
+        return new PoetryProjection(requiresPython, dependencies, optionalDependencies, dynamicDependencies, dependencyGroups,
+                lockedPoetryDependencies() == poetryDependencies ? without(poetryDependencies, left) : poetryDependencies,
+                sources, extras, without(devDependencies, left), keptGroups);
+    }
+
+    private static @Nullable Map<String, ManifestValue> without(@Nullable Map<String, ManifestValue> table, Predicate<ManifestValue> left) {
+        if (table == null) {
+            return null;
+        }
+        Map<String, ManifestValue> kept = new LinkedHashMap<>(table);
+        kept.values().removeIf(left);
+        return kept;
+    }
+
+    private static void addNames(List<ManifestValue> requirements, Set<String> names) {
+        for (ManifestValue requirement : requirements) {
+            Pep508Requirement parsed = requirement.asString() == null ? null : Pep508Requirement.parse(requirement.asString());
+            if (parsed != null) {
+                names.add(parsed.getCanonicalName());
+            }
+        }
+    }
+
+    /**
+     * What Poetry before 2.0 reads, which is {@code [tool.poetry]} alone.
+     */
+    PoetryProjection poetryTablesOnly() {
+        return new PoetryProjection(null, null, null, false, Collections.emptyMap(),
+                poetryDependencies, sources, extras, devDependencies, groups);
     }
 
     private static boolean present(Map<String, ManifestValue> table, String key) {

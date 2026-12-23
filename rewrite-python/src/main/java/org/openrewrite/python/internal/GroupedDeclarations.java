@@ -64,7 +64,7 @@ public final class GroupedDeclarations {
         for (Map.Entry<String, List<ManifestValue>> group : pyproject.getDependencyGroups().entrySet()) {
             d.addPep508(group.getKey(), group.getValue());
         }
-        d.addPoetry("main", pyproject.getPoetryDependencies());
+        d.addPoetry("main", pyproject.lockedPoetryDependencies());
         d.addPoetry("dev", pyproject.getDevDependencies());
         if (pyproject.getGroups() != null) {
             for (Map.Entry<String, PoetryProjection.Group> group : pyproject.getGroups().entrySet()) {

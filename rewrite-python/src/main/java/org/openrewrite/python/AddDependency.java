@@ -19,7 +19,6 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.python.internal.PyProjectHelper;
 import org.openrewrite.python.internal.PythonDependencyEdits;
 import org.openrewrite.python.search.UsesImport;
 import org.openrewrite.python.table.PythonDependencyEditsDeclined;
@@ -61,14 +60,15 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
     @Option(displayName = "Scope",
             description = "The dependency scope to add to. For pyproject.toml this targets a specific TOML section. " +
                     "For requirements files, `null` matches all files, empty string matches only `requirements.txt`, " +
-                    "and a value like `dev` matches `requirements-dev.txt`. Defaults to `project.dependencies`.",
+                    "and a value like `dev` matches `requirements-dev.txt`. Defaults to `project.dependencies`, or to " +
+                    "`tool.poetry.dependencies` in a project that Poetry takes them from.",
             example = "project.dependencies",
             required = false)
     @Nullable
     String scope;
 
     @Option(displayName = "Group name",
-            description = "The group name, required when scope is `project.optional-dependencies` or `dependency-groups`.",
+            description = "The group name, required when scope is `project.optional-dependencies`, `dependency-groups` or `tool.poetry.group`.",
             example = "dev",
             required = false)
     @Nullable
@@ -88,7 +88,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
     @Override
     public Validated<Object> validate() {
         Validated<Object> v = super.validate();
-        if ("project.optional-dependencies".equals(scope) || "dependency-groups".equals(scope)) {
+        if ("project.optional-dependencies".equals(scope) || "dependency-groups".equals(scope) || "tool.poetry.group".equals(scope)) {
             v = v.and(Validated.required("groupName", groupName));
         }
         return v;
@@ -197,13 +197,12 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
     }
 
     private void decide(PythonDependencyEdits.Decision decision) {
-        if (PyProjectHelper.findDependencyInScope(
-                decision.getManifest().getMarker(), packageName, scope, groupName) == null) {
+        if (!decision.getManifest().declares(packageName, scope, groupName) &&
+            decision.getManifest().whyNotEdited(packageName, scope, groupName) == null) {
             String why = decision.getManifest().whyNotDeclared(packageName, null, scope);
             decision.editManifest(version != null ? version : "",
                     (m, constraint) -> m.withAddedDependencies(singletonMap(packageName, constraint), scope, groupName),
-                    why != null ? why : "it declares no " + (scope == null ? "project.dependencies" : scope) +
-                    (groupName == null ? "" : "." + groupName) + " to add to");
+                    why != null ? why : decision.getManifest().whyNotAdded(scope, groupName));
         }
     }
 

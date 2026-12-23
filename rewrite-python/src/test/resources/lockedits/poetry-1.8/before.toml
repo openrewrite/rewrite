@@ -1,0 +1,16 @@
+[tool.poetry]
+name = "app"
+version = "0.1.0"
+description = ""
+authors = []
+
+[tool.poetry.dependencies]
+python = "^3.10"
+six = "1.16.0"
+colorama = { version = "0.4.6", optional = true }
+
+[tool.poetry.extras]
+color = ["colorama"]
+
+[tool.poetry.dev-dependencies]
+iniconfig = "2.0.0"

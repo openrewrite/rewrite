@@ -99,12 +99,19 @@ public final class PythonDependencyEdits {
 
     public static final class Decision {
         private final PythonDependencyFile manifest;
+
+        /**
+         * Whether the lock of the manifest's package manager is beside it.
+         */
+        private final boolean locked;
         private @Nullable UnaryOperator<PythonDependencyFile> edit;
         private @Nullable String declined;
         private @Nullable String unchanged;
+        private @Nullable String onlyIfLocked;
 
-        private Decision(PythonDependencyFile manifest) {
+        private Decision(PythonDependencyFile manifest, boolean locked) {
             this.manifest = manifest;
+            this.locked = locked;
         }
 
         /**
@@ -130,7 +137,21 @@ public final class PythonDependencyEdits {
             this.unchanged = declined;
         }
 
-        public void decline(String reason) {
+        /**
+         * Make the edit only if the lock turns out to hold {@code packageName}, for a manifest whose marker resolves nothing.
+         * A lock that can't be read fails the edit, which reports why.
+         */
+        public void editManifestIfLocked(String packageName, UnaryOperator<PythonDependencyFile> edit) {
+            if (locked) {
+                editManifest(edit);
+                this.onlyIfLocked = packageName;
+            }
+        }
+
+        /**
+         * @param reason why the manifest is left as it is, or null when there is nothing to say
+         */
+        public void decline(@Nullable String reason) {
             this.declined = reason;
         }
 
@@ -250,6 +271,11 @@ public final class PythonDependencyEdits {
         ManifestFacts before;
         ManifestFacts after;
         UnaryOperator<PythonDependencyFile> edit;
+
+        /**
+         * The package the lock has to hold for the edit to be made, if any.
+         */
+        @Nullable String onlyIfLocked;
     }
 
     /**
@@ -331,6 +357,7 @@ public final class PythonDependencyEdits {
 
         /**
          * Edits a later recipe undid. Making one again would only have it undone again, so the lock follows without it.
+         * Also edits for a package that the lock turned out not to hold.
          */
         final Set<Key> undone = new HashSet<>();
 
@@ -472,7 +499,7 @@ public final class PythonDependencyEdits {
             project.changedSinceLocked = !sameInputs(lockedFor(ctx, path, scanned), scanned);
             file = fileOf(refreshed(file.getTree())).orElse(file);
         }
-        Edit edit = edit(decide(file), scanned);
+        Edit edit = edit(decide(file, project.locks.containsKey(lockName(scanned.getPackageManager()))), scanned);
         if (edit != null && inCycle.made.contains(key)) {
             inCycle.undone.add(key);
         }
@@ -551,8 +578,8 @@ public final class PythonDependencyEdits {
                 requireNonNull(LockFileRegeneration.forPackageManager(packageManager)));
     }
 
-    private Decision decide(PythonDependencyFile manifest) {
-        Decision decision = new Decision(manifest);
+    private Decision decide(PythonDependencyFile manifest, boolean locked) {
+        Decision decision = new Decision(manifest, locked);
         requireNonNull(decider).decide(decision);
         return decision;
     }
@@ -560,7 +587,7 @@ public final class PythonDependencyEdits {
     private static @Nullable Edit edit(Decision decision, ManifestFacts before) {
         SourceFile edited = decision.edited();
         return edited == null ? null :
-                new Edit(before, facts(edited, before.getPackageManager()), requireNonNull(decision.edit));
+                new Edit(before, facts(edited, before.getPackageManager()), requireNonNull(decision.edit), decision.onlyIfLocked);
     }
 
     private static @Nullable SourceFile apply(UnaryOperator<PythonDependencyFile> edit, PythonDependencyFile manifest) {
@@ -624,7 +651,7 @@ public final class PythonDependencyEdits {
         Project project = projects.get(path);
         settlePackageManager(project);
         if (project != null && project.ambiguous) {
-            if (decide(file).edited() != null && ctx.getCycle() <= 1) {
+            if (decide(file, true).edited() != null && ctx.getCycle() <= 1) {
                 rows.declined(ctx, path, whyAmbiguous(project));
             }
             return sf;
@@ -639,7 +666,7 @@ public final class PythonDependencyEdits {
         String lock = lockName(packageManager);
         Boolean lockFirst = project == null || lock == null ? null : project.locks.get(lock);
         if (lockFirst == null || project.facts == null) {
-            Decision decision = decide(file);
+            Decision decision = decide(file, false);
             SourceFile edited = decision.edited();
             declined(ctx, path, decision);
             return edited == null ? sf : PyProjectHelper.refreshMarker(edited);
@@ -668,14 +695,14 @@ public final class PythonDependencyEdits {
             if (tried != null && sameInputs(tried.edit.before, at)) {
                 SourceFile out = writeManifest(sf, file, at, project, tried, ctx);
                 if (tried.failure == null && out != sf) {
-                    project.written = new Edit(at, facts(out, at.getPackageManager()), tried.edit.edit);
+                    project.written = new Edit(at, facts(out, at.getPackageManager()), tried.edit.edit, null);
                     inCycle.manifests.put(path, project.written.after);
                 }
                 return out;
             }
         }
 
-        Decision decision = decide(file);
+        Decision decision = decide(file, true);
         project.edit = edit(decision, at);
         declined(ctx, path, decision);
         if (project.edit != null) {
@@ -779,6 +806,14 @@ public final class PythonDependencyEdits {
                     catchUp(caughtUp, manifest, before, content, ctx) : caughtUp;
         }
 
+        if (edit.onlyIfLocked != null && lacks(PyProjectHelper.parseResolvedDependencies(before.getPackageManager(), content), edit.onlyIfLocked)) {
+            inCycle.undone.add(key);
+            if (deferrals != null) {
+                deferrals.pending.remove(key);
+            }
+            return caughtUp;
+        }
+
         // a lock an earlier recipe tried is in step with this recipe's manifest, and with no other
         Result result = tried != null ? regenerateFrom(edit.before, edit.after, content, ctx) :
                 regenerate(edit.before, edit.after, content, ctx);
@@ -807,6 +842,14 @@ public final class PythonDependencyEdits {
         }
         inCycle.tried = new Tried(sf.getSourcePath(), requireNonNull(result.getLockFileContent()), edit.after);
         return caughtUp;
+    }
+
+    /**
+     * Whether a lock that could be read does not hold the package.
+     */
+    private static boolean lacks(List<PythonResolutionResult.ResolvedDependency> resolved, String packageName) {
+        return !resolved.isEmpty() && resolved.stream().noneMatch(dependency ->
+                PythonResolutionResult.normalizeName(dependency.getName()).equals(PythonResolutionResult.normalizeName(packageName)));
     }
 
     /**
@@ -978,7 +1021,7 @@ public final class PythonDependencyEdits {
         SourceFile manifest = PyProjectHelper.withResolvedDependencies(document.withMarkers(document.getMarkers()
                         .add(marker.withPackageManager(before.getPackageManager()))),
                 PyProjectHelper.parseResolvedDependencies(before.getPackageManager(), lockContent));
-        return fileOf(manifest).map(file -> edit(decide(file), before)).orElse(null);
+        return fileOf(manifest).map(file -> edit(decide(file, true), before)).orElse(null);
     }
 
     private Optional<PythonDependencyFile> fileOf(SourceFile manifest) {

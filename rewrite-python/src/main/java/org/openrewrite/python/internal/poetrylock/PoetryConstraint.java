@@ -15,40 +15,104 @@
  */
 package org.openrewrite.python.internal.poetrylock;
 
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.pep440.PythonVersion;
+import org.openrewrite.python.internal.pep440.PythonVersionSpecifier;
 import org.openrewrite.python.internal.pep440.PythonVersionSpecifierSet;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import static java.util.Collections.singletonList;
+import static java.util.Objects.requireNonNull;
+
 /**
- * Translates a poetry dependency version constraint ({@code [tool.poetry.dependencies]} syntax) into
- * PEP 440 the way poetry-core does: a bare version is an exact pin, {@code ^} is a caret range and
- * {@code ~} a tilde range, each keeping the precision it is written with; PEP 440 operators pass
- * through, and comma- or space-separated parts all apply. Returns {@code null} for forms with no
- * single PEP 440 equivalent (e.g. {@code ||} unions).
+ * A poetry dependency version constraint ({@code [tool.poetry.dependencies]} syntax), read as PEP 440 the way
+ * poetry-core does: a bare version is an exact pin, {@code ^} is a caret range and {@code ~} a tilde range, each
+ * keeping the precision it is written with; PEP 440 operators pass through, comma- or space-separated parts all
+ * apply, and any one of the parts that {@code ||} separates does.
  */
+@EqualsAndHashCode
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PoetryConstraint {
+
+    static final PoetryConstraint ANY = of(requireNonNull(PythonVersionSpecifierSet.parse("")));
 
     private static final Pattern OPERATOR_SPACE = Pattern.compile("([<>=!~^])\\s+");
     private static final Pattern PART_SEPARATOR = Pattern.compile("[,\\s]+");
+    private static final Pattern UNION = Pattern.compile("\\|\\|?");
 
-    private PoetryConstraint() {
+    /**
+     * Ranges any one of which an admitted version is in.
+     */
+    private final List<PythonVersionSpecifierSet> anyOf;
+
+    static PoetryConstraint of(PythonVersionSpecifierSet range) {
+        return new PoetryConstraint(singletonList(range));
     }
 
     /**
-     * As {@link #toPep440}, except that a wildcard, which callers treat as needing resolution, is null too.
+     * @return null when poetry's syntax has a form that is not read here
      */
-    static @Nullable PythonVersionSpecifierSet toSpecifierSet(String constraint) {
-        if (constraint.contains("*")) {
-            return null;
+    public static @Nullable PoetryConstraint parse(String constraint) {
+        List<PythonVersionSpecifierSet> anyOf = new ArrayList<>();
+        for (String alternative : UNION.split(constraint, -1)) {
+            PythonVersionSpecifierSet range = PythonVersionSpecifierSet.parse(
+                    "*".equals(alternative.trim()) ? "" : toPep440(alternative));
+            if (range == null) {
+                return null;
+            }
+            anyOf.add(range);
         }
-        String pep440 = toPep440(constraint);
-        return pep440 == null ? null : PythonVersionSpecifierSet.parse(pep440);
+        return new PoetryConstraint(anyOf);
     }
 
+    boolean contains(PythonVersion version) {
+        return anyOf.stream().anyMatch(range -> range.contains(version, true));
+    }
+
+    /**
+     * Whether no version below the lowest that {@code target} admits is admitted.
+     */
+    public boolean startsAtOrAbove(PoetryConstraint target) {
+        return anyOf.stream().allMatch(range -> target.anyOf.stream().anyMatch(range::startsAtOrAbove));
+    }
+
+    /**
+     * The Pythons this admits, as a marker, or null when it admits every one.
+     */
+    @Nullable String toPythonMarker() {
+        List<String> ranges = new ArrayList<>();
+        for (PythonVersionSpecifierSet range : anyOf) {
+            if (range.isMatchAll()) {
+                return null;
+            }
+            List<String> clauses = new ArrayList<>();
+            for (PythonVersionSpecifier clause : range.getSpecifiers()) {
+                clauses.add("python_full_version " + clause.getOperator() + " '" + clause.getVersion() + "'");
+            }
+            ranges.add("(" + String.join(" and ", clauses) + ")");
+        }
+        return String.join(" or ", ranges);
+    }
+
+    PoetryConstraint and(PoetryConstraint other) {
+        List<PythonVersionSpecifierSet> both = new ArrayList<>();
+        for (PythonVersionSpecifierSet range : anyOf) {
+            for (PythonVersionSpecifierSet otherRange : other.anyOf) {
+                both.add(range.and(otherRange));
+            }
+        }
+        return new PoetryConstraint(both);
+    }
+
+    /**
+     * @return null for a form with no single PEP 440 equivalent, such as a {@code ||} union
+     */
     public static @Nullable String toPep440(String constraint) {
         String s = constraint.trim();
         if (s.isEmpty() || "*".equals(s) || s.contains("|")) {
