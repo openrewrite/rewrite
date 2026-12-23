@@ -71,6 +71,13 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
     }
 
     /**
+     * Why the file can't raise {@code packageName} to {@code newVersion}, or {@code null} when it can or needn't.
+     */
+    default @Nullable String whyNotUpgraded(String packageName, String newVersion, @Nullable String scope) {
+        return null;
+    }
+
+    /**
      * Upgrade version constraints for dependencies in the specified scope.
      *
      * @param upgrades  package name → new version

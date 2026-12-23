@@ -120,8 +120,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<PythonDependencyEdi
                 dep == null ? groupName : null);
         if (inPoetryTable ||
             dep != null && !requireNonNull(PyProjectHelper.normalizeVersionConstraint(newVersion)).equals(dep.getVersionConstraint())) {
-            decision.editManifest(m -> m.withUpgradedVersions(
-                    singletonMap(PythonResolutionResult.normalizeName(packageName), newVersion), scope, groupName));
+            String why = decision.getManifest().whyNotUpgraded(packageName, newVersion, scope);
+            if (why != null) {
+                decision.decline(why);
+            } else {
+                decision.editManifest(m -> m.withUpgradedVersions(
+                        singletonMap(PythonResolutionResult.normalizeName(packageName), newVersion), scope, groupName));
+            }
         } else {
             decision.decline(decision.getManifest().whyNotEdited(packageName, scope, groupName));
         }
