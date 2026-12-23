@@ -147,6 +147,14 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     }
 
     /**
+     * The path from the root recipe of the run to {@link #getCurrentRecipe()}, empty when no single recipe is responsible.
+     */
+    @Incubating(since = "8.142.0")
+    public List<Recipe> getCurrentRecipeStack() {
+        return allRecipeStack.getCurrentRecipeStack();
+    }
+
+    /**
      * Whether the elapsed time for this cycle has exceeded the run timeout, firing the
      * timeout callbacks (at most once) if so. The run timeout is fixed for the duration of a
      * cycle, so it is resolved from the {@link ExecutionContext} lazily on first access and
