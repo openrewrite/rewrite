@@ -53,6 +53,7 @@ import org.openrewrite.semver.Semver;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 
 import static java.util.Objects.requireNonNull;
 
@@ -653,7 +654,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
             }
 
             private GradleProject updateGradleModel(GradleProject gp, ExecutionContext ctx) {
-                return gp.mapConfigurations(configuration -> {
+                BiFunction<GradleDependencyConfiguration, List<MavenRepository>, GradleDependencyConfiguration> change = (configuration, repositories) -> {
                     boolean isSurvivorConfig = configurationsWithSurvivorUpgrade.contains(configuration.getName());
                     return configuration.mapDependencies(requested -> {
                         boolean matchesOld = depMatcher.matches(requested.getGroupId(), requested.getArtifactId());
@@ -702,8 +703,11 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                             }
                         }
                         return gav == requested.getGav() ? requested : requested.withGav(gav);
-                    }, gp.getMavenRepositories(), ctx);
-                }, ctx);
+                    }, repositories, ctx);
+                };
+                return gp.mapConfigurations(c -> change.apply(c, gp.getMavenRepositories()), ctx)
+                        // The build script's classpath requests what its dependencies block declares
+                        .mapBuildscriptConfigurations(c -> change.apply(c, gp.getBuildscript().getMavenRepositories()), ctx);
             }
         });
 
