@@ -100,7 +100,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<PythonDep
         boolean inPoetryTable = decision.getManifest().addsToPoetryTable();
         if (marker.getResolvedDependency(packageName) != null ||
             marker.getPackageManager() != PythonResolutionResult.PackageManager.Uv && !inPoetryTable) {
-            decision.editManifest(version, pin, null);
+            decision.editManifest(version, pin, decision.getManifest().whyNotDeclared(packageName, null, null));
         } else if (inPoetryTable && marker.getResolvedDependencies().isEmpty()) {
             decision.editManifestIfLocked(packageName, m -> pin.apply(m, version));
         }

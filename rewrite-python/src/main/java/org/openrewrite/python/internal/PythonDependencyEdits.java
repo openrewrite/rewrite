@@ -132,7 +132,7 @@ public final class PythonDependencyEdits {
         /**
          * @param declined why a manifest the edit does not change is left as it is
          */
-        public void editManifest(UnaryOperator<PythonDependencyFile> edit, String declined) {
+        public void editManifest(UnaryOperator<PythonDependencyFile> edit, @Nullable String declined) {
             editManifest(edit);
             this.unchanged = declined;
         }

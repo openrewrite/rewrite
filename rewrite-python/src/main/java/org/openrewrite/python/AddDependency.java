@@ -199,9 +199,10 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
     private void decide(PythonDependencyEdits.Decision decision) {
         if (!decision.getManifest().declares(packageName, scope, groupName) &&
             decision.getManifest().whyNotEdited(packageName, scope, groupName) == null) {
+            String why = decision.getManifest().whyNotDeclared(packageName, null, scope);
             decision.editManifest(version != null ? version : "",
                     (m, constraint) -> m.withAddedDependencies(singletonMap(packageName, constraint), scope, groupName),
-                    decision.getManifest().whyNotAdded(scope, groupName));
+                    why != null ? why : decision.getManifest().whyNotAdded(scope, groupName));
         }
     }
 

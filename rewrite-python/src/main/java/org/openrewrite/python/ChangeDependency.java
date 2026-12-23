@@ -88,11 +88,12 @@ public class ChangeDependency extends ScanningRecipe<PythonDependencyEdits> {
 
     private void decide(PythonDependencyEdits.Decision decision) {
         if (decision.getManifest().declares(oldPackageName, null, null)) {
+            String why = decision.getManifest().whyNotDeclared(newPackageName, oldPackageName, null);
             if (newVersion == null) {
-                decision.editManifest(m -> m.withChangedDependency(oldPackageName, newPackageName, null, null, null));
+                decision.editManifest(m -> m.withChangedDependency(oldPackageName, newPackageName, null, null, null), why);
             } else {
                 decision.editManifest(newVersion,
-                        (m, constraint) -> m.withChangedDependency(oldPackageName, newPackageName, constraint, null, null), null);
+                        (m, constraint) -> m.withChangedDependency(oldPackageName, newPackageName, constraint, null, null), why);
             }
         } else {
             decision.decline(decision.getManifest().whyNotEdited(oldPackageName, null, null));

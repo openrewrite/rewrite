@@ -21,6 +21,7 @@ import org.openrewrite.Cursor;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.python.internal.PyProjectHelper;
 import org.openrewrite.python.internal.PyprojectData;
+import org.openrewrite.python.internal.pipfilelock.PipenvLockEngine;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.marker.PythonResolutionResult.ResolvedDependency;
 import org.openrewrite.python.internal.poetrylock.PoetryConstraint;
@@ -29,10 +30,7 @@ import org.openrewrite.toml.tree.Toml;
 import org.openrewrite.trait.SimpleTraitMatcher;
 import org.openrewrite.trait.Trait;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Iterator;
-import java.util.List;
+import java.util.*;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
@@ -205,6 +203,37 @@ public class PythonDependency implements Trait<Toml> {
         java.util.regex.Matcher bound = PythonDependencyFile.SINGLE_CLAUSE.matcher(constraint);
         java.util.regex.Matcher style = POETRY_RANGE.matcher(declared);
         return bound.matches() && ">=".equals(bound.group(1)) && bound.group(2).indexOf(',') < 0 && style.lookingAt() ? style.group(1) + bound.group(2) : constraint;
+    }
+
+    /**
+     * Whether this asks for whatever {@code other} does, apart from the package and its version: it applies wherever
+     * {@code other} applies, and has its extras.
+     */
+    boolean covers(PythonDependency other) {
+        return Conditions.of(getTree()).cover(Conditions.of(other.getTree()));
+    }
+
+    /**
+     * This where it now also stands for a declaration that a recipe gives {@code version}.
+     */
+    PythonDependency raisedTo(@Nullable String version) {
+        if (version == null || "*".equals(version.trim())) {
+            return this;
+        }
+        return getTree() instanceof Toml.Literal ? withRequirement(raise(requirement(), version)) : upgradeDeclaredVersion(version);
+    }
+
+    static String raise(String requirement, String version) {
+        String constraint = Pep508Parts.of(requirement).constraint.trim();
+        String name = PyProjectHelper.extractPackageName(requirement);
+        String raised = PyProjectHelper.normalizeVersionConstraint(version);
+        if (name == null || raised == null || constraint.startsWith("@")) {
+            return requirement;
+        }
+        // PEP 508 allows parentheses, which Poetry writes
+        String bare = constraint.startsWith("(") && constraint.endsWith(")") ?
+                constraint.substring(1, constraint.length() - 1) : constraint;
+        return PyProjectHelper.startsAtOrAbove(bare, version) ? requirement : withPep508Version(requirement, name, raised);
     }
 
     private String requirement() {
@@ -380,6 +409,60 @@ public class PythonDependency implements Trait<Toml> {
 
     private static List<String> tablePath(Toml.Table table) {
         return table.getName() == null ? emptyList() : PyprojectData.splitKey(table.getName().getSource());
+    }
+
+    /**
+     * What a declaration says besides its package and version.
+     */
+    @Value
+    static class Conditions {
+        Set<String> extras;
+
+        /**
+         * Without whitespace, and empty when the declaration always applies.
+         */
+        String marker;
+
+        boolean cover(Conditions other) {
+            return extras.containsAll(other.extras) && (marker.isEmpty() || marker.equals(other.marker));
+        }
+
+        static Conditions of(String requirement) {
+            Pep508Parts parts = Pep508Parts.of(requirement);
+            Set<String> extras = new HashSet<>();
+            for (String extra : parts.extras.replaceAll("[\\[\\]\\s]", "").split(",")) {
+                if (!extra.isEmpty()) {
+                    extras.add(PythonResolutionResult.normalizeName(extra));
+                }
+            }
+            return new Conditions(extras, parts.marker.isEmpty() ? "" : parts.marker.substring(1).replaceAll("\\s+", ""));
+        }
+
+        static Conditions of(Toml declaration) {
+            if (declaration instanceof Toml.Literal) {
+                return of((String) ((Toml.Literal) declaration).getValue());
+            }
+            Set<String> extras = new HashSet<>();
+            Set<String> markers = new TreeSet<>();
+            Toml value = ((Toml.KeyValue) declaration).getValue();
+            for (Toml entry : value instanceof Toml.Table ? ((Toml.Table) value).getValues() : Collections.<Toml>emptyList()) {
+                if (!(entry instanceof Toml.KeyValue)) {
+                    continue;
+                }
+                String key = PyProjectHelper.extractKeyName((Toml.KeyValue) entry);
+                Toml of = ((Toml.KeyValue) entry).getValue();
+                if ("extras".equals(key) && of instanceof Toml.Array) {
+                    for (Toml extra : ((Toml.Array) of).getValues()) {
+                        if (extra instanceof Toml.Literal) {
+                            extras.add(PythonResolutionResult.normalizeName(String.valueOf(((Toml.Literal) extra).getValue())));
+                        }
+                    }
+                } else if (("markers".equals(key) || PipenvLockEngine.MARKER_KEYS.contains(key)) && of instanceof Toml.Literal) {
+                    markers.add(key + String.valueOf(((Toml.Literal) of).getValue()).replaceAll("\\s+", ""));
+                }
+            }
+            return new Conditions(extras, String.join(";", markers));
+        }
     }
 
     /**
