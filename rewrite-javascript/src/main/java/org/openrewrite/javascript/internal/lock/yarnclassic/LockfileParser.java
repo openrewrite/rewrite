@@ -46,7 +46,6 @@ final class LockfileParser {
     static final String CONFLICT = "conflict";
 
     private static final Pattern VERSION_REGEX = Pattern.compile("^yarn lockfile v(\\d+)\\z");
-    private static final Pattern DIGITS = Pattern.compile("^[0-9]+");
 
     private static final String MERGE_CONFLICT_ANCESTOR = "|||||||";
     private static final String MERGE_CONFLICT_END = ">>>>>>>";
@@ -92,7 +91,9 @@ final class LockfileParser {
      * {@code tokenise}, a generator: each call runs the loop until it yields.
      */
     static final class Tokenizer {
-        private String input;
+        private final String input;
+        // an index into input, as cutting off each token would copy the rest of the lock every time
+        private int at;
         private final YarnClassicRelease release;
         private boolean lastNewline;
         private int line = 1;
@@ -124,52 +125,50 @@ final class LockfileParser {
         }
 
         private void step() {
-            if (input.isEmpty()) {
+            if (at == input.length()) {
                 pending.add(buildToken(TokenType.EOF, null));
                 done = true;
                 return;
             }
-            int chop = 0;
-            char c0 = input.charAt(0);
+            int end = at;
+            char c0 = input.charAt(at);
             boolean carriageReturns = release.readsCarriageReturnsAsLineEnds();
             if (c0 == '\n' || c0 == '\r' && carriageReturns) {
-                chop++;
-                if (carriageReturns && input.length() > 1 && input.charAt(1) == '\n') {
-                    chop++;
+                end++;
+                if (carriageReturns && end < input.length() && input.charAt(end) == '\n') {
+                    end++;
                 }
                 line++;
                 col = 0;
                 pending.add(buildToken(TokenType.NEWLINE, null));
             } else if (c0 == '#') {
-                chop++;
-                int nextNewline = input.indexOf('\n', chop);
+                int nextNewline = input.indexOf('\n', at);
                 if (nextNewline == -1) {
                     readPastTheEnd();
                     nextNewline = input.length();
                 }
-                String val = input.substring(chop, nextNewline);
-                chop = nextNewline;
+                String val = input.substring(at + 1, nextNewline);
+                end = nextNewline;
                 pending.add(buildToken(TokenType.COMMENT, val));
             } else if (c0 == ' ') {
                 if (lastNewline) {
-                    int indentSize = 1;
-                    for (int i = 1; i < input.length() && input.charAt(i) == ' '; i++) {
-                        indentSize++;
+                    while (end < input.length() && input.charAt(end) == ' ') {
+                        end++;
                     }
+                    int indentSize = end - at;
                     if (indentSize % 2 != 0) {
                         throw new JsError(JsError.TYPE_ERROR, "Invalid number of spaces");
                     }
-                    chop = indentSize;
                     pending.add(buildToken(TokenType.INDENT, (double) (indentSize / 2)));
                 } else {
-                    chop++;
+                    end++;
                 }
             } else if (c0 == '"') {
-                int i = 1;
+                int i = at + 1;
                 boolean closed = false;
                 for (; i < input.length(); i++) {
                     if (input.charAt(i) == '"') {
-                        boolean isEscaped = input.charAt(i - 1) == '\\' && (i < 2 || input.charAt(i - 2) != '\\');
+                        boolean isEscaped = input.charAt(i - 1) == '\\' && (i < at + 2 || input.charAt(i - 2) != '\\');
                         if (!isEscaped) {
                             i++;
                             closed = true;
@@ -180,8 +179,8 @@ final class LockfileParser {
                 if (!closed) {
                     readPastTheEnd();
                 }
-                String val = input.substring(0, i);
-                chop = i;
+                String val = input.substring(at, i);
+                end = i;
                 Object parsed;
                 try {
                     parsed = Js.jsonParse(val);
@@ -191,45 +190,45 @@ final class LockfileParser {
                 pending.add(parsed instanceof JsError ? buildToken(TokenType.INVALID, null) :
                         buildToken(TokenType.STRING, parsed));
             } else if (c0 >= '0' && c0 <= '9') {
-                Matcher m = DIGITS.matcher(input);
-                String val = m.find() ? m.group() : "";
-                chop = val.length();
-                pending.add(buildToken(TokenType.NUMBER, Double.parseDouble(val)));
-            } else if (input.startsWith("true")) {
+                while (end < input.length() && input.charAt(end) >= '0' && input.charAt(end) <= '9') {
+                    end++;
+                }
+                pending.add(buildToken(TokenType.NUMBER, Double.parseDouble(input.substring(at, end))));
+            } else if (input.startsWith("true", at)) {
                 pending.add(buildToken(TokenType.BOOLEAN, true));
-                chop = 4;
-            } else if (input.startsWith("false")) {
+                end = at + 4;
+            } else if (input.startsWith("false", at)) {
                 pending.add(buildToken(TokenType.BOOLEAN, false));
-                chop = 5;
+                end = at + 5;
             } else if (c0 == ':') {
                 pending.add(buildToken(TokenType.COLON, null));
-                chop++;
+                end++;
             } else if (c0 == ',') {
                 pending.add(buildToken(TokenType.COMMA, null));
-                chop++;
+                end++;
             } else if ((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || c0 == '/' || c0 == '-' ||
                        c0 == '.' && release.readsAValueAfterAColon()) {
-                int i = 0;
+                int i = at;
                 for (; i < input.length(); i++) {
                     char c = input.charAt(i);
                     if (c == ':' || c == ' ' || c == '\n' || c == '\r' && carriageReturns || c == ',') {
                         break;
                     }
                 }
-                String name = input.substring(0, i);
-                chop = i;
+                String name = input.substring(at, i);
+                end = i;
                 pending.add(buildToken(TokenType.STRING, name));
             } else {
                 pending.add(buildToken(TokenType.INVALID, null));
             }
 
-            if (chop == 0) {
+            if (end == at) {
                 pending.add(buildToken(TokenType.INVALID, null));
             }
 
-            col += chop;
-            lastNewline = c0 == '\n' || (carriageReturns && c0 == '\r' && input.length() > 1 && input.charAt(1) == '\n');
-            input = input.substring(chop);
+            col += end - at;
+            lastNewline = c0 == '\n' || (carriageReturns && c0 == '\r' && at + 1 < input.length() && input.charAt(at + 1) == '\n');
+            at = end;
         }
 
         private Token buildToken(TokenType type, @Nullable Object value) {
