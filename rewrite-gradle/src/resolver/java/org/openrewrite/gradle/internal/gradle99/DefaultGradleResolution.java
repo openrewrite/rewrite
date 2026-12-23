@@ -53,6 +53,7 @@ import org.openrewrite.maven.internal.MavenRepositoryRequests;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.ResolvedDependency;
 
 import java.io.File;
 import java.io.IOException;
@@ -131,11 +132,12 @@ public final class DefaultGradleResolution implements GradleResolution {
         Map<String, GradleProject> markers = new TreeMap<>(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder()));
         markers.putAll(build);
         markers.put(project.getPath(), project);
+        Set<String> unresolved = unresolvedProjects(project);
         for (GradleDependencyConfiguration c : project.getConfigurations()) {
             for (Dependency d : c.getRequested()) {
                 String path = d.getAttributes().get(PROJECT_DEPENDENCY);
                 if (path != null && !markers.containsKey(path)) {
-                    markers.put(path, standIn(path, d));
+                    markers.put(path, standIn(path, d, !unresolved.contains(path)));
                 }
             }
         }
@@ -240,12 +242,43 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     /**
-     * A project of the build whose marker the caller doesn't have. It offers a Java library's variants without
-     * dependencies, so that the project still appears in the graph, but without what it brings in.
+     * The projects that the marker requests but that Gradle couldn't resolve when it built the marker, such as a
+     * project without the Java plugin, which has no variants.
      */
-    private static GradleProject standIn(String path, Dependency dependency) {
+    private static Set<String> unresolvedProjects(GradleProject project) {
+        Set<String> failed = new HashSet<>();
+        Set<String> resolved = new HashSet<>();
+        for (GradleDependencyConfiguration c : project.getConfigurations()) {
+            if (!c.isCanBeResolved()) {
+                continue;
+            }
+            for (ResolvedDependency d : c.getDirectResolved()) {
+                String path = d.getRequested().getAttributes().get(PROJECT_DEPENDENCY);
+                if (path != null) {
+                    resolved.add(path);
+                }
+            }
+            if (c.getExceptionType() != null) {
+                for (Dependency d : c.getRequested()) {
+                    String path = d.getAttributes().get(PROJECT_DEPENDENCY);
+                    if (path != null) {
+                        failed.add(path);
+                    }
+                }
+            }
+        }
+        failed.removeAll(resolved);
+        return failed;
+    }
+
+    /**
+     * A project of the build whose marker the caller doesn't have. It offers a Java library's variants without
+     * dependencies, so that the project still appears in the graph, but without what it brings in. One that didn't
+     * resolve before offers none.
+     */
+    private static GradleProject standIn(String path, Dependency dependency, boolean variants) {
         Map<String, GradleDependencyConfiguration> configurations = new LinkedHashMap<>();
-        for (String usage : new String[]{Usage.JAVA_API, Usage.JAVA_RUNTIME}) {
+        for (String usage : variants ? new String[]{Usage.JAVA_API, Usage.JAVA_RUNTIME} : new String[0]) {
             Map<String, String> attributes = new LinkedHashMap<>();
             attributes.put(Usage.USAGE_ATTRIBUTE.getName(), usage);
             attributes.put(Category.CATEGORY_ATTRIBUTE.getName(), Category.LIBRARY);
