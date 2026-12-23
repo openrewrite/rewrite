@@ -82,8 +82,8 @@ export namespace Xml {
         /**
          * The top-level content after the prolog, in source order. An XML document has its single root element
          * here, or nothing when it has none, such as an empty file or one holding only a prolog. An HTML or JSP
-         * page, which only the Java parser reads, may have several top-level elements, and the text and JSP
-         * elements between them. {@link getRoot} returns the first element.
+         * page may have several top-level elements, and the text and JSP elements between them. {@link getRoot}
+         * returns the first element.
          */
         readonly roots: Content[]
         readonly eof: string

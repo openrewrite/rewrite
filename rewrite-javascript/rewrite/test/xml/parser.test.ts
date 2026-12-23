@@ -320,17 +320,6 @@ describe("XML parsing", () => {
             .toEqual(`<div><section>one</section></div>`);
     });
 
-    test("a JSP fragment with several top-level elements is plain text", async () => {
-        // when
-        const sourceFile = await parse(`<div>a</div>\n<div>b</div>`, "fragment.jsp");
-
-        // then
-        expect(sourceFile.kind).toEqual("org.openrewrite.text.PlainText");
-        const failure = sourceFile.markers.markers.find(m => m.kind === "org.openrewrite.ParseExceptionResult") as any;
-        expect(failure?.parserType).toEqual("XmlParser");
-        expect(failure?.message).toContain("Content after the root element at line 2, column 1");
-    });
-
     test("content after the root element of strict XML is a parse error", async () => {
         // when
         const sourceFile = await parse(`<a/>\ntrailing\n`);
@@ -581,8 +570,154 @@ describe("XML parsing", () => {
         expect(XmlParser.accept("src/main/webapp/.wmproject.properties")).toBe(true);
         expect(XmlParser.accept("WEB-INF/tags/layout.tag")).toBe(true);
         expect(XmlParser.accept("application.properties")).toBe(false);
-        expect(XmlParser.accept("index.html")).toBe(false);
+        expect(XmlParser.accept("src/app/a.component.html")).toBe(true);
+        expect(XmlParser.accept("INDEX.HTM")).toBe(true);
+        expect(XmlParser.accept("WEB-INF/header.jspf")).toBe(true);
         expect(XmlParser.accept("other.config")).toBe(false);
         expect(XmlParser.accept(".xml")).toBe(false);
+    });
+});
+
+describe("HTML parsing", () => {
+
+    async function parseHtml(text: string, sourcePath: string = "a.component.html"): Promise<Xml.Document> {
+        const document = await parseDocument(text, sourcePath);
+        expect(await TreePrinters.print(document)).toEqual(text);
+        return document;
+    }
+
+    function kindsAndText(content: Xml.Content[] | undefined): string[] {
+        return content!.map(c => c.kind === Xml.Kind.CharData ? c.text : isTag(c) ? `<${c.name}>` : c.kind);
+    }
+
+    test("Angular attribute names", async () => {
+        const names = ["[input]", "(output)", "[(ngModel)]", "*ngIf", "[@slide]", "@click", ":prop", "[class.a-b]"];
+        const document = await parseHtml(`<my-comp ${names.map(n => `${n}="x"`).join(" ")} #ref></my-comp>`);
+        expect(getRoot(document)!.attributes.map(a => a.key.name)).toEqual([...names, "#ref"]);
+    });
+
+    test("attributes without a value read as true", async () => {
+        const document = await parseHtml(`<input  disabled   name="q" readonly/>`);
+        expect(getRoot(document)!.attributes).toMatchObject([
+            {prefix: "  ", key: {name: "disabled"}, beforeEquals: "", value: {quote: "Double", value: "true"},
+                markers: {markers: [{kind: Xml.MarkersKind.ImplicitTrue}]}},
+            {prefix: "   ", key: {name: "name"}, value: {value: "q"}, markers: {markers: []}},
+            {prefix: " ", key: {name: "readonly"}, markers: {markers: [{kind: Xml.MarkersKind.ImplicitTrue}]}}
+        ]);
+    });
+
+    test("unquoted attribute values", async () => {
+        const document = await parseHtml(`<a class=main id = x-1 href=/a/b?c=d&e=f/>link</a>`);
+        expect(getRoot(document)!.attributes.map(a => [a.value.quote, a.value.value]))
+            .toEqual([["None", "main"], ["None", "x-1"], ["None", "/a/b?c=d&e=f/"]]);
+    });
+
+    test("less than and ampersands in attribute values", async () => {
+        const document = await parseHtml(`<p *ngIf="a < b && c" title='x < y'></p>`);
+        expect(getRoot(document)!.attributes.map(a => a.value.value)).toEqual(["a < b && c", "x < y"]);
+    });
+
+    test("all top-level content is in the roots", async () => {
+        const document = await parseHtml(`<!-- c -->\nHello <b>dear</b>\n<i>world</i>!\n`);
+        expect(kindsAndText(document.roots)).toEqual([Xml.Kind.Comment, "Hello", "<b>", "<i>", "!"]);
+        expect(document.roots[3].prefix).toEqual("\n");
+        expect(document.eof).toEqual("");
+        expect(document.prolog.misc).toEqual([]);
+    });
+
+    test("several top-level elements of a JSP fragment", async () => {
+        const document = await parseHtml(`<div>a</div>\n<div>b</div>\n`, "fragment.jspf");
+        expect(kindsAndText(document.roots)).toEqual(["<div>", "<div>"]);
+        expect(document.eof).toEqual("\n");
+    });
+
+    test("control flow blocks are text around the elements in them", async () => {
+        const document = await parseHtml(`@if (a < b) {\n  <p>x</p>\n} @else {\n  y\n}\n@let z = a && b;\n`);
+        expect(kindsAndText(document.roots))
+            .toEqual(["@if (a", "< b) {", "<p>", "} @else {\n  y\n}\n@let z = a", "&", "& b;"]);
+    });
+
+    test("less than and ampersands that begin no markup are text", async () => {
+        const document = await parseHtml(`<p>x <- y, 1 <2 &amp; Tom & Jerry &copy 1 </3 <!foo> &×;</p>`);
+        expect(kindsAndText(getRoot(document)!.content))
+            .toEqual(["x", "<- y, 1", "<2", "&amp;", "Tom", "& Jerry", "&copy 1", "</3", "<!foo>", "&", "×;"]);
+    });
+
+    test.each(["script", "style", "SCRIPT"])("the content of %s is text up to its end tag", async name => {
+        const text = `if (a<b && c > d) { x = "</p><!-- n -->&amp;<%= y %>"; }`;
+        const document = await parseHtml(`<${name}>\n${text}\n</${name}>`);
+        expect(getRoot(document)!.content).toMatchObject([{prefix: "\n", text, afterText: "\n"}]);
+    });
+
+    test.each(["title", "textarea"])("the content of %s is text and references", async name => {
+        const document = await parseHtml(`<${name}>a <b> &lt; c & d</${name}>`);
+        expect(kindsAndText(getRoot(document)!.content)).toEqual(["a <b>", "&lt;", "c & d"]);
+    });
+
+    test("elements whose end tag was left off", async () => {
+        const document = await parseHtml(`<ul>\n  <li>a\n  <li><p>b\n</ul>\n<p>c\n<div>d</div>\n<p>e\n`);
+
+        const ul = getRoot(document)!;
+        expect(kindsAndText(document.roots)).toEqual(["<ul>", "<p>", "<div>", "<p>"]);
+        expect(getChildren(ul)).toMatchObject([
+            {prefix: "\n  ", closing: undefined, content: [{text: "a", afterText: ""}],
+                markers: {markers: [{kind: Xml.MarkersKind.HtmlImpliedClose}]}},
+            {prefix: "\n  ", closing: undefined, content: [{name: "p", content: [{text: "b", afterText: ""}]}]}
+        ]);
+        expect(ul.closing!.prefix).toEqual("\n");
+        expect(document.roots.map(r => r.prefix)).toEqual(["", "\n", "\n", "\n"]);
+        expect(document.eof).toEqual("\n");
+    });
+
+    test("a nested list stays inside its list item", async () => {
+        const document = await parseHtml(`<ul><li>a<ul><li>b</ul><li>c</ul>`);
+        const items = getChildren(getRoot(document)!);
+        expect(items.map(i => i.name)).toEqual(["li", "li"]);
+        expect(getChildren(items[0]).map(i => i.name)).toEqual(["ul"]);
+    });
+
+    test("table parts whose end tags were left off are siblings", async () => {
+        const document = await parseHtml(`<table><caption>R<colgroup><col><tbody><tr><td>1<td>2<tr><td>3</table>`);
+        const [caption, colgroup, tbody] = getChildren(getRoot(document)!);
+        expect([caption, colgroup, tbody].map(t => t.name)).toEqual(["caption", "colgroup", "tbody"]);
+        expect(getChildren(tbody).map(tr => getChildren(tr).length)).toEqual([2, 1]);
+    });
+
+    test("a void element with its own end tag", async () => {
+        const document = await parseHtml(`<p><br></br><br></p>`);
+        const [closed, unclosed] = getChildren(getRoot(document)!);
+        expect(closed.closing!.name).toEqual("br");
+        expect(unclosed.markers.markers.map(m => m.kind)).toEqual([Xml.MarkersKind.HtmlVoidElement]);
+    });
+
+    test("misnested end tags that still balance", async () => {
+        const document = await parseHtml(`<div><b><i>x</b></i></div>`);
+        expect(getChildren(getRoot(document)!).map(t => [t.name, t.closing!.name])).toEqual([["b", "i"]]);
+    });
+
+    test.each([
+        `<p>one</p>\n</div>\n<p>two</p>`,
+        `<html><body><a href=x /></a></body></html>`,
+        `<p>a</p><!-- unterminated`
+    ])("markup that closes no open element makes %j plain text", async source => {
+        const sourceFile = await parse(source, "a.html");
+        expect(sourceFile.kind).toEqual("org.openrewrite.text.PlainText");
+        expect(await TreePrinters.print(sourceFile)).toEqual(source);
+        const failure = sourceFile.markers.markers.find(m => m.kind === "org.openrewrite.ParseExceptionResult") as any;
+        expect(failure?.parserType).toEqual("XmlParser");
+        expect(failure?.message).toContain("Markup that closes no open element at line");
+    });
+
+    test.each([
+        [`<div>`, "Unclosed element <div> at line 1, column 1"],
+        [`<table><tr><td><label><details>x</label></td></tr></table>`, "Mismatched closing tag </label> for <details>"],
+        [`<script>x`, "Unclosed element <script>"],
+        [`<a b= >x</a>`, "Expected a value for attribute b"],
+        [`<a "b">x</a>`, "Expected '>'"],
+        [`<a b="c>x</a>`, "Malformed value of attribute b"]
+    ])("reports %j as a parse error", async (source, message) => {
+        const sourceFile = await parse(source, "a.html");
+        expect(sourceFile.kind).toEqual(ParseErrorKind);
+        expect((sourceFile.markers.markers[0] as any).message).toContain(message);
     });
 });
