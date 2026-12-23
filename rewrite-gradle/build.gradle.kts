@@ -514,6 +514,7 @@ val gradleResolverWhole = listOf(
     "org/gradle/api/internal/collections/",
     "org/gradle/api/internal/AbstractNamedDomainObjectContainer",
     "org/gradle/api/internal/AbstractPolymorphicDomainObjectContainer",
+    "org/gradle/api/internal/CompositeDomainObjectSet",
     "org/gradle/api/internal/DefaultDomainObjectCollection",
     "org/gradle/api/internal/DefaultDomainObjectSet",
     "org/gradle/api/internal/DefaultNamedDomainObject",
