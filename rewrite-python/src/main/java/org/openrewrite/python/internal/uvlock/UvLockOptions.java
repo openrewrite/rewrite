@@ -15,6 +15,9 @@
  */
 package org.openrewrite.python.internal.uvlock;
 
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
 import lombok.Value;
 import lombok.With;
 import org.jspecify.annotations.Nullable;
@@ -26,6 +29,7 @@ import java.util.Map;
  */
 @Value
 @With
+@AllArgsConstructor(access = AccessLevel.PACKAGE)
 public class UvLockOptions {
 
     /** uv writes this in place of a relative {@code exclude-newer}, with the comment on the same line. */
@@ -52,6 +56,8 @@ public class UvLockOptions {
     String excludeNewerSpan;
 
     /** The {@code [options.exclude-newer-package]} sub-table. */
+    @Getter(AccessLevel.PACKAGE)
+    @With(AccessLevel.PACKAGE)
     @Nullable
     Map<String, PackageCutoff> excludeNewerPackage;
 
