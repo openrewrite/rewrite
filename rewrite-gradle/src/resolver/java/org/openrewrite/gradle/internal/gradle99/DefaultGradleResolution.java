@@ -134,7 +134,7 @@ public final class DefaultGradleResolution implements GradleResolution {
         markers.put(project.getPath(), project);
         Set<String> unresolved = unresolvedProjects(project);
         for (GradleDependencyConfiguration c : project.getConfigurations()) {
-            for (Dependency d : c.getRequested()) {
+            for (Dependency d : requests(c)) {
                 String path = d.getAttributes().get(PROJECT_DEPENDENCY);
                 if (path != null && !markers.containsKey(path)) {
                     markers.put(path, standIn(path, d, !unresolved.contains(path)));
@@ -157,7 +157,8 @@ public final class DefaultGradleResolution implements GradleResolution {
             if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
                 printFailures(resolving.getConfigurations());
             }
-            return withRejections(GradleProjectBuilder.dependencyConfigurations(resolving.getConfigurations()), rejected);
+            return withPluginDeclared(withRejections(GradleProjectBuilder.dependencyConfigurations(
+                    resolving.getConfigurations()), rejected), project.getNameToConfiguration());
         });
     }
 
@@ -179,7 +180,8 @@ public final class DefaultGradleResolution implements GradleResolution {
             if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
                 printFailures(script.getConfigurations());
             }
-            return withRejections(GradleProjectBuilder.dependencyConfigurations(script.getConfigurations()), rejected);
+            return withPluginDeclared(withRejections(GradleProjectBuilder.dependencyConfigurations(
+                    script.getConfigurations()), rejected), buildscript.getNameToConfiguration());
         });
     }
 
@@ -230,6 +232,43 @@ public final class DefaultGradleResolution implements GradleResolution {
     /**
      * A configuration with a declaration Gradle rejects, as Gradle would fail the build for it, records the failure.
      */
+    /**
+     * What a configuration declares, and what plugins added to it as it resolved, which no plugin adds here.
+     */
+    private static List<Dependency> requests(GradleDependencyConfiguration c) {
+        List<Dependency> requests = new ArrayList<>(c.getRequested());
+        requests.addAll(c.getPluginDeclared());
+        return requests;
+    }
+
+    /**
+     * Moves what plugins added while resolving back out of what each configuration declares, since here it was
+     * declared like the rest.
+     */
+    private static Map<String, GradleDependencyConfiguration> withPluginDeclared(
+            Map<String, GradleDependencyConfiguration> resolved, Map<String, GradleDependencyConfiguration> markers) {
+        for (Map.Entry<String, GradleDependencyConfiguration> entry : resolved.entrySet()) {
+            GradleDependencyConfiguration marker = markers.get(entry.getKey());
+            if (marker == null || marker.getPluginDeclared().isEmpty()) {
+                continue;
+            }
+            Set<GroupArtifact> added = new HashSet<>();
+            for (Dependency d : marker.getPluginDeclared()) {
+                added.add(new GroupArtifact(d.getGroupId(), d.getArtifactId()));
+            }
+            for (Dependency d : marker.getRequested()) {
+                added.remove(new GroupArtifact(d.getGroupId(), d.getArtifactId()));
+            }
+            List<Dependency> requested = new ArrayList<>();
+            List<Dependency> pluginDeclared = new ArrayList<>();
+            for (Dependency d : entry.getValue().getRequested()) {
+                (added.contains(new GroupArtifact(d.getGroupId(), d.getArtifactId())) ? pluginDeclared : requested).add(d);
+            }
+            entry.setValue(entry.getValue().withRequested(requested).withPluginDeclared(pluginDeclared));
+        }
+        return resolved;
+    }
+
     private static Map<String, GradleDependencyConfiguration> withRejections(Map<String, GradleDependencyConfiguration> resolved,
                                                                              Map<String, String> rejected) {
         for (Map.Entry<String, String> rejection : rejected.entrySet()) {
@@ -259,7 +298,7 @@ public final class DefaultGradleResolution implements GradleResolution {
                 }
             }
             if (c.getExceptionType() != null) {
-                for (Dependency d : c.getRequested()) {
+                for (Dependency d : requests(c)) {
                     String path = d.getAttributes().get(PROJECT_DEPENDENCY);
                     if (path != null) {
                         failed.add(path);
@@ -395,7 +434,7 @@ public final class DefaultGradleResolution implements GradleResolution {
         for (GroupArtifact exclusion : c.getAllExclusions()) {
             conf.exclude(excludeRule(exclusion));
         }
-        for (Dependency d : c.getRequested()) {
+        for (Dependency d : requests(c)) {
             try {
                 org.gradle.api.artifacts.Dependency dependency = dependency(dependencies, d, projects);
                 if (dependency != null) {
@@ -434,7 +473,7 @@ public final class DefaultGradleResolution implements GradleResolution {
                                                    SpringDependencyManagementPlugin plugin, Map<String, Project> projects) {
         Map<String, String> declared = new HashMap<>();
         Set<String> dynamic = new HashSet<>();
-        for (Dependency d : c.getRequested()) {
+        for (Dependency d : requests(c)) {
             if (d.getVersion() != null && !d.getAttributes().containsKey(PROJECT_DEPENDENCY)) {
                 String ga = d.getGroupId() + ":" + d.getArtifactId();
                 if (isDynamic(d.getVersion())) {
