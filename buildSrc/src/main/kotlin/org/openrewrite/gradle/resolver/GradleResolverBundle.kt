@@ -29,7 +29,8 @@ import java.util.zip.ZipFile
 
 /**
  * Builds the jar of Gradle's dependency resolver that rewrite-gradle bundles: the classes of a Gradle distribution
- * that the [keepList] names, with the resolver's own classes, relocated under [prefix] and downgraded to Java 8.
+ * that the [keepList] names or that are in [whole] packages, with the resolver's own classes, relocated under [prefix]
+ * and downgraded to Java 8.
  *
  * With [wholeJars], every class of every jar is kept, except the jars [leftOutJars] names. That bundle is the one to
  * record a new keep list from, since it does not fail on a class the list misses.
@@ -46,19 +47,6 @@ abstract class GradleResolverBundle : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val keepList: RegularFileProperty
 
-    /**
-     * What [GradleResolverCoverage] wrote: the classes that ran code, and the methods to stub. Without it, every kept class
-     * is bundled whole.
-     */
-    @get:Optional
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val coverage: RegularFileProperty
-
-    /** Whether each of the distribution's methods records that it ran, for [GradleResolverCoverage]. Only with [wholeJars]. */
-    @get:Input
-    abstract val recordMethods: Property<Boolean>
-
     @get:Input
     abstract val wholeJars: Property<Boolean>
 
@@ -69,6 +57,17 @@ abstract class GradleResolverBundle : DefaultTask() {
     /** Name suffixes of resources never to bundle, such as native libraries when native integration is off. */
     @get:Input
     abstract val leftOutResources: ListProperty<String>
+
+    /**
+     * Internal name prefixes of packages bundled in full, whether a recording loaded their classes or not. Which of them
+     * load depends on the build and on what repositories return.
+     */
+    @get:Input
+    abstract val whole: ListProperty<String>
+
+    /** Internal name prefixes within [whole] that are bundled only as the [keepList] names them. */
+    @get:Input
+    abstract val wholeExcept: ListProperty<String>
 
     /** Internal name prefixes of classes never to bundle, such as a transport the resolver replaces. */
     @get:Input
@@ -129,7 +128,13 @@ abstract class GradleResolverBundle : DefaultTask() {
             val leftOut = leftOutJars.get()
             sources.filterValues { jar -> leftOut.none { jar.name.startsWith(it) } }.keys
         } else {
-            listed intersect sources.keys
+            val leftOut = leftOutJars.get()
+            val wholePrefixes = whole.get()
+            val exceptPrefixes = wholeExcept.get()
+            (listed intersect sources.keys) + sources.filter { (name, jar) ->
+                wholePrefixes.any { name.startsWith(it) } && exceptPrefixes.none { name.startsWith(it) } &&
+                        leftOut.none { jar.name.startsWith(it) }
+            }.keys
         }.filterTo(LinkedHashSet()) { name -> excludedPrefixes.none { name.startsWith(it) } }
 
         val resources = LinkedHashMap<String, ByteArray>()
@@ -183,44 +188,13 @@ abstract class GradleResolverBundle : DefaultTask() {
         val replacements = ownClassBytes.keys.filter { it in sources }
         for (name in replacements) distributionClasses[name] = ownClassBytes.remove(name)!!
         if (replacements.isNotEmpty()) logger.lifecycle("Replaced ${replacements.size} Gradle classes: $replacements")
+        // Gradle's own classes don't see the host's environment variables or Gradle system properties, which come from the
+        // machine running the recipe rather than from the build
+        distributionClasses.replaceAll { name, bytes ->
+            if (name.startsWith("org/gradle/")) HostReads.redirect(bytes, "${prefix}HostEnvironment") else bytes
+        }
         // Every reference to a distribution class is relocated, bundled or not. A class the keep list misses then fails
         // to load under its relocated name, rather than loading a host's copy of Gradle's class.
-        if (wholeJars.get() && recordMethods.get()) {
-            distributionClasses.replaceAll { name, bytes -> ClassPruner.recordingEntries(name, bytes, "${prefix}MethodRecorder") }
-        } else {
-            ownClassBytes.remove("${prefix}MethodRecorder")
-        }
-        // Methods that never ran become stubs, and the classes nothing that remains reaches are left out
-        val coverageFile = coverage.orNull?.asFile
-        if (!wholeJars.get() && coverageFile != null && coverageFile.isFile) {
-            val ran = HashSet<String>()
-            val stubs = HashMap<String, MutableSet<String>>()
-            coverageFile.forEachLine { line ->
-                if (line.startsWith("ran ")) {
-                    ran += line.removePrefix("ran ")
-                } else if (line.startsWith("stub ")) {
-                    val parts = line.removePrefix("stub ").split(' ')
-                    stubs.getOrPut(parts[0]) { HashSet() } += parts.drop(1)
-                }
-            }
-            val stubbed = ClassPruner.stub(distributionClasses, stubs, "${prefix}StubbedMethod")
-            val serviceImplementations = services.values.flatten().map { it.substringBefore('#').trim().replace('.', '/') }
-            val roots = ran + ownClassBytes.keys + renamedBytes.keys + replacements + serviceImplementations
-            val reached = ClassPruner.reachable(stubbed + ownClassBytes + renamedBytes, roots)
-            val before = distributionClasses.size
-            distributionClasses.clear()
-            val bundledName = { name: String -> name !in sources || name in reached }
-            stubbed.forEach { (name, bytes) -> if (name in reached) distributionClasses[name] = ClassPruner.trimmed(bytes, bundledName) }
-            logger.lifecycle("Stubbed ${stubs.values.sumOf { it.size }} methods that never ran, which left ${distributionClasses.size} of " +
-                    "$before Gradle classes reachable")
-            val referenced = ClassPruner.referencedResources(distributionClasses.values + ownClassBytes.values + renamedBytes.values,
-                distributionClasses.keys, resources.keys)
-            val unreferenced = resources.keys - referenced
-            logger.lifecycle("Left out ${unreferenced.size} resources no remaining class names " +
-                    "(${unreferenced.sumOf { resources.getValue(it).size } / 1024} KB)")
-            resources.keys.retainAll(referenced)
-        }
-
         val relocator = ClassRelocator(prefix, replaced.get(), sources.keys, distributionResources, renames)
         // Replacing org/gradle/ puts Gradle's classes beside the other libraries', so two must not get one name
         val owners = HashMap<String, String>()

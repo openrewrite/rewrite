@@ -46,6 +46,7 @@ import org.openrewrite.gradle.marker.GradleDependencyConstraint;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleProjectBuilder;
 import org.openrewrite.gradle.marker.SpringDependencyManagementPlugin;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.openrewrite.maven.internal.MavenRepositoryRequests;
@@ -359,13 +360,14 @@ public final class DefaultGradleResolution implements GradleResolution {
         }
         if (resolvable) {
             for (GradleDependencyConstraint k : c.getAllConstraints()) {
+                // Gradle reports a version a constraint lacks as empty
                 conf.getDependencyConstraints().add(dependencies.getConstraints().create(k.getGroupId() + ":" + k.getArtifactId(), dc -> dc.version(v -> {
-                    if (k.getStrictVersion() != null) {
+                    if (!StringUtils.isNullOrEmpty(k.getStrictVersion())) {
                         v.strictly(k.getStrictVersion());
-                    } else if (k.getRequiredVersion() != null) {
+                    } else if (!StringUtils.isNullOrEmpty(k.getRequiredVersion())) {
                         v.require(k.getRequiredVersion());
                     }
-                    if (k.getPreferredVersion() != null) {
+                    if (!StringUtils.isNullOrEmpty(k.getPreferredVersion())) {
                         v.prefer(k.getPreferredVersion());
                     }
                     if (!k.getRejectedVersions().isEmpty()) {
@@ -402,7 +404,7 @@ public final class DefaultGradleResolution implements GradleResolution {
         // after the plugin's, so its choice stands.
         Set<String> ruled = new HashSet<>();
         for (GradleDependencyConstraint k : c.getAllConstraints()) {
-            if (k.getStrictVersion() != null) {
+            if (!StringUtils.isNullOrEmpty(k.getStrictVersion())) {
                 ruled.add(k.getGroupId() + ":" + k.getArtifactId());
             }
         }
