@@ -108,12 +108,13 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
                     .visitNonNull(sourceFile, ctx);
 
             if (sourceFile != tree) {
-                String versionWithPattern = StringUtils.isBlank(resolvedVersion) || resolvedVersion.startsWith("$") ? null : resolvedVersion;
+                String versionWithPattern = StringUtils.isBlank(resolvedVersion) ? null : resolvedVersion;
                 sourceFile = org.openrewrite.gradle.internal.AddDependencyVisitor.addDependency(
                         sourceFile,
                         gradleProject.getConfiguration(configuration),
                         new GroupArtifactVersion(groupId, artifactId, versionWithPattern),
                         classifier,
+                        dependencyModifier,
                         ctx
                 );
             }
