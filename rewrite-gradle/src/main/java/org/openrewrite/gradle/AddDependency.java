@@ -415,13 +415,27 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             @Override
             public boolean includesConfiguration(SourceFile buildFile, GradleDependencyConfiguration configuration) {
                 String projectPath = projectPath(buildFile);
-                if (inScope(projectPath, configuration.getName(), false, acc, cache)) {
+                if (inScope(projectPath, configuration.getName(), false, acc, cache) ||
+                        declaresWithUpgradedVariable(projectPath, configuration.getName())) {
                     return true;
                 }
-                // A classpath also moves when an in-scope configuration it extends from declares the dependency
+                // A classpath also moves when an in-scope configuration it extends from declares the dependency, or
+                // declares it with a version variable that moves
                 for (GradleDependencyConfiguration parent : configuration.allExtendsFrom()) {
                     if (parent.findRequestedDependency(groupId, artifactId) != null &&
-                            inScope(projectPath, parent.getName(), false, acc, cache)) {
+                            (inScope(projectPath, parent.getName(), false, acc, cache) ||
+                             declaresWithUpgradedVariable(projectPath, parent.getName()))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            private boolean declaresWithUpgradedVariable(@Nullable String projectPath, String configuration) {
+                for (Declaration declaration : acc.declarations) {
+                    String variable = ExtraProperty.Matcher.referenceName(declaration.getVersionVariable());
+                    if (variable != null && variables.contains(variable) && configuration.equals(declaration.getConfiguration()) &&
+                            (declaration.isInProjectsBlock() || Objects.equals(projectPath, declaration.getProjectPath()))) {
                         return true;
                     }
                 }
