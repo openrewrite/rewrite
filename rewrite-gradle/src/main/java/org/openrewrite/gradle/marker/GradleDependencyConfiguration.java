@@ -195,6 +195,28 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     }
 
     /**
+     * The exclusions declared on this configuration itself, such as {@code configurations.all { exclude group: 'x' }}.
+     * A configuration also applies those of the configurations it extends, which {@link #getAllExclusions()} lists.
+     */
+    @Nullable // null on markers built before configurations recorded their exclusions
+    List<GroupArtifact> exclusions;
+
+    public List<GroupArtifact> getExclusions() {
+        return exclusions == null ? emptyList() : exclusions;
+    }
+
+    /**
+     * The exclusions in effect for this configuration, including those of the configurations it extends.
+     */
+    public List<GroupArtifact> getAllExclusions() {
+        Set<GroupArtifact> all = new LinkedHashSet<>(getExclusions());
+        for (GradleDependencyConfiguration parentConfiguration : allExtendsFrom()) {
+            all.addAll(parentConfiguration.getExclusions());
+        }
+        return new ArrayList<>(all);
+    }
+
+    /**
      * When the current list of directResolved dependencies may have been invalidated by a mutation this stores the
      * state required to lazily re-resolve the new direct dependencies upon request.
      */
@@ -414,6 +436,28 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         return new ArrayList<>(constraintSet);
     }
 
+    /**
+     * The constructor from before configurations recorded their exclusions.
+     */
+    public GradleDependencyConfiguration(
+            String name,
+            @Nullable String description,
+            boolean isTransitive,
+            boolean isCanBeResolved,
+            boolean isCanBeConsumed,
+            boolean isCanBeDeclared,
+            List<GradleDependencyConfiguration> extendsFrom,
+            List<Dependency> requested,
+            List<ResolvedDependency> directResolved,
+            @Nullable String exceptionType,
+            @Nullable String message,
+            @Nullable List<GradleDependencyConstraint> constraints,
+            @Nullable Map<String, String> attributes
+    ) {
+        this(name, description, isTransitive, isCanBeResolved, isCanBeConsumed, isCanBeDeclared, extendsFrom, requested,
+                directResolved, exceptionType, message, constraints, attributes, emptyList());
+    }
+
     @Deprecated
     public GradleDependencyConfiguration(
             String name,
@@ -462,6 +506,7 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         this.message = message;
         this.constraints = emptyList();
         this.attributes = emptyMap();
+        this.exclusions = emptyList();
     }
 
     /**
@@ -929,7 +974,8 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                 exceptionType,
                 message,
                 constraints,
-                attributes
+                attributes,
+                exclusions
         );
     }
 }

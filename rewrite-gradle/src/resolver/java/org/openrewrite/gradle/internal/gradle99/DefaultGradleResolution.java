@@ -18,6 +18,7 @@ package org.openrewrite.gradle.internal.gradle99;
 import org.gradle.api.Named;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.artifacts.ExternalDependency;
 import org.gradle.api.artifacts.ModuleDependency;
 import org.gradle.api.attributes.Attribute;
 import org.gradle.api.attributes.AttributeContainer;
@@ -32,6 +33,7 @@ import org.gradle.api.internal.project.ProjectStateInternal;
 import org.gradle.api.plugins.JvmEcosystemPlugin;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
+import org.openrewrite.gradle.attributes.RichVersion;
 import org.openrewrite.gradle.internal.GradleResolution;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleDependencyConstraint;
@@ -226,6 +228,9 @@ public final class DefaultGradleResolution implements GradleResolution {
             conf.setCanBeConsumed(consumable);
             conf.setTransitive(c.isTransitive());
             attributes(p, conf.getAttributes(), c.getAttributes());
+            for (GroupArtifact exclusion : c.getAllExclusions()) {
+                conf.exclude(excludeRule(exclusion));
+            }
             for (Dependency d : c.getRequested()) {
                 try {
                     org.gradle.api.artifacts.Dependency dependency = dependency(p, d, projects);
@@ -336,17 +341,40 @@ public final class DefaultGradleResolution implements GradleResolution {
                         p.getDependencies().create(notation);
         if (dependency instanceof ModuleDependency) {
             for (GroupArtifact exclusion : d.getExclusions()) {
-                Map<String, String> rule = new HashMap<>();
-                if (!"*".equals(exclusion.getGroupId())) {
-                    rule.put("group", exclusion.getGroupId());
-                }
-                if (!"*".equals(exclusion.getArtifactId())) {
-                    rule.put("module", exclusion.getArtifactId());
-                }
-                ((ModuleDependency) dependency).exclude(rule);
+                ((ModuleDependency) dependency).exclude(excludeRule(exclusion));
+            }
+        }
+        if (dependency instanceof ExternalDependency && d.getVersion() != null) {
+            String version = d.getVersion();
+            String prefer = d.getAttributes().get(RichVersion.PREFER);
+            String reject = d.getAttributes().get(RichVersion.REJECT);
+            boolean strictly = "true".equals(d.getAttributes().get(RichVersion.STRICTLY));
+            if (strictly || prefer != null || reject != null) {
+                ((ExternalDependency) dependency).version(v -> {
+                    if (strictly) {
+                        v.strictly(version);
+                    }
+                    if (prefer != null) {
+                        v.prefer(prefer);
+                    }
+                    if (reject != null) {
+                        v.reject(reject.split(";"));
+                    }
+                });
             }
         }
         return dependency;
+    }
+
+    private static Map<String, String> excludeRule(GroupArtifact exclusion) {
+        Map<String, String> rule = new HashMap<>();
+        if (!"*".equals(exclusion.getGroupId())) {
+            rule.put("group", exclusion.getGroupId());
+        }
+        if (!"*".equals(exclusion.getArtifactId())) {
+            rule.put("module", exclusion.getArtifactId());
+        }
+        return rule;
     }
 
     /**

@@ -1,7 +1,7 @@
 {
   ":" : {
     "@ref" : 1,
-    "id" : "0417025c-3c51-405c-9a96-298adde1cfc9",
+    "id" : "37dbce21-668c-4d9a-855d-1c5e234a809e",
     "group" : "",
     "name" : "sample",
     "version" : "unspecified",
@@ -63,7 +63,8 @@
           "org.gradle.jvm.environment" : "standard-jvm",
           "org.gradle.libraryelements" : "jar",
           "org.gradle.usage" : "java-runtime"
-        }
+        },
+        "exclusions" : [ ]
       },
       "api" : {
         "name" : "api",
@@ -76,7 +77,8 @@
         "requested" : [ ],
         "directResolved" : [ ],
         "constraints" : [ ],
-        "attributes" : { }
+        "attributes" : { },
+        "exclusions" : [ ]
       },
       "apiElements" : {
         "name" : "apiElements",
@@ -96,7 +98,8 @@
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         }, {
           "name" : "compileOnlyApi",
           "description" : "Compile-only API dependencies for the 'main' feature.",
@@ -108,7 +111,8 @@
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ ],
         "directResolved" : [ ],
@@ -119,7 +123,8 @@
           "org.gradle.jvm.version" : "21",
           "org.gradle.libraryelements" : "jar",
           "org.gradle.usage" : "java-api"
-        }
+        },
+        "exclusions" : [ ]
       },
       "archives" : {
         "name" : "archives",
@@ -132,7 +137,8 @@
         "requested" : [ ],
         "directResolved" : [ ],
         "constraints" : [ ],
-        "attributes" : { }
+        "attributes" : { },
+        "exclusions" : [ ]
       },
       "compileClasspath" : {
         "name" : "compileClasspath",
@@ -159,12 +165,14 @@
             "requested" : [ ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         }, {
           "name" : "implementation",
           "description" : "Implementation dependencies for the 'main' feature.",
@@ -183,7 +191,8 @@
             "requested" : [ ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ {
             "gav" : {
@@ -195,7 +204,9 @@
             "type" : "jar",
             "scope" : "implementation",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           }, {
             "gav" : {
               "@ref" : 4,
@@ -221,14 +232,17 @@
           } ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ {
           "gav" : 3,
           "type" : "jar",
           "scope" : "compileClasspath",
           "exclusions" : [ ],
-          "attributes" : { }
+          "attributes" : {
+            "org.gradle.version.strictly" : "true"
+          }
         }, {
           "gav" : 4,
           "type" : "jar",
@@ -255,7 +269,9 @@
             "type" : "jar",
             "scope" : "compileClasspath",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           },
           "dependencies" : [ {
             "@ref" : 8,
@@ -406,7 +422,8 @@
           "org.gradle.jvm.version" : "21",
           "org.gradle.libraryelements" : "classes",
           "org.gradle.usage" : "java-api"
-        }
+        },
+        "exclusions" : [ ]
       },
       "compileOnly" : {
         "name" : "compileOnly",
@@ -426,12 +443,14 @@
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ ],
         "directResolved" : [ ],
         "constraints" : [ ],
-        "attributes" : { }
+        "attributes" : { },
+        "exclusions" : [ ]
       },
       "compileOnlyApi" : {
         "name" : "compileOnlyApi",
@@ -444,7 +463,8 @@
         "requested" : [ ],
         "directResolved" : [ ],
         "constraints" : [ ],
-        "attributes" : { }
+        "attributes" : { },
+        "exclusions" : [ ]
       },
       "default" : {
         "name" : "default",
@@ -478,14 +498,17 @@
               "requested" : [ ],
               "directResolved" : [ ],
               "constraints" : [ ],
-              "attributes" : { }
+              "attributes" : { },
+              "exclusions" : [ ]
             } ],
             "requested" : [ {
               "gav" : 3,
               "type" : "jar",
               "scope" : "implementation",
               "exclusions" : [ ],
-              "attributes" : { }
+              "attributes" : {
+                "org.gradle.version.strictly" : "true"
+              }
             }, {
               "gav" : 4,
               "type" : "jar",
@@ -501,7 +524,8 @@
             } ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           }, {
             "name" : "runtimeOnly",
             "description" : "Runtime-only dependencies for the 'main' feature.",
@@ -513,14 +537,17 @@
             "requested" : [ ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ {
             "gav" : 3,
             "type" : "jar",
             "scope" : "runtimeElements",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           }, {
             "gav" : 4,
             "type" : "jar",
@@ -542,14 +569,17 @@
             "org.gradle.jvm.version" : "21",
             "org.gradle.libraryelements" : "jar",
             "org.gradle.usage" : "java-runtime"
-          }
+          },
+          "exclusions" : [ ]
         } ],
         "requested" : [ {
           "gav" : 3,
           "type" : "jar",
           "scope" : "default",
           "exclusions" : [ ],
-          "attributes" : { }
+          "attributes" : {
+            "org.gradle.version.strictly" : "true"
+          }
         }, {
           "gav" : 4,
           "type" : "jar",
@@ -565,7 +595,8 @@
         } ],
         "directResolved" : [ ],
         "constraints" : [ ],
-        "attributes" : { }
+        "attributes" : { },
+        "exclusions" : [ ]
       },
       "implementation" : {
         "name" : "implementation",
@@ -585,14 +616,17 @@
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ {
           "gav" : 3,
           "type" : "jar",
           "scope" : "implementation",
           "exclusions" : [ ],
-          "attributes" : { }
+          "attributes" : {
+            "org.gradle.version.strictly" : "true"
+          }
         }, {
           "gav" : 4,
           "type" : "jar",
@@ -608,7 +642,8 @@
         } ],
         "directResolved" : [ ],
         "constraints" : [ ],
-        "attributes" : { }
+        "attributes" : { },
+        "exclusions" : [ ]
       },
       "mainSourceElements" : {
         "name" : "mainSourceElements",
@@ -635,14 +670,17 @@
             "requested" : [ ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ {
             "gav" : 3,
             "type" : "jar",
             "scope" : "implementation",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           }, {
             "gav" : 4,
             "type" : "jar",
@@ -658,14 +696,17 @@
           } ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ {
           "gav" : 3,
           "type" : "jar",
           "scope" : "mainSourceElements",
           "exclusions" : [ ],
-          "attributes" : { }
+          "attributes" : {
+            "org.gradle.version.strictly" : "true"
+          }
         }, {
           "gav" : 4,
           "type" : "jar",
@@ -685,7 +726,8 @@
           "org.gradle.category" : "verification",
           "org.gradle.dependency.bundling" : "external",
           "org.gradle.verificationtype" : "main-sources"
-        }
+        },
+        "exclusions" : [ ]
       },
       "runtimeClasspath" : {
         "name" : "runtimeClasspath",
@@ -705,7 +747,8 @@
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         }, {
           "name" : "implementation",
           "description" : "Implementation dependencies for the 'main' feature.",
@@ -724,14 +767,17 @@
             "requested" : [ ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ {
             "gav" : 3,
             "type" : "jar",
             "scope" : "implementation",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           }, {
             "gav" : 4,
             "type" : "jar",
@@ -747,14 +793,17 @@
           } ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ {
           "gav" : 3,
           "type" : "jar",
           "scope" : "runtimeClasspath",
           "exclusions" : [ ],
-          "attributes" : { }
+          "attributes" : {
+            "org.gradle.version.strictly" : "true"
+          }
         }, {
           "gav" : 4,
           "type" : "jar",
@@ -776,7 +825,9 @@
             "type" : "jar",
             "scope" : "runtimeClasspath",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           },
           "dependencies" : [ {
             "@ref" : 25,
@@ -877,7 +928,8 @@
           "org.gradle.jvm.version" : "21",
           "org.gradle.libraryelements" : "jar",
           "org.gradle.usage" : "java-runtime"
-        }
+        },
+        "exclusions" : [ ]
       },
       "runtimeElements" : {
         "name" : "runtimeElements",
@@ -904,14 +956,17 @@
             "requested" : [ ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ {
             "gav" : 3,
             "type" : "jar",
             "scope" : "implementation",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           }, {
             "gav" : 4,
             "type" : "jar",
@@ -927,7 +982,8 @@
           } ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         }, {
           "name" : "runtimeOnly",
           "description" : "Runtime-only dependencies for the 'main' feature.",
@@ -939,14 +995,17 @@
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ {
           "gav" : 3,
           "type" : "jar",
           "scope" : "runtimeElements",
           "exclusions" : [ ],
-          "attributes" : { }
+          "attributes" : {
+            "org.gradle.version.strictly" : "true"
+          }
         }, {
           "gav" : 4,
           "type" : "jar",
@@ -968,7 +1027,8 @@
           "org.gradle.jvm.version" : "21",
           "org.gradle.libraryelements" : "jar",
           "org.gradle.usage" : "java-runtime"
-        }
+        },
+        "exclusions" : [ ]
       },
       "runtimeOnly" : {
         "name" : "runtimeOnly",
@@ -981,7 +1041,8 @@
         "requested" : [ ],
         "directResolved" : [ ],
         "constraints" : [ ],
-        "attributes" : { }
+        "attributes" : { },
+        "exclusions" : [ ]
       },
       "testAnnotationProcessor" : {
         "name" : "testAnnotationProcessor",
@@ -1000,7 +1061,8 @@
           "org.gradle.jvm.environment" : "standard-jvm",
           "org.gradle.libraryelements" : "jar",
           "org.gradle.usage" : "java-runtime"
-        }
+        },
+        "exclusions" : [ ]
       },
       "testCompileClasspath" : {
         "name" : "testCompileClasspath",
@@ -1027,12 +1089,14 @@
             "requested" : [ ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         }, {
           "name" : "testImplementation",
           "description" : "Implementation only dependencies for source set 'test'.",
@@ -1058,14 +1122,17 @@
               "requested" : [ ],
               "directResolved" : [ ],
               "constraints" : [ ],
-              "attributes" : { }
+              "attributes" : { },
+              "exclusions" : [ ]
             } ],
             "requested" : [ {
               "gav" : 3,
               "type" : "jar",
               "scope" : "implementation",
               "exclusions" : [ ],
-              "attributes" : { }
+              "attributes" : {
+                "org.gradle.version.strictly" : "true"
+              }
             }, {
               "gav" : 4,
               "type" : "jar",
@@ -1081,14 +1148,17 @@
             } ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ {
             "gav" : 3,
             "type" : "jar",
             "scope" : "testImplementation",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           }, {
             "gav" : 4,
             "type" : "jar",
@@ -1104,14 +1174,17 @@
           } ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ {
           "gav" : 3,
           "type" : "jar",
           "scope" : "testCompileClasspath",
           "exclusions" : [ ],
-          "attributes" : { }
+          "attributes" : {
+            "org.gradle.version.strictly" : "true"
+          }
         }, {
           "gav" : 4,
           "type" : "jar",
@@ -1133,7 +1206,9 @@
             "type" : "jar",
             "scope" : "testCompileClasspath",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           },
           "dependencies" : [ {
             "@ref" : 32,
@@ -1234,7 +1309,8 @@
           "org.gradle.jvm.version" : "21",
           "org.gradle.libraryelements" : "classes",
           "org.gradle.usage" : "java-api"
-        }
+        },
+        "exclusions" : [ ]
       },
       "testCompileOnly" : {
         "name" : "testCompileOnly",
@@ -1254,12 +1330,14 @@
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ ],
         "directResolved" : [ ],
         "constraints" : [ ],
-        "attributes" : { }
+        "attributes" : { },
+        "exclusions" : [ ]
       },
       "testImplementation" : {
         "name" : "testImplementation",
@@ -1286,14 +1364,17 @@
             "requested" : [ ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ {
             "gav" : 3,
             "type" : "jar",
             "scope" : "implementation",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           }, {
             "gav" : 4,
             "type" : "jar",
@@ -1309,14 +1390,17 @@
           } ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ {
           "gav" : 3,
           "type" : "jar",
           "scope" : "testImplementation",
           "exclusions" : [ ],
-          "attributes" : { }
+          "attributes" : {
+            "org.gradle.version.strictly" : "true"
+          }
         }, {
           "gav" : 4,
           "type" : "jar",
@@ -1332,7 +1416,8 @@
         } ],
         "directResolved" : [ ],
         "constraints" : [ ],
-        "attributes" : { }
+        "attributes" : { },
+        "exclusions" : [ ]
       },
       "testResultsElementsForTest" : {
         "name" : "testResultsElementsForTest",
@@ -1349,7 +1434,8 @@
           "org.gradle.category" : "verification",
           "org.gradle.testsuite.name" : "test",
           "org.gradle.verificationtype" : "test-results"
-        }
+        },
+        "exclusions" : [ ]
       },
       "testRuntimeClasspath" : {
         "name" : "testRuntimeClasspath",
@@ -1376,12 +1462,14 @@
             "requested" : [ ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         }, {
           "name" : "testImplementation",
           "description" : "Implementation only dependencies for source set 'test'.",
@@ -1407,14 +1495,17 @@
               "requested" : [ ],
               "directResolved" : [ ],
               "constraints" : [ ],
-              "attributes" : { }
+              "attributes" : { },
+              "exclusions" : [ ]
             } ],
             "requested" : [ {
               "gav" : 3,
               "type" : "jar",
               "scope" : "implementation",
               "exclusions" : [ ],
-              "attributes" : { }
+              "attributes" : {
+                "org.gradle.version.strictly" : "true"
+              }
             }, {
               "gav" : 4,
               "type" : "jar",
@@ -1430,14 +1521,17 @@
             } ],
             "directResolved" : [ ],
             "constraints" : [ ],
-            "attributes" : { }
+            "attributes" : { },
+            "exclusions" : [ ]
           } ],
           "requested" : [ {
             "gav" : 3,
             "type" : "jar",
             "scope" : "testImplementation",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           }, {
             "gav" : 4,
             "type" : "jar",
@@ -1453,14 +1547,17 @@
           } ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ {
           "gav" : 3,
           "type" : "jar",
           "scope" : "testRuntimeClasspath",
           "exclusions" : [ ],
-          "attributes" : { }
+          "attributes" : {
+            "org.gradle.version.strictly" : "true"
+          }
         }, {
           "gav" : 4,
           "type" : "jar",
@@ -1482,7 +1579,9 @@
             "type" : "jar",
             "scope" : "testRuntimeClasspath",
             "exclusions" : [ ],
-            "attributes" : { }
+            "attributes" : {
+              "org.gradle.version.strictly" : "true"
+            }
           },
           "dependencies" : [ {
             "@ref" : 39,
@@ -1583,7 +1682,8 @@
           "org.gradle.jvm.version" : "21",
           "org.gradle.libraryelements" : "jar",
           "org.gradle.usage" : "java-runtime"
-        }
+        },
+        "exclusions" : [ ]
       },
       "testRuntimeOnly" : {
         "name" : "testRuntimeOnly",
@@ -1603,16 +1703,18 @@
           "requested" : [ ],
           "directResolved" : [ ],
           "constraints" : [ ],
-          "attributes" : { }
+          "attributes" : { },
+          "exclusions" : [ ]
         } ],
         "requested" : [ ],
         "directResolved" : [ ],
         "constraints" : [ ],
-        "attributes" : { }
+        "attributes" : { },
+        "exclusions" : [ ]
       }
     },
     "buildscript" : {
-      "id" : "9b0a4b01-bffa-4ee3-8779-ce30172b2d7a",
+      "id" : "4fe861d9-a068-4b05-9600-007c6bd4dc4d",
       "mavenRepositories" : [ {
         "@ref" : 45,
         "id" : "Gradle Central Plugin Repository",
@@ -1646,7 +1748,8 @@
             "org.gradle.libraryelements" : "jar",
             "org.gradle.plugin.api-version" : "9.8.2",
             "org.gradle.usage" : "java-runtime"
-          }
+          },
+          "exclusions" : [ ]
         }
       }
     },

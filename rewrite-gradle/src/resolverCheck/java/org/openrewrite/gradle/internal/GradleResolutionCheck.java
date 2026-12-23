@@ -134,7 +134,8 @@ public class GradleResolutionCheck {
                     constraints.add(k);
                 }
             }
-            configurations.put(c.getName(), c.withRequested(requested).withConstraints(constraints).withExtendsFrom(emptyList()));
+            configurations.put(c.getName(), c.withRequested(requested).withConstraints(constraints).withExclusions(c.getAllExclusions())
+                    .withExtendsFrom(emptyList()));
         }
         return project.withNameToConfiguration(configurations);
     }

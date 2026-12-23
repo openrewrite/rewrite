@@ -34,6 +34,7 @@ import org.gradle.plugin.use.PluginId;
 import org.gradle.util.GradleVersion;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.gradle.attributes.Category;
+import org.openrewrite.gradle.attributes.RichVersion;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
@@ -355,11 +356,11 @@ public final class GradleProjectBuilder {
                 }
 
                 GradleDependencyConfiguration dc = new GradleDependencyConfiguration(conf.getName(), conf.getDescription(),
-                        conf.isTransitive(), conf.isCanBeResolved(), conf.isCanBeConsumed(), isCanBeDeclared(conf), emptyList(), requested, resolved, exceptionType, exceptionMessage, constraints(configurationContainer, conf), attributes(conf));
+                        conf.isTransitive(), conf.isCanBeResolved(), conf.isCanBeConsumed(), isCanBeDeclared(conf), emptyList(), requested, resolved, exceptionType, exceptionMessage, constraints(configurationContainer, conf), attributes(conf), exclusions(conf.getExcludeRules()));
                 results.put(conf.getName(), dc);
             } catch (Exception e) {
                 GradleDependencyConfiguration dc = new GradleDependencyConfiguration(conf.getName(), conf.getDescription(),
-                        conf.isTransitive(), conf.isCanBeResolved(), conf.isCanBeConsumed(), isCanBeDeclared(conf), emptyList(), emptyList(), emptyList(), e.getClass().getName(), e.getMessage(), constraints(configurationContainer, conf), attributes(conf));
+                        conf.isTransitive(), conf.isCanBeResolved(), conf.isCanBeConsumed(), isCanBeDeclared(conf), emptyList(), emptyList(), emptyList(), e.getClass().getName(), e.getMessage(), constraints(configurationContainer, conf), attributes(conf), exclusions(conf.getExcludeRules()));
                 results.put(conf.getName(), dc);
             }
         }
@@ -452,7 +453,10 @@ public final class GradleProjectBuilder {
         if (!(dep instanceof ModuleDependency)) {
             return emptyList();
         }
-        Set<ExcludeRule> rules = ((ModuleDependency) dep).getExcludeRules();
+        return exclusions(((ModuleDependency) dep).getExcludeRules());
+    }
+
+    private static List<GroupArtifact> exclusions(Set<ExcludeRule> rules) {
         if (rules.isEmpty()) {
             return emptyList();
         }
@@ -469,7 +473,7 @@ public final class GradleProjectBuilder {
 
     private static org.openrewrite.maven.tree.Dependency cachedDependency(Dependency dep, Configuration configuration) {
         GroupArtifactVersion gav = groupArtifactVersion(dep);
-        Map<String, String> attributes = attributes(dep);
+        Map<String, String> attributes = withRichVersion(attributes(dep), dep);
         return requestedCache.computeIfAbsent(new RequestedKey(gav, attributes, configuration.getName()), it -> {
                     String type = "jar";
                     if (Optional.ofNullable(Category.from(attributes.get(Category.key())))
@@ -487,6 +491,33 @@ public final class GradleProjectBuilder {
                             .build();
                 }
         );
+    }
+
+    /**
+     * The parts of the dependency's rich version that its version alone doesn't say. Gradle reports a strict version as
+     * the dependency's version, so a strict one is only flagged.
+     */
+    private static Map<String, String> withRichVersion(Map<String, String> attributes, Dependency dep) {
+        if (!(dep instanceof ExternalDependency) || dep.getVersion() == null) {
+            return attributes;
+        }
+        Map<String, String> result = new TreeMap<>(attributes);
+        try {
+            VersionConstraint constraint = ((ExternalDependency) dep).getVersionConstraint();
+            if (dep.getVersion().equals(constraint.getStrictVersion())) {
+                result.put(RichVersion.STRICTLY, "true");
+            }
+            if (!constraint.getPreferredVersion().isEmpty() && !constraint.getPreferredVersion().equals(dep.getVersion())) {
+                result.put(RichVersion.PREFER, constraint.getPreferredVersion());
+            }
+            if (!constraint.getRejectedVersions().isEmpty()) {
+                result.put(RichVersion.REJECT, String.join(";", constraint.getRejectedVersions()));
+            }
+        } catch (NoSuchMethodError e) {
+            // Gradle releases before rich versions
+            return attributes;
+        }
+        return result.size() == attributes.size() ? attributes : result;
     }
 
     private static Map<String, String> attributes(Object maybeAttributed) {
