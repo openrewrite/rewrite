@@ -1,0 +1,46 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@acme/a':
+        specifier: ^1.0.0
+        version: work:1.0.0(@acme/p@work:1.0.0)
+      '@acme/p':
+        specifier: 1.0.0
+        version: work:1.0.0
+
+packages:
+
+  '@acme/a@work:1.0.0':
+    resolution: {integrity: sha512-+eCVLaGmpQN0Dp1bscpMnb7YCnK5mkpDYdEjK1jgkpfRgQOLelRNn1SwHouU5v62b6g6OSvVh0ymwFNSaZaK7w==}
+    peerDependencies:
+      '@acme/p': ^1.0.0
+
+  '@acme/b@work:1.0.0':
+    resolution: {integrity: sha512-OLPY40HDrR/8OCyLZQgtW0MDJLv96q+zrBkH72PalOtZ7L5MCwNqg2dSisaSesQpmMz4IuztkHK7wSjxYUl3Yg==}
+
+  '@acme/p@work:1.0.0':
+    resolution: {integrity: sha512-0j+R87H5WRVPgYYZmXWOGBX1Le8RS2uDDclxwuiH8dK3CBGXrCYvMEZAHiVMgcnEKSYfZP4y9I+UqFJ7IxEsLg==}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  '@acme/a@work:1.0.0(@acme/p@work:1.0.0)':
+    dependencies:
+      '@acme/b': work:1.0.0
+      '@acme/p': work:1.0.0
+      z: 1.0.0
+
+  '@acme/b@work:1.0.0': {}
+
+  '@acme/p@work:1.0.0': {}
+
+  z@1.0.0: {}

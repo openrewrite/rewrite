@@ -20,6 +20,8 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ValidationException;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.table.NodeDependencyProtocolsSkipped;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.LinkedHashMap;
@@ -33,6 +35,12 @@ import static org.openrewrite.javascript.Assertions.nodeResolutionResult;
 import static org.openrewrite.javascript.Assertions.packageJson;
 
 class UpgradeDependencyVersionsTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+    }
 
     @Test
     void upgradesMatchingPackagesTogetherWithExistingRangeAndPeerSemantics() {

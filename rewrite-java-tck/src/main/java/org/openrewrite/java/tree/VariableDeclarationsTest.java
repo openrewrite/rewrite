@@ -316,7 +316,7 @@ class VariableDeclarationsTest implements RewriteTest {
             format(
               """
                 import java.util.function.Consumer;
-                
+
                 class Foo {
                     void main() {
                         Consumer<Object> i = %s -> {};
@@ -349,7 +349,7 @@ class VariableDeclarationsTest implements RewriteTest {
             format(
               """
                 import java.util.function.BiFunction;
-                
+
                 class Foo {
                     void main() {
                         BiFunction<Object, Object, Object> f = (%s) -> null;

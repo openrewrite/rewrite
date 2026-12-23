@@ -1,0 +1,4 @@
+packages:
+  - x
+  - y
+linkWorkspacePackages: true

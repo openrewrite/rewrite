@@ -20,7 +20,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.ipc.http.HttpSender;
 
 import java.net.InetSocketAddress;
-import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.URI;
 import java.util.Map;
 import java.util.Objects;
 
@@ -55,12 +56,13 @@ class PnpmTransportTest {
 
     private static int port(PnpmOptions options) {
         class Recorder implements HttpSender {
-            Proxy route;
-            public HttpSender withProxy(Proxy proxy) { route = proxy; return this; }
+            ProxySelector selector;
+            public HttpSender withProxySelector(ProxySelector selector) { this.selector = selector; return this; }
             public Response send(Request request) { throw new AssertionError("selection only"); }
         }
         Recorder sender = new Recorder();
-        options.transport().sender(sender, "https://registry.invalid/");
-        return ((InetSocketAddress) sender.route.address()).getPort();
+        String url = "https://registry.invalid/";
+        options.transport().sender(sender, url);
+        return ((InetSocketAddress) sender.selector.select(URI.create(url)).get(0).address()).getPort();
     }
 }

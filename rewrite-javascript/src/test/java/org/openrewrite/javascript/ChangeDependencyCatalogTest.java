@@ -24,6 +24,8 @@ import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.table.NodeDependencyEditsDeclined;
 import org.openrewrite.javascript.table.NodeDependencyProtocolsSkipped;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,6 +38,12 @@ import static org.openrewrite.yaml.Assertions.yaml;
  * recordings under {@code lock/catalogs/} were installed; a value pointing elsewhere is declined, marked and recorded.
  */
 class ChangeDependencyCatalogTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+    }
 
     @ParameterizedTest(name = "{0}/{1}")
     @CsvSource(delimiter = '|', nullValues = "null", textBlock = """
@@ -106,13 +114,13 @@ class ChangeDependencyCatalogTest implements RewriteTest {
         String manifest = """
           {
             "name": "consumer",
-            "packageManager": "pnpm@10.0.0",
+            "packageManager": "pnpm@10.5.0",
             "dependencies": {
               "acme-logger": "catalog:"
             }
           }
           """;
-        String why = "acme-logger was not renamed: pnpm 10.0.0 is not a release whose writes are recorded (" +
+        String why = "acme-logger was not renamed: pnpm 10.5.0 is not a release whose writes are recorded (" +
           org.openrewrite.javascript.internal.PnpmRelease.recorded() + ")";
         rewriteRun(
           spec -> spec.recipe(new ChangeDependency("acme-logger", "acme-log", null, null))

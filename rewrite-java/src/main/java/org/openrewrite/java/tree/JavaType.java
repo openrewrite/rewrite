@@ -74,6 +74,7 @@ public interface JavaType {
         return ShallowClass.build(typeName);
     }
 
+    // Still called by the AWS SDK's own `software.amazon.awssdk:v2-migration` recipes, which are compiled against it.
     @Deprecated
     default boolean isAssignableFrom(Pattern pattern) {
         if (this instanceof FullyQualified) {
@@ -346,12 +347,18 @@ public interface JavaType {
         public abstract @Nullable FullyQualified getSupertype();
 
         /**
-         * @return The class name without package qualification. If an inner class, outer/inner classes are separated by '.'.
+         * @return The class name without package qualification, as source writes it. If an inner class, outer/inner
+         * classes are separated by '.'. A .NET generic type's arity is left out, so the class name of
+         * {@code System.Collections.Generic.List`1} is {@code List}.
          */
         public String getClassName() {
-            return TypeUtils.toFullyQualifiedName(getRawClassName());
+            return TypeUtils.toFullyQualifiedName(TypeUtils.withoutArity(getRawClassName()));
         }
 
+        /**
+         * @return The class name without package qualification, with '$' between outer and inner classes and a .NET
+         * generic type's arity, as in {@code List`1}.
+         */
         public String getRawClassName() {
             String fqn = getFullyQualifiedName();
             return fqn.substring(fqn.lastIndexOf('.') + 1);

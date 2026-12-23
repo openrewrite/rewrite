@@ -73,7 +73,8 @@ import java.util.Set;
  * {@code topLevel}.
  * <p>
  * pnpm encodes peer-dep variants in its package keys: {@code /foo@1.0.0(react@18.0.0)}.
- * The peer-dep suffix is stripped during name/version extraction.
+ * The peer-dep suffix is stripped during name/version extraction, as is the prefix of the registry a key may name
+ * from pnpm 11.20 ({@code foo@work:1.0.0}).
  */
 public final class PnpmLockAdapter {
 
@@ -210,7 +211,8 @@ public final class PnpmLockAdapter {
 
     /**
      * Reads resolved versions, given either inline ({@code lodash: 4.17.21}, lockfileVersion 5.x) or
-     * as {@code {specifier, version}} (6.0 and later), without any peer-dep suffix.
+     * as {@code {specifier, version}} (6.0 and later), without any peer-dep suffix or
+     * registry prefix.
      */
     @SuppressWarnings("unchecked")
     private static void collectScopeVersions(Object scope, Map<String, String> sink) {
@@ -222,7 +224,8 @@ public final class PnpmLockAdapter {
                     ((Map<String, Object>) dep.getValue()).get("version") :
                     dep.getValue();
             if (version != null) {
-                sink.putIfAbsent(dep.getKey(), stripPeerSuffix(version.toString()));
+                sink.putIfAbsent(dep.getKey(),
+                        LockfileReader.withoutRegistry(stripPeerSuffix(version.toString())));
             }
         }
     }
@@ -268,7 +271,7 @@ public final class PnpmLockAdapter {
             return null;
         }
         String name = body.substring(0, atIdx);
-        String version = body.substring(atIdx + 1);
+        String version = LockfileReader.withoutRegistry(body.substring(atIdx + 1));
         return new NameVersion(name, version);
     }
 

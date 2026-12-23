@@ -16,8 +16,12 @@
 package org.openrewrite.xml;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.marker.Markers;
+import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
+
+import java.util.List;
 
 import static java.util.Collections.singletonList;
 import static org.openrewrite.Tree.randomId;
@@ -26,10 +30,24 @@ public class ChangeTagValueVisitor<P> extends XmlVisitor<P> {
 
     private final Xml.@Nullable Tag scope;
     private final @Nullable String value;
+    private final boolean escape;
 
     public ChangeTagValueVisitor(Xml.@Nullable Tag scope, @Nullable String value) {
+        this(scope, value, false);
+    }
+
+    private ChangeTagValueVisitor(Xml.@Nullable Tag scope, @Nullable String value, boolean escape) {
         this.scope = scope;
         this.value = value;
+        this.escape = escape;
+    }
+
+    /**
+     * The constructor writes the value as is. Use this for text which may need escaping, such as a changed
+     * {@link Xml.Tag#getValue()}.
+     */
+    public static <P> ChangeTagValueVisitor<P> escaping(Xml.Tag scope, String text) {
+        return new ChangeTagValueVisitor<>(scope, text, true);
     }
 
     @Override
@@ -39,6 +57,9 @@ public class ChangeTagValueVisitor<P> extends XmlVisitor<P> {
             if (value == null) {
                 doAfterVisit(new RemoveContentVisitor<>(t, false, true));
                 return tag;
+            }
+            if (escape) {
+                return withEscapedValue(t, value);
             }
             String prefix = "";
             String afterText = "";
@@ -58,5 +79,23 @@ public class ChangeTagValueVisitor<P> extends XmlVisitor<P> {
         }
 
         return t;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Xml.Tag withEscapedValue(Xml.Tag tag, String text) {
+        List<Content> before = (List<Content>) tag.getContent();
+        if (text.isEmpty() || before != null && before.size() == 1 &&
+                before.get(0) instanceof Xml.CharData && ((Xml.CharData) before.get(0)).isCdata()) {
+            return tag.withValue(text);
+        }
+        // Parsed, as the parser gives each entity reference its own character data
+        String escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace("]]>", "]]&gt;");
+        List<Content> after = (List<Content>) Xml.Tag.build("<v>" + escaped + "</v>").getContent();
+        if (before != null && !before.isEmpty() && before.stream().allMatch(Xml.CharData.class::isInstance)) {
+            Xml.CharData last = (Xml.CharData) before.get(before.size() - 1);
+            after = ListUtils.mapFirst(after, c -> (Content) c.withPrefix(before.get(0).getPrefix()));
+            after = ListUtils.mapLast(after, c -> ((Xml.CharData) c).withAfterText(last.getAfterText()));
+        }
+        return tag.withContent(after);
     }
 }

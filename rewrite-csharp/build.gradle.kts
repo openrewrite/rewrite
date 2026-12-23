@@ -43,6 +43,9 @@ dependencies {
     testImplementation(project(":rewrite-maven"))
     testImplementation("io.moderne:jsonrpc:latest.integration")
     testRuntimeOnly(project(":rewrite-java-25"))
+    // The Moderne CLI has every language on one classpath, and rewrite-python registers codecs for types C# shares.
+    // The C# tests' Java RPC server runs on this classpath too.
+    testRuntimeOnly(project(":rewrite-python"))
 }
 
 tasks.withType<Javadoc>().configureEach {

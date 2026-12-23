@@ -38,8 +38,10 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.Parser;
 import org.openrewrite.maven.http.OkHttpSender;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.MavenResolutionResult;
+import org.openrewrite.maven.tree.ResolutionEventListener;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 
@@ -48,6 +50,8 @@ import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -200,6 +204,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <dependencyManagement>
                       <dependencies>
                           <dependency>
@@ -282,6 +287,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @Test
     void doesNotClobberManagedLatestWithSpecificVersion() {
+        // Maven keeps a managed `latest` literal in the effective model, so the recipe replaces it
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0-jre", null, null, null)),
           pomXml(
@@ -296,6 +302,28 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                               <groupId>com.google.guava</groupId>
                               <artifactId>guava</artifactId>
                               <version>latest</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.google.guava</groupId>
+                          <artifactId>guava</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany</groupId>
+                  <artifactId>my-parent</artifactId>
+                  <version>1</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.google.guava</groupId>
+                              <artifactId>guava</artifactId>
+                              <version>29.0-jre</version>
                           </dependency>
                       </dependencies>
                   </dependencyManagement>
@@ -698,6 +726,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>parent</artifactId>
                   <version>5.0.6</version>
+                  <packaging>pom</packaging>
               </project>
               """,
             SourceSpec::skip
@@ -750,6 +779,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>parent</artifactId>
                   <version>5.0.5</version>
+                  <packaging>pom</packaging>
               </project>
               """,
             SourceSpec::skip
@@ -1050,6 +1080,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                       <guava.version>25.0-jre</guava.version>
                   </properties>
@@ -1069,6 +1100,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                       <guava.version>28.0-jre</guava.version>
                   </properties>
@@ -1178,6 +1210,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                     <guava.version>13.0</guava.version>
                     <junit.version>4.13.2</junit.version>
@@ -1189,6 +1222,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                     <guava.version>14.0</guava.version>
                     <junit.version>4.13.2</junit.version>
@@ -1588,6 +1622,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
               </project>
               """
           ),
@@ -1655,6 +1690,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <dependencies>
                       <dependency>
                           <groupId>org.flywaydb</groupId>
@@ -1673,6 +1709,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                       <flyway.version>10.15.0</flyway.version>
                   </properties>
@@ -1725,6 +1762,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
               </project>
               """
           ),
@@ -1815,6 +1853,72 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                     </dependency>
                   </dependencies>
                 </dependencyManagement>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradeBomImportThroughPropertyRemovesVersionTheUpgradedBomManages() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.camunda.bpm", "*", "7.24.x", null, null, null)),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.acme</groupId>
+                  <artifactId>orders</artifactId>
+                  <version>1.0.0</version>
+                  <properties>
+                      <camunda.version>7.17.0</camunda.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.camunda.bpm</groupId>
+                              <artifactId>camunda-bom</artifactId>
+                              <version>${camunda.version}</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.camunda.bpm</groupId>
+                          <artifactId>camunda-engine-spring-6</artifactId>
+                          <version>7.24.0</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.acme</groupId>
+                  <artifactId>orders</artifactId>
+                  <version>1.0.0</version>
+                  <properties>
+                      <camunda.version>7.24.0</camunda.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.camunda.bpm</groupId>
+                              <artifactId>camunda-bom</artifactId>
+                              <version>${camunda.version}</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.camunda.bpm</groupId>
+                          <artifactId>camunda-engine-spring-6</artifactId>
+                      </dependency>
+                  </dependencies>
               </project>
               """
           )
@@ -3746,6 +3850,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                <groupId>com.mycompany.app</groupId>
                <artifactId>parent</artifactId>
                <version>1</version>
+               <packaging>pom</packaging>
                <dependencyManagement>
                 <dependencies>
               	  <dependency>
@@ -3762,6 +3867,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                <groupId>com.mycompany.app</groupId>
                <artifactId>parent</artifactId>
                <version>1</version>
+               <packaging>pom</packaging>
                <dependencyManagement>
                 <dependencies>
               	  <dependency>
@@ -3868,6 +3974,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>13.0</version>
+                  <packaging>pom</packaging>
                   <dependencyManagement>
                       <dependencies>
                           <dependency>
@@ -4469,6 +4576,46 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         }
 
         @Test
+        void noMetadataLookupForBomVersionPropertyOnlyDeclaredByRemoteParent(@TempDir Path localRepository) throws IOException {
+            List<GroupArtifactVersion> metadataLookups = new ArrayList<>();
+            ExecutionContext ctx = executionContextWithRemoteParent(localRepository);
+            MavenExecutionContextView.view(ctx).setResolutionListener(new ResolutionEventListener() {
+                @Override
+                public void downloadMetadata(GroupArtifactVersion gav) {
+                    metadataLookups.add(gav);
+                }
+            });
+            rewriteRun(
+              spec -> spec
+                .executionContext(ctx)
+                .recipe(new UpgradeDependencyVersion("org.junit", "junit-bom", "5.10.x", null, null, null))
+                .afterRecipe(run -> assertThat(metadataLookups)
+                  .noneMatch(gav -> "junit-bom".equals(gav.getArtifactId()))),
+              //language=xml
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <parent>
+                          <groupId>com.example</groupId>
+                          <artifactId>remote-parent</artifactId>
+                          <version>1.0.0</version>
+                          <relativePath/>
+                      </parent>
+                      <artifactId>app</artifactId>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.junit.jupiter</groupId>
+                              <artifactId>junit-jupiter-api</artifactId>
+                          </dependency>
+                      </dependencies>
+                  </project>
+                  """
+              )
+            );
+        }
+
+        @Test
         void childOverrideOfBomVersionPropertyDeclaredByLocalParent() {
             rewriteRun(
               spec -> spec.recipe(new UpgradeDependencyVersion("org.junit", "junit-bom", "5.10.2", null, null, null)),
@@ -4899,5 +5046,62 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               )
             );
         }
+    }
+
+    @Test
+    void upgradesDependencyWhoseScopeComesFromDependencyManagement() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0", "-jre", null, null)),
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.google.guava</groupId>
+                      <artifactId>guava</artifactId>
+                      <version>25.0-jre</version>
+                      <scope>test</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>com.google.guava</groupId>
+                    <artifactId>guava</artifactId>
+                    <version>25.0-jre</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.google.guava</groupId>
+                      <artifactId>guava</artifactId>
+                      <version>29.0-jre</version>
+                      <scope>test</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>com.google.guava</groupId>
+                    <artifactId>guava</artifactId>
+                    <version>29.0-jre</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
     }
 }

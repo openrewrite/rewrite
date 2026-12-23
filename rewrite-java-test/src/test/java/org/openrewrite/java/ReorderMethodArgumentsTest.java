@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 class ReorderMethodArgumentsTest implements RewriteTest {
@@ -327,4 +328,10 @@ class ReorderMethodArgumentsTest implements RewriteTest {
         );
     }
 
+    @Test
+    void instanceName() {
+        assertThat(new ReorderMethodArguments(
+          "a.A foo(String, Integer, Integer)", new String[]{"n", "m", "s"}, null, null, null).getInstanceName())
+          .isEqualTo("Reorder method arguments of `a.A foo(String, Integer, Integer)`");
+    }
 }

@@ -18,7 +18,7 @@ import {RecipeSpec} from "../../src/test";
 import {prepareJavaRecipe} from "../../src/rpc";
 import {ExecutionContext} from "../../src/execution";
 import {TreePrinters} from "../../src/print";
-import {xml, Xml, XmlParser, XmlVisitor} from "../../src/xml";
+import {getRoot, isTag, withAttributeValue, xml, Xml, XmlParser, XmlVisitor} from "../../src/xml";
 
 /**
  * Sources whose trees the Java and TypeScript parsers have to agree on, down to where each run of whitespace goes.
@@ -99,7 +99,7 @@ function shape(tree: any): any {
 }
 
 function syntax(document: Xml.Document): any {
-    return shape({prefix: document.prefix, prolog: document.prolog, root: document.root, eof: document.eof});
+    return shape({prefix: document.prefix, prolog: document.prolog, roots: document.roots, eof: document.eof});
 }
 
 describeJavaRpc("XML across the Java RPC boundary", () => {
@@ -138,6 +138,29 @@ describeJavaRpc("XML across the Java RPC boundary", () => {
         // then
         expect(after).not.toBe(fromJava);
         expect(await javaRpc.rpc.print(after!)).toEqual(text.replace("sap.ui.demo.walkthrough.controller.App", "my.app.Home"));
+    });
+
+    testJavaRpc("a TypeScript recipe edits one of several top-level elements of a JSP the Java parser produced", async ({javaRpc}) => {
+        // given
+        const text = `<%@ page contentType="text/html" %>\n<jsp:useBean id="branch" class="x.Branch" scope="request"/>\n` +
+            `<html>\n  <body>x</body>\n</html>\n`;
+        const [fromJava] = await javaRpc.rpc.parse([{text, sourcePath: "branch.jsp"}], Xml.Kind.Document);
+        const document = fromJava as Xml.Document;
+        const visitor = new class extends XmlVisitor<ExecutionContext> {
+            protected async visitTag(tag: Xml.Tag, p: ExecutionContext): Promise<Xml | undefined> {
+                const t = await super.visitTag(tag, p) as Xml.Tag;
+                return t.name === "jsp:useBean" ? withAttributeValue(t, "scope", "session") : t;
+            }
+        };
+
+        // when
+        const after = await visitor.visit<Xml.Document>(fromJava, new ExecutionContext());
+
+        // then
+        expect(document.roots.filter(isTag).map(t => t.name)).toEqual(["jsp:useBean", "html"]);
+        expect(getRoot(document)!.name).toEqual("jsp:useBean");
+        expect(await TreePrinters.print(fromJava)).toEqual(text);
+        expect(await javaRpc.rpc.print(after!)).toEqual(text.replace(`scope="request"`, `scope="session"`));
     });
 
     testJavaRpc("a Java recipe edits a document the TypeScript parser produced", async ({javaRpc: _javaRpc}) => {

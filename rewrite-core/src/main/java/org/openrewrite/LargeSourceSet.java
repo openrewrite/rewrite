@@ -36,22 +36,12 @@ public interface LargeSourceSet {
     /**
      * Called by {@link RecipeScheduler} at the beginning of a scan/generate/edit cycle.
      *
-     * @deprecated Override {@link #beforeCycle(boolean)} instead
-     */
-    @Deprecated
-    default void beforeCycle() {
-    }
-
-    /**
-     * Called by {@link RecipeScheduler} at the beginning of a scan/generate/edit cycle.
-     *
      * @param definitelyLastCycle {@code true} if this is definitely the last cycle of a recipe; when called with a
      *                            value of {@code false} the next call to {@link #afterCycle(boolean)} could still be
      *                            called with {@code true}. This depends on whether any of the recipes requested an
      *                            additional cycle.
      */
     default void beforeCycle(boolean definitelyLastCycle) {
-        beforeCycle();
     }
 
     /**

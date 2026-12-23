@@ -81,12 +81,17 @@ val gradle6UtilApi = listOf(
     "GUtil", "GradleVersion", "NameMatcher", "NameValidator", "Path", "RelativePathUtil", "SingleMessageLogger",
     "TextUtil", "VersionNumber", "WrapUtil"
 ).map { "org/gradle/util/$it" }.toSet()
+// Kotlin DSL functions outside the public API that build scripts import anyway, such as serviceOf, or zipTo and
+// unzipTo, which Gradle 9.9 deprecates. Each is a file facade, which extends only Object, so it brings no other classes.
+val kotlinDslSupportApi = listOf(
+    "GradleExtensionsKt", "IOKt", "KotlinDslPluginsKt", "ProjectExtensionsKt", "SettingsExtensionsKt", "ZipKt"
+).map { "org/gradle/kotlin/dsl/support/$it" }.toSet()
 // The Groovy runtime the Groovy parser runs on, as rewrite-groovy declares it. Gradle 6 ships Groovy as groovy-all, which
 // also holds modules such as groovy-ant, so a distribution's own Groovy jars cannot tell which classes the parser has.
 val parserGroovy = configurations.detachedConfiguration(dependencies.create("org.apache.groovy:groovy:4.+"))
     .apply { isTransitive = false }
 // The Kotlin compiler rewrite-kotlin parses with, so that it reads the metadata of the accessors compiled with this one
-val kotlinCompiler = configurations.detachedConfiguration(dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.20"))
+val kotlinCompiler = configurations.detachedConfiguration(dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.5.0"))
 
 // Gradle has published no API modules since 6.1.1, so the API of each major is taken from its distribution
 val addGradleApiToTypeTable = tasks.register("addGradleApiToTypeTable") {
@@ -282,7 +287,7 @@ fun writeKotlinDslAccessors(gradleApi: File, jar: File, workDir: File) {
  *
  * The declaration leaves out the `org.gradle.kotlin.dsl` package, which Kotlin build scripts import by default, so it is
  * added with the module files of its jars. The Kotlin compiler reads the members of these classes from their
- * `kotlin.Metadata` annotation, which is kept.
+ * `kotlin.Metadata` annotation, which is kept. Of its subpackages, only the functions in [kotlinDslSupportApi] are added.
  *
  * The classes in [undeclaredApi] are added as if declared, for API an older declaration leaves out.
  */
@@ -318,7 +323,7 @@ fun writePublicApi(distribution: File, jar: File, groovyCore: Set<String>, undec
     val kotlinDsl = Regex("org/gradle/kotlin/dsl/[^/]+")
     val pending = ArrayDeque(classes.keys.filter { name ->
         "$name.class".let { path -> includes.any { it.matches(path) } && excludes.none { it.matches(path) } } ||
-                kotlinDsl.matches(name) || name.substringBefore('$') in undeclaredApi
+                kotlinDsl.matches(name) || name in kotlinDslSupportApi || name.substringBefore('$') in undeclaredApi
     })
     val kept = sortedSetOf<String>()
     while (pending.isNotEmpty()) {
@@ -447,7 +452,7 @@ dependencies {
 
     // Align kotlin-stdlib-jdk7/-jdk8/-common with kotlin-stdlib
     // (mockwebserver 4.x would otherwise pin them to 1.9.10 transitively).
-    testImplementation(platform("org.jetbrains.kotlin:kotlin-bom:2.4.20"))
+    testImplementation(platform("org.jetbrains.kotlin:kotlin-bom:2.5.0"))
 
     testImplementation(project(":rewrite-test")) {
         // because gradle-api fatjars this implementation already

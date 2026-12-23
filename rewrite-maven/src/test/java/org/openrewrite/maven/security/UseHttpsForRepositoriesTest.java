@@ -193,4 +193,38 @@ class UseHttpsForRepositoriesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepsEntitiesEscaped() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>a</artifactId>
+                <version>1</version>
+                <distributionManagement>
+                  <repository>
+                    <id>r</id>
+                    <url>http://repo.example.com/m2?a=1&amp;b=2</url>
+                  </repository>
+                </distributionManagement>
+              </project>
+              """,
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>a</artifactId>
+                <version>1</version>
+                <distributionManagement>
+                  <repository>
+                    <id>r</id>
+                    <url>https://repo.example.com/m2?a=1&amp;b=2</url>
+                  </repository>
+                </distributionManagement>
+              </project>
+              """
+          )
+        );
+    }
 }

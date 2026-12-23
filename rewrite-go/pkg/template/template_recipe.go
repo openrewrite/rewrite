@@ -303,7 +303,7 @@ func (v *templateRecipeVisitor) Visit(t java.Tree, p any) java.Tree {
 			continue
 		}
 		// See RewriteVisitor.Visit on why the cursor names t rather than j.
-		replaced := v.after.applyInFile(visitor.NewCursor(v.Cursor(), t), match)
+		replaced := v.after.applyInFile(visitor.NewCursor(v.Cursor(), t), match, before.imports...)
 		if replaced != nil {
 			if len(v.sourceImports) > 0 {
 				for _, imp := range v.sourceImports {

@@ -1,0 +1,43 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      eslint-import-resolver-vite:
+        specifier: 2.0.0
+        version: 2.0.0
+      other:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  debug@4.3.4:
+    resolution: {integrity: sha512-PmztmKxw9qe6UzUW0rC/S5XzNGnsoxsPpgFtI1jw8x2wsgLGrEIv90nYuwbFhzqNey0tNwTx3yNV0t/RwcbTeg==}
+
+  eslint-import-resolver-vite@2.0.0:
+    resolution: {integrity: sha512-AVy13z5vdFM8Fns1jY4MUrJB+Gwn8B9FsDszhgIIgtwqoX4+4AHkymgi+1uMQLawMIbC2zM7RRPm4TsBPnxoog==}
+
+  other@1.0.0:
+    resolution: {integrity: sha512-wOX2brBZd1sUhZ4oD7pMJG63yJhG2A0D+5lfooJf+Cv5OIsEiPBiFdkuSfAqqCDC/kATZr0GL5p7Wihea7Hr9w==}
+
+  resolve@1.22.8:
+    resolution: {integrity: sha512-yA4yuoE6SGcUzVqtKby9VQ5TVkdu/kyOfk/GU2StbIUc0Tx6yGR4zKy6HcJqhswyapdAB6SmQdpolzQe05FFzg==}
+
+snapshots:
+
+  debug@4.3.4: {}
+
+  eslint-import-resolver-vite@2.0.0:
+    dependencies:
+      debug: 4.3.4
+      resolve: 1.22.8
+
+  other@1.0.0: {}
+
+  resolve@1.22.8: {}

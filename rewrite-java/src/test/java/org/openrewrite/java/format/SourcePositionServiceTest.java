@@ -28,12 +28,14 @@ import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JContainer;
 import org.openrewrite.java.tree.Statement;
+import org.openrewrite.style.StyleHelper;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 
 import java.util.function.Function;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -148,36 +150,36 @@ class SourcePositionServiceTest implements RewriteTest {
           java(
             """
               package com.example;
-              
+
               // Own-line comments are not considered the start of a line
               @Deprecated
               public class Test {
                   private final int a = 1, b, c = 3;
                   int d = 4;
                   int e;
-              
+
                   public int /* multiline comment impact*/ example1(int g,
                           int h,
                           int i) {
                       int sum1 = g + h;
                       return sum1;
                   }
-              
+
                   public int /* multiline comment impact*/ example2(int g, int h, int i) {
                       int sum2 = a + c;
                       return sum2;
                   }
-              
+
                   @Deprecated // eol comments do not impact the col of the element
                   public void someVeryLongMethodNameThatIsAsLongAsTheMethodsAbove(int x)
                   {
                   }
-              
+
                   @Deprecated /* same line annotations do impact declaration length */ class Inner
                   {
                       // Inner class to test nested structures
                   }
-              
+
                   record RecordDeclaration(int f) { /* We only count till the opening curly (incl if on same line) and not the block's end Space / closing curly. */ }
               }
               """
@@ -370,6 +372,6 @@ class SourcePositionServiceTest implements RewriteTest {
 
     private static  <T extends J> T minimize(T tree) {
         tree = (T) new MinimumViableSpacingVisitor<>(null).visit(tree, -1);
-        return (T) new SpacesVisitor<>(IntelliJ.spaces(), null, null, IntelliJ.wrappingAndBraces().withKeepWhenFormatting(IntelliJ.wrappingAndBraces().getKeepWhenFormatting().withLineBreaks(false)), null).visit(tree, -1);
+        return (T) new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(IntelliJ.wrappingAndBraces().withKeepWhenFormatting(IntelliJ.wrappingAndBraces().getKeepWhenFormatting().withLineBreaks(false)))), null).visit(tree, -1);
     }
 }

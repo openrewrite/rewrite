@@ -1,0 +1,4 @@
+packages:
+  - .
+overrides:
+  'b@^1': link:./b

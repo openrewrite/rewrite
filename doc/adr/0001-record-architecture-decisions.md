@@ -18,7 +18,7 @@ We will use Architecture Decision Records, as [described by Michael Nygard](http
 
 See Michael Nygard's article, linked above. For a lightweight ADR toolset, see Nat Pryce's [adr-tools](https://github.com/npryce/adr-tools).
 
-Once installed: 
+Once installed:
 
 1. `export VISUAL=code` Define default visual editor to Visual Studio Code
 1. `adr new <topic>` Create a new adr record and open it in the editor

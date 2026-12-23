@@ -155,7 +155,8 @@ final class InstallDeps {
 
     // projects that depend on each other in a cycle, an error under disallowWorkspaceCycles
     private static void checkWorkspaceCycles(PnpmOptions opts, ProjectsGraph.Result projectsGraph) {
-        if (opts.isTrue("ignoreWorkspaceCycles") || !opts.isTrue("disallowWorkspaceCycles")) {
+        if (opts.isTrue("ignoreWorkspaceCycles") || !opts.isTrue("disallowWorkspaceCycles") ||
+            !opts.getRelease().readsDisallowWorkspaceCycles()) {
             return;
         }
         GraphSequencer.Result<String> sequencedGraph = GraphSequencer.sequenceGraph(projectsGraph.getGraph());
@@ -183,7 +184,7 @@ final class InstallDeps {
      * immature pick under minimumReleaseAgeStrict; null when it is not active.
      */
     static @Nullable Consumer<List<ResolveDependencies.PolicyViolation>> setupPolicyHandlers(PnpmOptions opts) {
-        Double minimumReleaseAge = opts.getNumber("minimumReleaseAge");
+        Double minimumReleaseAge = opts.getMinimumReleaseAge();
         if (minimumReleaseAge == null || minimumReleaseAge == 0) {
             return null;
         }

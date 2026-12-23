@@ -151,90 +151,182 @@ public class CSharpRewriteRpc extends RewriteRpc {
      * @return Stream of parsed source files
      */
     public Stream<SourceFile> parseSolution(Path path, Path rootDir, ExecutionContext ctx) {
-        ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
+        // Nothing is asked of the C# side until the stream is consumed
+        return StreamSupport.stream(() -> {
+            SolutionParse parse = startParseSolution(path, rootDir, ctx);
+            return Stream.concat(parse.getProjectFiles().stream(), parse.getSourceFiles()).spliterator();
+        }, Spliterator.ORDERED, false);
+    }
 
-        Map<String, Object> options = new HashMap<>();
-        options.put(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT,
-                ctx.getMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, true));
+    /**
+     * Starts parsing a .sln or .csproj file on the C# side and returns its project files, which carry the resolved
+     * packages on their {@link org.openrewrite.csharp.marker.MSBuildProject} markers, before any source file is
+     * parsed. The source files follow from {@link SolutionParse#getSourceFiles()}.
+     *
+     * @param path    Path to the .sln or .csproj file
+     * @param rootDir Repository root directory for computing relative source paths
+     * @param ctx     Execution context for parsing
+     * @return The parse under way
+     */
+    public SolutionParse startParseSolution(Path path, Path rootDir, ExecutionContext ctx) {
+        return new SolutionParse(path, rootDir, ctx);
+    }
 
-        return StreamSupport.stream(new Spliterator<SourceFile>() {
-            private int index = 0;
-            private @Nullable ParseSolutionResponse response;
+    /**
+     * How many streamed parses are under way, and the last ref the C# side had issued before the first of them
+     * started. Both sides forget the refs issued while they ran once the last ends, so that the types of every
+     * parse are not held for as long as the process runs.
+     */
+    @Getter(AccessLevel.NONE)
+    private int streamedParses;
 
-            @Override
-            public boolean tryAdvance(Consumer<? super SourceFile> action) {
-                if (response == null) {
-                    parsingListener.intermediateMessage("Starting C# solution parsing: " + path);
-                    response = send("ParseSolution", new ParseSolution(path, rootDir, options), ParseSolutionResponse.class);
-                    restoreTimeMs.addAndGet(response.getRestoreTimeMs());
-                    // Project files carry the resolved packages, so a consumer can read them before the sources.
-                    response.getItems().sort(Comparator.comparing((ParseSolutionResponse.Item item) ->
-                            !"org.openrewrite.xml.tree.Xml$Document".equals(item.getSourceFileType())));
-                    parsingListener.intermediateMessage(String.format("Discovered %,d files to parse", response.getItems().size()));
+    @Getter(AccessLevel.NONE)
+    private int streamedParsesRefCheckpoint;
+
+    /**
+     * A parse of a .sln or .csproj on the C# side, which hands each file over as it is parsed. Neither side keeps a
+     * file once it is handed over.
+     */
+    public final class SolutionParse {
+        private final Path rootDir;
+        private final ExecutionContext ctx;
+        private final ParsingEventListener parsingListener;
+        private final List<SourceFile> projectFiles = new ArrayList<>();
+        private final List<ParseSolutionResponse.Item> pending = new ArrayList<>();
+        private @Nullable String next;
+        private boolean sourceFilesTaken;
+
+        private SolutionParse(Path path, Path rootDir, ExecutionContext ctx) {
+            this.rootDir = rootDir;
+            this.ctx = ctx;
+            this.parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
+
+            Map<String, Object> options = new HashMap<>();
+            options.put(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT,
+                    ctx.getMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, true));
+
+            parsingListener.intermediateMessage("Starting C# solution parsing: " + path);
+            ParseSolutionResponse response = send("ParseSolution", new ParseSolution(path, rootDir, options, true),
+                    ParseSolutionResponse.class);
+            restoreTimeMs.addAndGet(response.getRestoreTimeMs());
+            next = response.getNext();
+            if (next != null && streamedParses++ == 0) {
+                streamedParsesRefCheckpoint = refCheckpoint()[1];
+            }
+
+            // Project files carry the resolved packages, so a consumer can read them before the sources. A server
+            // that predates streaming answers with every file, in no such order.
+            for (ParseSolutionResponse.Item item : response.getItems()) {
+                if (isProjectFile(item)) {
+                    projectFiles.add(take(item));
+                } else {
+                    pending.add(item);
                 }
+            }
+            parsingListener.intermediateMessage(next == null ?
+                    String.format("Discovered %,d files to parse", response.getItems().size()) :
+                    String.format("Discovered %,d project files", projectFiles.size()));
+        }
 
-                if (index >= response.getItems().size()) {
-                    return false;
-                }
+        /**
+         * The project files, as {@link org.openrewrite.xml.tree.Xml.Document}s.
+         */
+        public List<SourceFile> getProjectFiles() {
+            return projectFiles;
+        }
 
-                ParseSolutionResponse.Item item = response.getItems().get(index);
-                index++;
+        /**
+         * The source files, each parsed as it is asked for. This can be consumed once.
+         */
+        public Stream<SourceFile> getSourceFiles() {
+            if (sourceFilesTaken) {
+                throw new IllegalStateException("The source files of a parse can be taken once");
+            }
+            sourceFilesTaken = true;
+            return StreamSupport.stream(new Spliterator<SourceFile>() {
+                private int index;
 
-                if (Quark.class.getName().equals(item.getSourceFileType())) {
-                    // Oversize file the C# side declined to parse; build the Quark locally
-                    // from its path (plus file attributes) — no content on the wire.
-                    Path sourcePath = Paths.get(Objects.requireNonNull(item.getSourcePath()));
-                    action.accept(new Quark(Tree.randomId(), sourcePath, Markers.EMPTY, null,
-                            FileAttributes.fromPath(rootDir.resolve(sourcePath))));
+                @Override
+                public boolean tryAdvance(Consumer<? super SourceFile> action) {
+                    while (index >= pending.size()) {
+                        if (next == null) {
+                            return false;
+                        }
+                        ParseSolutionResponse response = send("ParseSolutionNext", new ParseSolutionNext(next),
+                                ParseSolutionResponse.class);
+                        pending.clear();
+                        pending.addAll(response.getItems());
+                        index = 0;
+                        next = response.getNext();
+                        if (next == null && --streamedParses == 0) {
+                            forgetRemoteRefs(streamedParsesRefCheckpoint);
+                        }
+                    }
+                    action.accept(take(pending.get(index++)));
                     return true;
                 }
 
-                SourceFile sourceFile;
-                try {
-                    sourceFile = getObject(item.getId(), item.getSourceFileType());
-                } catch (Exception e) {
-                    if (item.getSourcePath() == null) {
-                        throw e;
-                    }
-                    sourceFile = parseError(item, e);
+                @Override
+                public @Nullable Spliterator<SourceFile> trySplit() {
+                    return null;
                 }
 
-                parsingListener.startedParsing(Parser.Input.fromFile(sourceFile.getSourcePath()));
-                action.accept(sourceFile);
-                return true;
-            }
+                @Override
+                public long estimateSize() {
+                    return Long.MAX_VALUE;
+                }
 
-            private SourceFile parseError(ParseSolutionResponse.Item item, Exception e) {
-                Parser parser = "org.openrewrite.xml.tree.Xml$Document".equals(item.getSourceFileType()) ?
-                        CsprojParser.builder().build() :
-                        CSharpParser.builder().build();
+                @Override
+                public int characteristics() {
+                    return ORDERED;
+                }
+            }, false);
+        }
+
+        private boolean isProjectFile(ParseSolutionResponse.Item item) {
+            return "org.openrewrite.xml.tree.Xml$Document".equals(item.getSourceFileType());
+        }
+
+        /**
+         * The file an item names, received and then dropped by both sides.
+         */
+        private SourceFile take(ParseSolutionResponse.Item item) {
+            if (Quark.class.getName().equals(item.getSourceFileType())) {
+                // Oversize file the C# side declined to parse; build the Quark locally
+                // from its path (plus file attributes) — no content on the wire.
                 Path sourcePath = Paths.get(Objects.requireNonNull(item.getSourcePath()));
-                try {
-                    return ParseError.build(parser, Parser.Input.fromFile(rootDir.resolve(sourcePath)), rootDir, ctx, e);
-                } catch (Exception unreadable) {
-                    return new ParseError(Tree.randomId(),
-                            new Markers(Tree.randomId(), Collections.singletonList(ParseExceptionResult.build(parser, e))),
-                            sourcePath, null, null, false, null, "", null);
+                return new Quark(Tree.randomId(), sourcePath, Markers.EMPTY, null,
+                        FileAttributes.fromPath(rootDir.resolve(sourcePath)));
+            }
+
+            SourceFile sourceFile;
+            try {
+                sourceFile = getObject(item.getId(), item.getSourceFileType());
+            } catch (Exception e) {
+                if (item.getSourcePath() == null) {
+                    throw e;
                 }
+                sourceFile = parseError(item, e);
+            } finally {
+                evict(item.getId());
             }
+            parsingListener.startedParsing(Parser.Input.fromFile(sourceFile.getSourcePath()));
+            return sourceFile;
+        }
 
-            @Override
-            public @Nullable Spliterator<SourceFile> trySplit() {
-                return null;
+        private SourceFile parseError(ParseSolutionResponse.Item item, Exception e) {
+            Parser parser = isProjectFile(item) ?
+                    CsprojParser.builder().build() :
+                    CSharpParser.builder().build();
+            Path sourcePath = Paths.get(Objects.requireNonNull(item.getSourcePath()));
+            try {
+                return ParseError.build(parser, Parser.Input.fromFile(rootDir.resolve(sourcePath)), rootDir, ctx, e);
+            } catch (Exception unreadable) {
+                return new ParseError(Tree.randomId(),
+                        new Markers(Tree.randomId(), Collections.singletonList(ParseExceptionResult.build(parser, e))),
+                        sourcePath, null, null, false, null, "", null);
             }
-
-            @Override
-            public long estimateSize() {
-                return response == null ? Long.MAX_VALUE : response.getItems().size() - index;
-            }
-
-            @Override
-            public int characteristics() {
-                // Don't report SIZED until response is available, as estimateSize()
-                // returns Long.MAX_VALUE before the RPC call completes
-                return response == null ? ORDERED : ORDERED | SIZED | SUBSIZED;
-            }
-        }, false);
+        }
     }
 
     /**

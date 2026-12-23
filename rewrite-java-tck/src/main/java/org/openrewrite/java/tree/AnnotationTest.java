@@ -338,10 +338,16 @@ class AnnotationTest implements RewriteTest {
                 AnnotationService service = cu.service(AnnotationService.class);
                 var field = (J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0);
                 assertThat(service.getAllAnnotations(new Cursor(null, field))).satisfiesExactly(
-                  leading -> assertThat(leading.getSimpleName()).isEqualTo("Leading")
+                  leading -> assertThat(leading.getSimpleName()).isEqualTo("Leading"),
+                  multi1 -> assertThat(multi1.getSimpleName()).isEqualTo("Multi1"),
+                  multi2 -> assertThat(multi2.getSimpleName()).isEqualTo("Multi2")
                 );
                 var fieldType = (J.ParameterizedType) field.getTypeExpression();
                 assertThat(fieldType).isNotNull();
+                assertThat(service.getAllAnnotations(new Cursor(null, fieldType))).satisfiesExactly(
+                  multi1 -> assertThat(multi1.getSimpleName()).isEqualTo("Multi1"),
+                  multi2 -> assertThat(multi2.getSimpleName()).isEqualTo("Multi2")
+                );
                 var annotatedType = (J.AnnotatedType) fieldType.getClazz();
                 assertThat(service.getAllAnnotations(new Cursor(null, annotatedType))).satisfiesExactly(
                   multi1 -> assertThat(multi1.getSimpleName()).isEqualTo("Multi1"),
@@ -503,12 +509,12 @@ class AnnotationTest implements RewriteTest {
         List<SourceFile> sourceFiles = p.parse(
           """
           package a.b;
-          
+
           public class Dummy {
               @Deprecated(since = "1.2", forRemoval = true)
               static void deprecatedWithParams() {
               }
-          
+
               @Deprecated
               static void deprecatedWithoutParams() {
               }
@@ -516,7 +522,7 @@ class AnnotationTest implements RewriteTest {
           """,
           """
           import a.b.Dummy;
-          
+
           class Test {
             public void test() {
               Dummy.deprecatedWithParams();
@@ -752,6 +758,66 @@ class AnnotationTest implements RewriteTest {
                Comparable<@C Object @B []> specialArray2;
             }
             """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
+    @Test
+    void annotatedVarargs() {
+        rewriteRun(
+          java(
+            """
+              package com.example;
+
+              import org.jspecify.annotations.NonNull;
+
+              class Test {
+                  void method(@NonNull String @NonNull ... args) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
+    @Test
+    void annotatedVarargsFinal() {
+        rewriteRun(
+          java(
+            """
+              package com.example;
+
+              import org.jspecify.annotations.NonNull;
+
+              class Test {
+                  private String method(@NonNull final String @NonNull... args) {
+                      return "";
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
+    @Test
+    void multipleParametersWithAnnotatedVarargs() {
+        rewriteRun(
+          java(
+            """
+              package com.example;
+
+              import org.jspecify.annotations.NonNull;
+
+              class Test {
+                  public static int resolvePoolSize(@NonNull String propertyName, @NonNull String value,
+                          @NonNull String @NonNull... magicValues) {
+                      return 0;
+                  }
+              }
+              """
           )
         );
     }

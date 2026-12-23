@@ -1,0 +1,1 @@
+{"name":"p","version":"1.0.0","dependencies":{"other":"1.0.0","rlm":"4.24.0"},"pnpm":{"supportedArchitectures":{"os":["linux"],"cpu":["x64"],"libc":["musl"]}}}

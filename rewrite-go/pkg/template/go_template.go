@@ -18,6 +18,7 @@ package template
 
 import (
 	"io/fs"
+	"slices"
 	"sync"
 
 	"github.com/google/uuid"
@@ -73,9 +74,9 @@ func (t *GoTemplate) qualifiedBy(tree java.J) map[string]bool {
 
 // fileQualifiers maps each qualifier the template's code is written with to the
 // name cu imports the same package under, where that is another one. It is not
-// ok where cu imports such a package with a dot only, leaving no qualifier to
-// write.
-func (t *GoTemplate) fileQualifiers(cu *golang.CompilationUnit, qualified map[string]bool) (map[string]string, bool) {
+// ok where cu imports such a package with a dot only or another import already
+// occupies the qualifier it would introduce.
+func (t *GoTemplate) fileQualifiers(cu *golang.CompilationUnit, qualified map[string]bool, replacedImports []string) (map[string]string, bool) {
 	if cu == nil || cu.Imports == nil {
 		return nil, true
 	}
@@ -97,15 +98,20 @@ func (t *GoTemplate) fileQualifiers(cu *golang.CompilationUnit, qualified map[st
 			continue
 		}
 		var alias string
-		imported, dotted := false, false
+		imported, dotted, occupied := false, false, false
 		for _, rp := range cu.Imports.Elements {
 			imp := rp.Element
-			if imp == nil || imp.Path() != path {
+			if imp == nil {
 				continue
 			}
-			as := packageNameOf(path)
+			as := packageNameOf(imp.Path())
 			if imp.Alias != nil && imp.Alias.Element != nil {
 				as = imp.Alias.Element.Name
+			}
+			if imp.Path() != path {
+				// The matched pattern may deliberately replace one of its imports.
+				occupied = occupied || as == name && !slices.Contains(replacedImports, imp.Path())
+				continue
 			}
 			switch as {
 			case name:
@@ -126,7 +132,7 @@ func (t *GoTemplate) fileQualifiers(cu *golang.CompilationUnit, qualified map[st
 				renames = map[string]string{}
 			}
 			renames[name] = alias
-		case dotted:
+		case dotted || occupied:
 			return nil, false
 		}
 	}
@@ -154,7 +160,7 @@ func (t *GoTemplate) requiredCaptures(tree java.J) map[string]bool {
 // parentheses where the expression around it binds tighter, indentation. Pass
 // nil for the substituted tree alone, carrying the template's own whitespace.
 func (t *GoTemplate) Apply(cursor *visitor.Cursor, values *MatchResult) java.J {
-	return t.apply(cursor, values, false)
+	return t.apply(cursor, values, false, nil)
 }
 
 // applyInFile is Apply for a rewrite that hands its result to the file as it
@@ -165,11 +171,11 @@ func (t *GoTemplate) Apply(cursor *visitor.Cursor, values *MatchResult) java.J {
 // nil where a local declaration in scope at the site shadows one of them, or
 // where the file dot-imports one. A recipe calling Apply places the result
 // itself and keeps those decisions; it may alias an import a local shadows.
-func (t *GoTemplate) applyInFile(cursor *visitor.Cursor, values *MatchResult) java.J {
-	return t.apply(cursor, values, true)
+func (t *GoTemplate) applyInFile(cursor *visitor.Cursor, values *MatchResult, replacedImports ...string) java.J {
+	return t.apply(cursor, values, true, replacedImports)
 }
 
-func (t *GoTemplate) apply(cursor *visitor.Cursor, values *MatchResult, inFile bool) java.J {
+func (t *GoTemplate) apply(cursor *visitor.Cursor, values *MatchResult, inFile bool, replacedImports []string) java.J {
 	templateTree, err := t.getTree()
 	if err != nil || templateTree == nil {
 		return nil
@@ -190,7 +196,7 @@ func (t *GoTemplate) apply(cursor *visitor.Cursor, values *MatchResult, inFile b
 	if inFile && cursor != nil {
 		if qualified := t.qualifiedBy(templateTree); len(qualified) > 0 {
 			var ok bool
-			if requalified, ok = t.fileQualifiers(compilationUnitOf(cursor), qualified); !ok {
+			if requalified, ok = t.fileQualifiers(compilationUnitOf(cursor), qualified, replacedImports); !ok {
 				return nil
 			}
 			locals := localNames(cursor)
@@ -369,7 +375,7 @@ func (v *RewriteVisitor) Visit(t java.Tree, p any) java.Tree {
 
 	// The cursor names t, not the visited j: rewriting a descendant leaves j a
 	// new node, while the parent Apply consults still holds t.
-	replaced := v.after.applyInFile(visitor.NewCursor(v.Cursor(), t), match)
+	replaced := v.after.applyInFile(visitor.NewCursor(v.Cursor(), t), match, v.before.imports...)
 	if replaced == nil {
 		return result
 	}

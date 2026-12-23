@@ -42,6 +42,11 @@ public class AddCommentToXmlTag extends Recipe {
 
     String displayName = "Add a comment to an XML tag";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        return String.format("matching `%s`", xPath);
+    }
+
     String description = "Adds a comment as the first element in an XML tag.";
 
     @Override

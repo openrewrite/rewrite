@@ -34,7 +34,8 @@ public class AttributeMatcher
     /// <summary>
     /// Create an <see cref="AttributeMatcher"/> from an attribute name pattern.
     /// The name can be simple (e.g. <c>"Obsolete"</c>) or fully qualified
-    /// (e.g. <c>"System.ObsoleteAttribute"</c>).
+    /// (e.g. <c>"System.ObsoleteAttribute"</c>). A generic attribute is named with its arity
+    /// (e.g. <c>"N.Gen`1"</c>).
     /// </summary>
     public AttributeMatcher(string pattern)
     {
@@ -109,21 +110,24 @@ public class AttributeMatcher
     }
 
     /// <summary>
-    /// Strip the conventional <c>Attribute</c> suffix from a C# attribute name.
+    /// Strip the conventional <c>Attribute</c> suffix from a C# attribute name, keeping the arity
+    /// that follows it in a generic attribute's name (<c>N.GenAttribute`1</c> becomes <c>N.Gen`1</c>).
     /// </summary>
     internal static string NormalizeAttributeName(string name)
     {
         const string suffix = "Attribute";
-        if (!name.EndsWith(suffix, StringComparison.Ordinal))
+        var tick = name.LastIndexOf('`');
+        var end = tick > name.LastIndexOfAny(['.', '$']) ? tick : name.Length;
+        if (!name.AsSpan(0, end).EndsWith(suffix, StringComparison.Ordinal))
             return name;
 
         // For FQNs, only strip the suffix from the last segment
-        var lastDot = name.LastIndexOf('.');
-        var segment = lastDot >= 0 ? name[(lastDot + 1)..] : name;
+        var lastDot = name.LastIndexOf('.', end - 1);
+        var segmentLength = end - (lastDot + 1);
 
         // Don't strip if the segment IS "Attribute" (nothing would remain)
-        return segment.Length > suffix.Length
-            ? name[..^suffix.Length]
+        return segmentLength > suffix.Length
+            ? name[..(end - suffix.Length)] + name[end..]
             : name;
     }
 }

@@ -951,7 +951,7 @@ public class SpacesVisitor<P> extends KotlinIsoVisitor<P> {
         boolean useSpaceBeforeLambdaArrow = style.getOther().getBeforeLambdaArrow();
         boolean lastParamHasSpace = false;
         boolean trailingComma = false;
-        List<JRightPadded<J>> parameters = l.getParameters().getPadding().getParams();
+        List<JRightPadded<J>> parameters = l.getParameters().getPadding().getParameters();
         boolean hasArrow = !parameters.isEmpty();
         if (hasArrow) {
             JRightPadded<J> lastParam = parameters.get(parameters.size() - 1);
@@ -968,7 +968,7 @@ public class SpacesVisitor<P> extends KotlinIsoVisitor<P> {
         if (lastParamHasSpace) {
             boolean useSpace = useSpaceBeforeLambdaArrow;
             parameters = ListUtils.mapLast(parameters, rp -> spaceAfter(rp, useSpace));
-            l = l.withParameters(l.getParameters().getPadding().withParams(parameters));
+            l = l.withParameters(l.getParameters().getPadding().withParameters(parameters));
         } else if (hasArrow) {
             l = l.withArrow(updateSpace(l.getArrow(), useSpaceBeforeLambdaArrow));
         }
@@ -988,8 +988,8 @@ public class SpacesVisitor<P> extends KotlinIsoVisitor<P> {
         if (!(l.getParameters().getParameters().isEmpty() || l.getParameters().getParameters().get(0) instanceof J.Empty)) {
             int parametersSize = l.getParameters().getParameters().size();
             l = l.withParameters(
-                    l.getParameters().getPadding().withParams(
-                            ListUtils.map(l.getParameters().getPadding().getParams(),
+                    l.getParameters().getPadding().withParameters(
+                            ListUtils.map(l.getParameters().getPadding().getParameters(),
                                     (index, elemContainer) -> {
                                         if (index != 0) {
                                             elemContainer = elemContainer.withElement(

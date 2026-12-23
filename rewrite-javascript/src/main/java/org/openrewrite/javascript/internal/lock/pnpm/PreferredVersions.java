@@ -36,6 +36,38 @@ final class PreferredVersions {
     static final long EXISTING_VERSION_SELECTOR_WEIGHT = 1_000_000;
 
     /**
+     * resolver-base's {@code DIRECT_DEP_SELECTOR_WEIGHT} as {@code release} sets it: from 11.28.7 a digit above the
+     * versions resolved in the chain and the lock's pins ({@link PnpmRelease#ordersThePreferredVersionsByTier}).
+     */
+    static long directDepSelectorWeight(PnpmRelease release) {
+        return release.ordersThePreferredVersionsByTier() ? 1_000_000 : DIRECT_DEP_SELECTOR_WEIGHT;
+    }
+
+    /**
+     * {@code EXISTING_VERSION_SELECTOR_WEIGHT}: from 11.28.7 the lowest tier, which only breaks a tie.
+     */
+    static long existingVersionSelectorWeight(PnpmRelease release) {
+        return release.ordersThePreferredVersionsByTier() ? 1 : EXISTING_VERSION_SELECTOR_WEIGHT;
+    }
+
+    /**
+     * {@code RESOLVED_VERSION_SELECTOR_WEIGHT}, a version resolved higher in the chain, which a selector given as a
+     * bare type counts too: 1 before 11.28.7.
+     */
+    static long resolvedVersionSelectorWeight(PnpmRelease release) {
+        return release.ordersThePreferredVersionsByTier() ? 1000 : 1;
+    }
+
+    /**
+     * {@code pinnedByLockfile}: whether the lock contributes to {@code weight}, from 11.28.7 its lowest digit;
+     * before, a weight at least the lock's.
+     */
+    static boolean pinnedByLockfile(long weight, PnpmRelease release) {
+        return release.ordersThePreferredVersionsByTier() ? weight > 0 && weight % 1000 != 0 :
+                weight >= EXISTING_VERSION_SELECTOR_WEIGHT;
+    }
+
+    /**
      * A selector's type, {@code version}, {@code range} or {@code tag}, with its weight; a selector given as a bare
      * type (no weight) counts 1 where weights are summed.
      */
@@ -98,22 +130,32 @@ final class PreferredVersions {
     }
 
     /**
-     * {@code getPreferredVersionsFromLockfileAndManifests}.
+     * {@code getPreferredVersionsFromLockfileAndManifests}; a {@code catalog:} specifier counts as its catalog entry
+     * from 11.28.0 ({@link PnpmRelease#prefersTheEntryOfACatalogSpecifier}).
      */
     static Map<String, Map<String, Selector>> getPreferredVersionsFromLockfileAndManifests(
             @Nullable Map<String, PackageSnapshot> snapshots, Collection<Map<String, @Nullable Object>> manifests,
-            PnpmRelease release) {
+            Map<String, @Nullable Map<String, @Nullable Object>> catalogs, PnpmRelease release) {
         Map<String, Map<String, Selector>> preferredVersions = new LinkedHashMap<>();
         for (Map<String, @Nullable Object> manifest : manifests) {
             Map<String, @Nullable Object> specs = getAllDependenciesFromManifest(manifest);
             for (String name : Js.keys(specs)) {
                 String spec = Js.string(specs.get(name));
+                if (release.prefersTheEntryOfACatalogSpecifier()) {
+                    Catalogs.Resolution resolution = Catalogs.resolveFromCatalog(catalogs, name, spec, release);
+                    if ("misconfiguration".equals(resolution.getType())) {
+                        continue;
+                    }
+                    if ("found".equals(resolution.getType()) && resolution.getSpecifier() != null) {
+                        spec = resolution.getSpecifier();
+                    }
+                }
                 String selector = Verification.versionSelectorType(spec, release);
                 if (selector == null) {
                     continue;
                 }
                 preferredVersions.computeIfAbsent(name, n -> new LinkedHashMap<>())
-                        .put(spec, Selector.of(selector, DIRECT_DEP_SELECTOR_WEIGHT));
+                        .put(spec, Selector.of(selector, directDepSelectorWeight(release)));
             }
         }
         if (snapshots == null) {
@@ -133,7 +175,7 @@ final class PreferredVersions {
                                                          PnpmRelease release) {
         Map<String, Set<String>> uniqueNameVersions = new LinkedHashMap<>();
         for (Map.Entry<String, PackageSnapshot> entry : snapshots.entrySet()) {
-            DepPath.DependencyPath pkgInfo = DepPath.parse(entry.getKey());
+            DepPath.DependencyPath pkgInfo = DepPath.parse(entry.getKey(), release);
             String name = Js.string(pkgInfo.getName() == null ? Js.UNDEFINED : pkgInfo.getName());
             // a lock package named after a member of Object.prototype ({@code constructor}) finds that member in
             // uniqueNameVersions before 11.10.0, which seeds it without a prototype
@@ -156,7 +198,7 @@ final class PreferredVersions {
                     continue;
                 }
                 if (existingSelector == null) {
-                    selectors.put(version, Selector.of("version", EXISTING_VERSION_SELECTOR_WEIGHT));
+                    selectors.put(version, Selector.of("version", existingVersionSelectorWeight(release)));
                     continue;
                 }
                 if (!"version".equals(existingSelector.getSelectorType())) {
@@ -164,13 +206,15 @@ final class PreferredVersions {
                             "Encountered unexpected version selector '" + existingSelector.getSelectorType() +
                                       "' for dependency '" + name + "@" + version + "'");
                 }
-                selectors.put(version, addWeightToVersionSelector(existingSelector, EXISTING_VERSION_SELECTOR_WEIGHT));
+                selectors.put(version, addWeightToVersionSelector(existingSelector,
+                        existingVersionSelectorWeight(release), release));
             }
         }
     }
 
-    private static Selector addWeightToVersionSelector(Selector selector, long weight) {
-        return selector.getWeight() == null ? Selector.of(selector.getSelectorType(), weight + 1) :
+    private static Selector addWeightToVersionSelector(Selector selector, long weight, PnpmRelease release) {
+        return selector.getWeight() == null ?
+                Selector.of(selector.getSelectorType(), weight + resolvedVersionSelectorWeight(release)) :
                 Selector.of(selector.getSelectorType(), selector.getWeight() + weight);
     }
 

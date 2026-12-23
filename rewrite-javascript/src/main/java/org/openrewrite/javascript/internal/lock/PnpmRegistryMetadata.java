@@ -35,19 +35,19 @@ final class PnpmRegistryMetadata implements RegistryMetadata {
     private final NodeRegistries registries;
     private final NpmRegistryClient client;
     private final @Nullable PnpmAuthHeaders auth;
-    private final Map<String, String> requestEnvironment;
+    private final Map<String, String> networkEnvironment;
 
     PnpmRegistryMetadata(NodeRegistries registries, NpmRegistryClient client) {
         this(registries, client, Collections.emptyMap());
     }
 
-    PnpmRegistryMetadata(NodeRegistries registries, NpmRegistryClient client, Map<String, String> requestEnvironment) {
-        this(registries, client, null, requestEnvironment);
+    PnpmRegistryMetadata(NodeRegistries registries, NpmRegistryClient client, Map<String, String> networkEnvironment) {
+        this(registries, client, null, networkEnvironment);
     }
 
     private PnpmRegistryMetadata(NodeRegistries registries, NpmRegistryClient client, @Nullable PnpmAuthHeaders auth,
-                                 Map<String, String> requestEnvironment) {
-        this.requestEnvironment = requestEnvironment;
+                                 Map<String, String> networkEnvironment) {
+        this.networkEnvironment = networkEnvironment;
         this.auth = auth;
         this.registries = registries;
         this.client = client;
@@ -55,7 +55,7 @@ final class PnpmRegistryMetadata implements RegistryMetadata {
 
     @Override
     public RegistryMetadata withOptions(PnpmOptions options) {
-        return new PnpmRegistryMetadata(registries, client.withTransport(options.transport(requestEnvironment)), options.authHeaders(), requestEnvironment);
+        return new PnpmRegistryMetadata(registries, client.withTransport(options.transport(networkEnvironment)), options.authHeaders(), networkEnvironment);
     }
 
     private NodeRegistry request(String name, String url) {

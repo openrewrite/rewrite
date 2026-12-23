@@ -271,6 +271,188 @@ class VerificationTest {
         assertThat(localFileDependencyUpToDate("{}")).isFalse();
     }
 
+    private static final String LOCAL_DIR_PACKAGES = localDirSnapshot("'dependencies':{'is-positive':'2.0.0'}") +
+      ",'is-positive@2.0.0':{'resolution':{'integrity':'sha512-AAAA'}}";
+
+    private static String localDirSnapshot(String fields) {
+        return "'local@file:./local-dir':{'resolution':{'directory':'./local-dir','type':'directory'}," +
+               "'version':'1.0.0'," + fields + ",'dev':false}";
+    }
+
+    private static boolean localDirUpToDate(String release, String localDirFields) {
+        return localDirUpToDate(release, localDirFields, LOCAL_DIR_PACKAGES, "{}", "", null);
+    }
+
+    private static boolean localDirUpToDate(String release, String localDirFields, String packages) {
+        return localDirUpToDate(release, localDirFields, packages, "{}", "", null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean localDirUpToDate(String release, String localDirFields, String packages, String catalogs,
+                                            String lockfileCatalogs, @Nullable ReadPackageHook readPackageHook) {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("local-dir/package.json",
+          ("{'name':'local-dir','version':'1.0.0'," + localDirFields + "}").replace('\'', '"'));
+        files.put("other-dir/package.json", "{\"name\":\"other\",\"version\":\"1.0.0\"}");
+        return Verification.allProjectsAreUpToDate(barAndFoo("{'dependencies':{'local':'file:./local-dir'}}"),
+          (Map<String, @Nullable Map<String, @Nullable Object>>) (Map<?, ?>) obj(catalogs), false, false, true,
+          lockfile("{'importers':{'bar':{'dependencies':{'local':'file:./local-dir'}," +
+                   "'specifiers':{'local':'file:./local-dir'}},'foo':{'specifiers':{}}},'packages':{" + packages + "}" +
+                   lockfileCatalogs + ",'lockfileVersion':'9.0'}"),
+          WORKSPACE_PACKAGES, files, "", null, readPackageHook,
+          RegistryKeys.defaults(PnpmRelease.of(release)));
+    }
+
+    @Test
+    void localFileDependencyIsCheckedByTheResolversRulesFrom11287() {
+        assertThat(localDirUpToDate("11.28.7", "'dependencies':{'is-positive':'2.0.0'}")).isTrue();
+        assertThat(localDirUpToDate("11.28.7", "'dependencies':{'is-positive':'2.0.0','is-odd':'1.0.0'}")).isFalse();
+        assertThat(localDirUpToDate("11.28.7", "'dependencies':{'is-positive':'3.0.0'}")).isFalse();
+        assertThat(localDirUpToDate("11.28.7", "'dependencies':{}")).isFalse();
+        assertThat(localDirUpToDate("11.28.7", "'dependencies':{'is-positive':'^2.0.0'}")).isTrue();
+    }
+
+    @Test
+    void localFileDependencyIsReadAfterTheReadPackageHookFrom11287() {
+        ReadPackageHook hook = ReadPackageHook.of(manifest -> {
+            manifest.put("dependencies", obj("{'is-positive':'2.0.0'}"));
+            return manifest;
+        });
+        String fields = "'dependencies':{'is-positive':'3.0.0'}";
+        assertThat(localDirUpToDate("11.28.7", fields, LOCAL_DIR_PACKAGES, "{}", "", hook)).isTrue();
+        assertThat(localDirUpToDate("11.28.6", fields, LOCAL_DIR_PACKAGES, "{}", "", hook)).isFalse();
+    }
+
+    @Test
+    void localFileDependencyResolvesACatalogDependencyFrom11287() {
+        String fields = "'dependencies':{'is-positive':'catalog:'}";
+        assertThat(localDirUpToDate("11.28.7", fields, LOCAL_DIR_PACKAGES, "{'default':{'is-positive':'2.0.0'}}",
+          ",'catalogs':{'default':{'is-positive':{'specifier':'2.0.0','version':'2.0.0'}}}", null)).isTrue();
+        assertThat(localDirUpToDate("11.28.7", fields, LOCAL_DIR_PACKAGES, "{'default':{'is-positive':'3.0.0'}}",
+          ",'catalogs':{'default':{'is-positive':{'specifier':'3.0.0','version':'3.0.0'}}}", null)).isFalse();
+        assertThat(localDirUpToDate("11.28.6", fields, LOCAL_DIR_PACKAGES, "{'default':{'is-positive':'2.0.0'}}",
+          ",'catalogs':{'default':{'is-positive':{'specifier':'2.0.0','version':'2.0.0'}}}", null)).isFalse();
+    }
+
+    @Test
+    void localFileDependencyAcceptsAPeerThatIsAlsoItsDependencyFrom11287() {
+        String fields = "'dependencies':{'is-positive':'2.0.0'},'peerDependencies':{'is-positive':'^2.0.0'}";
+        String recordingThePeer = localDirSnapshot("'dependencies':{'is-positive':'2.0.0'}," +
+                                                   "'peerDependencies':{'is-positive':'^2.0.0'}") +
+                                  ",'is-positive@2.0.0':{'resolution':{'integrity':'sha512-AAAA'}}";
+        assertThat(localDirUpToDate("11.28.7", fields, recordingThePeer)).isTrue();
+        assertThat(localDirUpToDate("11.28.7", fields, LOCAL_DIR_PACKAGES)).isTrue();
+        assertThat(localDirUpToDate("11.28.7", fields, recordingThePeer.replace("'^2.0.0'", "'^3.0.0'"))).isFalse();
+        assertThat(localDirUpToDate("11.28.6", fields, recordingThePeer)).isFalse();
+    }
+
+    @Test
+    void localFileDependencyAcceptsAnAliasedFileChildFrom11287() {
+        String fields = "'dependencies':{'renamed':'file:../other-dir'}";
+        String other = ",'other@file:other-dir':{'resolution':{'directory':'other-dir','type':'directory'}}";
+        String aliased = localDirSnapshot("'dependencies':{'renamed':'other@file:other-dir'}") + other;
+        assertThat(localDirUpToDate("11.28.7", fields, aliased)).isTrue();
+        assertThat(localDirUpToDate("11.28.7", fields,
+          localDirSnapshot("'dependencies':{'renamed':'other@file:local-dir'}") + other)).isFalse();
+        assertThat(localDirUpToDate("11.28.6", fields, aliased)).isFalse();
+    }
+
+    @Test
+    void theDirectoryThatPnpmDeployWroteIsNotCheckedFrom11287() {
+        Map<String, String> files = Collections.singletonMap("local-dir/package.json",
+          "{\"name\":\"local\",\"version\":\"1.0.0\",\"dependencies\":{\"is-positive\":\"catalog:\"}}");
+        for (String ref : new String[]{"local@file:///deploy/local-dir", "local@file:local-dir"}) {
+            for (String release : new String[]{"11.28.6", "11.28.7"}) {
+                assertThat(Verification.allProjectsAreUpToDate(barAndFoo("{'dependencies':{'local':'" + ref + "'}}"),
+                  Collections.emptyMap(), false, false, true,
+                  lockfile("{'importers':{'bar':{'dependencies':{'local':'" + ref + "'},'specifiers':{'local':'" + ref +
+                           "'}},'foo':{'specifiers':{}}},'packages':{'" + ref + "':{'resolution':{'directory':" +
+                           "'local-dir','type':'directory'},'dependencies':{'is-positive':'2.0.0'}}," +
+                           "'is-positive@2.0.0':{'resolution':{'integrity':'sha512-AAAA'}}},'lockfileVersion':'9.0'}"),
+                  WORKSPACE_PACKAGES, files, "", null, null, RegistryKeys.defaults(PnpmRelease.of(release))))
+                  .as(ref + " " + release)
+                  .isEqualTo("11.28.7".equals(release) && ref.contains("///"));
+            }
+        }
+    }
+
+    private static final String CATALOG_PEER = "'peerDependencies':{'is-positive':'catalog:'}";
+
+    private static boolean catalogPeerUpToDate(String release, String localDirFields, String catalogEntry,
+                                               String lockedPeer, boolean parentDeclaresPeer, boolean autoInstallPeers,
+                                               boolean recordsPeer) {
+        String parentDeps = parentDeclaresPeer ? ",'is-positive':'2.0.0'" : "";
+        Map<String, String> files = Collections.singletonMap("local-dir/package.json",
+          ("{'name':'local-dir','version':'1.0.0'," + localDirFields + "}").replace('\'', '"'));
+        Map<String, @Nullable Map<String, @Nullable Object>> catalogs = new LinkedHashMap<>();
+        catalogs.put("default", obj("{'is-positive':'" + catalogEntry + "'}"));
+        return Verification.allProjectsAreUpToDate(
+          barAndFoo("{'dependencies':{'local':'file:./local-dir'" + parentDeps + "}}"), catalogs, autoInstallPeers,
+          false, true,
+          lockfile("{'importers':{'bar':{'dependencies':{'local':'file:./local-dir'" + parentDeps + "}," +
+                   "'specifiers':{'local':'file:./local-dir'" + parentDeps + "}},'foo':{'specifiers':{}}}," +
+                   "'packages':{" +
+                   localDirSnapshot("'dependencies':{'is-positive':'" + lockedPeer + "'}" +
+                                    (recordsPeer ? "," + CATALOG_PEER : "")) +
+                   ",'is-positive@2.0.0':{'resolution':{'integrity':'sha512-AAAA'}}},'lockfileVersion':'9.0'}"),
+          WORKSPACE_PACKAGES, files, "", null, null, RegistryKeys.defaults(PnpmRelease.of(release)));
+    }
+
+    private static boolean catalogPeerUpToDate(String catalogEntry, String lockedPeer) {
+        return catalogPeerUpToDate("11.28.13", CATALOG_PEER, catalogEntry, lockedPeer, false, false, true);
+    }
+
+    @Test
+    void localFileDependencyDetectsWhenACatalogRangeRejectsTheLockedPeerFrom112813() {
+        assertThat(catalogPeerUpToDate("^2.0.0", "2.0.0")).isTrue();
+        assertThat(catalogPeerUpToDate("^3.0.0", "2.0.0")).isFalse();
+        assertThat(catalogPeerUpToDate("npm:is-positive@^3.0.0", "2.0.0")).isFalse();
+        assertThat(catalogPeerUpToDate("11.28.12", CATALOG_PEER, "^3.0.0", "2.0.0", false, false, true)).isTrue();
+    }
+
+    @Test
+    void localFileDependencyDetectsWhenACatalogEntryTargetsAnotherPackageFrom112813() {
+        assertThat(catalogPeerUpToDate("npm:is-negative@^2.0.0", "is-negative@2.0.0")).isTrue();
+        assertThat(catalogPeerUpToDate("npm:is-negative@^2.0.0", "2.0.0")).isFalse();
+    }
+
+    @Test
+    void localFileDependencyAcceptsAPrereleasePeerThatTheCatalogRangeIncludes() {
+        assertThat(catalogPeerUpToDate(">=2", "2.1.0-rc.0")).isTrue();
+    }
+
+    @Test
+    void localFileDependencyAcceptsACatalogPeerThatAParentProvidesOutsideTheRange() {
+        assertThat(catalogPeerUpToDate("11.28.13", CATALOG_PEER, "^3.0.0", "2.0.0", true, false, true)).isTrue();
+    }
+
+    @Test
+    void localFileDependencyChecksACatalogPeerThatIsAlsoADependencyOnlyWhereItShadowsItFrom112813() {
+        String fields = "'dependencies':{'is-positive':'2.0.0'}," + CATALOG_PEER;
+        assertThat(catalogPeerUpToDate("11.28.13", fields, "^3.0.0", "2.0.0", false, false, true)).isTrue();
+        assertThat(catalogPeerUpToDate("11.28.13", fields, "^2.0.0", "2.0.0", false, true, true)).isTrue();
+        assertThat(catalogPeerUpToDate("11.28.13", fields, "^3.0.0", "2.0.0", false, true, true)).isFalse();
+        assertThat(catalogPeerUpToDate("11.28.13", fields, "^2.0.0", "2.0.0", false, true, false)).isTrue();
+        assertThat(catalogPeerUpToDate("11.28.13", fields, "^3.0.0", "2.0.0", false, true, false)).isFalse();
+    }
+
+    @Test
+    void localFileDependencyAcceptsALinkToABareDirectoryPathButNotToABareTarballPathFrom112813() {
+        String directory = "'dependencies':{'other':'../other-dir'}";
+        String link = localDirSnapshot("'dependencies':{'other':'link:other-dir'}");
+        assertThat(localDirUpToDate("11.28.13", directory, link)).isTrue();
+        assertThat(localDirUpToDate("11.28.12", directory, link)).isFalse();
+        assertThat(localDirUpToDate("11.28.13", "'dependencies':{'other':'../other.tgz'}",
+          localDirSnapshot("'dependencies':{'other':'link:other.tgz'}"))).isFalse();
+    }
+
+    @Test
+    void localFileDependencyAcceptsATarballChildThatIsNotInjected() {
+        assertThat(localDirUpToDate("11.29.0", "'dependencies':{'other':'../other.tgz'}",
+          localDirSnapshot("'dependencies':{'other':'file:other.tgz'}") +
+          ",'other@file:other.tgz':{'resolution':{'tarball':'file:other.tgz'},'version':'1.0.0'}")).isTrue();
+    }
+
     @Test
     void returnsTrueIfWorkspaceDependencysVersionTypeIsTag() {
         assertThat(allProjectsAreUpToDate(barAndFoo("{'dependencies':{'foo':'unpublished-tag'}}"),

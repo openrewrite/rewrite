@@ -63,7 +63,7 @@ class BigIntLiteralRpcTest {
     }
 
     @Test
-    void numericValueOfAnotherLiteralIsLeftAsIs() {
+    void numericValueOfAnotherLiteralTakesTheBoxClassOfItsType() {
         // given
         J.Literal literal = new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, 31,
                 "0x1f", null, JavaType.Primitive.Double);
@@ -72,7 +72,7 @@ class BigIntLiteralRpcTest {
         J.Literal received = receive(send(literal));
 
         // then
-        assertThat(received.getValue()).isEqualTo(31);
+        assertThat(received.getValue()).isEqualTo(31.0);
     }
 
     private static List<RpcObjectData> send(J.Literal literal) {

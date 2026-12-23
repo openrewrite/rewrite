@@ -16,7 +16,6 @@
 package org.openrewrite.config;
 
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.Contributor;
 import org.openrewrite.Recipe;
 import org.openrewrite.style.NamedStyles;
 
@@ -56,9 +55,6 @@ public interface ResourceLoader {
     Collection<NamedStyles> listStyles();
 
     Collection<CategoryDescriptor> listCategoryDescriptors();
-
-    @Deprecated(/* No longer populated */)
-    Map<String, List<Contributor>> listContributors();
 
     @Deprecated(/* No longer populated */)
     Map<String, List<RecipeExample>> listRecipeExamples();

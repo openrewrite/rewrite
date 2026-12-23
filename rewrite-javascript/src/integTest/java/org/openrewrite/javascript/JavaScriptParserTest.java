@@ -25,13 +25,16 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.javascript.rpc.JavaScriptRewriteRpc;
 import org.openrewrite.javascript.tree.JS;
+import org.openrewrite.javascript.tree.JSX;
 
 import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -96,13 +99,42 @@ class JavaScriptParserTest {
           assertThat(cu.getSourcePath()).isEqualTo(input.getPath()));
     }
 
+    @Test
+    void jsxTagCarriesMethodTypeOfItsComponent() {
+        // given
+        @Language("tsx")
+        String script = """
+          function Counter(props: {n?: number, children?: unknown}) { return null; }
+          const a = <Counter n={1}/>;
+          const b = <Counter><div/></Counter>;
+          """;
+        Parser.Input input = Parser.Input.fromString(Path.of("counter.tsx"), script);
+
+        // when
+        SourceFile tsx = parser.parseInputs(List.of(input), Path.of("counter.tsx").toAbsolutePath().getParent(), ctx)
+          .findFirst().orElseThrow();
+        List<String> tags = new ArrayList<>();
+        new JavaScriptIsoVisitor<Integer>() {
+            @Override
+            public JSX.Tag visitJsxTag(JSX.Tag tag, Integer p) {
+                JavaType.Method methodType = tag.getMethodType();
+                tags.add(methodType == null ? "none" : methodType.getDeclaringType().getFullyQualifiedName() + "#" + methodType.getName());
+                return super.visitJsxTag(tag, p);
+            }
+        }.visit(tsx, 0);
+
+        // then
+        assertThat(tsx).isInstanceOf(JS.CompilationUnit.class);
+        assertThat(tags).containsExactly("counter#Counter", "counter#Counter", "none");
+    }
+
     @SuppressWarnings({"TypeScriptUnresolvedReference", "HtmlUnknownAttribute"})
     @Test
     void tsx() {
         @Language("tsx")
         String script = """
           import React from 'react';
-          
+
           const JSXConstructsExample = () => {
             // Props object for spread attribute demonstration
             const buttonProps = {
@@ -110,29 +142,29 @@ class JavaScriptParserTest {
               disabled: false,
               'data-testid': 'spread-button'
             };
-          
+
             const linkProps = {
               href: 'https://example.com',
               target: '_blank',
               rel: 'noopener noreferrer'
             };
-          
+
             return (
               <React.Fragment>
                 {/* Fragment - wrapping multiple elements without extra DOM node */}
-          
+
                 {/* Basic JSX Element with attributes */}
                 <div className="container" id="main-container" data-test="element-example">
                   <h1 title="Main heading">JSX Constructs Test</h1>
-          
+
                   {/* Element with spread attributes */}
                   <button {...buttonProps} onClick={() => alert('Spread attributes work!')}>
                     Button with Spread Props
                   </button>
-          
+
                   {/* Another spread attribute example */}
                   <a {...linkProps}>Link with Spread Props</a>
-          
+
                   {/* Namespace example (commonly used with SVG) */}
                   <svg width="50" height="50" xmlns="http://www.w3.org/2000/svg">
                     <circle
@@ -144,7 +176,7 @@ class JavaScriptParserTest {
                       custom:attribute="namespace-example"
                     />
                   </svg>
-          
+
                   {/* Mixed attributes: regular, spread, and namespaced */}
                   <div
                     className="mixed-example"
@@ -154,7 +186,7 @@ class JavaScriptParserTest {
                   >
                     <p>This div uses regular attributes, spread attributes, and namespaced attributes</p>
                   </div>
-          
+
                   {/* JSX elements with generics */}
                   <DataTable<User> data={[]} />
                   <Component<string, number> prop="value" />
@@ -162,7 +194,7 @@ class JavaScriptParserTest {
                     <Input name="username" />
                   </Form>
                 </div>
-          
+
                 {/* Short fragment syntax */}
                 <>
                   <p>This paragraph is in a short fragment syntax</p>
@@ -171,7 +203,7 @@ class JavaScriptParserTest {
               </React.Fragment>
             );
           };
-          
+
           export default JSXConstructsExample;
           """;
         Parser.Input input = Parser.Input.fromString(Path.of("helloworld.tsx"), script);

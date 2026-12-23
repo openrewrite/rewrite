@@ -1,0 +1,2 @@
+[ERROR] The "allowUnusedPatches" setting should be a boolean, but got string
+For help, run: pnpm help install

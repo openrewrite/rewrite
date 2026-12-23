@@ -1,0 +1,7 @@
+? Verifying lockfile against supply-chain policies (2 entries)...
+✓ Lockfile passes supply-chain policies (2 entries in 17ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_EXOTIC_SUBDEP] 1 lockfile entries failed verification:
+  b@1.0.0 (resolved via url) is not allowed in subdependencies when blockExoticSubdeps is enabled
+
+The lockfile contains entries that the active policies reject. This can mean the lockfile is stale, or that someone committed a lockfile that bypassed the policy locally — inspect recent changes to pnpm-lock.yaml before trusting it. If the changes look expected, run "pnpm clean --lockfile" and then "pnpm install" to rebuild from a fresh resolution. If the fresh resolution still fails and you trust the affected packages, relax the policy that flagged them.

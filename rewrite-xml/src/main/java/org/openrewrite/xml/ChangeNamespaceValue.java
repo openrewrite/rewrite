@@ -44,6 +44,13 @@ public class ChangeNamespaceValue extends Recipe {
 
     String displayName = "Change XML attribute of a specific resource version";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        return elementName == null ?
+                String.format("to `%s`", newValue) :
+                String.format("`%s` to `%s`", elementName, newValue);
+    }
+
     String description = "Alters XML Attribute value within specified element of a specific resource versions.";
 
     @Nullable

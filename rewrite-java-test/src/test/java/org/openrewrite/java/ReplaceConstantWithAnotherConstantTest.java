@@ -15,11 +15,16 @@
  */
 package org.openrewrite.java;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1129,6 +1134,351 @@ class ReplaceConstantWithAnotherConstantTest implements RewriteTest {
         );
     }
 
+    @Nested
+    class InheritedConstant implements RewriteTest {
+        @Override
+        public void defaults(RecipeSpec spec) {
+            spec.recipe(new ReplaceConstantWithAnotherConstant("example.Settings.OLD", "example.Settings.NEW"))
+              .parser(JavaParser.fromJavaVersion().dependsOn(
+                """
+                  package example;
+                  public interface Settings {
+                      String OLD = "key";
+                      String NEW = "key";
+                      String OTHER = "other";
+                  }
+                  """,
+                """
+                  package example;
+                  public class Base {
+                      public static final String BASE_KEY = "base";
+                      public static String helper() { return "helper"; }
+                  }
+                  """,
+                """
+                  package example;
+                  public class Environment extends Base implements Settings {
+                      public static Environment create() { return null; }
+                  }
+                  """,
+                """
+                  package example;
+                  public class Outer {
+                      public static class Env implements Settings {}
+                  }
+                  """,
+                """
+                  package example;
+                  public class Custom implements Settings {
+                      public static final String OLD = "custom";
+                  }
+                  """,
+                """
+                  package example;
+                  public class CustomEnvironment extends Custom {}
+                  """,
+                """
+                  package example;
+                  public class SubEnvironment extends Environment {}
+                  """
+              ));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"Environment", "SubEnvironment", "Outer.Env"})
+        void replaceConstantStaticallyImportedThroughSubtype(String subtype) {
+            rewriteRun(
+              java(
+                """
+                  import static example.%s.OLD;
+
+                  class Test {
+                      String key = OLD;
+                  }
+                  """.formatted(subtype),
+                """
+                  import static example.Settings.NEW;
+
+                  class Test {
+                      String key = NEW;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void replaceConstantReadThroughStaticWildcardOfSubtype() {
+            rewriteRun(
+              java(
+                """
+                  import static example.Environment.*;
+
+                  class Test {
+                      String key = OLD + OTHER + BASE_KEY + helper();
+                  }
+                  """,
+                """
+                  import static example.Environment.*;
+                  import static example.Settings.NEW;
+
+                  class Test {
+                      String key = NEW + OTHER + BASE_KEY + helper();
+                  }
+                  """
+              )
+            );
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"Custom", "CustomEnvironment"})
+        void keepConstantRedeclaredBySubtype(String subtype) {
+            rewriteRun(
+              java(
+                """
+                  import example.%1$s;
+
+                  import static example.%1$s.OLD;
+
+                  class Test {
+                      String key = OLD + %1$s.OLD;
+                  }
+                  """.formatted(subtype)
+              )
+            );
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+          "Environment, Environment",
+          "Outer, Outer.Env",
+          "Environment, example.Environment"
+        })
+        void removeUnusedSubtypeImport(String importedType, String qualifier) {
+            rewriteRun(
+              java(
+                """
+                  import example.%s;
+
+                  class Test {
+                      String key = %s.OLD;
+                  }
+                  """.formatted(importedType, qualifier),
+                """
+                  import example.Settings;
+
+                  class Test {
+                      String key = Settings.NEW;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepStaticImportOfNestedSubtypeUsedElsewhere() {
+            rewriteRun(
+              java(
+                """
+                  import static example.Outer.Env;
+
+                  class Test {
+                      Env env;
+                      String key = Env.OLD;
+                  }
+                  """,
+                """
+                  import example.Settings;
+
+                  import static example.Outer.Env;
+
+                  class Test {
+                      Env env;
+                      String key = Settings.NEW;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepStaticImportThroughSubtype() {
+            rewriteRun(
+              java(
+                """
+                  import example.Environment;
+
+                  import static example.Environment.OTHER;
+
+                  class Test {
+                      String key = Environment.OLD;
+                      String other = OTHER;
+                  }
+                  """,
+                """
+                  import example.Settings;
+
+                  import static example.Environment.OTHER;
+
+                  class Test {
+                      String key = Settings.NEW;
+                      String other = OTHER;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepStaticWildcardForInheritedFieldsAndMethod() {
+            rewriteRun(
+              java(
+                """
+                  import example.Environment;
+
+                  import static example.Environment.*;
+
+                  class Test {
+                      String key = Environment.OLD;
+                      String other = OTHER + helper() + BASE_KEY;
+                  }
+                  """,
+                """
+                  import example.Settings;
+
+                  import static example.Environment.*;
+
+                  class Test {
+                      String key = Settings.NEW;
+                      String other = OTHER + helper() + BASE_KEY;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void importNewOwnerWithSameNameAsSubtype() {
+            rewriteRun(
+              spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("a.Base.OLD", "b.Config.NEW"))
+                .parser(JavaParser.fromJavaVersion().dependsOn(
+                  """
+                    package a;
+                    public class Base {
+                        public static final String OLD = "key";
+                    }
+                    """,
+                  """
+                    package a;
+                    public class Config extends Base {}
+                    """,
+                  """
+                    package b;
+                    public class Config {
+                        public static final String NEW = "key";
+                    }
+                    """
+                )),
+              java(
+                """
+                  import a.Config;
+
+                  class Test {
+                      String key = Config.OLD;
+                  }
+                  """,
+                """
+                  import b.Config;
+
+                  class Test {
+                      String key = Config.NEW;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void replaceConstantReadThroughThis() {
+            rewriteRun(
+              java(
+                """
+                  import example.Settings;
+
+                  class Test implements Settings {
+                      String key = this.OLD;
+                  }
+                  """,
+                """
+                  import example.Settings;
+
+                  class Test implements Settings {
+                      String key = Settings.NEW;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepSubtypeImportUsedElsewhere() {
+            rewriteRun(
+              java(
+                """
+                  import example.Environment;
+
+                  class Test {
+                      Environment environment;
+                      String key = Environment.OLD;
+                  }
+                  """,
+                """
+                  import example.Environment;
+                  import example.Settings;
+
+                  class Test {
+                      Environment environment;
+                      String key = Settings.NEW;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepUnrelatedImportWhenAccessedThroughInstance() {
+            rewriteRun(
+              java(
+                """
+                  import example.Environment;
+
+                  import static example.Environment.create;
+
+                  class Test {
+                      String key() {
+                          var instance = create();
+                          return instance.OLD;
+                      }
+                  }
+                  """,
+                """
+                  import example.Environment;
+                  import example.Settings;
+
+                  import static example.Environment.create;
+
+                  class Test {
+                      String key() {
+                          var instance = create();
+                          return Settings.NEW;
+                      }
+                  }
+                  """
+              )
+            );
+        }
+    }
+
     private static final String OLD = """
       package a;
       public class Old {
@@ -1144,4 +1494,14 @@ class ReplaceConstantWithAnotherConstantTest implements RewriteTest {
           }
       }
       """;
+
+    @Test
+    void instanceName() {
+        assertThat(new ReplaceConstantWithAnotherConstant(
+          "com.fasterxml.jackson.core.JsonParser.Feature.ALLOW_COMMENTS",
+          "com.fasterxml.jackson.core.json.JsonReadFeature.ALLOW_JAVA_COMMENTS").getInstanceName())
+          .isEqualTo("Replace constant `JsonParser.Feature.ALLOW_COMMENTS` with `JsonReadFeature.ALLOW_JAVA_COMMENTS`");
+        assertThat(new ReplaceConstantWithAnotherConstant(null, null).getInstanceName())
+          .isEqualTo("Replace constant with another constant");
+    }
 }
