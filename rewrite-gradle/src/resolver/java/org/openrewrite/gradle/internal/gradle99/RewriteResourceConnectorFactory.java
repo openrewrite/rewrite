@@ -1,0 +1,160 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://www.apache.org/licenses/LICENSE-2.0
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.gradle.internal.gradle99;
+
+import org.gradle.api.credentials.Credentials;
+import org.gradle.api.credentials.PasswordCredentials;
+import org.gradle.authentication.Authentication;
+import org.gradle.authentication.http.BasicAuthentication;
+import org.gradle.authentication.http.DigestAuthentication;
+import org.gradle.authentication.http.HttpHeaderAuthentication;
+import org.gradle.internal.authentication.AllSchemesAuthentication;
+import org.gradle.internal.authentication.AuthenticationInternal;
+import org.gradle.internal.resource.ExternalResource;
+import org.gradle.internal.resource.ExternalResourceName;
+import org.gradle.internal.resource.ReadableContent;
+import org.gradle.internal.resource.ResourceExceptions;
+import org.gradle.internal.resource.connector.ResourceConnectorFactory;
+import org.gradle.internal.resource.connector.ResourceConnectorSpecification;
+import org.gradle.internal.resource.metadata.DefaultExternalResourceMetaData;
+import org.gradle.internal.resource.metadata.ExternalResourceMetaData;
+import org.gradle.internal.resource.transfer.ExternalResourceConnector;
+import org.jspecify.annotations.Nullable;
+import org.openrewrite.ipc.http.HttpSender;
+import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
+import org.openrewrite.maven.internal.MavenRepositoryRequests;
+import org.openrewrite.maven.tree.MavenRepository;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Gradle's transport for http and https repositories, sending through rewrite's {@link HttpSender} the same way Maven
+ * resolution does: without credentials first, then with them when the repository answers with a 4xx. It replaces
+ * Gradle's own transport, which the bundle leaves out.
+ */
+final class RewriteResourceConnectorFactory implements ResourceConnectorFactory {
+
+    private static volatile @Nullable MavenRepositoryRequests requests;
+
+    /**
+     * Sets how the resolution that is about to run sends requests, or clears it with null afterwards.
+     */
+    static void use(@Nullable MavenRepositoryRequests forResolution) {
+        requests = forResolution;
+    }
+
+    @Override
+    public Set<String> getSupportedProtocols() {
+        return new HashSet<>(Arrays.asList("http", "https"));
+    }
+
+    @Override
+    public Set<Class<? extends Authentication>> getSupportedAuthentication() {
+        return new HashSet<>(Arrays.asList(BasicAuthentication.class, DigestAuthentication.class, HttpHeaderAuthentication.class,
+                AllSchemesAuthentication.class));
+    }
+
+    @Override
+    public ExternalResourceConnector createResourceConnector(ResourceConnectorSpecification connection) {
+        String username = null;
+        String password = null;
+        for (Authentication authentication : connection.getAuthentications()) {
+            Credentials credentials = authentication instanceof AuthenticationInternal ?
+                    ((AuthenticationInternal) authentication).getCredentials() : null;
+            if (credentials instanceof PasswordCredentials) {
+                username = ((PasswordCredentials) credentials).getUsername();
+                password = ((PasswordCredentials) credentials).getPassword();
+            }
+        }
+        return new Connector(username, password);
+    }
+
+    private static final class Connector implements ExternalResourceConnector {
+        private final @Nullable String username;
+        private final @Nullable String password;
+
+        Connector(@Nullable String username, @Nullable String password) {
+            this.username = username;
+            this.password = password;
+        }
+
+        @Override
+        public <T> @Nullable T withContent(ExternalResourceName location, boolean revalidate,
+                                           ExternalResource.ContentAndMetadataAction<T> action) {
+            URI uri = location.getUri();
+            byte[] content = send(HttpSender.Method.GET, uri);
+            if (content == null) {
+                return null;
+            }
+            try {
+                return action.execute(new ByteArrayInputStream(content), new DefaultExternalResourceMetaData(uri, 0, content.length));
+            } catch (IOException e) {
+                throw ResourceExceptions.getFailed(uri, e);
+            }
+        }
+
+        @Override
+        public @Nullable ExternalResourceMetaData getMetaData(ExternalResourceName location, boolean revalidate) {
+            URI uri = location.getUri();
+            return send(HttpSender.Method.HEAD, uri) == null ? null : new DefaultExternalResourceMetaData(uri, 0, -1);
+        }
+
+        @Override
+        public @Nullable List<String> list(ExternalResourceName parent) {
+            // Maven repositories list versions in maven-metadata.xml, which Gradle reads first
+            return null;
+        }
+
+        @Override
+        public void upload(ReadableContent resource, ExternalResourceName destination) {
+            throw new UnsupportedOperationException("The bundled Gradle resolver does not publish");
+        }
+
+        /**
+         * @return the response body, or null when the repository does not have the resource.
+         */
+        private byte @Nullable [] send(HttpSender.Method method, URI uri) {
+            MavenRepositoryRequests current = requests;
+            if (current == null) {
+                throw new IllegalStateException("A Gradle resolution requested " + uri + " outside of GradleResolution.resolve");
+            }
+            MavenRepository.Builder builder = MavenRepository.builder()
+                    .id(uri.getHost())
+                    .uri(uri.getScheme() + "://" + uri.getRawAuthority());
+            if (username != null && password != null) {
+                builder.username(username).password(password);
+            }
+            MavenRepository repository = builder.build();
+            try {
+                return current.send(repository, method, uri.toString());
+            } catch (HttpSenderResponseException e) {
+                Integer status = e.getResponseCode();
+                if (status != null && (status == 404 || status == 410)) {
+                    return null;
+                }
+                throw ResourceExceptions.getFailed(uri, e);
+            } catch (IOException e) {
+                throw ResourceExceptions.getFailed(uri, e);
+            }
+        }
+    }
+}

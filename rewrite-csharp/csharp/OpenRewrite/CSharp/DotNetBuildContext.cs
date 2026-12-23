@@ -67,6 +67,8 @@ public class DotNetBuildContext
     /// </summary>
     private readonly Dictionary<string, string> _diskFiles = new();
 
+    private readonly Dictionary<string, string> _texts = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly object _lock = new();
 
     /// <summary>
@@ -121,6 +123,18 @@ public class DotNetBuildContext
         lock (_lock)
         {
             _diskFiles[relativePath] = content;
+        }
+    }
+
+    /// <summary>
+    /// Captures a plain-text file of the LST, which a project file can read while MSBuild evaluates it. It is written
+    /// below the build files, so a build file of the same path wins.
+    /// </summary>
+    public void Capture(PlainText text)
+    {
+        lock (_lock)
+        {
+            _texts[text.SourcePath] = text.Print();
         }
     }
 
@@ -191,14 +205,41 @@ public class DotNetBuildContext
     /// </summary>
     /// <param name="rootDir">The directory to write files into.</param>
     /// <param name="exclude">Optional path to exclude (e.g., the .csproj already written by the caller).</param>
-    public void MaterializeAll(string rootDir, string? exclude = null)
+    public void MaterializeAll(string rootDir, string? exclude = null) => MaterializeAll(rootDir, exclude, null);
+
+    /// <summary>Writes all captured files to <paramref name="rootDir"/>, the LST documents with <paramref name="edits"/> applied.</summary>
+    internal void MaterializeAll(string rootDir, IReadOnlyCollection<BuildFileEdit> edits)
+    {
+        var bySource = edits.GroupBy(e => e.SourcePath, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        MaterializeAll(rootDir, null, document =>
+            bySource.TryGetValue(document.SourcePath.Replace('\\', '/'), out var forDocument)
+                ? BuildFileEdit.Apply(document, forDocument)
+                : document);
+    }
+
+    /// <summary>The captured LST documents, keyed by their source path with forward slashes.</summary>
+    internal IReadOnlyDictionary<string, Document> DocumentSnapshot()
+    {
+        lock (_lock)
+        {
+            var snapshot = new Dictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (path, document) in Documents)
+                snapshot[path.Replace('\\', '/')] = document;
+            return snapshot;
+        }
+    }
+
+    private void MaterializeAll(string rootDir, string? exclude, Func<Document, Document>? transform)
     {
         Dictionary<string, Document> lstFiles;
         Dictionary<string, string> diskFiles;
+        Dictionary<string, string> texts;
         lock (_lock)
         {
             lstFiles = new Dictionary<string, Document>(Documents);
             diskFiles = new Dictionary<string, string>(_diskFiles);
+            texts = new Dictionary<string, string>(_texts);
         }
 
         // Collect all paths that have LST versions (they take precedence)
@@ -228,9 +269,66 @@ public class DotNetBuildContext
             pending.Add((ResolveDestination(root, relativePath), null, doc));
         }
 
+        // The global.json files the projects' markers recorded: MSBuild resolves SDKs such as Arcade through their
+        // msbuild-sdks. The SDK pin is left out, so the installed SDK evaluates them.
+        var written = new HashSet<string>(pending.Select(p => p.Destination), StringComparer.OrdinalIgnoreCase);
+        foreach (var marker in lstFiles.Values.Select(d => d.Markers.FindFirst<MSBuildProject>()).OfType<MSBuildProject>())
+        {
+            if (marker.GlobalJsonPath is not { } path || marker.GlobalJson is not { } globalJson)
+                continue;
+            string destination;
+            try
+            {
+                destination = ResolveDestination(root, path);
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+            if (written.Add(destination))
+                pending.Add((destination, WithoutSdkPin(globalJson), null));
+        }
+
+        foreach (var (relativePath, text) in texts)
+        {
+            if (exclude != null && string.Equals(relativePath, exclude, StringComparison.OrdinalIgnoreCase))
+                continue;
+            string destination;
+            try
+            {
+                destination = ResolveDestination(root, relativePath);
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+            if (written.Add(destination))
+                pending.Add((destination, text, null));
+        }
+
         foreach (var (destination, content, document) in pending)
         {
-            WriteFile(destination, document == null ? content! : XmlParser.Print(document));
+            WriteFile(destination, document == null ? content! : XmlParser.Print(transform == null ? document : transform(document)));
+        }
+    }
+
+    /// <summary><paramref name="globalJson"/> without its <c>sdk</c> section, or unchanged when it cannot be read as JSON.</summary>
+    internal static string WithoutSdkPin(string globalJson)
+    {
+        try
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(globalJson, documentOptions: new System.Text.Json.JsonDocumentOptions
+            {
+                CommentHandling = System.Text.Json.JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
+            if (node is not System.Text.Json.Nodes.JsonObject json || !json.Remove("sdk"))
+                return globalJson;
+            return json.ToJsonString();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return globalJson;
         }
     }
 

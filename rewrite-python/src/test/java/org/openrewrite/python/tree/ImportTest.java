@@ -111,7 +111,7 @@ class ImportTest implements RewriteTest {
           python(
             """
               import sys
-              
+
               import math
               """
           )
@@ -142,7 +142,7 @@ class ImportTest implements RewriteTest {
       "from math import sin as sin2, cos as cos2\n",
       """
         from math import (
-            sin, 
+            sin,
             cos
         )
         """,

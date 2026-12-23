@@ -27,6 +27,7 @@ import static org.openrewrite.gradle.Assertions.*;
 import static org.openrewrite.gradle.search.EffectiveRepositoryAssertions.expectedWithUrls;
 import static org.openrewrite.gradle.search.EffectiveRepositoryAssertions.gradlePluginPortal;
 import static org.openrewrite.gradle.search.EffectiveRepositoryAssertions.withoutTrailingSlashes;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.maven.search.EffectiveMavenRepositoriesTable.Row;
 
@@ -34,6 +35,7 @@ class EffectiveGradlePluginRepositoriesTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
             .recipe(new EffectiveGradlePluginRepositories(true));
     }

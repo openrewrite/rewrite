@@ -245,4 +245,33 @@ class RenamePropertyKeyTest implements RewriteTest {
         );
     }
 
+    @Test
+    void keepsEntitiesEscaped() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>a</artifactId>
+                <version>1</version>
+                <properties>
+                  <guava.version>x</guava.version>
+                  <other>${guava.version} &amp; more</other>
+                </properties>
+              </project>
+              """,
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>a</artifactId>
+                <version>1</version>
+                <properties>
+                  <version.com.google.guava>x</version.com.google.guava>
+                  <other>${version.com.google.guava} &amp; more</other>
+                </properties>
+              </project>
+              """
+          )
+        );
+    }
 }

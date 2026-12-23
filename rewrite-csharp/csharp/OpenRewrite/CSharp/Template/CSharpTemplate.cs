@@ -173,12 +173,21 @@ public sealed class CSharpTemplate
         // Unwrap JRightPadded/JLeftPadded to get the J element if the cursor
         // points to a padding wrapper (common when replacing padded children)
         var cursorJ = UnwrapCursorValue(cursor.Value);
-        var tree = GetTree();
+        J tree;
 
-        // Phase 1: placeholder substitution
-        if (values != null)
+        // Phase 1: placeholder substitution. An attribute's arguments don't decide its type, and an empty list
+        // drops its parentheses, so its variadic captures are spliced into the shared tree.
+        if (values == null)
         {
-            tree = TemplateEngine.ApplySubstitutions(tree, values);
+            tree = GetTree();
+        }
+        else
+        {
+            tree = (_scaffoldKind == ScaffoldKind.Attribute
+                       ? null
+                       : TemplateEngine.ParseWithVariadicsExpanded(_code, _captures, _usings, _context,
+                           _dependencies, _scaffoldKind, values))
+                   ?? TemplateEngine.ApplySubstitutions(GetTree(), values);
         }
 
         // Before the parentheses: the parenthesizer finds a node's slot by its id, and a capture spliced into two

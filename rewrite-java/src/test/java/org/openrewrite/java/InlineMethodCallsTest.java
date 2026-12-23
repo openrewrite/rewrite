@@ -560,6 +560,78 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void dropSelectWhenReplacementIsStaticallyImported() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib from(String)",
+              "requireNonNull(name)",
+              null,
+              Set.of("java.util.Objects.requireNonNull"),
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  static String from(String name) {
+                      return name;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              class Usage {
+                  String usage(String value) {
+                      return Lib.from(value);
+                  }
+              }
+              """,
+            """
+              import static java.util.Objects.requireNonNull;
+
+              class Usage {
+                  String usage(String value) {
+                      return requireNonNull(value);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void moveSelectIntoArgumentWhenReplacementIsStaticallyImported() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.lang.String strip()",
+              "requireNonNull(this.trim())",
+              null,
+              Set.of("java.util.Objects.requireNonNull"),
+              null)),
+          java(
+            """
+              class Usage {
+                  String usage(String value) {
+                      return value.strip();
+                  }
+              }
+              """,
+            """
+              import static java.util.Objects.requireNonNull;
+
+              class Usage {
+                  String usage(String value) {
+                      return requireNonNull(value.trim());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void sameArgumentUsedTwice() {
         //language=java
         rewriteRun(

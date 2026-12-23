@@ -29,13 +29,16 @@ import java.util.regex.Pattern;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
+import static org.openrewrite.gradle.toolingapi.Assertions.unbuildableByRealGradle;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.toml.Assertions.toml;
 
 class UpgradePluginVersionTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi());
     }
 
@@ -449,7 +452,8 @@ class UpgradePluginVersionTest implements RewriteTest {
     @Test
     void exactVersionDoesNotHaveToBeResolvable() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "999.0", null)),
+          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "999.0", null))
+            .beforeRecipe(unbuildableByRealGradle("the plugin has no version 999.0")),
           buildGradle(
             """
               plugins {
@@ -596,7 +600,7 @@ class UpgradePluginVersionTest implements RewriteTest {
     @Test
     void upgradePluginVersionInBuildGradleNotProperties() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "5.40.7", null)),
+          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "5.40.6", null)),
           properties(
             """
               org.openrewrite.rewrite=5.40.0
@@ -611,7 +615,7 @@ class UpgradePluginVersionTest implements RewriteTest {
               """,
             """
               plugins {
-                  id 'org.openrewrite.rewrite' version "5.40.7"
+                  id 'org.openrewrite.rewrite' version "5.40.6"
               }
               """
           )
@@ -809,6 +813,7 @@ class UpgradePluginVersionTest implements RewriteTest {
         // Spring Boot 2's Gradle plugin calls Configuration#getUploadTaskName, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.beforeRecipe(withToolingApi("8.14.5"));
         }
 

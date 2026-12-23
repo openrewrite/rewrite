@@ -22,7 +22,9 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.SpringBomProperty;
+import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
+import org.openrewrite.gradle.marker.GradleDependencyConstraint;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.groovy.GroovyIsoVisitor;
@@ -555,6 +557,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                     if (tree != t && projectMarker.isPresent()) {
                         GradleProject gradleProject = projectMarker.get();
                         gradleProject = updatedModel(gradleProject, stillRequiredUpdates(acc, gradleProject), ctx);
+                        gradleProject = SpringManagedVersions.update(gradleProject, tree, t, ctx);
                         if (projectMarker.get() != gradleProject) {
                             t = t.withMarkers(t.getMarkers().setByType(gradleProject));
                         }
@@ -567,9 +570,13 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                 Map<String, Set<GroupArtifactVersion>> configsToUpdate = new HashMap<>();
                 SpringBomProperty.Project managed = acc.projectsUsingDependencyManagement.get(getGradleProjectKey(gp));
                 for (Map.Entry<GroupArtifact, Map<String, String>> update : toUpdate.entrySet()) {
-                    Map<String, String> configs = update.getValue();
                     String groupId = update.getKey().getGroupId();
                     String artifactId = update.getKey().getArtifactId();
+                    // A shared accumulator may hold another recipe's updates, which this one doesn't write
+                    if (!dependencyMatcher.matches(groupId, artifactId)) {
+                        continue;
+                    }
+                    Map<String, String> configs = update.getValue();
                     for (Map.Entry<String, String> configToVersion : configs.entrySet()) {
                         String configName = configToVersion.getKey();
                         String newVersion = configToVersion.getValue();
@@ -587,7 +594,24 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                         }
                     }
                 }
-                return gp.addOrUpdateConstraints(configsToUpdate, ctx);
+                if (managed == null) {
+                    return gp.addOrUpdateConstraints(configsToUpdate, ctx);
+                }
+                // With the plugin applied the upgrade is a resolution rule, which the model records as a strict constraint
+                return gp.mapConfigurations(conf -> {
+                    Set<GroupArtifactVersion> gavs = configsToUpdate.get(conf.getName());
+                    if (gavs == null) {
+                        return conf;
+                    }
+                    for (GroupArtifactVersion gav : gavs) {
+                        conf = conf.addOrUpdateConstraint(GradleDependencyConstraint.builder()
+                                .groupId(gav.getGroupId() == null ? "" : gav.getGroupId())
+                                .artifactId(gav.getArtifactId())
+                                .strictVersion(gav.getVersion())
+                                .build(), gp.getMavenRepositories(), ctx);
+                    }
+                    return conf;
+                }, ctx);
             }
         };
     }

@@ -38,16 +38,16 @@ import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A dynamic version declared in a build file names a set of candidate versions rather than an
- * artifact, so it has to be resolved against the module's {@code maven-metadata.xml} before a POM can
- * be requested. A POM request built from the selector string asks for a path that cannot exist, and
- * the resulting failure silently leaves the configuration's previously resolved dependencies in place.
+ * A dynamic version names a set of candidate versions, so Gradle resolves it against the module's
+ * {@code maven-metadata.xml} and asks only for the POM of the version it picks. Selectors that are dynamic to Maven but
+ * not to Gradle, such as {@code LATEST}, are plain versions to Gradle.
  */
 class GradleDependencyConfigurationResolutionTest {
 
     private static final String GROUP_ID = "com.example.dynamic";
     private static final String ARTIFACT_ID = "example-lib";
     private static final String MODULE_URI = MavenRepository.MAVEN_CENTRAL.getUri() + '/' + GROUP_ID.replace('.', '/') + '/' + ARTIFACT_ID;
+    private static final List<String> VERSIONS = List.of("1.2.3", "1.3.0", "2.0.0");
 
     private static final String METADATA = """
       <metadata>
@@ -71,23 +71,28 @@ class GradleDependencyConfigurationResolutionTest {
     @CsvSource({
       "latest.release,2.0.0",
       "latest.integration,2.0.0",
-      "latest.snapshot,2.0.0",
-      "LATEST,2.0.0",
-      "RELEASE,2.0.0",
+      "latest.milestone,2.0.0",
       "1.+,1.3.0",
-      "1.x,1.3.0",
       "'[1.0,2.0)',1.3.0"
     })
     @ParameterizedTest
-    void dynamicVersionIsResolvedBeforeAnyPomIsRequested(String declaredVersion, String expectedVersion) {
+    void dynamicVersionIsResolvedAgainstMetadata(String declaredVersion, String expectedVersion) {
         List<ResolvedDependency> resolved = resolveDirectDependency(declaredVersion);
 
-        assertThat(requestedUrls)
-          .as("a POM must never be requested at a path built from the version selector")
-          .noneMatch(url -> url.contains(declaredVersion));
-        assertThat(requestedUrls).anyMatch(url -> url.endsWith("maven-metadata.xml"));
+        assertThat(requestedUrls).containsExactly(
+          MODULE_URI + "/maven-metadata.xml",
+          MODULE_URI + "/" + expectedVersion + "/example-lib-" + expectedVersion + ".pom");
         assertThat(resolved).singleElement()
           .satisfies(d -> assertThat(d.getGav().getVersion()).isEqualTo(expectedVersion));
+    }
+
+    @CsvSource({"LATEST", "RELEASE", "1.x"})
+    @ParameterizedTest
+    void mavenSelectorIsAVersionToGradle(String declaredVersion) {
+        List<ResolvedDependency> resolved = resolveDirectDependency(declaredVersion);
+
+        assertThat(requestedUrls).containsExactly(MODULE_URI + "/" + declaredVersion + "/example-lib-" + declaredVersion + ".pom");
+        assertThat(resolved).isEmpty();
     }
 
     @Test
@@ -110,10 +115,15 @@ class GradleDependencyConfigurationResolutionTest {
     }
 
     @Test
-    void unmodelledLatestStatusRequestsNothing() {
-        List<ResolvedDependency> resolved = resolveDirectDependency("latest.milestone");
+    void unknownStatusResolvesNothing() {
+        List<ResolvedDependency> resolved = resolveDirectDependency("latest.snapshot");
 
-        assertThat(requestedUrls).isEmpty();
+        // Gradle reads each candidate's POM for its status, newest first, and none has this one
+        assertThat(requestedUrls).containsExactly(
+          MODULE_URI + "/maven-metadata.xml",
+          MODULE_URI + "/2.0.0/example-lib-2.0.0.pom",
+          MODULE_URI + "/1.3.0/example-lib-1.3.0.pom",
+          MODULE_URI + "/1.2.3/example-lib-1.2.3.pom");
         assertThat(resolved).isEmpty();
     }
 
@@ -145,8 +155,9 @@ class GradleDependencyConfigurationResolutionTest {
             return body(request, METADATA);
         }
         String pomName = url.substring(url.lastIndexOf('/') + 1);
-        if (pomName.startsWith(ARTIFACT_ID + '-') && pomName.endsWith(".pom")) {
-            String version = pomName.substring(ARTIFACT_ID.length() + 1, pomName.length() - ".pom".length());
+        String version = pomName.startsWith(ARTIFACT_ID + '-') && pomName.endsWith(".pom") ?
+          pomName.substring(ARTIFACT_ID.length() + 1, pomName.length() - ".pom".length()) : null;
+        if (VERSIONS.contains(version)) {
             return body(request, """
               <project>
                   <modelVersion>4.0.0</modelVersion>

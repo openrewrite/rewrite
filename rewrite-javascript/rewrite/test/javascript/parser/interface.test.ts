@@ -58,7 +58,7 @@ describe('interface mapping', () => {
                interface Animal {
                    name: string;
                }
- 
+
                interface Dog extends Animal {
                    breed: string;
                }
@@ -72,11 +72,11 @@ describe('interface mapping', () => {
                interface HasLegs {
                    count: string;
                }
- 
+
                interface Animal {
                    name: string;
                }
- 
+
                interface Dog extends Animal, HasLegs {
                    breed: string;
                }
@@ -160,7 +160,7 @@ describe('interface mapping', () => {
                    age(): number; /*e*/
                    name(): string /*f*/
                    greet_name/*g*/: /*h*/(/*i*/name/*j*/: /*k*/string/*l*/) /*m*/=> /*n*/string  /*o*/;
- 
+
                }
            `)
         ));

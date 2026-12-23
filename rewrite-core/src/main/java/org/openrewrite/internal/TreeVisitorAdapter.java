@@ -317,33 +317,6 @@ public class TreeVisitorAdapter {
         return false;
     }
 
-    private static boolean declaresOverride(Class<?> mixinClass, Method baseMethod) {
-        Class<?>[] baseParams = baseMethod.getParameterTypes();
-        Class<?> c = mixinClass;
-        while (c != null && c != Object.class && !TreeVisitor.class.equals(c)) {
-            for (Method m : c.getDeclaredMethods()) {
-                if (!m.getName().equals(baseMethod.getName()) ||
-                    m.getParameterCount() != baseParams.length ||
-                    m.isSynthetic()) {
-                    continue;
-                }
-                Class<?>[] mParams = m.getParameterTypes();
-                boolean match = true;
-                for (int i = 0; i < baseParams.length; i++) {
-                    if (!baseParams[i].equals(mParams[i])) {
-                        match = false;
-                        break;
-                    }
-                }
-                if (match) {
-                    return true;
-                }
-            }
-            c = c.getSuperclass();
-        }
-        return false;
-    }
-
     private static Field[] mixinInstanceFields(Class<?> mixinClass) {
         List<Field> fields = new ArrayList<>();
         Class<?> c = mixinClass;

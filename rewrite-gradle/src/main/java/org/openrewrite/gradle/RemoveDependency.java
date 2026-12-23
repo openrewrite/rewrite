@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
@@ -98,7 +99,8 @@ public class RemoveDependency extends Recipe {
 
                     sourceFile = (JavaSourceFile) super.visit(sourceFile, ctx);
                     if (sourceFile != tree) {
-                        sourceFile = sourceFile.withMarkers(sourceFile.getMarkers().setByType(updateGradleModel(gradleProject, ctx)));
+                        sourceFile = sourceFile.withMarkers(sourceFile.getMarkers().setByType(
+                                updateGradleModel(gradleProject, (JavaSourceFile) tree, sourceFile, ctx)));
                         JavaSourceSet.markDirty(ctx, sourceFile);
                     }
                     return sourceFile;
@@ -124,18 +126,20 @@ public class RemoveDependency extends Recipe {
                 return multiDependency.isPresent() ? multiDependency.get().map(dependency -> null) : m;
             }
 
-            private GradleProject updateGradleModel(GradleProject gp, ExecutionContext ctx) {
-                if (!StringUtils.isBlank(configuration)) {
-                    if (gp.getConfiguration(configuration) == null) {
-                        return gp;
-                    }
-                    return gp.mapConfiguration(configuration,
+            private GradleProject updateGradleModel(GradleProject gp, JavaSourceFile before, JavaSourceFile after, ExecutionContext ctx) {
+                GradleProject project = gp;
+                if (StringUtils.isBlank(configuration) || "classpath".equals(configuration)) {
+                    project = project.mapBuildscriptConfigurations(
                             conf -> conf.mapDependencies(
                                     requested -> depMatcher.matches(requested.getGroupId(), requested.getArtifactId()) ? null : requested,
-                                    gp.getMavenRepositories(), ctx),
+                                    gp.getBuildscript().getMavenRepositories(), ctx),
                             ctx);
                 }
-                return gp.mapConfigurations(
+                if (!StringUtils.isBlank(configuration)) {
+                    // Another configuration may still declare it, for those that extend both
+                    return DependencyDeclarations.update(project, before, after, ctx);
+                }
+                return project.mapConfigurations(
                         conf -> conf.mapDependencies(
                                 requested -> depMatcher.matches(requested.getGroupId(), requested.getArtifactId()) ? null : requested,
                                 gp.getMavenRepositories(), ctx),

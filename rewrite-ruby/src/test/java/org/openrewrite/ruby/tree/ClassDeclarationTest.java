@@ -45,7 +45,7 @@ public class ClassDeclarationTest implements RewriteTest {
                  def initialize(w,h)
                     @width, @height = w, h
                  end
-                            
+
                  def getArea
                     @width * @height
                  end
@@ -64,13 +64,13 @@ public class ClassDeclarationTest implements RewriteTest {
                  def initialize(w,h)
                     @width, @height = w, h
                  end
-                 
+
                  def printArea
                     @area = @width * @height
                     puts "Big box area is : #{@area}"
                  end
               end
-                            
+
               box = BigBox.new(10, 20)
               box.printArea()
               """
@@ -155,12 +155,12 @@ public class ClassDeclarationTest implements RewriteTest {
             """
               class Point
                   @@n = 0
-                  
+
                   def initialize(x,y)
                       @x, @y = x, y
                       @@n += 1
                   end
-                  
+
                   def count
                       @@n
                   end
@@ -180,7 +180,7 @@ public class ClassDeclarationTest implements RewriteTest {
                       @x, @y = x, y
                       @@n += 1
                   end
-                            
+
                   ORIGIN = Point.new(0,0)
               end
               """

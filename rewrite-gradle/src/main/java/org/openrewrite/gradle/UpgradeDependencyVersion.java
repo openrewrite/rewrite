@@ -23,6 +23,7 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.internal.AddDependencyVisitor;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.SpringBomProperty;
+import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.SpringDependencyManagementPlugin;
@@ -618,11 +619,24 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                     }
                                 }
                             }
+                            // A dependency the recipe doesn't target moves too when it shares a changed variable
+                            Set<String> bomProperties = acc.bomPropertiesPerModule.getOrDefault(getGradleProjectKey(gradleProject), emptySet());
+                            for (Map.Entry<String, String> variable : updateGradle.updatedVariables.entrySet()) {
+                                if (bomProperties.contains(variable.getKey())) {
+                                    continue;
+                                }
+                                for (GroupArtifact ga : acc.variableNames.getOrDefault(variable.getKey(), emptyMap()).keySet()) {
+                                    if (!updateGradle.dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId())) {
+                                        upgrades.add(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), variable.getValue()));
+                                    }
+                                }
+                            }
 
                             List<MavenRepository> repositories = gradleProject.getMavenRepositories();
                             gradleProject = constrainBomGoverned(gradleProject.mapConfigurations(conf -> scope.includesConfiguration(sf, conf) ?
-                                            conf.upgradeDirectDependencies(upgrades, repositories, ctx) : conf, ctx)
+                                            conf.upgradeDirectDependencies(upgradesOf(conf, upgrades), repositories, ctx) : conf, ctx)
                                     .upgradeBuildscriptDirectDependencyVersions(upgrades, ctx), ctx);
+                            gradleProject = SpringManagedVersions.update(gradleProject, tree, t, ctx);
                             if (projectMarker.get() != gradleProject) {
                                 t = t.withMarkers(t.getMarkers().setByType(gradleProject));
                             }
@@ -643,6 +657,32 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                 }
                 return t;
+            }
+
+            /**
+             * A declaration's version is selected from its own, so it can differ from the one chosen for the build.
+             * A configuration takes the version written on what it or a configuration it extends declares.
+             */
+            private List<GroupArtifactVersion> upgradesOf(GradleDependencyConfiguration conf, List<GroupArtifactVersion> upgrades) {
+                List<GradleDependencyConfiguration> declaring = new ArrayList<>(conf.allExtendsFrom());
+                declaring.add(0, conf);
+                Map<GroupArtifact, String> declared = new LinkedHashMap<>();
+                for (GradleDependencyConfiguration c : declaring) {
+                    for (Map.Entry<GroupArtifact, String> written : updateGradle.declaredVersions.getOrDefault(c.getName(), emptyMap()).entrySet()) {
+                        declared.putIfAbsent(written.getKey(), written.getValue());
+                    }
+                }
+                if (declared.isEmpty()) {
+                    return upgrades;
+                }
+                List<GroupArtifactVersion> merged = new ArrayList<>();
+                declared.forEach((ga, version) -> merged.add(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), version)));
+                for (GroupArtifactVersion upgrade : upgrades) {
+                    if (!declared.containsKey(upgrade.asGroupArtifact())) {
+                        merged.add(upgrade);
+                    }
+                }
+                return merged;
             }
 
             /**
@@ -979,6 +1019,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         @Nullable
         List<GroupArtifact> noLongerManaged;
 
+        /**
+         * The versions this visit wrote on declarations, by the configuration that declares them.
+         */
+        final Map<String, Map<GroupArtifact, String>> declaredVersions = new HashMap<>();
+
+        /**
+         * The version each variable of the script was changed to.
+         */
+        final Map<String, String> updatedVariables = new HashMap<>();
+
         final DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
 
         @Override
@@ -993,6 +1043,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 JavaSourceFile original = (JavaSourceFile) tree;
                 noLongerManaged = null;
                 newlyManaged = null;
+                declaredVersions.clear();
+                updatedVariables.clear();
                 gradleProject = original.getMarkers().findFirst(GradleProject.class)
                         .orElse(null);
                 JavaSourceFile sourceFile = applyPluginProvidedDependencies(original, ctx);
@@ -1183,6 +1235,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                 if (selectedVersion == null) {
                                     return prop.getTree();
                                 }
+                                updatedVariables.put(variableName, selectedVersion);
                                 return prop.withValue(selectedVersion).getTree();
                             })
                             .visitNonNull(cu, ctx);
@@ -1395,6 +1448,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // If we can't download the POM, we can still just upgrade the dependency version
             }
 
+            declaredVersions.computeIfAbsent(dependency.getConfigurationName(), k -> new HashMap<>())
+                    .put(new GroupArtifact(declaredGroupId, declaredArtifactId), selectedVersion);
             return dependency.withDeclaredVersion(selectedVersion).getTree();
         }
 

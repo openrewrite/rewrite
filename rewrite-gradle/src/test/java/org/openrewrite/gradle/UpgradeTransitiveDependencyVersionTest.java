@@ -36,6 +36,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.RewriteTest.toRecipe;
@@ -44,6 +45,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec
           .beforeRecipe(withToolingApi())
           .recipe(new UpgradeTransitiveDependencyVersion(
@@ -1490,10 +1492,10 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
 
               configurations.all {
-                  resolutionStrategy.eachDependency { details ->
-                      if (details.requested.group == "com.fasterxml.jackson.core" && details.requested.name == "jackson-core") {
-                          details.useVersion("2.12.5")
-                          details.because("CVE-2024-BAD")
+                  resolutionStrategy.eachDependency {
+                      if (requested.group == "com.fasterxml.jackson.core" && requested.name == "jackson-core") {
+                          useVersion("2.12.5")
+                          because("CVE-2024-BAD")
                       }
                   }
               }
@@ -1923,6 +1925,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         );
     }
 
+
     /**
      * This test verifies that the recipe correctly prevents downgrading transitive dependencies.
      * <ul>
@@ -1943,7 +1946,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
                 id 'java'
             }
             repositories { mavenCentral() }
-            
+
             dependencies {
                 implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.18.0'
                 implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.15.3'
@@ -1993,6 +1996,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.recipe(new UpgradeTransitiveDependencyVersion(
               "com.fasterxml*", "jackson-core", "2.12.5", null, "CVE-2024-BAD", null));
         }
@@ -2023,6 +2027,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         // gradle-pitest-plugin 1.15 reads ReportingExtension#baseDir, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec
               .beforeRecipe(withToolingApi("8.14.5"))
               .recipe(new UpgradeTransitiveDependencyVersion(

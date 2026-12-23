@@ -66,9 +66,9 @@ class TypeTableTypeAnnotationsTest {
         @Language("java")
         String paramAnnotation = """
           package test.annotations;
-          
+
           import java.lang.annotation.*;
-          
+
           @Target(ElementType.PARAMETER)
           @Retention(RetentionPolicy.RUNTIME)
           public @interface NotNull {}
@@ -77,9 +77,9 @@ class TypeTableTypeAnnotationsTest {
         @Language("java")
         String validAnnotation = """
           package test.annotations;
-          
+
           import java.lang.annotation.*;
-          
+
           @Target(ElementType.PARAMETER)
           @Retention(RetentionPolicy.CLASS)
           public @interface Valid {}
@@ -88,14 +88,14 @@ class TypeTableTypeAnnotationsTest {
         @Language("java")
         String testClass = """
           package test;
-          
+
           import test.annotations.*;
-          
+
           public class TestClass {
               public void singleParam(@NotNull String param) {}
-          
+
               public void multipleParams(@NotNull String first, @Valid @NotNull Object second) {}
-          
+
               public void mixedParams(String plain, @Valid Object annotated) {}
           }
           """;
@@ -131,9 +131,9 @@ class TypeTableTypeAnnotationsTest {
         @Language("java")
         String nullableAnnotation = """
           package test.annotations;
-          
+
           import java.lang.annotation.*;
-          
+
           @Target({ElementType.TYPE_USE, ElementType.TYPE_PARAMETER})
           @Retention(RetentionPolicy.RUNTIME)
           public @interface Nullable {}
@@ -142,9 +142,9 @@ class TypeTableTypeAnnotationsTest {
         @Language("java")
         String nonNullAnnotation = """
           package test.annotations;
-          
+
           import java.lang.annotation.*;
-          
+
           @Target(ElementType.TYPE_USE)
           @Retention(RetentionPolicy.RUNTIME)
           public @interface NonNull {}
@@ -153,26 +153,26 @@ class TypeTableTypeAnnotationsTest {
         @Language("java")
         String testClass = """
           package test;
-          
+
           import test.annotations.*;
           import java.util.List;
-          
+
           public class TestClass {
               // Type annotation on field
               @Nullable String field;
-          
+
               // Type annotations on array
               String @NonNull [] arrayField;
-          
+
               // Type annotation on method return
               @Nullable String getField() { return field; }
-          
+
               // Type annotation on method parameter type
               void setField(@NonNull String value) { this.field = value; }
-          
+
               // Complex: generic with type annotations
               void processList(List<@Nullable String> list) {}
-          
+
               // Complex: wildcard with type annotation
               void processWildcard(List<? extends @NonNull Number> numbers) {}
           }
@@ -224,12 +224,12 @@ class TypeTableTypeAnnotationsTest {
         @Language("java")
         String testClass = """
           package test;
-          
+
           @Deprecated
           public class TestClass {
               @Deprecated
               public static final String CONSTANT = "value";
-          
+
               @Deprecated
               public void method() {}
           }
@@ -269,43 +269,43 @@ class TypeTableTypeAnnotationsTest {
         @Language("java")
         String sources = """
           package test;
-          
+
           import java.lang.annotation.*;
-          
+
           @Target({ElementType.PARAMETER, ElementType.TYPE_USE})
           @Retention(RetentionPolicy.RUNTIME)
           @interface Message {
               String value();
               String[] tags() default {};
           }
-          
+
           @Target(ElementType.TYPE_USE)
           @Retention(RetentionPolicy.RUNTIME)
           @interface Format {
               String pattern();
           }
-          
+
           public class TestClass {
               // Test string with quotes that need escaping
               public void quotes(@Message(value = "He said \\"Hello\\"") String param) {}
-          
+
               // Test string with commas (delimiter in arrays)
               public void commas(@Message(value = "a,b,c", tags = {"tag1,tag2", "tag3|tag4"}) String param) {}
-          
+
               // Test string with pipe characters (delimiter between annotations)
               public void pipes(@Message(value = "value|with|pipes") String param) {}
-          
+
               // Test string with newlines and tabs
               public void whitespace(@Message(value = "line1\\nline2\\ttab") String param) {}
-          
+
               // Test string with backslashes
               public void backslashes(@Message(value = "C:\\\\Users\\\\file.txt") String param) {}
-          
+
               // Type annotation with special characters
               public @Format(pattern = "\\\\d{2,4}-\\\\d{2}-\\\\d{2}|\\\\d{4}/\\\\d{2}/\\\\d{2}") String getDate() {
                   return null;
               }
-          
+
               // Multiple annotations with complex values
               public void complex(
                   @Message(value = "Complex: \\"a,b|c\\\\d\\n\\"", tags = {"t1|t2", "t3,t4"})
@@ -367,21 +367,21 @@ class TypeTableTypeAnnotationsTest {
         @Language("java")
         String sources = """
           package test;
-          
+
           import java.lang.annotation.*;
-          
+
           @Target(ElementType.PARAMETER)
           @Retention(RetentionPolicy.RUNTIME)
           @interface Pattern {
               String value();
           }
-          
+
           @Target(ElementType.PARAMETER)
           @Retention(RetentionPolicy.RUNTIME)
           @interface Description {
               String text();
           }
-          
+
           public class TestClass {
               // Multiple parameters with annotations containing pipe characters
               public void validate(
@@ -414,21 +414,21 @@ class TypeTableTypeAnnotationsTest {
         @Language("java")
         String sources = """
           package test;
-          
+
           import java.lang.annotation.*;
-          
+
           @Target(ElementType.METHOD)
           @Retention(RetentionPolicy.RUNTIME)
           @interface MethodAnnotation {}
-          
+
           @Target(ElementType.PARAMETER)
           @Retention(RetentionPolicy.RUNTIME)
           @interface ParamAnnotation {}
-          
+
           @Target(ElementType.TYPE_USE)
           @Retention(RetentionPolicy.RUNTIME)
           @interface TypeAnnotation {}
-          
+
           public class TestClass {
               @MethodAnnotation
               public @TypeAnnotation String process(@ParamAnnotation @TypeAnnotation String input) {

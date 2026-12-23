@@ -277,7 +277,7 @@ class HtmlParserTest implements RewriteTest {
           html(
             "<!doctype html><p>a <!-- note --> b <![CDATA[c]]> d <!foo> e</p>",
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getProlog().getMisc()).singleElement()
+                assertThat(doc.getRoots().get(0))
                   .isInstanceOfSatisfying(Xml.DocTypeDecl.class, doctype -> assertThat(doctype.getName().getName()).isEqualTo("html"));
                 assertThat(doc.getRoot().getContent()).satisfiesExactly(
                   text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
@@ -534,13 +534,89 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void fragmentWithSeveralTopLevelElementsIsPlainText() {
-        assertThat(parse("a.html", "<ul><li>one</ul>\n<p>hidden"))
+    void fragmentOfSeveralElementsHasThemAllAsRoots() {
+        rewriteRun(
+          html(
+            "<ul><li>one</ul>\n<p>two",
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots()).extracting(r -> ((Xml.Tag) r).getName()).containsExactly("ul", "p");
+                assertThat(doc.getRoot().getName()).isEqualTo("ul");
+            })
+          )
+        );
+    }
+
+    @Test
+    void textBetweenAndAfterElementsIsInTheRoots() {
+        rewriteRun(
+          html(
+            "Hello <b>dear</b> <i>world</i>!\n",
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.CharData.class,
+                  Xml.Tag.class,
+                  Xml.Tag.class,
+                  Xml.CharData.class);
+                assertThat(doc.getRoot().getName()).isEqualTo("b");
+            })
+          )
+        );
+    }
+
+    @Test
+    void textWithoutAnyElementIsARoot() {
+        rewriteRun(
+          html(
+            "<!-- greeting -->\nHello\n",
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.Comment.class,
+                  Xml.CharData.class);
+                assertThat(((Xml.CharData) doc.getRoots().get(1)).getText()).isEqualTo("Hello");
+                assertThat(doc.getRoot()).isNull();
+            })
+          )
+        );
+    }
+
+    @Test
+    void commentsAroundElementsAreRoots() {
+        rewriteRun(
+          html(
+            "<!-- before -->\n<p>one</p>\n<!-- between -->\n<p>two</p>\n<!-- after -->\n",
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).isEmpty();
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.Comment.class,
+                  Xml.Tag.class,
+                  Xml.Comment.class,
+                  Xml.Tag.class,
+                  Xml.Comment.class);
+                assertThat(doc.getEof()).isEmpty();
+            })
+          )
+        );
+    }
+
+    @Test
+    void textBeforeACommentAfterTheLastElement() {
+        rewriteRun(
+          html(
+            "<p>one</p>text<!-- after -->"
+          )
+        );
+    }
+
+    @Test
+    void strayEndTagBetweenTopLevelElementsIsPlainText() {
+        assertThat(parse("a.html", "<p>one</p>\n</div>\n<p>two</p>"))
           .isInstanceOfSatisfying(PlainText.class, text -> {
-              assertThat(text.getText()).isEqualTo("<ul><li>one</ul>\n<p>hidden");
+              assertThat(text.getText()).isEqualTo("<p>one</p>\n</div>\n<p>two</p>");
               assertThat(text.getMarkers().findFirst(ParseExceptionResult.class)).hasValueSatisfying(e -> {
                   assertThat(e.getParserType()).isEqualTo("XmlParser");
-                  assertThat(e.getMessage()).contains("Content after the root element in a.html at line 2, column 1");
+                  assertThat(e.getMessage()).contains("Markup that closes no open element in a.html at line 2, column 1");
               });
           });
     }
@@ -596,7 +672,7 @@ class HtmlParserTest implements RewriteTest {
         assertThat(tag.getClosing()).isNull();
     }
 
-    private static SourceFile parse(String path, String source) {
+    static SourceFile parse(String path, String source) {
         return XmlParser.builder().build()
           .parseInputs(List.of(Input.fromString(Path.of(path), source)), null, new InMemoryExecutionContext(t -> {
           }))

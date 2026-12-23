@@ -524,7 +524,7 @@ class MergeYamlTest implements RewriteTest {
               ---
               doc2: second
               ...
-              
+
               ---
               doc3: third
               ...
@@ -538,7 +538,7 @@ class MergeYamlTest implements RewriteTest {
               doc2: second
               newKey: newValue
               ...
-              
+
               ---
               doc3: third
               newKey: newValue
@@ -4899,6 +4899,717 @@ class MergeYamlTest implements RewriteTest {
             Yaml.Mapping mapping = (Yaml.Mapping) docs.getDocuments().get(0).getBlock();
             return (Yaml.Documents) new MergeYamlVisitor<Integer>(mapping.getEntries().get(0).getValue(), incoming,
               false, null, null, null).visitNonNull(docs, 0);
+        }
+    }
+
+    @Nested
+    class InsertMappingsIntoFlowSequence {
+        @Test
+        void appendMapping() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [{ template: A.yml }]
+                  """,
+                """
+                  include: [{ template: A.yml }, { template: B.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendMappingToEmptySequence() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: []
+                  """,
+                """
+                  include: [{ template: B.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendMappingToScalars() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [/a.yml, /b.yml]
+                  """,
+                """
+                  include: [/a.yml, /b.yml, { template: B.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendNestedMapping() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - component: group/build@1.0
+                      # runtime
+                      inputs:
+                        java: 21
+                        globs:
+                          - '*.java'
+                          - src/{main,test}
+                        modules: a,b
+                        empty:
+                  """,
+                false,
+                "component",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [{ local: a.yml }]
+                  """,
+                """
+                  include: [{ local: a.yml }, { component: group/build@1.0, inputs: { java: 21, globs: ['*.java', 'src/{main,test}'], modules: 'a,b', empty: null } }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendMixedEntries() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - /a.yml
+                    - /b.yml
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [/a.yml]
+                  """,
+                """
+                  include: [/a.yml, /b.yml, { template: B.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertBeforeMapping() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                Before,
+                "remote: c.yml",
+                null
+              )),
+              yaml(
+                """
+                  include: [{ template: A.yml }, { remote: c.yml }]
+                  """,
+                """
+                  include: [{ template: A.yml }, { template: B.yml }, { remote: c.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertBeforeFirstScalar() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                Before,
+                "/a.yml",
+                null
+              )),
+              yaml(
+                """
+                  include: [/a.yml, /b.yml]
+                  """,
+                """
+                  include: [{ template: B.yml }, /a.yml, /b.yml]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendKeepsInlineCommentsOnTheirLine() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [
+                    { template: A.yml }, # first
+                    { local: a.yml } # second
+                  ]
+                  """,
+                """
+                  include: [
+                    { template: A.yml }, # first
+                    { local: a.yml }, # second
+                    { template: B.yml }
+                  ]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void updateMatchingMappingInPlace() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: A.yml
+                      ref: 2
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [{ template: A.yml, ref: 1 }, { local: a.yml }]
+                  """,
+                """
+                  include: [{ template: A.yml, ref: 2 }, { local: a.yml }, { template: B.yml }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void noChangeWhenMappingIsPresent() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include:
+                    - template: B.yml
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include: [{ template: B.yml }, { local: a.yml }]
+                  """
+              )
+            );
+        }
+    }
+
+    @Nested
+    class InsertKeysIntoFlowMapping {
+        @Test
+        void appendKeys() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    c: 3
+                    d: 4
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  cfg: { a: 1, b: 2 }
+                  """,
+                """
+                  cfg: { a: 1, b: 2, c: 3, d: 4 }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendKeysToEmptyMapping() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    c: 3
+                    d: 4
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  cfg: {}
+                  """,
+                """
+                  cfg: { c: 3, d: 4 }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendKeyToMatchingSequenceEntry() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  s:
+                    - name: a
+                      v: 2
+                      w: 3
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  s: [{ name: a, v: 1 }, { name: b }]
+                  """,
+                """
+                  s: [{ name: a, v: 2, w: 3 }, { name: b }]
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendKeyToFlowMappingInBlockSequence() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  s:
+                    - name: a
+                      w: 2
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  s:
+                    - name: b
+                    - { name: a, v: 1 }
+                  """,
+                """
+                  s:
+                    - name: b
+                    - { name: a, v: 1, w: 2 }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendNestedKeys() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    a:
+                      y: 2
+                    l:
+                      - q
+                    m:
+                      n: r,s
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  cfg: { a: { x: 1 }, l: [p] }
+                  """,
+                """
+                  cfg: { a: { x: 1, y: 2 }, l: [p, q], m: { n: 'r,s' } }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void changedValueIsQuoted() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    a: x,y
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  cfg: { a: 1 }
+                  """,
+                """
+                  cfg: { a: 'x,y' }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertAfterKey() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    c: 3
+                    d: 4
+                  """,
+                false,
+                null,
+                null,
+                After,
+                "a",
+                null
+              )),
+              yaml(
+                """
+                  cfg: { a: 1, b: 2 }
+                  """,
+                """
+                  cfg: { a: 1, c: 3, d: 4, b: 2 }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertBeforeFirstKey() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    c: 3
+                    d: 4
+                  """,
+                false,
+                null,
+                null,
+                Before,
+                "a",
+                null
+              )),
+              yaml(
+                """
+                  cfg: { a: 1, b: 2 }
+                  """,
+                """
+                  cfg: { c: 3, d: 4, a: 1, b: 2 }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendKeepsCommentsOnTheirLine() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    c: 3
+                    d: 4
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  cfg: {
+                    a: 1, # one
+                    b: 2 # two
+                  }
+                  """,
+                """
+                  cfg: {
+                    a: 1, # one
+                    b: 2, # two
+                    c: 3,
+                    d: 4
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendAfterTrailingComma() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    c: 3
+                    d: 4
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  cfg: {
+                    a: 1,
+                    b: 2, # two
+                  }
+                  """,
+                """
+                  cfg: {
+                    a: 1,
+                    b: 2, # two
+                    c: 3,
+                    d: 4
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertKeepsCommentsOnTheirLine() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    c: 3
+                    d: 4
+                  """,
+                false,
+                null,
+                null,
+                After,
+                "a",
+                null
+              )),
+              yaml(
+                """
+                  cfg: {
+                    a: 1, # one
+                    # about b
+                    b: 2
+                  }
+                  """,
+                """
+                  cfg: {
+                    a: 1, # one
+                    c: 3,
+                    d: 4,
+                    # about b
+                    b: 2
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void commentAfterMappingStaysInPlace() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    b: 2
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  cfg: { a: 1 } # note
+                  next: x
+                  """,
+                """
+                  cfg: { a: 1, b: 2 } # note
+                  next: x
+                  """
+              )
+            );
+        }
+
+        @Test
+        void noChangeWhenKeysArePresent() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  cfg:
+                    c: 3
+                    d: 4
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  cfg: { c: 3, d: 4 }
+                  """
+              )
+            );
         }
     }
 
