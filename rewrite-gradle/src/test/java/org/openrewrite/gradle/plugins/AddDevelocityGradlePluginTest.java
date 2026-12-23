@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.gradle.Assertions.*;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
-import static org.openrewrite.gradle.toolingapi.Assertions.unbuildableByRealGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.notComparedWithRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.SourceSpecs.dir;
@@ -88,7 +88,7 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     void onlyChangeRootBuildGradle() {
         rewriteRun(
           spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1")))
-            .beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
+            .beforeRecipe(notComparedWithRealGradle(GRADLE_5)),
           buildGradle(
             "",
             interpolateResolvedVersion("""
@@ -112,7 +112,7 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     void addNewBuildPluginsBlock() {
         rewriteRun(
           spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1")))
-            .beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
+            .beforeRecipe(notComparedWithRealGradle(GRADLE_5)),
           buildGradle(
             "",
             interpolateResolvedVersion("""
@@ -134,7 +134,7 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     void addExistingBuildPluginsBlock() {
         rewriteRun(
           spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1")))
-            .beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
+            .beforeRecipe(notComparedWithRealGradle(GRADLE_5)),
           buildGradle(
             """
               plugins {
@@ -378,7 +378,7 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     @Test
     void buildPluginsBlockUsingWrapperPropertiesWithoutBuildToolMarker() {
         rewriteRun(
-          spec -> spec.beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
+          spec -> spec.beforeRecipe(notComparedWithRealGradle(GRADLE_5)),
           wrapperProperties("5.6.1"),
           buildGradle(
             "",
@@ -427,7 +427,7 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     void buildToolMarkerWinsOverWrapperProperties() {
         rewriteRun(
           spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1")))
-            .beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
+            .beforeRecipe(notComparedWithRealGradle(GRADLE_5)),
           // The marker says Gradle 5, so the plugin belongs in the root build.gradle even though the wrapper says 7
           wrapperProperties("7.6.1"),
           buildGradle(
@@ -450,7 +450,7 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     @Test
     void nestedBuildUsesItsOwnWrapperRatherThanTheRootWrapper() {
         rewriteRun(
-          spec -> spec.beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
+          spec -> spec.beforeRecipe(notComparedWithRealGradle(GRADLE_5)),
           // Gradle 5 at the root puts the plugin in the root build.gradle
           wrapperProperties("5.6.1"),
           buildGradle(

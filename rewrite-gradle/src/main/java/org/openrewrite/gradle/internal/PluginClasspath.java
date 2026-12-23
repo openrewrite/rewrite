@@ -17,6 +17,7 @@ package org.openrewrite.gradle.internal;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.tree.Dependency;
@@ -24,6 +25,7 @@ import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,6 +36,7 @@ import java.util.Objects;
  */
 public final class PluginClasspath {
     private static final String CLASSPATH = "classpath";
+    private static final String MARKER_SUFFIX = ".gradle.plugin";
 
     private PluginClasspath() {
     }
@@ -59,6 +62,23 @@ public final class PluginClasspath {
             return c.withRequested(ListUtils.concat(c.getRequested(), dependency))
                     .markForReResolution(project.getBuildscript().getMavenRepositories(), ctx);
         }, ctx);
+    }
+
+    /**
+     * @return the version of each plugin the classpath requests, by plugin id.
+     */
+    public static Map<String, String> requestedVersions(GradleProject project) {
+        Map<String, String> versions = new LinkedHashMap<>();
+        GradleDependencyConfiguration classpath = project.getBuildscript().getConfiguration(CLASSPATH);
+        if (classpath != null) {
+            for (Dependency requested : classpath.getRequested()) {
+                if (requested.getGroupId() != null && requested.getVersion() != null &&
+                    requested.getArtifactId().equals(requested.getGroupId() + MARKER_SUFFIX)) {
+                    versions.put(requested.getGroupId(), requested.getVersion());
+                }
+            }
+        }
+        return versions;
     }
 
     /**

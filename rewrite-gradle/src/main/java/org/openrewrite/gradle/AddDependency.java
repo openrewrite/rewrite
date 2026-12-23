@@ -342,7 +342,9 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             return addDependency;
         }
 
-        TreeVisitor<?, ExecutionContext> upgrade = upgradeDependencyVersion().getVisitor(acc.upgradeState, upgradeScope(acc));
+        UpgradeDependencyVersion upgradeDependencyVersion = upgradeDependencyVersion();
+        UpgradeDependencyVersion.UpgradeScope upgradeScope = upgradeScope(acc);
+        TreeVisitor<?, ExecutionContext> upgrade = upgradeDependencyVersion.getVisitor(acc.upgradeState, upgradeScope);
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
@@ -357,6 +359,8 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 SourceFile s = (SourceFile) tree;
                 if (upgrade.isAcceptable(s, ctx) && isInUpgradeScope(s, acc)) {
                     s = (SourceFile) upgrade.visitNonNull(s, ctx);
+                } else {
+                    s = upgradeDependencyVersion.followVersionsWrittenElsewhere(s, s, acc.upgradeState, upgradeScope, ctx);
                 }
                 if (addDependency.isAcceptable(s, ctx)) {
                     s = (SourceFile) addDependency.visitNonNull(s, ctx);
@@ -410,6 +414,12 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 SourceFile buildFile = declaration.getCursor().firstEnclosingOrThrow(SourceFile.class);
                 return inScope(projectPath(buildFile), declaration.getConfigurationName(),
                         inProjectsBlock(declaration.getCursor()), acc, cache);
+            }
+
+            @Override
+            public boolean includes(UpgradeDependencyVersion.Declaration declaration) {
+                return inScope(declaration.getProjectPath(), declaration.getConfigurationName(),
+                        declaration.getProjectsBlock() != null, acc, cache);
             }
 
             @Override
