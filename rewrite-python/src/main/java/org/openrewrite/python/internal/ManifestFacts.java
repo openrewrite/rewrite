@@ -42,8 +42,8 @@ class ManifestFacts {
     private static final List<String> POETRY_LOCKED =
             Arrays.asList("dependencies", "source", "extras", "dev-dependencies", "group");
     private static final List<String> PDM_LOCKED = Arrays.asList("source", "dev-dependencies", "resolution");
-    private static final List<String> UV_LOCKED = Arrays.asList("package", "dev-dependencies", "sources", "workspace",
-            "constraint-dependencies", "override-dependencies", "exclude-dependencies", "build-constraint-dependencies",
+    private static final List<String> UV_LOCKED = Arrays.asList("package", "dev-dependencies", "dependency-groups", "sources",
+            "workspace", "constraint-dependencies", "override-dependencies", "exclude-dependencies", "build-constraint-dependencies",
             "environments", "required-environments", "conflicts", "dependency-metadata", "index", "index-url",
             "extra-index-url", "find-links", "no-index", "no-sources", "index-strategy", "resolution", "prerelease",
             "fork-strategy", "exclude-newer", "exclude-newer-package");

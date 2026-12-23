@@ -19,6 +19,7 @@ import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,10 +34,13 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Parser;
 import org.openrewrite.Recipe;
 import org.openrewrite.Result;
+import org.openrewrite.ScanningRecipe;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.config.CompositeRecipe;
+import org.openrewrite.config.Environment;
+import org.openrewrite.config.YamlResourceLoader;
 import org.openrewrite.internal.InMemoryLargeSourceSet;
 import org.openrewrite.json.JsonParser;
 import org.openrewrite.python.internal.pipfilelock.PipfileLockHash;
@@ -52,7 +56,10 @@ import org.openrewrite.toml.ChangeValue;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.*;
 
@@ -611,6 +618,96 @@ class ChainedDependencyRecipesTest implements RewriteTest {
 
             afterRunOf(files, tooFew, upgrade);
             assertThat(failures()).isEmpty();
+        }
+    }
+
+    /**
+     * The recipe runs {@link UpgradeDependencyVersion}, and then undoes its edit in the same visit of the manifest.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void lockFollowsARecipeThatRunsADependencyRecipeAndThenEditsTheManifest(boolean manifestFirst) {
+        List<SourceFile> files = manifestFirst ? uvProject() : reversed(uvProject());
+        Map<String, String> after = afterRunOf(files, new UpgradeSixAndSetItBack());
+        assertInStep(files, after, "six>=1.16");
+    }
+
+    /**
+     * A recipe in a precondition is still the only one that changes files, so no lock is behind when cycles run out.
+     */
+    @Test
+    void preconditionedDependencyRecipeIsNotAnotherRecipe() {
+        Recipe preconditioned = Environment.builder().scanRuntimeClasspath("org.openrewrite.python")
+          .load(new YamlResourceLoader(new ByteArrayInputStream("""
+            type: specs.openrewrite.org/v1beta/recipe
+            name: test.UpgradeSix
+            displayName: Upgrade six
+            description: Upgrade six.
+            preconditions:
+              - org.openrewrite.FindSourceFiles:
+                  filePattern: "**/{pyproject.toml,uv.lock}"
+            recipeList:
+              - org.openrewrite.python.UpgradeDependencyVersion:
+                  packageName: six
+                  newVersion: ">=1.17"
+            """.getBytes(StandardCharsets.UTF_8)), URI.create("rewrite.yml"), new Properties()))
+          .build().activateRecipes("test.UpgradeSix");
+        for (int maxCycles : new int[]{2, 3}) {
+            Map<String, String> after = afterRunOf(uvProject(), maxCycles, preconditioned);
+            assertThat(failures()).isEmpty();
+            assertInStep(uvProject(), after, "six>=1.17");
+        }
+    }
+
+    static final class UpgradeSixAndSetItBack extends ScanningRecipe<Object> {
+        // a run asks for the scanner and the visitor of one instance
+        private final transient ScanningRecipe<Object> upgrade = upgradeSix();
+
+        @SuppressWarnings("unchecked")
+        private static ScanningRecipe<Object> upgradeSix() {
+            return (ScanningRecipe<Object>) (ScanningRecipe<?>) new UpgradeDependencyVersion("six", ">=1.17", null, null);
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Upgrade six and set it back";
+        }
+
+        @Override
+        public String getDescription() {
+            return "Upgrades six and sets it back.";
+        }
+
+        @Override
+        public boolean causesAnotherCycle() {
+            return upgrade.causesAnotherCycle();
+        }
+
+        @Override
+        public void onComplete(ExecutionContext ctx) {
+            upgrade.onComplete(ctx);
+        }
+
+        @Override
+        public Object getInitialValue(ExecutionContext ctx) {
+            return upgrade.getInitialValue(ctx);
+        }
+
+        @Override
+        public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+            return upgrade.getScanner(acc);
+        }
+
+        @Override
+        public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
+            TreeVisitor<?, ExecutionContext> upgraded = upgrade.getVisitor(acc);
+            TreeVisitor<?, ExecutionContext> setBack = new ChangeValue("project.dependencies", "[\"click>=8.0\", \"six>=1.16\"]").getVisitor();
+            return new TreeVisitor<>() {
+                @Override
+                public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                    return setBack.visit(upgraded.visit(tree, ctx), ctx);
+                }
+            };
         }
     }
 

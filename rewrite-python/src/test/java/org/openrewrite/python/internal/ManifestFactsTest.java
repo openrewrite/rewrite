@@ -53,6 +53,7 @@ class ManifestFactsTest {
       [tool.uv]
       default-groups = ["dev"]
       override-dependencies = ["six>=1"]
+      dependency-groups = { dev = { requires-python = ">=3.14" } }
       """;
 
     @ParameterizedTest
@@ -70,6 +71,7 @@ class ManifestFactsTest {
       fast =              | quick =            | Poetry
       default-groups      | managed-groups     | none
       ["six>=1"]          | ["six>=2"]         | Uv
+      >=3.14              | >=3.15             | Uv
       """)
     void lockedValuesAreThoseTheLockFollows(String from, String to, String following) {
         for (PackageManager packageManager : new PackageManager[]{PackageManager.Uv, PackageManager.Poetry, PackageManager.Pdm}) {
