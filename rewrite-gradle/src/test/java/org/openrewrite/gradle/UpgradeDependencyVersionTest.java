@@ -120,6 +120,45 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    /**
+     * The java-test-fixtures plugin makes a project depend on itself.
+     */
+    @Test
+    void projectWithTestFixtures() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                id 'java-library'
+                id 'java-test-fixtures'
+              }
+
+              repositories {
+                mavenCentral()
+              }
+
+              dependencies {
+                testImplementation 'com.github.ben-manes.caffeine:caffeine:2.6.2'
+              }
+              """,
+            """
+              plugins {
+                id 'java-library'
+                id 'java-test-fixtures'
+              }
+
+              repositories {
+                mavenCentral()
+              }
+
+              dependencies {
+                testImplementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+              """
+          )
+        );
+    }
+
     @Test
     void doesNotResolveTransitiveDependencies() {
         MavenPomCache delegate = new InMemoryMavenPomCache();
