@@ -1,6 +1,0 @@
-{
-  "project" : ":",
-  "groupId" : "com.squareup.okio",
-  "artifactId" : "okio",
-  "version" : "3.6.0"
-}
