@@ -173,6 +173,19 @@ class RegenerateLockFilesTest {
         assertThat(failures()).isEmpty();
     }
 
+    @ParameterizedTest
+    @MethodSource("projects")
+    void manifestThatTheParserDidNotResolveIsFollowed(Project project, boolean lockFirst) {
+        Map<String, String> expected = run(project.files(lockFirst), project.dependencyRecipe);
+        List<SourceFile> files = new ArrayList<>();
+        for (SourceFile file : project.files(lockFirst)) {
+            files.add(file.withMarkers(file.getMarkers().removeByType(PythonResolutionResult.class)));
+        }
+        assertThat(run(files, new RegenerateLockFiles())).isEmpty();
+        assertThat(run(files, rewriting(project.manifest, project.sameEdit), new RegenerateLockFiles())).isEqualTo(expected);
+        assertThat(failures()).isEmpty();
+    }
+
     /**
      * The parser resolves the pyproject.toml of such a project, and leaves its Pipfile without a marker.
      */

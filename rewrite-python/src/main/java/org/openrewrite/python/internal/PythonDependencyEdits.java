@@ -354,12 +354,14 @@ public final class PythonDependencyEdits {
             return;
         }
         PythonDependencyFile file = matcher.get(cursor).orElse(null);
-        // the parser resolves one manifest of a project, so a Pipfile beside a pyproject.toml has no marker
-        boolean unresolvedPipfile = file == null && decider == null && sf.getSourcePath().endsWith("Pipfile");
-        if (sf instanceof Toml.Document && (file != null || unresolvedPipfile)) {
+        // the parser leaves some manifests without a marker, such as a Pipfile beside a pyproject.toml or a nested project
+        boolean pipfile = sf.getSourcePath().endsWith("Pipfile");
+        boolean unresolved = file == null && decider == null && (pipfile || sf.getSourcePath().endsWith("pyproject.toml"));
+        if (sf instanceof Toml.Document && (file != null || unresolved)) {
             Project project = projects.computeIfAbsent(sf.getSourcePath(), k -> new Project());
             project.scanned = true;
-            PackageManager packageManager = file == null ? PackageManager.Pipenv : file.getMarker().getPackageManager();
+            PackageManager packageManager = file != null ? file.getMarker().getPackageManager() :
+                    pipfile ? PackageManager.Pipenv : null;
             if (LockFileRegeneration.forPackageManager(packageManager) != null) {
                 project.facts = facts(sf, packageManager);
                 project.edit = decider == null ? null : scanEdit(requireNonNull(file), project, ctx);
