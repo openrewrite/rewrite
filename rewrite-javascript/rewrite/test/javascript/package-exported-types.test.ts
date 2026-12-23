@@ -741,6 +741,23 @@ declare namespace FakeIntl { interface FakeFormat { format(n: number): string; }
             }, {unsafeCleanup: true});
         }, 60000);
     });
+
+    test("reads a declaration file an install replaced in place since an earlier package's program loaded it", async () => {
+        await withDir(async (root) => {
+            // The same length and path, as a package reinstalled at another version can leave it.
+            const write = (field: string) => writeFiles(root.path, "replaced-fixture", {
+                "package.json": JSON.stringify({name: "replaced-fixture", version: "1.0.0", types: "index.d.ts"}),
+                "index.d.ts": `export declare class Replaced { ${field}: number; }\n`,
+            });
+            const members = ({pkg, nodeModules}: {pkg: string, nodeModules: string}) =>
+                (exportedTypes([pkg], [nodeModules]).find(t =>
+                    Type.FullyQualified.getFullyQualifiedName(t) === "replaced-fixture.Replaced") as Type.Class)
+                    .members.map(m => m.name);
+
+            expect(members(write("first"))).toEqual(["first"]);
+            expect(members(write("later"))).toEqual(["later"]);
+        }, {unsafeCleanup: true});
+    }, 60000);
 });
 
 /** Register a DependencyTypes handler on a mock connection and return the captured request handler. */
