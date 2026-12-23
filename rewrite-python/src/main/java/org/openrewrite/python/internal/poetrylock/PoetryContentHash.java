@@ -41,6 +41,10 @@ public final class PoetryContentHash {
     }
 
     public static String hash(PoetryProjection pyproject) {
-        return Hashing.sha256Hex(CanonicalJson.emit(pyproject.hashInput(), true).getBytes(StandardCharsets.UTF_8));
+        return hash(pyproject, true);
+    }
+
+    static String hash(PoetryProjection pyproject, boolean withDependencyGroups) {
+        return Hashing.sha256Hex(CanonicalJson.emit(pyproject.hashInput(withDependencyGroups), true).getBytes(StandardCharsets.UTF_8));
     }
 }

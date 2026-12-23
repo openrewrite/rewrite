@@ -134,8 +134,10 @@ public class PoetryProjection {
      * The object {@code content-hash} is the SHA-256 of, as {@code poetry.core}'s {@code relevant_content} builds it.
      * In a manifest with no {@code [project]} or {@code [dependency-groups]} content, the legacy keys it lacks are
      * hashed as null.
+     *
+     * @param withDependencyGroups false for what Poetry before 2.3 hashes, which leaves {@code [dependency-groups]} out
      */
-    Object hashInput() {
+    Object hashInput(boolean withDependencyGroups) {
         Map<String, Object> project = new LinkedHashMap<>();
         if (requiresPython != null) {
             project.put("requires-python", requiresPython);
@@ -146,8 +148,8 @@ public class PoetryProjection {
         if (optionalDependencies != null) {
             project.put("optional-dependencies", arraysToJava(optionalDependencies));
         }
-        Map<String, Object> groupContent = arraysToJava(dependencyGroups);
-        boolean legacy = project.isEmpty() && dependencyGroups.isEmpty();
+        Map<String, Object> groupContent = withDependencyGroups ? arraysToJava(dependencyGroups) : Collections.emptyMap();
+        boolean legacy = project.isEmpty() && groupContent.isEmpty();
 
         Map<String, Object> poetry = new LinkedHashMap<>();
         putOrNull(poetry, "dependencies", ManifestValue.toJava(poetryDependencies), legacy);
@@ -169,7 +171,7 @@ public class PoetryProjection {
         if (!project.isEmpty()) {
             combined.put("project", project);
         }
-        if (!dependencyGroups.isEmpty()) {
+        if (!groupContent.isEmpty()) {
             combined.put("dependency-groups", groupContent);
         }
         combined.put("tool", Collections.singletonMap("poetry", poetry));

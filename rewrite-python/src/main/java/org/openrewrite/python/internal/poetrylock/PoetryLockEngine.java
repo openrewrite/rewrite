@@ -44,6 +44,8 @@ import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyMap;
 import static java.util.Objects.requireNonNull;
@@ -58,6 +60,8 @@ import static java.util.Collections.singleton;
  * bound change — fails loud with {@link Reason#RESOLUTION_REQUIRED} so a real relock never disagrees.
  */
 public final class PoetryLockEngine {
+
+    private static final Pattern GENERATED_BY = Pattern.compile("Poetry (\\S+)");
 
     private PoetryLockEngine() {
     }
@@ -193,17 +197,24 @@ public final class PoetryLockEngine {
 
         private Result run() {
             packages = new ArrayList<>(lock.getPackages());
-            String newHash = PoetryContentHash.hash(pyproject);
+            boolean hashesGroups = hashesDependencyGroups();
+            String newHash = PoetryContentHash.hash(pyproject, hashesGroups);
             // a lock whose hash records another manifest than the one before the edit was already out of date, and
             // poetry relocks that drift too, which the engine does not reproduce; refreshing the hash over it would
             // also make a stale lock pass `poetry check --lock`
-            if (originalPyproject != null && !PoetryContentHash.hash(originalPyproject).equals(lock.getContentHash())) {
+            if (originalPyproject != null && !PoetryContentHash.hash(originalPyproject, hashesGroups).equals(lock.getContentHash())) {
                 throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_REQUIRED, null,
                         "poetry.lock is out of date with pyproject.toml before the edit (its content-hash records " +
                                 "another manifest); poetry would relock that drift, which the native engine does not reproduce");
             }
 
             requireSamePython();
+            if (originalPyproject != null && writtenBefore("2.2") &&
+                !pyproject.getDependencyGroups().equals(originalPyproject.getDependencyGroups())) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
+                        "The edit changes [dependency-groups], which the Poetry that wrote poetry.lock does not read; " +
+                                "a newer one would lock every group, which requires resolution");
+            }
 
             LockedGraph graph = graph();
             GroupedDeclarations declarations = GroupedDeclarations.poetry(pyproject);
@@ -265,6 +276,21 @@ public final class PoetryLockEngine {
 
             PoetryLock updated = lock.withPackages(packages).withContentHash(newHash);
             return Result.success(PoetryLockWriter.write(updated));
+        }
+
+        /**
+         * Poetry before 2.3 leaves [dependency-groups] out of the hash, and later ones accept that from a lock whose
+         * header names such a version.
+         */
+        private boolean hashesDependencyGroups() {
+            return !writtenBefore("2.3") || originalPyproject != null &&
+                    !PoetryContentHash.hash(originalPyproject, false).equals(lock.getContentHash());
+        }
+
+        private boolean writtenBefore(String version) {
+            Matcher generatedBy = GENERATED_BY.matcher(lock.getHeader());
+            PythonVersion wrote = generatedBy.find() ? PythonVersion.parse(generatedBy.group(1)) : null;
+            return wrote != null && wrote.compareTo(requireNonNull(PythonVersion.parse(version))) < 0;
         }
 
         /**
