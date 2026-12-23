@@ -619,6 +619,18 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                     }
                                 }
                             }
+                            // A dependency the recipe doesn't target moves too when it shares a changed variable
+                            Set<String> bomProperties = acc.bomPropertiesPerModule.getOrDefault(getGradleProjectKey(gradleProject), emptySet());
+                            for (Map.Entry<String, String> variable : updateGradle.updatedVariables.entrySet()) {
+                                if (bomProperties.contains(variable.getKey())) {
+                                    continue;
+                                }
+                                for (GroupArtifact ga : acc.variableNames.getOrDefault(variable.getKey(), emptyMap()).keySet()) {
+                                    if (!updateGradle.dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId())) {
+                                        upgrades.add(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), variable.getValue()));
+                                    }
+                                }
+                            }
 
                             List<MavenRepository> repositories = gradleProject.getMavenRepositories();
                             gradleProject = constrainBomGoverned(gradleProject.mapConfigurations(conf -> scope.includesConfiguration(sf, conf) ?
@@ -1012,6 +1024,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          */
         final Map<String, Map<GroupArtifact, String>> declaredVersions = new HashMap<>();
 
+        /**
+         * The version each variable of the script was changed to.
+         */
+        final Map<String, String> updatedVariables = new HashMap<>();
+
         final DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
 
         @Override
@@ -1027,6 +1044,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 noLongerManaged = null;
                 newlyManaged = null;
                 declaredVersions.clear();
+                updatedVariables.clear();
                 gradleProject = original.getMarkers().findFirst(GradleProject.class)
                         .orElse(null);
                 JavaSourceFile sourceFile = applyPluginProvidedDependencies(original, ctx);
@@ -1217,6 +1235,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                 if (selectedVersion == null) {
                                     return prop.getTree();
                                 }
+                                updatedVariables.put(variableName, selectedVersion);
                                 return prop.withValue(selectedVersion).getTree();
                             })
                             .visitNonNull(cu, ctx);
