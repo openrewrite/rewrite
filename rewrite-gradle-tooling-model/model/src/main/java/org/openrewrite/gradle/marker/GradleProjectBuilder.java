@@ -308,9 +308,29 @@ public final class GradleProjectBuilder {
         List<Configuration> configurations = new ArrayList<>(configurationContainer);
         for (Configuration conf : configurations) {
             try {
-                List<org.openrewrite.maven.tree.Dependency> requested = conf.getAllDependencies().stream()
+                List<Dependency> declared = new ArrayList<>(conf.getAllDependencies());
+                ResolvedConfiguration resolvedConf = null;
+                // Archives and default are redundant with other configurations
+                // Newer versions of gradle display warnings with long stack traces when attempting to resolve them
+                // Some Scala plugin we don't care about creates configurations that, for some unknown reason, are difficult to resolve
+                if (conf.isCanBeResolved() && !"archives".equals(conf.getName()) && !"default".equals(conf.getName()) && !conf.getName().startsWith("incrementalScalaAnalysis")) {
+                    resolvedConf = conf.getResolvedConfiguration();
+                }
+
+                // Read the excludes after resolving, since the Spring dependency management plugin adds its own to
+                // the dependencies as the configuration resolves
+                List<org.openrewrite.maven.tree.Dependency> requested = declared.stream()
                         .map(dep -> dependency(dep, conf))
                         .collect(toList());
+                // A plugin can add dependencies as the configuration resolves
+                List<org.openrewrite.maven.tree.Dependency> pluginDeclared = new ArrayList<>();
+                if (resolvedConf != null) {
+                    for (Dependency dep : conf.getAllDependencies()) {
+                        if (!declared.contains(dep)) {
+                            pluginDeclared.add(dependency(dep, conf));
+                        }
+                    }
+                }
 
                 List<org.openrewrite.maven.tree.ResolvedDependency> resolved;
                 Map<GroupArtifact, org.openrewrite.maven.tree.Dependency> gaToRequested = requested.stream()
@@ -318,11 +338,7 @@ public final class GradleProjectBuilder {
                 String exceptionType = null;
                 String exceptionMessage = null;
                 List<String> detectedCycles = new ArrayList<>();
-                // Archives and default are redundant with other configurations
-                // Newer versions of gradle display warnings with long stack traces when attempting to resolve them
-                // Some Scala plugin we don't care about creates configurations that, for some unknown reason, are difficult to resolve
-                if (conf.isCanBeResolved() && !"archives".equals(conf.getName()) && !"default".equals(conf.getName()) && !conf.getName().startsWith("incrementalScalaAnalysis")) {
-                    ResolvedConfiguration resolvedConf = conf.getResolvedConfiguration();
+                if (resolvedConf != null) {
                     if (resolvedConf.hasError()) {
                         try {
                             resolvedConf.rethrowFailure();
@@ -356,7 +372,8 @@ public final class GradleProjectBuilder {
                 }
 
                 GradleDependencyConfiguration dc = new GradleDependencyConfiguration(conf.getName(), conf.getDescription(),
-                        conf.isTransitive(), conf.isCanBeResolved(), conf.isCanBeConsumed(), isCanBeDeclared(conf), emptyList(), requested, resolved, exceptionType, exceptionMessage, constraints(configurationContainer, conf), attributes(conf), exclusions(conf.getExcludeRules()));
+                        conf.isTransitive(), conf.isCanBeResolved(), conf.isCanBeConsumed(), isCanBeDeclared(conf), emptyList(), requested, resolved, exceptionType, exceptionMessage, constraints(configurationContainer, conf), attributes(conf), exclusions(conf.getExcludeRules()),
+                        pluginDeclared);
                 results.put(conf.getName(), dc);
             } catch (Exception e) {
                 GradleDependencyConfiguration dc = new GradleDependencyConfiguration(conf.getName(), conf.getDescription(),

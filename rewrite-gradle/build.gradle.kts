@@ -588,13 +588,11 @@ providers.gradleProperty("gradleResolverTrace").orNull?.let { trace ->
     tasks.named<Test>("test") { jvmArgs("-Xlog:class+load=info:file=$trace-tests-%p.log") }
 }
 
-// Rewrites src/resolver/gradle-classes.txt from traces of the check below, on Java 8, and the tests, on Java 21, run on a
-// bundle of whole jars:
-//   ./gradlew :rewrite-gradle:checkGradleResolutionJava8 :rewrite-gradle:test \
-//       -PgradleResolverWholeJars=true -PgradleResolverTrace=/tmp/resolver/trace
+// Rewrites src/resolver/gradle-classes.txt from traces of the tests, run on a bundle of whole jars:
+//   ./gradlew :rewrite-gradle:test -PgradleResolverWholeJars=true -PgradleResolverTrace=/tmp/resolver/trace
 //   ./gradlew :rewrite-gradle:recordGradleResolverClasses -PgradleResolverTrace=/tmp/resolver/trace
 tasks.register<org.openrewrite.gradle.resolver.GradleResolverKeepList>("recordGradleResolverClasses") {
-    description = "Writes the keep list of the bundled Gradle resolver from traces of its checks."
+    description = "Writes the keep list of the bundled Gradle resolver from traces of the tests."
     traces.from(providers.gradleProperty("gradleResolverTrace").map { trace ->
         File(trace).parentFile.listFiles { f -> f.name.startsWith(File(trace).name) }?.toList() ?: emptyList()
     })
@@ -602,36 +600,6 @@ tasks.register<org.openrewrite.gradle.resolver.GradleResolverKeepList>("recordGr
     replaced.set("org/gradle/")
     gradleJars.from(gradleResolverDistributionJars)
     keepList.set(layout.projectDirectory.file("src/resolver/gradle-classes.txt"))
-}
-
-// Replays the fixtures in src/resolverCheck/resources with the bundled resolver on Java 8, the only Java the tests don't
-// run it on
-val resolverCheck: SourceSet = sourceSets.create("resolverCheck")
-configurations[resolverCheck.implementationConfigurationName].extendsFrom(configurations.implementation.get(), configurations.api.get())
-dependencies {
-    "resolverCheckImplementation"(sourceSets.main.get().output)
-    "resolverCheckRuntimeOnly"(files(gradleResolverBundle.flatMap { it.bundle }))
-    // For the tests' mirror of Maven Central
-    "resolverCheckImplementation"(project(":rewrite-test"))
-}
-tasks.named<JavaCompile>(resolverCheck.compileJavaTaskName) {
-    options.release.set(8)
-}
-val checkGradleResolution = tasks.register<JavaExec>("checkGradleResolutionJava8") {
-    group = "verification"
-    description = "Resolves the resolution fixtures with the bundled Gradle resolver on Java 8."
-    classpath = resolverCheck.runtimeClasspath
-    mainClass.set("org.openrewrite.gradle.internal.GradleResolutionCheck")
-    args(layout.projectDirectory.dir("src/resolverCheck/resources/gradle-resolution").asFile.path)
-    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(8)) })
-    if (providers.gradleProperty("gradleResolverDebug").isPresent) systemProperty("rewrite.gradle.resolution.debug", "true")
-    providers.gradleProperty("gradleResolverTrace").orNull?.let { trace ->
-        jvmArgs("-verbose:class")
-        standardOutput = File("$trace-java8.log").outputStream()
-    }
-}
-tasks.named("check") {
-    dependsOn(checkGradleResolution)
 }
 
 java {

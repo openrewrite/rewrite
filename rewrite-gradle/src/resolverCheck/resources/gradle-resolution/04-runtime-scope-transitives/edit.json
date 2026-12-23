@@ -1,6 +1,0 @@
-{
-  "project" : ":",
-  "groupId" : "org.hibernate.orm",
-  "artifactId" : "hibernate-core",
-  "version" : "6.4.4.Final"
-}

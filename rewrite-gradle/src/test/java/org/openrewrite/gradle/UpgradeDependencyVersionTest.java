@@ -49,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.list;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.maven.MavenCentralMirrorExtension.withMavenCentralMirror;
 import static org.openrewrite.properties.Assertions.properties;
@@ -57,6 +58,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null));
     }
@@ -5991,6 +5993,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         // Kotlin 1.7's Gradle plugin, the last to add kotlin-stdlib-jdk8, uses SelfResolvingDependency, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.beforeRecipe(withToolingApi("8.14.5"))
               .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null));
         }

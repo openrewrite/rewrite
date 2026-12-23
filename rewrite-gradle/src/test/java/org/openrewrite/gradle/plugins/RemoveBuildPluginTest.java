@@ -23,6 +23,8 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
 import static org.openrewrite.gradle.Assertions.settingsGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class RemoveBuildPluginTest implements RewriteTest {
     @DocumentExample
@@ -37,6 +39,28 @@ class RemoveBuildPluginTest implements RewriteTest {
               }
               """,
             ""
+          )
+        );
+    }
+
+    @Test
+    void buildscriptClasspathNoLongerRequestsRemovedPlugin() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("org.gradle.test-retry"))
+            .beforeRecipe(withToolingApi())
+            .afterRecipe(matchesRealGradle()),
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+                  id "org.gradle.test-retry" version "1.6.2"
+              }
+              """,
+            """
+              plugins {
+                  id "java"
+              }
+              """
           )
         );
     }

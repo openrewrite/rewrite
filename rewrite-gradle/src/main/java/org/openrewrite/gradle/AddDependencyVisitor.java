@@ -89,6 +89,12 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
             if (gdc.findRequestedDependency(groupId, artifactId) != null) {
                 return sourceFile;
             }
+            // As Gradle would fail the build. A marker older than the flag has it on no configuration.
+            if (!gdc.isCanBeDeclared() &&
+                gradleProject.getConfigurations().stream().anyMatch(GradleDependencyConfiguration::isCanBeDeclared)) {
+                return Markup.warn(sourceFile, new IllegalStateException(
+                        "Dependencies can not be declared against the `" + configuration + "` configuration."));
+            }
 
             isKotlinDsl = sourceFile instanceof K.CompilationUnit;
             if (version != null) {
@@ -108,12 +114,13 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
                     .visitNonNull(sourceFile, ctx);
 
             if (sourceFile != tree) {
-                String versionWithPattern = StringUtils.isBlank(resolvedVersion) || resolvedVersion.startsWith("$") ? null : resolvedVersion;
+                String versionWithPattern = StringUtils.isBlank(resolvedVersion) ? null : resolvedVersion;
                 sourceFile = org.openrewrite.gradle.internal.AddDependencyVisitor.addDependency(
                         sourceFile,
                         gradleProject.getConfiguration(configuration),
                         new GroupArtifactVersion(groupId, artifactId, versionWithPattern),
                         classifier,
+                        dependencyModifier,
                         ctx
                 );
             }

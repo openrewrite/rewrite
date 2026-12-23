@@ -24,11 +24,15 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.Assertions.settingsGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
+import static org.openrewrite.test.SourceSpecs.dir;
 
 class AddBuildPluginTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi());
     }
 
@@ -71,19 +75,34 @@ class AddBuildPluginTest implements RewriteTest {
     @Test
     void addThirdPartyPluginWithoutVersion() {
         rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("org.openrewrite.rewrite", null, null, null, null)),
+          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", null, null, null, null)),
+          settingsGradle(
+            """
+              include 'sub'
+              """
+          ),
+          // The root project names the version, which the subproject's request without one gets
           buildGradle(
             """
               plugins {
-                  id "java"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-                  id "org.openrewrite.rewrite"
+                  id "org.gradle.test-retry" version "1.6.2" apply false
               }
               """
+          ),
+          dir("sub",
+            buildGradle(
+              """
+                plugins {
+                    id "java"
+                }
+                """,
+              """
+                plugins {
+                    id "java"
+                    id "org.gradle.test-retry"
+                }
+                """
+            )
           )
         );
     }
@@ -91,12 +110,12 @@ class AddBuildPluginTest implements RewriteTest {
     @Test
     void addPluginWithVersionToNewBlock() {
         rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("com.jfrog.bintray", "1.0", null, null, null)),
+          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
           buildGradle(
             "",
             """
               plugins {
-                  id 'com.jfrog.bintray' version '1.0'
+                  id 'org.gradle.test-retry' version '1.6.2'
               }
               """
           )
@@ -106,7 +125,7 @@ class AddBuildPluginTest implements RewriteTest {
     @Test
     void addPluginWithVersionToExistingBlock() {
         rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("com.jfrog.bintray", "1.0", null, null, null)),
+          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
           buildGradle(
             """
               plugins {
@@ -116,7 +135,7 @@ class AddBuildPluginTest implements RewriteTest {
             """
               plugins {
                   id "java"
-                  id "com.jfrog.bintray" version "1.0"
+                  id "org.gradle.test-retry" version "1.6.2"
               }
               """
           )
@@ -126,7 +145,7 @@ class AddBuildPluginTest implements RewriteTest {
     @Test
     void addPluginAfterBuildscriptBlock() {
         rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("com.jfrog.bintray", "1.0", null, null, null)),
+          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
           buildGradle(
             """
               import java.util.List
@@ -139,7 +158,7 @@ class AddBuildPluginTest implements RewriteTest {
               }
 
               plugins {
-                  id 'com.jfrog.bintray' version '1.0'
+                  id 'org.gradle.test-retry' version '1.6.2'
               }
               """
           )
@@ -150,7 +169,7 @@ class AddBuildPluginTest implements RewriteTest {
     void addPluginToNewBlockWithLicenseHeader() {
         rewriteRun(
           spec -> {
-              spec.recipe(new AddBuildPlugin("com.jfrog.bintray", "1.0", null, null, null));
+              spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null));
               spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "7.6.1")));
           },
           buildGradle(
@@ -168,7 +187,7 @@ class AddBuildPluginTest implements RewriteTest {
                */
 
               plugins {
-                  id 'com.jfrog.bintray' version '1.0'
+                  id 'org.gradle.test-retry' version '1.6.2'
               }
 
               dependencies {
@@ -182,7 +201,7 @@ class AddBuildPluginTest implements RewriteTest {
     void addPluginToNewBlockWithLicenseHeaderAndComment() {
         rewriteRun(
           spec -> {
-              spec.recipe(new AddBuildPlugin("com.jfrog.bintray", "1.0", null, null, null));
+              spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null));
               spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "7.6.1")));
           },
           buildGradle(
@@ -199,7 +218,7 @@ class AddBuildPluginTest implements RewriteTest {
                * License header
                */
               plugins {
-                  id 'com.jfrog.bintray' version '1.0'
+                  id 'org.gradle.test-retry' version '1.6.2'
               }
 
               // Comment
@@ -214,7 +233,7 @@ class AddBuildPluginTest implements RewriteTest {
     void addPluginToNewBlockWithOnlyLicenseHeader() {
         rewriteRun(
           spec -> {
-              spec.recipe(new AddBuildPlugin("com.jfrog.bintray", "1.0", null, null, null));
+              spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null));
               spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "7.6.1")));
           },
           buildGradle(
@@ -229,7 +248,7 @@ class AddBuildPluginTest implements RewriteTest {
                */
 
               plugins {
-                  id 'com.jfrog.bintray' version '1.0'
+                  id 'org.gradle.test-retry' version '1.6.2'
               }
               """
           )
@@ -239,7 +258,7 @@ class AddBuildPluginTest implements RewriteTest {
     @Test
     void addPluginApplyFalse() {
         rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("com.jfrog.bintray", "1.0", null, false, null)),
+          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, false, null)),
           buildGradle(
             """
             plugins {
@@ -249,7 +268,7 @@ class AddBuildPluginTest implements RewriteTest {
             """
             plugins {
                 id "java"
-                id "com.jfrog.bintray" version "1.0" apply false
+                id "org.gradle.test-retry" version "1.6.2" apply false
             }
             """
           )
@@ -259,7 +278,7 @@ class AddBuildPluginTest implements RewriteTest {
     @Test
     void addPluginAfterBuildscriptBlockKotlin() {
         rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("com.jfrog.bintray", "1.0", null, null, null)),
+          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
           buildGradleKts(
             """
               buildscript {
@@ -278,7 +297,7 @@ class AddBuildPluginTest implements RewriteTest {
               }
 
               plugins {
-                  id("com.jfrog.bintray") version "1.0"
+                  id("org.gradle.test-retry") version "1.6.2"
               }
 
               val myProperty = "test"

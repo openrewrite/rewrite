@@ -40,6 +40,7 @@ import org.openrewrite.semver.Semver;
 import java.io.Serializable;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import static java.util.Collections.*;
 import static java.util.stream.Collectors.toList;
@@ -195,6 +196,18 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     }
 
     /**
+     * What plugins add to this configuration as it resolves, through {@code withDependencies} or
+     * {@code defaultDependencies}; a build or init script rarely does too. {@link #getRequested()} doesn't list them, as
+     * they aren't declared in the build script.
+     */
+    @Nullable // null on markers built before configurations recorded them
+    List<Dependency> pluginDeclared;
+
+    public List<Dependency> getPluginDeclared() {
+        return pluginDeclared == null ? emptyList() : pluginDeclared;
+    }
+
+    /**
      * The exclusions in effect for this configuration, including those of the configurations it extends.
      */
     public List<GroupArtifact> getAllExclusions() {
@@ -222,6 +235,20 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         if (resolutionContext.isResolveRequired()) {
             resolutionContext.project = project;
         }
+    }
+
+    /**
+     * A copy without the constraints that {@code drop} matches. Unlike the getters, this does not resolve the
+     * configuration first.
+     */
+    GradleDependencyConfiguration withoutConstraints(Predicate<GradleDependencyConstraint> drop) {
+        List<GradleDependencyConstraint> kept = constraints == null ? null : new ArrayList<>(constraints);
+        if (kept != null) {
+            kept.removeIf(drop);
+        }
+        return new GradleDependencyConfiguration(name, description, isTransitive, isCanBeResolved, isCanBeConsumed,
+                isCanBeDeclared, extendsFrom, requested, directResolved, exceptionType, message, kept, attributes, exclusions,
+                pluginDeclared);
     }
 
     /**
@@ -348,6 +375,29 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     }
 
     /**
+     * The constructor from before configurations recorded what plugins declare on them.
+     */
+    public GradleDependencyConfiguration(
+            String name,
+            @Nullable String description,
+            boolean isTransitive,
+            boolean isCanBeResolved,
+            boolean isCanBeConsumed,
+            boolean isCanBeDeclared,
+            List<GradleDependencyConfiguration> extendsFrom,
+            List<Dependency> requested,
+            List<ResolvedDependency> directResolved,
+            @Nullable String exceptionType,
+            @Nullable String message,
+            @Nullable List<GradleDependencyConstraint> constraints,
+            @Nullable Map<String, String> attributes,
+            @Nullable List<GroupArtifact> exclusions
+    ) {
+        this(name, description, isTransitive, isCanBeResolved, isCanBeConsumed, isCanBeDeclared, extendsFrom, requested,
+                directResolved, exceptionType, message, constraints, attributes, exclusions, emptyList());
+    }
+
+    /**
      * The constructor from before configurations recorded their exclusions.
      */
     public GradleDependencyConfiguration(
@@ -418,6 +468,7 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         this.constraints = emptyList();
         this.attributes = emptyMap();
         this.exclusions = emptyList();
+        this.pluginDeclared = emptyList();
     }
 
     /**
@@ -780,7 +831,8 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                 message,
                 constraints,
                 attributes,
-                exclusions
+                exclusions,
+                pluginDeclared
         );
     }
 }

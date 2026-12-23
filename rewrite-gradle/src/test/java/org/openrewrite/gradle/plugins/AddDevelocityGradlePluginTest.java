@@ -36,14 +36,19 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.unbuildableByRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.SourceSpecs.dir;
 
 class AddDevelocityGradlePluginTest implements RewriteTest {
 
+    private static final String GRADLE_5 = "the build scan plugin needs Gradle 5, which can't run on the tests' Java";
+
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .recipe(new AddDevelocityGradlePlugin("3.x", null, null, null, null, null));
     }
@@ -82,7 +87,8 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     @Test
     void onlyChangeRootBuildGradle() {
         rewriteRun(
-          spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1"))),
+          spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1")))
+            .beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
           buildGradle(
             "",
             interpolateResolvedVersion("""
@@ -105,7 +111,8 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     @Test
     void addNewBuildPluginsBlock() {
         rewriteRun(
-          spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1"))),
+          spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1")))
+            .beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
           buildGradle(
             "",
             interpolateResolvedVersion("""
@@ -126,7 +133,8 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     @Test
     void addExistingBuildPluginsBlock() {
         rewriteRun(
-          spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1"))),
+          spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1")))
+            .beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
           buildGradle(
             """
               plugins {
@@ -370,6 +378,7 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     @Test
     void buildPluginsBlockUsingWrapperPropertiesWithoutBuildToolMarker() {
         rewriteRun(
+          spec -> spec.beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
           wrapperProperties("5.6.1"),
           buildGradle(
             "",
@@ -417,7 +426,8 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     @Test
     void buildToolMarkerWinsOverWrapperProperties() {
         rewriteRun(
-          spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1"))),
+          spec -> spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "5.6.1")))
+            .beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
           // The marker says Gradle 5, so the plugin belongs in the root build.gradle even though the wrapper says 7
           wrapperProperties("7.6.1"),
           buildGradle(
@@ -440,6 +450,7 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
     @Test
     void nestedBuildUsesItsOwnWrapperRatherThanTheRootWrapper() {
         rewriteRun(
+          spec -> spec.beforeRecipe(unbuildableByRealGradle(GRADLE_5)),
           // Gradle 5 at the root puts the plugin in the root build.gradle
           wrapperProperties("5.6.1"),
           buildGradle(
@@ -603,13 +614,13 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
                   id("com.gradle.enterprise") version "%s"
               }
               gradleEnterprise {
-                  server.set("https://ge.sam.com/")
-                  allowUntrustedServer.set(true)
+                  server = "https://ge.sam.com/"
+                  allowUntrustedServer = true
                   buildScan {
                       publishAlways()
-                      uploadInBackground.set(true)
+                      isUploadInBackground = true
                       capture {
-                          taskInputFiles.set(true)
+                          isTaskInputFiles = true
                       }
                   }
               }
@@ -667,7 +678,7 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
               }
               gradleEnterprise {
                   buildScan {
-                      captureTaskInputFiles.set(true)
+                      isCaptureTaskInputFiles = true
                   }
               }
               """

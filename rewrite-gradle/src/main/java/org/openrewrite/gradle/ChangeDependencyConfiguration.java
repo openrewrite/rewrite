@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.kotlin.tree.K;
@@ -32,6 +33,7 @@ import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.semver.DependencyMatcher;
 
 import java.time.Duration;
@@ -86,6 +88,19 @@ public class ChangeDependencyConfiguration extends Recipe {
         return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
             // Still need to be able to change the configuration for project dependencies which are not yet supported by the `GradleDependency.Matcher`
             final MethodMatcher dependencyDsl = new MethodMatcher("DependencyHandlerSpec *(..)");
+
+            @Override
+            public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+                J j = super.visit(tree, ctx);
+                if (tree instanceof JavaSourceFile && j instanceof JavaSourceFile && j != tree) {
+                    Optional<GradleProject> gradleProject = j.getMarkers().findFirst(GradleProject.class);
+                    if (gradleProject.isPresent()) {
+                        j = j.withMarkers(j.getMarkers().setByType(DependencyDeclarations.update(
+                                gradleProject.get(), (JavaSourceFile) tree, (JavaSourceFile) j, ctx)));
+                    }
+                }
+                return j;
+            }
 
             @Override
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {

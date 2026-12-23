@@ -53,6 +53,7 @@ import org.openrewrite.maven.internal.MavenRepositoryRequests;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.ResolvedDependency;
 
 import java.io.File;
 import java.io.IOException;
@@ -131,11 +132,12 @@ public final class DefaultGradleResolution implements GradleResolution {
         Map<String, GradleProject> markers = new TreeMap<>(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder()));
         markers.putAll(build);
         markers.put(project.getPath(), project);
+        Set<String> unresolved = unresolvedProjects(project);
         for (GradleDependencyConfiguration c : project.getConfigurations()) {
-            for (Dependency d : c.getRequested()) {
+            for (Dependency d : requests(c)) {
                 String path = d.getAttributes().get(PROJECT_DEPENDENCY);
                 if (path != null && !markers.containsKey(path)) {
-                    markers.put(path, standIn(path, d));
+                    markers.put(path, standIn(path, d, !unresolved.contains(path)));
                 }
             }
         }
@@ -155,7 +157,8 @@ public final class DefaultGradleResolution implements GradleResolution {
             if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
                 printFailures(resolving.getConfigurations());
             }
-            return withRejections(GradleProjectBuilder.dependencyConfigurations(resolving.getConfigurations()), rejected);
+            return withPluginDeclared(withRejections(GradleProjectBuilder.dependencyConfigurations(
+                    resolving.getConfigurations()), rejected), project.getNameToConfiguration());
         });
     }
 
@@ -177,7 +180,8 @@ public final class DefaultGradleResolution implements GradleResolution {
             if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
                 printFailures(script.getConfigurations());
             }
-            return withRejections(GradleProjectBuilder.dependencyConfigurations(script.getConfigurations()), rejected);
+            return withPluginDeclared(withRejections(GradleProjectBuilder.dependencyConfigurations(
+                    script.getConfigurations()), rejected), buildscript.getNameToConfiguration());
         });
     }
 
@@ -228,6 +232,43 @@ public final class DefaultGradleResolution implements GradleResolution {
     /**
      * A configuration with a declaration Gradle rejects, as Gradle would fail the build for it, records the failure.
      */
+    /**
+     * What a configuration declares, and what plugins added to it as it resolved, which no plugin adds here.
+     */
+    private static List<Dependency> requests(GradleDependencyConfiguration c) {
+        List<Dependency> requests = new ArrayList<>(c.getRequested());
+        requests.addAll(c.getPluginDeclared());
+        return requests;
+    }
+
+    /**
+     * Moves what plugins added while resolving back out of what each configuration declares, since here it was
+     * declared like the rest.
+     */
+    private static Map<String, GradleDependencyConfiguration> withPluginDeclared(
+            Map<String, GradleDependencyConfiguration> resolved, Map<String, GradleDependencyConfiguration> markers) {
+        for (Map.Entry<String, GradleDependencyConfiguration> entry : resolved.entrySet()) {
+            GradleDependencyConfiguration marker = markers.get(entry.getKey());
+            if (marker == null || marker.getPluginDeclared().isEmpty()) {
+                continue;
+            }
+            Set<GroupArtifact> added = new HashSet<>();
+            for (Dependency d : marker.getPluginDeclared()) {
+                added.add(new GroupArtifact(d.getGroupId(), d.getArtifactId()));
+            }
+            for (Dependency d : marker.getRequested()) {
+                added.remove(new GroupArtifact(d.getGroupId(), d.getArtifactId()));
+            }
+            List<Dependency> requested = new ArrayList<>();
+            List<Dependency> pluginDeclared = new ArrayList<>();
+            for (Dependency d : entry.getValue().getRequested()) {
+                (added.contains(new GroupArtifact(d.getGroupId(), d.getArtifactId())) ? pluginDeclared : requested).add(d);
+            }
+            entry.setValue(entry.getValue().withRequested(requested).withPluginDeclared(pluginDeclared));
+        }
+        return resolved;
+    }
+
     private static Map<String, GradleDependencyConfiguration> withRejections(Map<String, GradleDependencyConfiguration> resolved,
                                                                              Map<String, String> rejected) {
         for (Map.Entry<String, String> rejection : rejected.entrySet()) {
@@ -240,12 +281,43 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     /**
-     * A project of the build whose marker the caller doesn't have. It offers a Java library's variants without
-     * dependencies, so that the project still appears in the graph, but without what it brings in.
+     * The projects that the marker requests but that Gradle couldn't resolve when it built the marker, such as a
+     * project without the Java plugin, which has no variants.
      */
-    private static GradleProject standIn(String path, Dependency dependency) {
+    private static Set<String> unresolvedProjects(GradleProject project) {
+        Set<String> failed = new HashSet<>();
+        Set<String> resolved = new HashSet<>();
+        for (GradleDependencyConfiguration c : project.getConfigurations()) {
+            if (!c.isCanBeResolved()) {
+                continue;
+            }
+            for (ResolvedDependency d : c.getDirectResolved()) {
+                String path = d.getRequested().getAttributes().get(PROJECT_DEPENDENCY);
+                if (path != null) {
+                    resolved.add(path);
+                }
+            }
+            if (c.getExceptionType() != null) {
+                for (Dependency d : requests(c)) {
+                    String path = d.getAttributes().get(PROJECT_DEPENDENCY);
+                    if (path != null) {
+                        failed.add(path);
+                    }
+                }
+            }
+        }
+        failed.removeAll(resolved);
+        return failed;
+    }
+
+    /**
+     * A project of the build whose marker the caller doesn't have. It offers a Java library's variants without
+     * dependencies, so that the project still appears in the graph, but without what it brings in. One that didn't
+     * resolve before offers none.
+     */
+    private static GradleProject standIn(String path, Dependency dependency, boolean variants) {
         Map<String, GradleDependencyConfiguration> configurations = new LinkedHashMap<>();
-        for (String usage : new String[]{Usage.JAVA_API, Usage.JAVA_RUNTIME}) {
+        for (String usage : variants ? new String[]{Usage.JAVA_API, Usage.JAVA_RUNTIME} : new String[0]) {
             Map<String, String> attributes = new LinkedHashMap<>();
             attributes.put(Usage.USAGE_ATTRIBUTE.getName(), usage);
             attributes.put(Category.CATEGORY_ATTRIBUTE.getName(), Category.LIBRARY);
@@ -286,6 +358,18 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     /**
+     * Whether the Kotlin Gradle plugin set up the project, as its configurations carry Kotlin's platform attribute.
+     */
+    private static boolean appliesKotlin(GradleProject marker) {
+        for (GradleDependencyConfiguration c : marker.getConfigurations()) {
+            if (c.getAttributes().containsKey(KotlinAttributeRules.PLATFORM_TYPE)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Gives a project the repositories and configurations of its marker. The project being resolved gets its resolvable
      * configurations; the others get the configurations other projects consume.
      */
@@ -293,6 +377,9 @@ public final class DefaultGradleResolution implements GradleResolution {
                                   Map<String, String> rejected) {
         // The JVM ecosystem's attribute rules, such as which Java versions a consumer accepts
         p.getPluginManager().apply(JvmEcosystemPlugin.class);
+        if (appliesKotlin(marker)) {
+            KotlinAttributeRules.apply(p.getDependencies().getAttributesSchema());
+        }
         if (marker.getGroup() != null) {
             p.setGroup(marker.getGroup());
         }
@@ -347,7 +434,7 @@ public final class DefaultGradleResolution implements GradleResolution {
         for (GroupArtifact exclusion : c.getAllExclusions()) {
             conf.exclude(excludeRule(exclusion));
         }
-        for (Dependency d : c.getRequested()) {
+        for (Dependency d : requests(c)) {
             try {
                 org.gradle.api.artifacts.Dependency dependency = dependency(dependencies, d, projects);
                 if (dependency != null) {
@@ -386,7 +473,7 @@ public final class DefaultGradleResolution implements GradleResolution {
                                                    SpringDependencyManagementPlugin plugin, Map<String, Project> projects) {
         Map<String, String> declared = new HashMap<>();
         Set<String> dynamic = new HashSet<>();
-        for (Dependency d : c.getRequested()) {
+        for (Dependency d : requests(c)) {
             if (d.getVersion() != null && !d.getAttributes().containsKey(PROJECT_DEPENDENCY)) {
                 String ga = d.getGroupId() + ":" + d.getArtifactId();
                 if (isDynamic(d.getVersion())) {

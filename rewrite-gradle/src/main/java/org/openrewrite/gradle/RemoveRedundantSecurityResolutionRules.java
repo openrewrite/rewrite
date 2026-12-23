@@ -36,13 +36,14 @@ import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.Statement;
-import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.semver.LatestIntegration;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
@@ -95,6 +96,31 @@ public class RemoveRedundantSecurityResolutionRules extends Recipe {
             @Nullable
             GradleProject gradleProject;
             boolean insideBuildscript;
+
+            /**
+             * The pins of the rules removed so far, which the marker drops once the file is visited.
+             */
+            final List<GroupArtifactVersion> removedRules = new ArrayList<>();
+            final List<GroupArtifactVersion> removedBuildscriptRules = new ArrayList<>();
+
+            @Override
+            public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (!(tree instanceof JavaSourceFile)) {
+                    return super.visit(tree, ctx);
+                }
+                gradleProject = null;
+                removedRules.clear();
+                removedBuildscriptRules.clear();
+                J result = super.visit(tree, ctx);
+                if (result == tree || gradleProject == null || (removedRules.isEmpty() && removedBuildscriptRules.isEmpty())) {
+                    return result;
+                }
+                GradleProject updated = withoutRules(gradleProject, removedRules, ctx);
+                if (!removedBuildscriptRules.isEmpty()) {
+                    updated = updated.withBuildscript(withoutRules(updated.getBuildscript(), removedBuildscriptRules, ctx));
+                }
+                return result.withMarkers(result.getMarkers().setByType(updated));
+            }
 
             private void maybeInitialize() {
                 // Initialize once per source file (getVisitor() is called once per source file)
@@ -170,6 +196,7 @@ public class RemoveRedundantSecurityResolutionRules extends Recipe {
             private J.If processIfStatement(J.If ifStatement, boolean inBuildscript, ExecutionContext ctx) {
                 ResolutionRuleInfo ruleInfo = extractRuleInfo(ifStatement);
                 if (ruleInfo != null && shouldRemoveRule(ruleInfo, inBuildscript, ctx)) {
+                    (inBuildscript ? removedBuildscriptRules : removedRules).add(ruleInfo.gav);
                     // If there's an else-if chain, promote the else part
                     if (ifStatement.getElsePart() != null) {
                         Statement elseBody = ifStatement.getElsePart().getBody();
@@ -220,14 +247,14 @@ public class RemoveRedundantSecurityResolutionRules extends Recipe {
                 GroupArtifactVersion gav = ruleInfo.gav;
 
                 String resolvedVersion;
-                if (inBuildscript && gradleProject.getBuildscript() != null) {
+                if (inBuildscript) {
                     // For buildscript, simulate on buildscript configurations
-                    resolvedVersion = findResolvedVersionWithoutConstraint(
-                            gradleProject.getBuildscript(), gav, ctx);
+                    resolvedVersion = findResolvedVersion(
+                            withoutRules(gradleProject.getBuildscript(), singletonList(gav), ctx).getConfigurations(), gav);
                 } else {
                     // Simulate removal of the resolution rule constraint on project configurations
-                    GradleProject simulatedProject = removeResolutionStrategyConstraint(gradleProject, gav, ctx);
-                    resolvedVersion = findResolvedVersion(simulatedProject, gav.getGroupId(), gav.getArtifactId());
+                    resolvedVersion = findResolvedVersion(
+                            withoutRules(gradleProject, singletonList(gav), ctx).getConfigurations(), gav);
                 }
 
                 if (resolvedVersion == null) {
@@ -239,16 +266,6 @@ public class RemoveRedundantSecurityResolutionRules extends Recipe {
                 return comparison >= 0;
             }
 
-            /**
-             * Removes resolution strategy constraints for the given GAV.
-             * Platform/BOM constraints are not stored in the constraints list, so this only removes
-             * resolution strategy constraints while platform versions remain available during re-resolution.
-             */
-            private GradleProject removeResolutionStrategyConstraint(GradleProject project, GroupArtifactVersion gav, ExecutionContext ctx) {
-                GroupArtifact ga = new GroupArtifact(gav.getGroupId(), gav.getArtifactId());
-                return project.removeConstraints(singleton(ga), ctx);
-            }
-
             private boolean isSecurityRelated(@Nullable String because) {
                 if (because == null || because.isEmpty()) {
                     return false;
@@ -256,28 +273,11 @@ public class RemoveRedundantSecurityResolutionRules extends Recipe {
                 return compiledPattern.matcher(because).find();
             }
 
-            private @Nullable String findResolvedVersion(GradleProject project, String groupId, String artifactId) {
+            private @Nullable String findResolvedVersion(List<GradleDependencyConfiguration> configurations, GroupArtifactVersion gav) {
                 // Look through all resolvable configurations for the resolved dependency
-                for (GradleDependencyConfiguration config : project.getConfigurations()) {
+                for (GradleDependencyConfiguration config : configurations) {
                     if (config.isCanBeResolved()) {
-                        ResolvedDependency resolved = config.findResolvedDependency(groupId, artifactId);
-                        if (resolved != null) {
-                            return resolved.getVersion();
-                        }
-                    }
-                }
-                return null;
-            }
-
-            private @Nullable String findResolvedVersionWithoutConstraint(
-                    GradleBuildscript buildscript, GroupArtifactVersion gav, ExecutionContext ctx) {
-                // Simulate constraint removal on each buildscript configuration
-                GroupArtifact ga = new GroupArtifact(gav.getGroupId(), gav.getArtifactId());
-                for (GradleDependencyConfiguration config : buildscript.getConfigurations()) {
-                    if (config.isCanBeResolved()) {
-                        GradleDependencyConfiguration simulated = config.removeConstraints(
-                                singleton(ga), buildscript.getMavenRepositories(), ctx);
-                        ResolvedDependency resolved = simulated.findResolvedDependency(gav.getGroupId(), gav.getArtifactId());
+                        ResolvedDependency resolved = config.findResolvedDependency(gav.getGroupId(), gav.getArtifactId());
                         if (resolved != null) {
                             return resolved.getVersion();
                         }
@@ -309,6 +309,42 @@ public class RemoveRedundantSecurityResolutionRules extends Recipe {
                 return new MaybeRemoveEmptyConfigurationsAll().visit(result, ctx);
             }
         });
+    }
+
+    /**
+     * The marker records each version a resolution rule picks as a strict constraint. This drops the ones the given
+     * rules recorded, and resolves again each configuration that resolves a pinned version.
+     */
+    private static GradleProject withoutRules(GradleProject project, List<GroupArtifactVersion> rules, ExecutionContext ctx) {
+        return project.mapConfigurations(conf -> withoutRules(conf, rules, project.getMavenRepositories(), ctx), ctx);
+    }
+
+    private static GradleBuildscript withoutRules(GradleBuildscript buildscript, List<GroupArtifactVersion> rules, ExecutionContext ctx) {
+        return buildscript.mapConfigurations(conf -> withoutRules(conf, rules, buildscript.getMavenRepositories(), ctx), ctx);
+    }
+
+    private static GradleDependencyConfiguration withoutRules(GradleDependencyConfiguration conf, List<GroupArtifactVersion> rules,
+                                                              List<MavenRepository> repositories, ExecutionContext ctx) {
+        GradleDependencyConfiguration updated = conf.mapConstraints(c -> {
+            for (GroupArtifactVersion rule : rules) {
+                if (Objects.equals(rule.getGroupId(), c.getGroupId()) && rule.getArtifactId().equals(c.getArtifactId()) &&
+                    Objects.equals(rule.getVersion(), c.getStrictVersion())) {
+                    return null;
+                }
+            }
+            return c;
+        }, repositories, ctx);
+        if (updated != conf || !conf.isCanBeResolved()) {
+            return updated;
+        }
+        // A rule on one configuration isn't recorded, since a configuration that extends it doesn't run it
+        for (GroupArtifactVersion rule : rules) {
+            ResolvedDependency resolved = conf.findResolvedDependency(rule.getGroupId(), rule.getArtifactId());
+            if (resolved != null && resolved.getVersion().equals(rule.getVersion())) {
+                return conf.withRequested(new ArrayList<>(conf.getRequested())).markForReResolution(repositories, ctx);
+            }
+        }
+        return conf;
     }
 
     @Value

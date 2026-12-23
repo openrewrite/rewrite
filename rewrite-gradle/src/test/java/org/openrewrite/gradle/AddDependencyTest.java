@@ -34,6 +34,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.groovy.Assertions.groovy;
 import static org.openrewrite.groovy.Assertions.srcMainGroovy;
@@ -45,6 +46,7 @@ import static org.openrewrite.toml.Assertions.toml;
 class AddDependencyTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .parser(JavaParser.fromJavaVersion().classpath(
             "junit-jupiter-api",
@@ -2485,9 +2487,10 @@ class AddDependencyTest implements RewriteTest {
         );
     }
 
+    // Gradle 8.2 and later reject a dependency declared on `default`, so the recipe leaves the build alone and warns
     @Issue("https://github.com/openrewrite/rewrite/issues/3559")
     @Test
-    void defaultConfigurationEscaped() {
+    void doesNotDeclareOnDefaultConfiguration() {
         String onlyIfUsing = "com.google.common.math.IntMath";
         rewriteRun(
           spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", onlyIfUsing, "default")),
@@ -2506,16 +2509,12 @@ class AddDependencyTest implements RewriteTest {
                 }
                 """,
               """
-                plugins {
+                /*~~(Dependencies can not be declared against the `default` configuration.)~~>*/plugins {
                     id 'java'
                 }
 
                 repositories {
                     mavenCentral()
-                }
-
-                dependencies {
-                    'default' "com.google.guava:guava:29.0-jre"
                 }
                 """
             )
