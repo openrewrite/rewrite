@@ -71,7 +71,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Checks if two nodes have the same kind.
-     * 
+     *
      * @param j The node being visited
      * @param other The other node to compare with
      * @returns true if the nodes have the same kind, false otherwise
@@ -449,7 +449,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitBinary method to compare binary expressions.
-     * 
+     *
      * @param binary The binary expression to visit
      * @param other The other binary expression to compare with
      * @returns The visited binary expression, or undefined if the visit was aborted
@@ -460,7 +460,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitIdentifier method to compare identifiers.
-     * 
+     *
      * @param identifier The identifier to visit
      * @param other The other identifier to compare with
      * @returns The visited identifier, or undefined if the visit was aborted
@@ -471,7 +471,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitLiteral method to compare literals.
-     * 
+     *
      * @param literal The literal to visit
      * @param other The other literal to compare with
      * @returns The visited literal, or undefined if the visit was aborted
@@ -482,7 +482,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitBlock method to compare blocks.
-     * 
+     *
      * @param block The block to visit
      * @param other The other block to compare with
      * @returns The visited block, or undefined if the visit was aborted
@@ -493,7 +493,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitJsCompilationUnit method to compare compilation units.
-     * 
+     *
      * @param compilationUnit The compilation unit to visit
      * @param other The other compilation unit to compare with
      * @returns The visited compilation unit, or undefined if the visit was aborted
@@ -504,7 +504,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitAlias method to compare aliases.
-     * 
+     *
      * @param alias The alias to visit
      * @param other The other alias to compare with
      * @returns The visited alias, or undefined if the visit was aborted
@@ -515,7 +515,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitArrowFunction method to compare arrow functions.
-     * 
+     *
      * @param arrowFunction The arrow function to visit
      * @param other The other arrow function to compare with
      * @returns The visited arrow function, or undefined if the visit was aborted
@@ -526,7 +526,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitAwait method to compare await expressions.
-     * 
+     *
      * @param await_ The await expression to visit
      * @param other The other await expression to compare with
      * @returns The visited await expression, or undefined if the visit was aborted
@@ -537,7 +537,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitJsxTag method to compare JSX tags.
-     * 
+     *
      * @param element The JSX tag to visit
      * @param other The other JSX tag to compare with
      * @returns The visited JSX tag, or undefined if the visit was aborted
@@ -548,7 +548,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitJsxAttribute method to compare JSX attributes.
-     * 
+     *
      * @param attribute The JSX attribute to visit
      * @param other The other JSX attribute to compare with
      * @returns The visited JSX attribute, or undefined if the visit was aborted
@@ -559,7 +559,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitJsxSpreadAttribute method to compare JSX spread attributes.
-     * 
+     *
      * @param spread The JSX spread attribute to visit
      * @param other The other JSX spread attribute to compare with
      * @returns The visited JSX spread attribute, or undefined if the visit was aborted
@@ -570,7 +570,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitJsxExpression method to compare JSX expressions.
-     * 
+     *
      * @param expr The JSX expression to visit
      * @param other The other JSX expression to compare with
      * @returns The visited JSX expression, or undefined if the visit was aborted
@@ -581,7 +581,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitJsxNamespacedName method to compare JSX namespaced names.
-     * 
+     *
      * @param ns The JSX namespaced name to visit
      * @param other The other JSX namespaced name to compare with
      * @returns The visited JSX namespaced name, or undefined if the visit was aborted
@@ -592,7 +592,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitConditionalType method to compare conditional types.
-     * 
+     *
      * @param conditionalType The conditional type to visit
      * @param other The other conditional type to compare with
      * @returns The visited conditional type, or undefined if the visit was aborted
@@ -603,7 +603,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitDelete method to compare delete expressions.
-     * 
+     *
      * @param delete_ The delete expression to visit
      * @param other The other delete expression to compare with
      * @returns The visited delete expression, or undefined if the visit was aborted
@@ -614,7 +614,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitExpressionStatement method to compare expression statements.
-     * 
+     *
      * @param expressionStatement The expression statement to visit
      * @param other The other expression statement to compare with
      * @returns The visited expression statement, or undefined if the visit was aborted
@@ -625,7 +625,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitExpressionWithTypeArguments method to compare expressions with type arguments.
-     * 
+     *
      * @param expressionWithTypeArguments The expression with type arguments to visit
      * @param other The other expression with type arguments to compare with
      * @returns The visited expression with type arguments, or undefined if the visit was aborted
@@ -647,7 +647,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitFunctionType method to compare function types.
-     * 
+     *
      * @param functionType The function type to visit
      * @param other The other function type to compare with
      * @returns The visited function type, or undefined if the visit was aborted
@@ -658,7 +658,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitInferType method to compare infer types.
-     * 
+     *
      * @param inferType The infer type to visit
      * @param other The other infer type to compare with
      * @returns The visited infer type, or undefined if the visit was aborted
@@ -669,7 +669,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitImportType method to compare import types.
-     * 
+     *
      * @param importType The import type to visit
      * @param other The other import type to compare with
      * @returns The visited import type, or undefined if the visit was aborted
@@ -680,7 +680,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitImportDeclaration method to compare import declarations.
-     * 
+     *
      * @param jsImport The import declaration to visit
      * @param other The other import declaration to compare with
      * @returns The visited import declaration, or undefined if the visit was aborted
@@ -691,7 +691,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitImportClause method to compare import clauses.
-     * 
+     *
      * @param importClause The import clause to visit
      * @param other The other import clause to compare with
      * @returns The visited import clause, or undefined if the visit was aborted
@@ -702,7 +702,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitNamedImports method to compare named imports.
-     * 
+     *
      * @param namedImports The named imports to visit
      * @param other The other named imports to compare with
      * @returns The visited named imports, or undefined if the visit was aborted
@@ -713,7 +713,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitImportSpecifier method to compare import specifiers.
-     * 
+     *
      * @param importSpecifier The import specifier to visit
      * @param other The other import specifier to compare with
      * @returns The visited import specifier, or undefined if the visit was aborted
@@ -724,7 +724,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitImportAttributes method to compare import attributes.
-     * 
+     *
      * @param importAttributes The import attributes to visit
      * @param other The other import attributes to compare with
      * @returns The visited import attributes, or undefined if the visit was aborted
@@ -735,7 +735,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitImportTypeAttributes method to compare import type attributes.
-     * 
+     *
      * @param importTypeAttributes The import type attributes to visit
      * @param other The other import type attributes to compare with
      * @returns The visited import type attributes, or undefined if the visit was aborted
@@ -746,7 +746,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitImportAttribute method to compare import attributes.
-     * 
+     *
      * @param importAttribute The import attribute to visit
      * @param other The other import attribute to compare with
      * @returns The visited import attribute, or undefined if the visit was aborted
@@ -757,7 +757,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitBinaryExtensions method to compare binary expressions.
-     * 
+     *
      * @param jsBinary The binary expression to visit
      * @param other The other binary expression to compare with
      * @returns The visited binary expression, or undefined if the visit was aborted
@@ -768,7 +768,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitLiteralType method to compare literal types.
-     * 
+     *
      * @param literalType The literal type to visit
      * @param other The other literal type to compare with
      * @returns The visited literal type, or undefined if the visit was aborted
@@ -779,7 +779,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitMappedType method to compare mapped types.
-     * 
+     *
      * @param mappedType The mapped type to visit
      * @param other The other mapped type to compare with
      * @returns The visited mapped type, or undefined if the visit was aborted
@@ -790,7 +790,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitKeysRemapping method to compare keys remapping.
-     * 
+     *
      * @param keysRemapping The keys remapping to visit
      * @param other The other keys remapping to compare with
      * @returns The visited keys remapping, or undefined if the visit was aborted
@@ -801,7 +801,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitMappedTypeParameter method to compare mapped type parameters.
-     * 
+     *
      * @param mappedTypeParameter The mapped type parameter to visit
      * @param other The other mapped type parameter to compare with
      * @returns The visited mapped type parameter, or undefined if the visit was aborted
@@ -812,7 +812,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitObjectBindingPattern method to compare object binding declarations.
-     * 
+     *
      * @param objectBindingPattern The object binding declarations to visit
      * @param other The other object binding declarations to compare with
      * @returns The visited object binding declarations, or undefined if the visit was aborted
@@ -823,7 +823,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitPropertyAssignment method to compare property assignments.
-     * 
+     *
      * @param propertyAssignment The property assignment to visit
      * @param other The other property assignment to compare with
      * @returns The visited property assignment, or undefined if the visit was aborted
@@ -834,7 +834,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitSatisfiesExpression method to compare satisfies expressions.
-     * 
+     *
      * @param satisfiesExpression The satisfies expression to visit
      * @param other The other satisfies expression to compare with
      * @returns The visited satisfies expression, or undefined if the visit was aborted
@@ -845,7 +845,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitScopedVariableDeclarations method to compare scoped variable declarations.
-     * 
+     *
      * @param scopedVariableDeclarations The scoped variable declarations to visit
      * @param other The other scoped variable declarations to compare with
      * @returns The visited scoped variable declarations, or undefined if the visit was aborted
@@ -889,7 +889,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTaggedTemplateExpression method to compare tagged template expressions.
-     * 
+     *
      * @param taggedTemplateExpression The tagged template expression to visit
      * @param other The other tagged template expression to compare with
      * @returns The visited tagged template expression, or undefined if the visit was aborted
@@ -900,7 +900,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTemplateExpression method to compare template expressions.
-     * 
+     *
      * @param templateExpression The template expression to visit
      * @param other The other template expression to compare with
      * @returns The visited template expression, or undefined if the visit was aborted
@@ -911,7 +911,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTemplateExpressionSpan method to compare template expression spans.
-     * 
+     *
      * @param span The template expression span to visit
      * @param other The other template expression span to compare with
      * @returns The visited template expression span, or undefined if the visit was aborted
@@ -922,7 +922,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTuple method to compare tuples.
-     * 
+     *
      * @param tuple The tuple to visit
      * @param other The other tuple to compare with
      * @returns The visited tuple, or undefined if the visit was aborted
@@ -933,7 +933,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypeDeclaration method to compare type declarations.
-     * 
+     *
      * @param typeDeclaration The type declaration to visit
      * @param other The other type declaration to compare with
      * @returns The visited type declaration, or undefined if the visit was aborted
@@ -944,7 +944,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypeOf method to compare typeof expressions.
-     * 
+     *
      * @param typeOf The typeof expression to visit
      * @param other The other typeof expression to compare with
      * @returns The visited typeof expression, or undefined if the visit was aborted
@@ -955,7 +955,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypeTreeExpression method to compare type tree expressions.
-     * 
+     *
      * @param typeTreeExpression The type tree expression to visit
      * @param other The other type tree expression to compare with
      * @returns The visited type tree expression, or undefined if the visit was aborted
@@ -977,7 +977,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitAssignmentOperationExtensions method to compare assignment operations.
-     * 
+     *
      * @param assignmentOperation The assignment operation to visit
      * @param other The other assignment operation to compare with
      * @returns The visited assignment operation, or undefined if the visit was aborted
@@ -988,7 +988,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitIndexedAccessType method to compare indexed access types.
-     * 
+     *
      * @param indexedAccessType The indexed access type to visit
      * @param other The other indexed access type to compare with
      * @returns The visited indexed access type, or undefined if the visit was aborted
@@ -999,7 +999,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitIndexType method to compare index types.
-     * 
+     *
      * @param indexType The index type to visit
      * @param other The other index type to compare with
      * @returns The visited index type, or undefined if the visit was aborted
@@ -1010,7 +1010,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypeQuery method to compare type queries.
-     * 
+     *
      * @param typeQuery The type query to visit
      * @param other The other type query to compare with
      * @returns The visited type query, or undefined if the visit was aborted
@@ -1021,7 +1021,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypeInfo method to compare type info.
-     * 
+     *
      * @param typeInfo The type info to visit
      * @param other The other type info to compare with
      * @returns The visited type info, or undefined if the visit was aborted
@@ -1032,7 +1032,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitComputedPropertyName method to compare computed property names.
-     * 
+     *
      * @param computedPropertyName The computed property name to visit
      * @param other The other computed property name to compare with
      * @returns The visited computed property name, or undefined if the visit was aborted
@@ -1043,7 +1043,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypeOperator method to compare type operators.
-     * 
+     *
      * @param typeOperator The type operator to visit
      * @param other The other type operator to compare with
      * @returns The visited type operator, or undefined if the visit was aborted
@@ -1054,7 +1054,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypePredicate method to compare type predicates.
-     * 
+     *
      * @param typePredicate The type predicate to visit
      * @param other The other type predicate to compare with
      * @returns The visited type predicate, or undefined if the visit was aborted
@@ -1065,7 +1065,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitUnion method to compare unions.
-     * 
+     *
      * @param union The union to visit
      * @param other The other union to compare with
      * @returns The visited union, or undefined if the visit was aborted
@@ -1076,7 +1076,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitIntersection method to compare intersections.
-     * 
+     *
      * @param intersection The intersection to visit
      * @param other The other intersection to compare with
      * @returns The visited intersection, or undefined if the visit was aborted
@@ -1087,7 +1087,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitAnnotatedType method to compare annotated types.
-     * 
+     *
      * @param annotatedType The annotated type to visit
      * @param other The other annotated type to compare with
      * @returns The visited annotated type, or undefined if the visit was aborted
@@ -1098,7 +1098,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitAnnotation method to compare annotations.
-     * 
+     *
      * @param annotation The annotation to visit
      * @param other The other annotation to compare with
      * @returns The visited annotation, or undefined if the visit was aborted
@@ -1109,7 +1109,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitArrayAccess method to compare array access expressions.
-     * 
+     *
      * @param arrayAccess The array access expression to visit
      * @param other The other array access expression to compare with
      * @returns The visited array access expression, or undefined if the visit was aborted
@@ -1120,7 +1120,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitArrayDimension method to compare array dimensions.
-     * 
+     *
      * @param arrayDimension The array dimension to visit
      * @param other The other array dimension to compare with
      * @returns The visited array dimension, or undefined if the visit was aborted
@@ -1131,7 +1131,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitArrayType method to compare array types.
-     * 
+     *
      * @param arrayType The array type to visit
      * @param other The other array type to compare with
      * @returns The visited array type, or undefined if the visit was aborted
@@ -1142,7 +1142,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitAssert method to compare assert statements.
-     * 
+     *
      * @param anAssert The assert statement to visit
      * @param other The other assert statement to compare with
      * @returns The visited assert statement, or undefined if the visit was aborted
@@ -1153,7 +1153,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitAssignment method to compare assignment expressions.
-     * 
+     *
      * @param assignment The assignment expression to visit
      * @param other The other assignment expression to compare with
      * @returns The visited assignment expression, or undefined if the visit was aborted
@@ -1164,7 +1164,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitAssignmentOperation method to compare assignment operation expressions.
-     * 
+     *
      * @param assignOp The assignment operation expression to visit
      * @param other The other assignment operation expression to compare with
      * @returns The visited assignment operation expression, or undefined if the visit was aborted
@@ -1175,7 +1175,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitBreak method to compare break statements.
-     * 
+     *
      * @param breakStatement The break statement to visit
      * @param other The other break statement to compare with
      * @returns The visited break statement, or undefined if the visit was aborted
@@ -1186,7 +1186,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitCase method to compare case statements.
-     * 
+     *
      * @param aCase The case statement to visit
      * @param other The other case statement to compare with
      * @returns The visited case statement, or undefined if the visit was aborted
@@ -1197,7 +1197,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitClassDeclaration method to compare class declarations.
-     * 
+     *
      * @param classDecl The class declaration to visit
      * @param other The other class declaration to compare with
      * @returns The visited class declaration, or undefined if the visit was aborted
@@ -1208,7 +1208,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitClassDeclarationKind method to compare class declaration kinds.
-     * 
+     *
      * @param kind The class declaration kind to visit
      * @param other The other class declaration kind to compare with
      * @returns The visited class declaration kind, or undefined if the visit was aborted
@@ -1219,7 +1219,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitCompilationUnit method to compare compilation units.
-     * 
+     *
      * @param compilationUnit The compilation unit to visit
      * @param other The other compilation unit to compare with
      * @returns The visited compilation unit, or undefined if the visit was aborted
@@ -1230,7 +1230,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitContinue method to compare continue statements.
-     * 
+     *
      * @param continueStatement The continue statement to visit
      * @param other The other continue statement to compare with
      * @returns The visited continue statement, or undefined if the visit was aborted
@@ -1241,7 +1241,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitControlParentheses method to compare control parentheses.
-     * 
+     *
      * @param controlParens The control parentheses to visit
      * @param other The other control parentheses to compare with
      * @returns The visited control parentheses, or undefined if the visit was aborted
@@ -1252,7 +1252,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitDeconstructionPattern method to compare deconstruction patterns.
-     * 
+     *
      * @param pattern The deconstruction pattern to visit
      * @param other The other deconstruction pattern to compare with
      * @returns The visited deconstruction pattern, or undefined if the visit was aborted
@@ -1263,7 +1263,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitDoWhileLoop method to compare do-while loops.
-     * 
+     *
      * @param doWhileLoop The do-while loop to visit
      * @param other The other do-while loop to compare with
      * @returns The visited do-while loop, or undefined if the visit was aborted
@@ -1274,7 +1274,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitEmpty method to compare empty statements.
-     * 
+     *
      * @param empty The empty statement to visit
      * @param other The other empty statement to compare with
      * @returns The visited empty statement, or undefined if the visit was aborted
@@ -1285,7 +1285,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitEnumValue method to compare enum values.
-     * 
+     *
      * @param enumValue The enum value to visit
      * @param other The other enum value to compare with
      * @returns The visited enum value, or undefined if the visit was aborted
@@ -1296,7 +1296,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitEnumValueSet method to compare enum value sets.
-     * 
+     *
      * @param enumValueSet The enum value set to visit
      * @param other The other enum value set to compare with
      * @returns The visited enum value set, or undefined if the visit was aborted
@@ -1307,7 +1307,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitErroneous method to compare erroneous nodes.
-     * 
+     *
      * @param erroneous The erroneous node to visit
      * @param other The other erroneous node to compare with
      * @returns The visited erroneous node, or undefined if the visit was aborted
@@ -1318,7 +1318,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitFieldAccess method to compare field access expressions.
-     * 
+     *
      * @param fieldAccess The field access expression to visit
      * @param other The other field access expression to compare with
      * @returns The visited field access expression, or undefined if the visit was aborted
@@ -1329,7 +1329,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitForEachLoop method to compare for-each loops.
-     * 
+     *
      * @param forEachLoop The for-each loop to visit
      * @param other The other for-each loop to compare with
      * @returns The visited for-each loop, or undefined if the visit was aborted
@@ -1340,7 +1340,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitForEachLoopControl method to compare for-each loop controls.
-     * 
+     *
      * @param control The for-each loop control to visit
      * @param other The other for-each loop control to compare with
      * @returns The visited for-each loop control, or undefined if the visit was aborted
@@ -1351,7 +1351,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitForLoop method to compare for loops.
-     * 
+     *
      * @param forLoop The for loop to visit
      * @param other The other for loop to compare with
      * @returns The visited for loop, or undefined if the visit was aborted
@@ -1362,7 +1362,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitForLoopControl method to compare for loop controls.
-     * 
+     *
      * @param control The for loop control to visit
      * @param other The other for loop control to compare with
      * @returns The visited for loop control, or undefined if the visit was aborted
@@ -1373,7 +1373,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitIf method to compare if statements.
-     * 
+     *
      * @param ifStatement The if statement to visit
      * @param other The other if statement to compare with
      * @returns The visited if statement, or undefined if the visit was aborted
@@ -1384,7 +1384,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitElse method to compare else statements.
-     * 
+     *
      * @param elseStatement The else statement to visit
      * @param other The other else statement to compare with
      * @returns The visited else statement, or undefined if the visit was aborted
@@ -1395,7 +1395,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitImport method to compare import statements.
-     * 
+     *
      * @param importStatement The import statement to visit
      * @param other The other import statement to compare with
      * @returns The visited import statement, or undefined if the visit was aborted
@@ -1406,7 +1406,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitInstanceOf method to compare instanceof expressions.
-     * 
+     *
      * @param instanceOf The instanceof expression to visit
      * @param other The other instanceof expression to compare with
      * @returns The visited instanceof expression, or undefined if the visit was aborted
@@ -1417,7 +1417,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitIntersectionType method to compare intersection types.
-     * 
+     *
      * @param intersectionType The intersection type to visit
      * @param other The other intersection type to compare with
      * @returns The visited intersection type, or undefined if the visit was aborted
@@ -1428,7 +1428,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitLabel method to compare label statements.
-     * 
+     *
      * @param label The label statement to visit
      * @param other The other label statement to compare with
      * @returns The visited label statement, or undefined if the visit was aborted
@@ -1439,7 +1439,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitLambda method to compare lambda expressions.
-     * 
+     *
      * @param lambda The lambda expression to visit
      * @param other The other lambda expression to compare with
      * @returns The visited lambda expression, or undefined if the visit was aborted
@@ -1450,7 +1450,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitLambdaParameters method to compare lambda parameters.
-     * 
+     *
      * @param parameters The lambda parameters to visit
      * @param other The other lambda parameters to compare with
      * @returns The visited lambda parameters, or undefined if the visit was aborted
@@ -1461,7 +1461,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitMemberReference method to compare member references.
-     * 
+     *
      * @param memberReference The member reference to visit
      * @param other The other member reference to compare with
      * @returns The visited member reference, or undefined if the visit was aborted
@@ -1472,7 +1472,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitMethodDeclaration method to compare method declarations.
-     * 
+     *
      * @param methodDeclaration The method declaration to visit
      * @param other The other method declaration to compare with
      * @returns The visited method declaration, or undefined if the visit was aborted
@@ -1483,7 +1483,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitMethodInvocation method to compare method invocations.
-     * 
+     *
      * @param methodInvocation The method invocation to visit
      * @param other The other method invocation to compare with
      * @returns The visited method invocation, or undefined if the visit was aborted
@@ -1494,7 +1494,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitModifier method to compare modifiers.
-     * 
+     *
      * @param modifier The modifier to visit
      * @param other The other modifier to compare with
      * @returns The visited modifier, or undefined if the visit was aborted
@@ -1505,7 +1505,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitMultiCatch method to compare multi-catch expressions.
-     * 
+     *
      * @param multiCatch The multi-catch expression to visit
      * @param other The other multi-catch expression to compare with
      * @returns The visited multi-catch expression, or undefined if the visit was aborted
@@ -1516,7 +1516,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitNewArray method to compare new array expressions.
-     * 
+     *
      * @param newArray The new array expression to visit
      * @param other The other new array expression to compare with
      * @returns The visited new array expression, or undefined if the visit was aborted
@@ -1527,7 +1527,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitNewClass method to compare new class expressions.
-     * 
+     *
      * @param newClass The new class expression to visit
      * @param other The other new class expression to compare with
      * @returns The visited new class expression, or undefined if the visit was aborted
@@ -1538,7 +1538,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitNullableType method to compare nullable types.
-     * 
+     *
      * @param nullableType The nullable type to visit
      * @param other The other nullable type to compare with
      * @returns The visited nullable type, or undefined if the visit was aborted
@@ -1549,7 +1549,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitPackage method to compare package declarations.
-     * 
+     *
      * @param packageDeclaration The package declaration to visit
      * @param other The other package declaration to compare with
      * @returns The visited package declaration, or undefined if the visit was aborted
@@ -1560,7 +1560,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitParameterizedType method to compare parameterized types.
-     * 
+     *
      * @param parameterizedType The parameterized type to visit
      * @param other The other parameterized type to compare with
      * @returns The visited parameterized type, or undefined if the visit was aborted
@@ -1571,7 +1571,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitParentheses method to compare parentheses expressions.
-     * 
+     *
      * @param parentheses The parentheses expression to visit
      * @param other The other parentheses expression to compare with
      * @returns The visited parentheses expression, or undefined if the visit was aborted
@@ -1582,7 +1582,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitParenthesizedTypeTree method to compare parenthesized type trees.
-     * 
+     *
      * @param parenthesizedTypeTree The parenthesized type tree to visit
      * @param other The other parenthesized type tree to compare with
      * @returns The visited parenthesized type tree, or undefined if the visit was aborted
@@ -1593,7 +1593,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitPrimitive method to compare primitive types.
-     * 
+     *
      * @param primitive The primitive type to visit
      * @param other The other primitive type to compare with
      * @returns The visited primitive type, or undefined if the visit was aborted
@@ -1604,7 +1604,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitReturn method to compare return statements.
-     * 
+     *
      * @param returnStatement The return statement to visit
      * @param other The other return statement to compare with
      * @returns The visited return statement, or undefined if the visit was aborted
@@ -1615,7 +1615,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitSwitch method to compare switch statements.
-     * 
+     *
      * @param switchStatement The switch statement to visit
      * @param other The other switch statement to compare with
      * @returns The visited switch statement, or undefined if the visit was aborted
@@ -1626,7 +1626,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitSwitchExpression method to compare switch expressions.
-     * 
+     *
      * @param switchExpression The switch expression to visit
      * @param other The other switch expression to compare with
      * @returns The visited switch expression, or undefined if the visit was aborted
@@ -1637,7 +1637,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitSynchronized method to compare synchronized statements.
-     * 
+     *
      * @param synchronizedStatement The synchronized statement to visit
      * @param other The other synchronized statement to compare with
      * @returns The visited synchronized statement, or undefined if the visit was aborted
@@ -1648,7 +1648,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTernary method to compare ternary expressions.
-     * 
+     *
      * @param ternary The ternary expression to visit
      * @param other The other ternary expression to compare with
      * @returns The visited ternary expression, or undefined if the visit was aborted
@@ -1659,7 +1659,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitThrow method to compare throw statements.
-     * 
+     *
      * @param throwStatement The throw statement to visit
      * @param other The other throw statement to compare with
      * @returns The visited throw statement, or undefined if the visit was aborted
@@ -1670,7 +1670,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTry method to compare try statements.
-     * 
+     *
      * @param tryStatement The try statement to visit
      * @param other The other try statement to compare with
      * @returns The visited try statement, or undefined if the visit was aborted
@@ -1681,7 +1681,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTryResource method to compare try resources.
-     * 
+     *
      * @param resource The try resource to visit
      * @param other The other try resource to compare with
      * @returns The visited try resource, or undefined if the visit was aborted
@@ -1692,7 +1692,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTryCatch method to compare try catch blocks.
-     * 
+     *
      * @param tryCatch The try catch block to visit
      * @param other The other try catch block to compare with
      * @returns The visited try catch block, or undefined if the visit was aborted
@@ -1703,7 +1703,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypeCast method to compare type cast expressions.
-     * 
+     *
      * @param typeCast The type cast expression to visit
      * @param other The other type cast expression to compare with
      * @returns The visited type cast expression, or undefined if the visit was aborted
@@ -1714,7 +1714,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypeParameter method to compare type parameters.
-     * 
+     *
      * @param typeParameter The type parameter to visit
      * @param other The other type parameter to compare with
      * @returns The visited type parameter, or undefined if the visit was aborted
@@ -1725,7 +1725,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypeParameters method to compare type parameters.
-     * 
+     *
      * @param typeParameters The type parameters to visit
      * @param other The other type parameters to compare with
      * @returns The visited type parameters, or undefined if the visit was aborted
@@ -1736,7 +1736,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitUnary method to compare unary expressions.
-     * 
+     *
      * @param unary The unary expression to visit
      * @param other The other unary expression to compare with
      * @returns The visited unary expression, or undefined if the visit was aborted
@@ -1747,7 +1747,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitUnknown method to compare unknown nodes.
-     * 
+     *
      * @param unknown The unknown node to visit
      * @param other The other unknown node to compare with
      * @returns The visited unknown node, or undefined if the visit was aborted
@@ -1758,7 +1758,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitUnknownSource method to compare unknown sources.
-     * 
+     *
      * @param unknownSource The unknown source to visit
      * @param other The other unknown source to compare with
      * @returns The visited unknown source, or undefined if the visit was aborted
@@ -1769,7 +1769,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitVariableDeclarations method to compare variable declarations.
-     * 
+     *
      * @param variableDeclarations The variable declarations to visit
      * @param other The other variable declarations to compare with
      * @returns The visited variable declarations, or undefined if the visit was aborted
@@ -1780,7 +1780,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitVariable method to compare variable declarations.
-     * 
+     *
      * @param variable The variable declaration to visit
      * @param other The other variable declaration to compare with
      * @returns The visited variable declaration, or undefined if the visit was aborted
@@ -1791,7 +1791,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitWhileLoop method to compare while loops.
-     * 
+     *
      * @param whileLoop The while loop to visit
      * @param other The other while loop to compare with
      * @returns The visited while loop, or undefined if the visit was aborted
@@ -1802,7 +1802,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitWildcard method to compare wildcards.
-     * 
+     *
      * @param wildcard The wildcard to visit
      * @param other The other wildcard to compare with
      * @returns The visited wildcard, or undefined if the visit was aborted
@@ -1813,7 +1813,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitYield method to compare yield statements.
-     * 
+     *
      * @param yieldStatement The yield statement to visit
      * @param other The other yield statement to compare with
      * @returns The visited yield statement, or undefined if the visit was aborted
@@ -1824,7 +1824,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitVoid method to compare void expressions.
-     * 
+     *
      * @param void_ The void expression to visit
      * @param other The other void expression to compare with
      * @returns The visited void expression, or undefined if the visit was aborted
@@ -1835,7 +1835,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitWithStatement method to compare with statements.
-     * 
+     *
      * @param withStatement The with statement to visit
      * @param other The other with statement to compare with
      * @returns The visited with statement, or undefined if the visit was aborted
@@ -1846,7 +1846,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitIndexSignatureDeclaration method to compare index signature declarations.
-     * 
+     *
      * @param indexSignatureDeclaration The index signature declaration to visit
      * @param other The other index signature declaration to compare with
      * @returns The visited index signature declaration, or undefined if the visit was aborted
@@ -1857,7 +1857,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitForOfLoop method to compare for-of loops.
-     * 
+     *
      * @param forOfLoop The for-of loop to visit
      * @param other The other for-of loop to compare with
      * @returns The visited for-of loop, or undefined if the visit was aborted
@@ -1868,7 +1868,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitForInLoop method to compare for-in loops.
-     * 
+     *
      * @param forInLoop The for-in loop to visit
      * @param other The other for-in loop to compare with
      * @returns The visited for-in loop, or undefined if the visit was aborted
@@ -1879,7 +1879,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitNamespaceDeclaration method to compare namespace declarations.
-     * 
+     *
      * @param namespaceDeclaration The namespace declaration to visit
      * @param other The other namespace declaration to compare with
      * @returns The visited namespace declaration, or undefined if the visit was aborted
@@ -1890,7 +1890,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitTypeLiteral method to compare type literals.
-     * 
+     *
      * @param typeLiteral The type literal to visit
      * @param other The other type literal to compare with
      * @returns The visited type literal, or undefined if the visit was aborted
@@ -1901,7 +1901,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitBindingElement method to compare binding elements.
-     * 
+     *
      * @param bindingElement The binding element to visit
      * @param other The other binding element to compare with
      * @returns The visited binding element, or undefined if the visit was aborted
@@ -1912,7 +1912,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitArrayBindingPattern method to compare array binding patterns.
-     * 
+     *
      * @param arrayBindingPattern The array binding pattern to visit
      * @param other The other array binding pattern to compare with
      * @returns The visited array binding pattern, or undefined if the visit was aborted
@@ -1923,7 +1923,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitExportDeclaration method to compare export declarations.
-     * 
+     *
      * @param exportDeclaration The export declaration to visit
      * @param other The other export declaration to compare with
      * @returns The visited export declaration, or undefined if the visit was aborted
@@ -1934,7 +1934,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitExportAssignment method to compare export assignments.
-     * 
+     *
      * @param exportAssignment The export assignment to visit
      * @param other The other export assignment to compare with
      * @returns The visited export assignment, or undefined if the visit was aborted
@@ -1945,7 +1945,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitNamedExports method to compare named exports.
-     * 
+     *
      * @param namedExports The named exports to visit
      * @param other The other named exports to compare with
      * @returns The visited named exports, or undefined if the visit was aborted
@@ -1956,7 +1956,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitExportSpecifier method to compare export specifiers.
-     * 
+     *
      * @param exportSpecifier The export specifier to visit
      * @param other The other export specifier to compare with
      * @returns The visited export specifier, or undefined if the visit was aborted
@@ -1967,7 +1967,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
 
     /**
      * Overrides the visitComputedPropertyMethodDeclaration method to compare computed property method declarations.
-     * 
+     *
      * @param computedPropMethod The computed property method declaration to visit
      * @param other The other computed property method declaration to compare with
      * @returns The visited computed property method declaration, or undefined if the visit was aborted

@@ -21,7 +21,7 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.maven.MavenIsoVisitor;
-import org.openrewrite.xml.ChangeTagValueVisitor;
+import org.openrewrite.xml.ChangeTagValue;
 import org.openrewrite.xml.XPathMatcher;
 import org.openrewrite.xml.tree.Xml;
 
@@ -55,9 +55,7 @@ public class UseHttpsForRepositories extends Recipe {
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 if (isRepositoryUrlTag()) {
                     if (isInsecureTag(tag)) {
-                        @SuppressWarnings("OptionalGetWithoutIsPresent")
-                        String newValue = replaceInsecure(tag.getValue().get());
-                        doAfterVisit(new ChangeTagValueVisitor<>(tag, newValue));
+                        doAfterVisit(replaceInsecure(tag));
                     } else if (tag.getValue().map(v -> v.startsWith("$")).orElse(false)) {
                         String repositoryUrlProperty = tag.getValue().get();
                         doAfterVisit(new UpdateMavenPropertyToHttpsVisitor(
@@ -85,9 +83,7 @@ public class UseHttpsForRepositories extends Recipe {
         @Override
         public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
             if (isPropertyTag() && propertyName.equals(tag.getName()) && isInsecureTag(tag)) {
-                @SuppressWarnings("OptionalGetWithoutIsPresent")
-                String newValue = replaceInsecure(tag.getValue().get());
-                doAfterVisit(new ChangeTagValueVisitor<>(tag, newValue));
+                doAfterVisit(replaceInsecure(tag));
             }
             return super.visitTag(tag, ctx);
         }
@@ -102,8 +98,7 @@ public class UseHttpsForRepositories extends Recipe {
         return value.startsWith("http://") || value.startsWith("ftp://");
     }
 
-    private static String replaceInsecure(String value) {
-        return value.replaceAll("^http://(.*)", "https://$1")
-            .replaceAll("^ftp://(.*)", "ftps://$1");
+    private static TreeVisitor<?, ExecutionContext> replaceInsecure(Xml.Tag tag) {
+        return new ChangeTagValue.RegexReplaceVisitor<>(tag, "^(http|ftp)://", "$1s://");
     }
 }

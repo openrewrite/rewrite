@@ -96,6 +96,113 @@ describe("exportedTypes", () => {
         }, {unsafeCleanup: true});
     }, 60000);
 
+    test("a base of the class's own name gives the class its bases instead, so a table keyed by name has no cycle", async () => {
+        await withDir(async (root) => {
+            // As @types/supertest declares it: the namespace interface and the class that
+            // lib/test.d.ts gives with `export =` are both named `same-name-fixture.Test`.
+            const {pkg, nodeModules} = writeFiles(root.path, "same-name-fixture", {
+                "package.json": JSON.stringify({name: "same-name-fixture", version: "1.0.0", types: "index.d.ts"}),
+                "index.d.ts": `
+import STest = require("./lib/test");
+declare const fixture: fixture.Static;
+declare namespace fixture {
+    interface Test extends STest {}
+    interface Static {
+        Test: typeof STest;
+    }
+}
+export = fixture;
+`,
+                "lib/test.d.ts": `
+import { Request } from "./request";
+declare class Test extends Request {
+    app: string;
+}
+export = Test;
+`,
+                "lib/request.d.ts": `
+export declare class Request {
+    url: string;
+}
+`,
+            });
+
+            const test = exportedTypes([pkg], [nodeModules])
+                .find(t => Type.FullyQualified.getFullyQualifiedName(t) === "same-name-fixture.Test") as Type.Class;
+            expect(test.classKind).toBe(Type.Class.Kind.Interface);
+            expect(fqns(test.interfaces)).toEqual(["same-name-fixture.Request"]);
+        }, {unsafeCleanup: true});
+    }, 60000);
+
+    test("a base of the class's own name gives its bases once they are mapped", async () => {
+        await withDir(async (root) => {
+            // `Holder` maps the class `Test` first. Its base `Request` reaches the interface `Test`
+            // while the class's own bases are still being mapped.
+            const {pkg, nodeModules} = writeFiles(root.path, "same-name-fixture", {
+                "package.json": JSON.stringify({name: "same-name-fixture", version: "1.0.0", types: "index.d.ts"}),
+                "index.d.ts": `
+import STest = require("./lib/test");
+declare const fixture: fixture.Holder;
+declare namespace fixture {
+    interface Holder {
+        test: STest;
+    }
+    interface Test extends STest {}
+}
+export = fixture;
+`,
+                "lib/test.d.ts": `
+import { Request } from "./request";
+declare class Test extends Request {}
+export = Test;
+`,
+                "lib/request.d.ts": `
+import fixture = require("../index");
+export declare class Request {
+    redirect: fixture.Test;
+}
+`,
+            });
+
+            const test = exportedTypes([pkg], [nodeModules])
+                .find(t => Type.FullyQualified.getFullyQualifiedName(t) === "same-name-fixture.Test") as Type.Class;
+            expect(test.classKind).toBe(Type.Class.Kind.Interface);
+            expect(fqns(test.interfaces)).toEqual(["same-name-fixture.Request"]);
+        }, {unsafeCleanup: true});
+    }, 60000);
+
+    test("a class extending a class of its own name takes that class's superclass and interfaces", async () => {
+        await withDir(async (root) => {
+            const {pkg, nodeModules} = writeFiles(root.path, "same-name-fixture", {
+                "package.json": JSON.stringify({name: "same-name-fixture", version: "1.0.0", types: "index.d.ts"}),
+                "index.d.ts": `export { Agent } from "./lib/node/agent";`,
+                "lib/node/agent.d.ts": `
+import { Agent as AgentBase } from "../agent";
+export declare class Agent extends AgentBase {}
+`,
+                "lib/agent.d.ts": `
+import { Base, Closeable } from "./base";
+export declare class Agent extends Base implements Closeable {
+    close(): void;
+}
+`,
+                "lib/base.d.ts": `
+export declare class Base {
+    url: string;
+}
+export interface Closeable {
+    close(): void;
+}
+`,
+            });
+
+            const agent = exportedTypes([pkg], [nodeModules])
+                .find(t => Type.FullyQualified.getFullyQualifiedName(t) === "same-name-fixture.Agent") as Type.Class;
+            expect(agent.supertype?.fullyQualifiedName).toBe("same-name-fixture.Base");
+            expect(fqns(agent.interfaces)).toEqual(["same-name-fixture.Closeable"]);
+        }, {unsafeCleanup: true});
+    }, 60000);
+
     test("resolves the declaration entry from an exports types condition", async () => {
         // Modern package: no top-level `types`, no root index.d.ts; types live only under
         // exports["."].{import,require}.types.
@@ -128,6 +235,22 @@ describe("exportedTypes", () => {
             const req = types.find(t => Type.FullyQualified.getFullyQualifiedName(t) === "merge-fixture.Req") as Type.Class | undefined;
             expect(req).toBeDefined();
             expect(req!.methods.map(m => m.name).sort()).toEqual(["a", "b"]);
+        }, {unsafeCleanup: true});
+    }, 60000);
+
+    test("types an optional or nullable member as its declared type, as the parser does", async () => {
+        await withDir(async (root) => {
+            const {pkg, nodeModules} = writeFiles(root.path, "nullable-fixture", {
+                "package.json": JSON.stringify({name: "nullable-fixture", version: "1.0.0", types: "index.d.ts"}),
+                "index.d.ts": `export interface Config { optional?: string; nullable: string | null; }\n`,
+            });
+
+            const config = exportedTypes([pkg], [nodeModules])
+                .find(t => Type.FullyQualified.getFullyQualifiedName(t) === "nullable-fixture.Config") as Type.Class;
+            expect(config.members.map(m => [m.name, m.type])).toEqual([
+                ["optional", Type.Primitive.String],
+                ["nullable", Type.Primitive.String],
+            ]);
         }, {unsafeCleanup: true});
     }, 60000);
 
@@ -524,6 +647,100 @@ declare namespace FakeIntl { interface FakeFormat { format(n: number): string; }
             }, {unsafeCleanup: true});
         }, 60000);
     });
+
+    describe("a class another package declares", () => {
+        /** A package whose classes the fixture package uses, as a dependency of it would be installed. */
+        function writeDependency(root: string): void {
+            writeFiles(root, "declaring-fixture", {
+                "package.json": JSON.stringify({name: "declaring-fixture", version: "1.0.0", types: "index.d.ts"}),
+                "index.d.ts": `export declare class External { externalOnlyField: number; externalOnlyMethod(): void; }\n` +
+                    `export interface Port { portOnlyField: string; }\n` +
+                    `export interface Middleware<A, S> { middlewareField: S; run(action: A): S; }\n`,
+            });
+        }
+
+        function byName(types: Type.FullyQualified[]): Map<string, Type.FullyQualified> {
+            return new Map(types.map(t => [Type.FullyQualified.getFullyQualifiedName(t), t]));
+        }
+
+        test("is named without its body, which that package's own table defines", async () => {
+            await withDir(async (root) => {
+                writeDependency(root.path);
+                const {pkg, nodeModules} = writeFiles(root.path, "using-fixture", {
+                    "package.json": JSON.stringify({name: "using-fixture", version: "1.0.0", types: "index.d.ts"}),
+                    "index.d.ts": `import {External, Port} from "declaring-fixture";\n` +
+                        `export declare class Own extends External implements Port { portOnlyField: string; external: External; }\n`,
+                });
+
+                const own = byName(exportedTypes([pkg], [nodeModules])).get("using-fixture.Own") as Type.Class;
+                expect(own.kind).toBe(Type.Kind.Class);
+
+                const supertype = own.supertype as Type.Class;
+                expect(supertype.kind).toBe(Type.Kind.ShallowClass);
+                expect(supertype.fullyQualifiedName).toBe("declaring-fixture.External");
+                expect(supertype.members).toEqual([]);
+                expect(supertype.methods).toEqual([]);
+
+                const [port] = own.interfaces as Type.Class[];
+                expect(port.kind).toBe(Type.Kind.ShallowClass);
+                expect(port.fullyQualifiedName).toBe("declaring-fixture.Port");
+                expect(port.members).toEqual([]);
+
+                expect(own.members.find(m => m.name === "external")!.type).toBe(supertype);
+            }, {unsafeCleanup: true});
+        }, 60000);
+
+        test("keeps its body where the package defines it through an alias of its own", async () => {
+            await withDir(async (root) => {
+                writeDependency(root.path);
+                const {pkg, nodeModules} = writeFiles(root.path, "aliasing-fixture", {
+                    "package.json": JSON.stringify({name: "aliasing-fixture", version: "1.0.0", types: "index.d.ts"}),
+                    "index.d.ts": `import {Middleware} from "declaring-fixture";\n` +
+                        `export type ThunkMiddleware<S> = Middleware<string, S>;\n`,
+                });
+
+                const middleware = byName(exportedTypes([pkg], [nodeModules])).get("declaring-fixture.Middleware") as Type.Class;
+                expect(middleware.kind).toBe(Type.Kind.Class);
+                expect(middleware.members.map(m => m.name)).toEqual(["middlewareField"]);
+                expect(middleware.typeParameters).toHaveLength(2);
+            }, {unsafeCleanup: true});
+        }, 60000);
+
+        test("keeps the shape of an object type another package declares", async () => {
+            await withDir(async (root) => {
+                writeFiles(root.path, "declaring-fixture", {
+                    "package.json": JSON.stringify({name: "declaring-fixture", version: "1.0.0", types: "index.d.ts"}),
+                    "index.d.ts": `export declare const options: {timeout: number; retries: number};`,
+                });
+                const {pkg, nodeModules} = writeFiles(root.path, "using-fixture", {
+                    "package.json": JSON.stringify({name: "using-fixture", version: "1.0.0", types: "index.d.ts"}),
+                    "index.d.ts": `
+                        import {options} from "declaring-fixture";
+                        export declare class Own { options: typeof options; }
+                    `,
+                });
+
+                const own = byName(exportedTypes([pkg], [nodeModules])).get("using-fixture.Own") as Type.Class;
+                const shape = own.members.find(m => m.name === "options")!.type as Type.Class;
+                expect(shape.fullyQualifiedName).toBe(Type.OBJECT_TYPE_NAME);
+                expect(shape.members.map(m => m.name)).toEqual(["timeout", "retries"]);
+            }, {unsafeCleanup: true});
+        }, 60000);
+
+        test("leaves the body of a class of the package's own that only another of its classes reaches", async () => {
+            await withDir(async (root) => {
+                const {pkg, nodeModules} = writeFiles(root.path, "hidden-fixture", {
+                    "package.json": JSON.stringify({name: "hidden-fixture", version: "1.0.0", types: "index.d.ts"}),
+                    "index.d.ts": `declare class Hidden { hiddenField: string; }\nexport declare class Own { hidden: Hidden; }\n`,
+                });
+
+                const own = byName(exportedTypes([pkg], [nodeModules])).get("hidden-fixture.Own") as Type.Class;
+                const hidden = own.members.find(m => m.name === "hidden")!.type as Type.Class;
+                expect(hidden.kind).toBe(Type.Kind.Class);
+                expect(hidden.members.map(m => m.name)).toEqual(["hiddenField"]);
+            }, {unsafeCleanup: true});
+        }, 60000);
+    });
 });
 
 /** Register a DependencyTypes handler on a mock connection and return the captured request handler. */
@@ -580,6 +797,26 @@ describe("DependencyTypes.handle", () => {
             const afterDrain = await handler(req);
             expect(afterDrain.length).toBeGreaterThan(0);
             expect(afterDrain).toEqual(slices[0]);
+        }, {unsafeCleanup: true});
+    }, 60000);
+
+    test("sends a class another package declares as a ShallowClass, without its body", async () => {
+        await withDir(async (root) => {
+            writeFiles(root.path, "declaring-fixture", {
+                "package.json": JSON.stringify({name: "declaring-fixture", version: "1.0.0", types: "index.d.ts"}),
+                "index.d.ts": `export declare class External { externalOnlyField: number; externalOnlyMethod(): void; }\n`,
+            });
+            writeFiles(root.path, "using-fixture", {
+                "package.json": JSON.stringify({name: "using-fixture", version: "1.0.0", types: "index.d.ts"}),
+                "index.d.ts": `import {External} from "declaring-fixture";\nexport declare class Own { external: External; }\n`,
+            });
+            setLastParsedProject(root.path);
+
+            const data = await captureHandler(100000)({name: "using-fixture", version: "1.0.0"});
+            expect(data.some(d => d.valueType === Type.Kind.ShallowClass)).toBe(true);
+            expect(names(data)).toContain("declaring-fixture.External");
+            expect(names(data)).not.toContain("externalOnlyField");
+            expect(names(data)).not.toContain("externalOnlyMethod");
         }, {unsafeCleanup: true});
     }, 60000);
 

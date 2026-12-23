@@ -28,7 +28,7 @@ def test_function_unqualified():
     RecipeSpec().rewrite_run(python(
         """\
         from functools import lru_cache
-        
+
         @lru_cache
         def f(n):
             return n
@@ -41,7 +41,7 @@ def test_function_no_parens():
     RecipeSpec().rewrite_run(python(
         """\
         import functools
-        
+
         @functools.lru_cache
         def f(n):
             return n
@@ -54,7 +54,7 @@ def test_function_empty_parens():
     RecipeSpec().rewrite_run(python(
         """\
         import functools
-        
+
         @functools.lru_cache(1)
         def f(n):
             return n
@@ -67,7 +67,7 @@ def test_function_with_arg():
     RecipeSpec().rewrite_run(python(
         """\
         import functools
-        
+
         @functools.lru_cache(1, )
         def f(n):
             return n
@@ -80,7 +80,7 @@ def test_function_with_named_arg():
     RecipeSpec().rewrite_run(python(
         """\
         import functools
-        
+
         @functools.lru_cache(maxsize=1)
         def f(n):
             return n
@@ -93,7 +93,7 @@ def test_class_no_parens():
     RecipeSpec().rewrite_run(python(
         """\
         from dataclasses import dataclass
-        
+
         @dataclass
         class T:
             pass

@@ -77,14 +77,24 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
     @Override
     public Xml.Tag visitTag(Xml.Tag tag, P p) {
         Xml.Document doc = getCursor().firstEnclosingOrThrow(Xml.Document.class);
+        boolean startsDocument = doc.getRoots().get(0).isScope(tag) &&
+                                 doc.getProlog().getXmlDecl() == null &&
+                                 doc.getProlog().getMisc().isEmpty();
         Xml.Tag t = keepMaximumLines(minimumLines(super.visitTag(tag, p),
-                doc.getRoot().isScope(tag) &&
-                        doc.getProlog().getXmlDecl() == null &&
-                        doc.getProlog().getMisc().isEmpty() ? 0 : 1), 2);
-        if (t.getClosing() != null && !t.getChildren().isEmpty()) {
+                startsDocument || touchesPreviousTopLevelNode(tag) ? 0 : 1), 2);
+        if (t.getClosing() != null && !t.getChildren().isEmpty() &&
+            !WhitespaceSensitiveContent.isWhitespaceSensitive(t, getCursor())) {
             t = t.withClosing(keepMaximumLines(minimumLines(t.getClosing(), 1), 2));
         }
         return t;
+    }
+
+    /// In HTML a line break between two top-level nodes that touch, such as `<span>a</span><span>b</span>`,
+    /// would render as a space.
+    private boolean touchesPreviousTopLevelNode(Xml.Tag tag) {
+        return tag.getPrefix().isEmpty() &&
+               getCursor().getParentTreeCursor().getValue() instanceof Xml.Document &&
+               WhitespaceSensitiveContent.isHtml(getCursor());
     }
 
     private boolean isFirstMisc(Misc misc) {
@@ -141,7 +151,7 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
 
     @Override
     public @Nullable Xml visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
+        if (getCursor().getNearestMessage("stop") != null || WhitespaceSensitiveContent.contains(tree, getCursor())) {
             return (Xml) tree;
         }
         return super.visit(tree, p);

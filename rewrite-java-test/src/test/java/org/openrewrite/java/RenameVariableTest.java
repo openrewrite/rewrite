@@ -22,6 +22,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.Recipe;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Statement;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.ArrayList;
@@ -41,7 +42,7 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               public class A {
                   int fooA() {
                       v++;
@@ -57,7 +58,7 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               public class A {
                   int fooA() {
                       VALUE++;
@@ -122,7 +123,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                   private String name;
-              
+
                   /**
                    * The length of <code>name</code> added to the length of {@link #name}.
                    *
@@ -136,7 +137,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                   private String _name;
-              
+
                   /**
                    * The length of <code>name</code> added to the length of {@link #_name}.
                    *
@@ -223,11 +224,11 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               public class A<T> {
                   private String _val;
                   private String name;
-              
+
                   A(String name, String _val) {
                       this._val = _val;
                       this.name = name;
@@ -236,11 +237,11 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               public class A<T> {
                   private String v;
                   private String name;
-              
+
                   A(String name, String v) {
                       this.v = v;
                       this.name = name;
@@ -258,7 +259,7 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               public class A {
                   int fooA() {
                       v++;
@@ -277,13 +278,66 @@ class RenameVariableTest implements RewriteTest {
     }
 
     @Test
+    void doNotChangeToLiteral() {
+        rewriteRun(
+          spec -> spec.recipe(renameVariableTest("v", "null", false)),
+          java(
+            """
+              public class A {
+                  public int v = 1;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeToUnderscoreForUnnamedVariable() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, ExecutionContext ctx) {
+                  if ("unused".equals(variable.getSimpleName())) {
+                      doAfterVisit(new RenameVariable<>(variable, "_"));
+                  }
+                  return super.visitVariable(variable, ctx);
+              }
+          }))
+            // The Java 21 parser names an unnamed variable `` rather than `_`
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserShapedTrees(false).parserTypedTrees(false).build()),
+          java(
+            """
+              class A {
+                  void m(Runnable r) {
+                      try {
+                          r.run();
+                      } catch (RuntimeException unused) {
+                      }
+                  }
+              }
+              """,
+            """
+              class A {
+                  void m(Runnable r) {
+                      try {
+                          r.run();
+                      } catch (RuntimeException _) {
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void renameForLoopVariables() {
         rewriteRun(
           spec -> spec.recipe(renameVariableTest("v", "VALUE", true)),
           java(
             """
               package org.openrewrite;
-              
+
               public class A {
                   int fooA() {
                       // refers to class declaration scope.
@@ -299,7 +353,7 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               public class A {
                   int fooA() {
                       // refers to class declaration scope.
@@ -324,11 +378,11 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               public class A {
                   // Scoped to ClassDeclaration regardless of statement order.
                   public int v = 1;
-              
+
                   class X {
                       int v = 0;
                   }
@@ -336,11 +390,11 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               public class A {
                   // Scoped to ClassDeclaration regardless of statement order.
                   public int VALUE = 1;
-              
+
                   class X {
                       int v = 0;
                   }
@@ -357,10 +411,10 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               public class A {
                   public int v = 0;
-              
+
                   class X {
                       int foo() {
                           v = 10;
@@ -371,10 +425,10 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               public class A {
                   public int VALUE = 0;
-              
+
                   class X {
                       int foo() {
                           VALUE = 10;
@@ -394,13 +448,13 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               import java.io.FileInputStream;
               import java.io.FileDescriptor;
-              
+
               public class A {
                   public int v = 0;
-              
+
                   int foo() {
                       try (FileInputStream fs = new FileInputStream("file")) {
                           FileDescriptor fd = fs.getFD();
@@ -414,13 +468,13 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               import java.io.FileInputStream;
               import java.io.FileDescriptor;
-              
+
               public class A {
                   public int VALUE = 0;
-              
+
                   int foo() {
                       try (FileInputStream fs = new FileInputStream("file")) {
                           FileDescriptor fd = fs.getFD();
@@ -443,13 +497,13 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               import java.io.FileDescriptor;
               import java.io.FileInputStream;
-              
+
               public class A {
                   public int v = 0;
-              
+
                   int foo() {
                       try {
                           v++;
@@ -464,13 +518,13 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               import java.io.FileDescriptor;
               import java.io.FileInputStream;
-              
+
               public class A {
                   public int VALUE = 0;
-              
+
                   int foo() {
                       try {
                           VALUE++;
@@ -494,13 +548,13 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               import java.io.FileDescriptor;
               import java.io.FileInputStream;
-              
+
               public class A {
                   public int v = 0;
-              
+
                   int foo() {
                       FileDescriptor fd;
                       try (FileInputStream v = new FileInputStream("file")) {
@@ -514,13 +568,13 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               import java.io.FileDescriptor;
               import java.io.FileInputStream;
-              
+
               public class A {
                   public int VALUE = 0;
-              
+
                   int foo() {
                       FileDescriptor fd;
                       try (FileInputStream v = new FileInputStream("file")) {
@@ -543,16 +597,16 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               import java.util.function.BiFunction;
-              
+
               public class A {
                   public Integer v = 1;
-              
+
                   int onlyChangeInScope() {
                       BiFunction<String, Integer, Integer> x = (String j, Integer k) ->
                             v == null ? 42 : v + 41;
-              
+
                       // Class scope.
                       v = 10;
                       // Method scope.
@@ -563,16 +617,16 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               import java.util.function.BiFunction;
-              
+
               public class A {
                   public Integer VALUE = 1;
-              
+
                   int onlyChangeInScope() {
                       BiFunction<String, Integer, Integer> x = (String j, Integer k) ->
                             VALUE == null ? 42 : VALUE + 41;
-              
+
                       // Class scope.
                       VALUE = 10;
                       // Method scope.
@@ -592,16 +646,16 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               import java.util.function.BiFunction;
-              
+
               public class A {
                   public Integer v = 1;
-              
+
                   int onlyChangeInScope() {
                       BiFunction<String, Integer, Integer> x = (String k, Integer v) ->
                       v == null ? 42 : v + 41;
-              
+
                       // Class scope.
                       v = 10;
                   }
@@ -609,16 +663,16 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               import java.util.function.BiFunction;
-              
+
               public class A {
                   public Integer VALUE = 1;
-              
+
                   int onlyChangeInScope() {
                       BiFunction<String, Integer, Integer> x = (String k, Integer v) ->
                       v == null ? 42 : v + 41;
-              
+
                       // Class scope.
                       VALUE = 10;
                   }
@@ -636,10 +690,10 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               public class A {
                   public int v = 1;
-              
+
                   int newScopeDoNotChange() {
                       switch (v) {
                           case 1:
@@ -662,10 +716,10 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               public class A {
                   public int VALUE = 1;
-              
+
                   int newScopeDoNotChange() {
                       switch (VALUE) {
                           case 1:
@@ -697,10 +751,10 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               public class A {
                   public int v = 1;
-              
+
                   int newScopeDoNotChange(int v) {
                       return v;
                   }
@@ -715,10 +769,10 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               public class A {
                   public int VALUE = 1;
-              
+
                   int newScopeDoNotChange(int v) {
                       return v;
                   }
@@ -751,7 +805,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                   public ClassWithPublicField v = new ClassWithPublicField();
-              
+
                   int getNumberTwice() {
                       v.publicField = this.v.publicField + 10;
                       return v.publicField;
@@ -761,7 +815,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                   public ClassWithPublicField VALUE = new ClassWithPublicField();
-              
+
                   int getNumberTwice() {
                       VALUE.publicField = this.VALUE.publicField + 10;
                       return VALUE.publicField;
@@ -781,7 +835,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                   private int v;
-              
+
                   static A getInstance() {
                       A a = new A();
                       a.v = 12;
@@ -792,7 +846,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                   private int VALUE;
-              
+
                   static A getInstance() {
                       A a = new A();
                       a.VALUE = 12;
@@ -823,7 +877,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class B {
                   int n;
-              
+
                   {
                       n++; // do not change.
                       int n;
@@ -832,7 +886,7 @@ class RenameVariableTest implements RewriteTest {
                       if(n + 1 == 2) {}
                       n++;
                   }
-              
+
                   public int foo(int n) {
                       return n + this.n;
                   }
@@ -841,7 +895,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class B {
                   int n;
-              
+
                   {
                       n++; // do not change.
                       int n1;
@@ -850,7 +904,7 @@ class RenameVariableTest implements RewriteTest {
                       if(n1 + 1 == 2) {}
                       n1++;
                   }
-              
+
                   public int foo(int n2) {
                       return n2 + this.n;
                   }
@@ -867,7 +921,7 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               public class A {
                   public boolean contains(String string, String c) {
                       return string.contains(c);
@@ -876,7 +930,7 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               public class A {
                   public boolean contains(String string, String foobar) {
                       return string.contains(foobar);
@@ -895,7 +949,7 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               package org.openrewrite;
-              
+
               public class A {
                   public boolean contains(String string, String contains) {
                       return string.contains(contains) && string.contains(string);
@@ -904,7 +958,7 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               package org.openrewrite;
-              
+
               public class A {
                   public boolean contains(String string, String foobar) {
                       return string.contains(foobar) && string.contains(string);
@@ -1144,14 +1198,14 @@ class RenameVariableTest implements RewriteTest {
           java(
             """
               import java.util.Arrays;
-              
+
               public class A {
                 private Object[] objArray;
-              
+
                 public boolean isEqualTo(Object object) {
                   return Arrays.equals(objArray, ((A) object).objArray);
                 }
-              
+
                 public int length() {
                   return objArray.length;
                 }
@@ -1159,14 +1213,14 @@ class RenameVariableTest implements RewriteTest {
               """,
             """
               import java.util.Arrays;
-              
+
               public class A {
                 private Object[] objects;
-              
+
                 public boolean isEqualTo(Object object) {
                   return Arrays.equals(objects, ((A) object).objects);
                 }
-              
+
                 public int length() {
                   return objects.length;
                 }
@@ -1193,7 +1247,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                 private int n;
-              
+
                 public A setN(int n) {
                   this.n = n;
                   return this;
@@ -1203,7 +1257,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                 private int n;
-              
+
                 public A setN(int n1) {
                   this.n = n1;
                   return this;
@@ -1233,25 +1287,25 @@ class RenameVariableTest implements RewriteTest {
               class Base {
                   protected Base visible;
                   protected Base hidden;
-              
+
                   Base base() {
                       return hidden;
                   }
               }
-              
+
               class Middle extends Base {
                   Middle middle() {
                       return (Middle) hidden;
                   }
               }
-              
+
               class Extended extends Middle {
                   private Base hidden;
-              
+
                   Extended extended() {
                       return (Extended) hidden;
                   }
-              
+
                   public Extended test(Base hidden) {
                       this.hidden = super.hidden;
                       this.hidden = hidden.hidden;
@@ -1271,25 +1325,25 @@ class RenameVariableTest implements RewriteTest {
               class Base {
                   protected Base visible;
                   protected Base changed;
-              
+
                   Base base() {
                       return changed;
                   }
               }
-              
+
               class Middle extends Base {
                   Middle middle() {
                       return (Middle) changed;
                   }
               }
-              
+
               class Extended extends Middle {
                   private Base hidden;
-              
+
                   Extended extended() {
                       return (Extended) hidden;
                   }
-              
+
                   public Extended test(Base hidden) {
                       this.hidden = super.changed;
                       this.hidden = hidden.changed;
@@ -1328,25 +1382,25 @@ class RenameVariableTest implements RewriteTest {
               class Base {
                   protected Base visible;
                   protected Base hidden;
-              
+
                   Base base() {
                       return hidden;
                   }
               }
-              
+
               class Middle extends Base {
                   Middle middle() {
                       return (Middle) hidden;
                   }
               }
-              
+
               class Extended extends Middle {
                   private Base hidden;
-              
+
                   Extended extended() {
                       return (Extended) hidden;
                   }
-              
+
                   public Extended test(Base hidden) {
                       this.hidden = super.hidden;
                       this.hidden = hidden.hidden;
@@ -1366,25 +1420,25 @@ class RenameVariableTest implements RewriteTest {
               class Base {
                   protected Base visible;
                   protected Base hidden;
-              
+
                   Base base() {
                       return hidden;
                   }
               }
-              
+
               class Middle extends Base {
                   Middle middle() {
                       return (Middle) hidden;
                   }
               }
-              
+
               class Extended extends Middle {
                   private Base changed;
-              
+
                   Extended extended() {
                       return (Extended) changed;
                   }
-              
+
                   public Extended test(Base hidden) {
                       this.changed = super.hidden;
                       this.changed = hidden.hidden;
@@ -1423,25 +1477,25 @@ class RenameVariableTest implements RewriteTest {
               class Base {
                   protected Base visible;
                   protected Base hidden;
-              
+
                   Base base() {
                       return hidden;
                   }
               }
-              
+
               class Middle extends Base {
                   Middle middle() {
                       return (Middle) hidden;
                   }
               }
-              
+
               class Extended extends Middle {
                   private Base hidden;
-              
+
                   Extended extended() {
                       return (Extended) hidden;
                   }
-              
+
                   public Extended test(Base hidden) {
                       this.hidden = super.hidden;
                       this.hidden = hidden.hidden;
@@ -1461,25 +1515,25 @@ class RenameVariableTest implements RewriteTest {
               class Base {
                   protected Base visible;
                   protected Base hidden;
-              
+
                   Base base() {
                       return hidden;
                   }
               }
-              
+
               class Middle extends Base {
                   Middle middle() {
                       return (Middle) hidden;
                   }
               }
-              
+
               class Extended extends Middle {
                   private Base hidden;
-              
+
                   Extended extended() {
                       return (Extended) hidden;
                   }
-              
+
                   public Extended test(Base changed) {
                       this.hidden = super.hidden;
                       this.hidden = changed.hidden;
@@ -1517,7 +1571,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                   int n;
-              
+
                   public void blocks() {
                       {
                           //only this one is in scope
@@ -1534,7 +1588,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                   int n;
-              
+
                   public void blocks() {
                       {
                           //only this one is in scope
@@ -1574,7 +1628,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                   int n;
-              
+
                   public void blocks() {
                       {
                           int n = 0;
@@ -1590,7 +1644,7 @@ class RenameVariableTest implements RewriteTest {
             """
               public class A {
                   int n1;
-              
+
                   public void blocks() {
                       {
                           int n = 0;

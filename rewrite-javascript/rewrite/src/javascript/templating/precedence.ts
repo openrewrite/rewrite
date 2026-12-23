@@ -487,9 +487,12 @@ function hasOmitParentheses(newClass: J.NewClass): boolean {
     return !!newClass.arguments?.markers?.markers?.some(marker => marker.kind === J.Markers.OmitParentheses);
 }
 
-/** Whether `expression` is an object literal, which the JS parser models as a `J.NewClass` with no `class`. */
-export function isObjectLiteral(expression: J): expression is J.NewClass {
-    return expression.kind === J.Kind.NewClass && !(expression as J.NewClass).class;
+/**
+ * Whether `expression` is an object literal, which the JS parser models as a `J.NewClass` with a `body` and no `class`.
+ * An enum member initializer is a `J.NewClass` with neither.
+ */
+export function isObjectLiteral(expression: J): expression is J.NewClass & {body: J.Block} {
+    return expression.kind === J.Kind.NewClass && !(expression as J.NewClass).class && !!(expression as J.NewClass).body;
 }
 
 /** Whether this is a CallExpression rather than a MemberExpression. */

@@ -33,6 +33,7 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.PropertyPlaceholderHelper;
 import org.openrewrite.maven.internal.MavenXmlMapper;
 import org.openrewrite.maven.internal.RawRepositories;
+import org.openrewrite.maven.internal.UriPasswords;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ProfileActivation;
 
@@ -167,17 +168,6 @@ public class MavenSettings {
                 });
             }
         }
-    }
-
-    /**
-     * @deprecated The concept of property `org.openrewrite.test.readMavenSettingsFromDisk` is no longer in use.
-     *
-     * @return True property `org.openrewrite.test.readMavenSettingsFromDisk` is true, false otherwise.
-     */
-    @Deprecated
-    public static boolean readFromDiskEnabled() {
-        final String propertyValue = System.getProperty("org.openrewrite.test.readMavenSettingsFromDisk");
-        return propertyValue != null && !"false".equalsIgnoreCase(propertyValue);
     }
 
     private static Path userSettingsPath() {
@@ -429,6 +419,7 @@ public class MavenSettings {
         String id;
 
         @Nullable
+        @ToString.Exclude
         String url;
 
         @Nullable
@@ -439,6 +430,11 @@ public class MavenSettings {
 
         @Nullable
         Boolean snapshots;
+
+        @ToString.Include(name = "url")
+        private @Nullable String urlWithoutPassword() {
+            return url == null ? null : UriPasswords.redact(url);
+        }
     }
 
     @FieldDefaults(level = AccessLevel.PRIVATE)
@@ -471,6 +467,8 @@ public class MavenSettings {
         String id;
 
         String username;
+
+        @ToString.Exclude
         String password;
 
         @Nullable
@@ -528,6 +526,7 @@ public class MavenSettings {
         @Nullable
         String username;
 
+        @ToString.Exclude
         @Nullable
         String password;
 
@@ -576,6 +575,8 @@ public class MavenSettings {
     @With
     public static class HttpHeader {
         String name;
+
+        @ToString.Exclude
         String value;
     }
 }

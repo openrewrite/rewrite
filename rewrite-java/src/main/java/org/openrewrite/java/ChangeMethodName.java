@@ -23,6 +23,7 @@ import org.openrewrite.java.search.DeclaresMethod;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.*;
 
+import javax.lang.model.SourceVersion;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -30,18 +31,14 @@ import java.util.function.Predicate;
 @EqualsAndHashCode(callSuper = false)
 public class ChangeMethodName extends Recipe {
 
-    private static final String VALID_JAVA_METHOD_PATTERN = "^\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*$";
-    private static final Predicate<String> IS_NOT_RESERVED_KEYWORD = s -> !JavaKeywordUtils.isReservedKeyword(s);
-    private static final Predicate<String> IS_NOT_RESERVED_LITERAL = s -> !JavaKeywordUtils.isReservedLiteral(s);
-    private static final Predicate<String> IS_VALID_METHOD_PATTERN = s -> s.matches(VALID_JAVA_METHOD_PATTERN);
+    private static final Predicate<String> IS_NOT_RESERVED = s -> !SourceVersion.isKeyword(s);
+    private static final Predicate<String> IS_IDENTIFIER = SourceVersion::isIdentifier;
     private static final Predicate<String> LOOKS_LIKE_METHOD_PATTERN =
           s -> s != null && (s.indexOf('(') >= 0 || s.indexOf('.') >= 0 || s.indexOf(' ') >= 0);
-    private static final Predicate<String> IS_VALID_METHOD_NAME = IS_NOT_RESERVED_KEYWORD
-          .and(IS_NOT_RESERVED_LITERAL)
-          .and(IS_VALID_METHOD_PATTERN);
+    private static final Predicate<String> IS_VALID_METHOD_NAME = IS_NOT_RESERVED.and(IS_IDENTIFIER);
 
     @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "org.mockito.Matchers anyVararg()")
     String methodPattern;
 
@@ -77,19 +74,15 @@ public class ChangeMethodName extends Recipe {
         return super.validate()
               .and(MethodMatcher.validate(methodPattern))
               .and(Validated.test("newMethodName",
-                    "should not be a reserved keyword.",
+                    "should not be a reserved keyword or literal.",
                     newMethodName,
-                    IS_NOT_RESERVED_KEYWORD))
-              .and(Validated.test("newMethodName",
-                    "should not be a reserved literal.",
-                    newMethodName,
-                    IS_NOT_RESERVED_LITERAL))
+                    IS_NOT_RESERVED))
               .and(Validated.test("newMethodName",
                     LOOKS_LIKE_METHOD_PATTERN.test(newMethodName) ?
                           "should be just the new name of the method, not a method pattern." :
                           "should be a valid method name.",
                     newMethodName,
-                    IS_VALID_METHOD_PATTERN));
+                    IS_IDENTIFIER));
     }
 
     @Override

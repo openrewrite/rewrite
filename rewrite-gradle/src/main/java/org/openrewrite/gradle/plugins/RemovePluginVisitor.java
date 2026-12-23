@@ -35,8 +35,8 @@ public class RemovePluginVisitor extends RemoveStatementsVisitor<ExecutionContex
     // Wildcard type because KTS extension functions have a file-level declaring type, not Project/Settings
     MethodMatcher pluginsMatcher = new MethodMatcher("* plugins(..)", false);
     MethodMatcher applyPluginMatcher = new MethodMatcher("org.gradle.api.Project apply(..)", true);
-    MethodMatcher buildPluginsContainerMatcher = new MethodMatcher("org.gradle.api.Project plugins(..)", true);
-    MethodMatcher settingsPluginsContainerMatcher = new MethodMatcher("org.gradle.api.initialization.Settings plugins(..)", true);
+    MethodMatcher buildPluginsContainerMatcher = new MethodMatcher("RewriteGradleProject plugins(..)", true);
+    MethodMatcher settingsPluginsContainerMatcher = new MethodMatcher("RewriteSettings plugins(..)", true);
 
     MethodMatcher pluginIdMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependenciesSpec id(..)", true);
     MethodMatcher pluginVersionMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependencySpec version(..)", true);
@@ -58,6 +58,15 @@ public class RemovePluginVisitor extends RemoveStatementsVisitor<ExecutionContex
             }
         }
         return b;
+    }
+
+    private static boolean hasNoPlugins(J.MethodInvocation plugins) {
+        if (!(plugins.getArguments().get(0) instanceof J.Lambda) ||
+                !(((J.Lambda) plugins.getArguments().get(0)).getBody() instanceof J.Block)) {
+            return false;
+        }
+        J.Block body = (J.Block) ((J.Lambda) plugins.getArguments().get(0)).getBody();
+        return body.getStatements().isEmpty() && body.getEnd().getComments().isEmpty();
     }
 
     private boolean isPluginDeclaration(J.MethodInvocation m) {
@@ -108,11 +117,8 @@ public class RemovePluginVisitor extends RemoveStatementsVisitor<ExecutionContex
     public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext executionContext) {
         J.MethodInvocation m = super.visitMethodInvocation(method, executionContext);
 
-        // Check for empty plugins{} block
         if (isPluginsMethod(m)) {
-            if (m.getArguments().get(0) instanceof J.Lambda &&
-                    ((J.Lambda) m.getArguments().get(0)).getBody() instanceof J.Block &&
-                    ((J.Block) ((J.Lambda) m.getArguments().get(0)).getBody()).getStatements().isEmpty()) {
+            if (hasNoPlugins(m) && !hasNoPlugins(method)) {
                 remove(m);
             }
         }

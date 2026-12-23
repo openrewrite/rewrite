@@ -24,6 +24,10 @@ public interface ResolutionEventListener {
     ResolutionEventListener NOOP = new ResolutionEventListener() {
     };
 
+    /**
+     * @deprecated Dependency resolution no longer sends this event.
+     */
+    @Deprecated
     default void clear() {
     }
 
@@ -44,18 +48,38 @@ public interface ResolutionEventListener {
     default void downloadError(GroupArtifactVersion gav, List<String> attemptedUris, @Nullable Pom containing) {
     }
 
+    /**
+     * @deprecated Dependency resolution no longer sends this event.
+     */
+    @Deprecated
     default void parent(Pom parent, Pom containing) {
     }
 
+    /**
+     * @deprecated Dependency resolution no longer sends this event.
+     */
+    @Deprecated
     default void dependency(Scope scope, ResolvedDependency resolvedDependency, ResolvedPom containing) {
     }
 
+    /**
+     * @deprecated Dependency resolution no longer sends this event.
+     */
+    @Deprecated
     default void bomImport(ResolvedGroupArtifactVersion gav, Pom containing) {
     }
 
+    /**
+     * @deprecated Dependency resolution no longer sends this event.
+     */
+    @Deprecated
     default void property(String key, String value, Pom containing) {
     }
 
+    /**
+     * @deprecated Dependency resolution no longer sends this event.
+     */
+    @Deprecated
     default void dependencyManagement(ManagedDependency dependencyManagement, Pom containing) {
     }
 

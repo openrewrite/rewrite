@@ -29,7 +29,7 @@ class SynchronizedTest implements RewriteTest {
                 """
                 class Counter {
                   private var count = 0
-                  
+
                   def increment(): Unit = synchronized {
                     count += 1
                   }
@@ -47,7 +47,7 @@ class SynchronizedTest implements RewriteTest {
                 class SharedResource {
                   private val lock = new Object()
                   private var data = 0
-                  
+
                   def update(value: Int): Unit = lock.synchronized {
                     data = value
                   }
@@ -80,7 +80,7 @@ class SynchronizedTest implements RewriteTest {
                 class NestedSync {
                   private val lock1 = new Object()
                   private val lock2 = new Object()
-                  
+
                   def doWork(): Unit = lock1.synchronized {
                     println("Outer lock")
                     lock2.synchronized {

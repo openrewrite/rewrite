@@ -22,6 +22,7 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.search.FindJVMTestSuites;
+import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.trait.JvmTestSuite;
@@ -294,7 +295,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                                 gradleConfigurationFilter.removeConfigurationsContainingTransitiveDependency(new GroupArtifact(groupId, artifactId));
                             }
                             resolvedConfigurations = new HashSet<>(gradleConfigurationFilter.getFilteredConfigurations());
-                            // Skip when a sibling feeding the same classpath already declares it
+                            // Skip when siblings already declare it on every classpath this configuration feeds
                             resolvedConfigurations.removeIf(c -> {
                                 GradleDependencyConfiguration gdc = gp.getConfiguration(c);
                                 return gdc != null && declaredOnSibling(gp, gdc);
@@ -385,8 +386,9 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
         boolean catalog = false;
         for (Declaration declaration : acc.declarations) {
             if (inScope(declaration.getProjectPath(), declaration.getConfiguration(), declaration.isInProjectsBlock(), acc, cache)) {
-                if (declaration.getVersionVariable() != null) {
-                    variables.add(declaration.getVersionVariable());
+                String variable = ExtraProperty.Matcher.referenceName(declaration.getVersionVariable());
+                if (variable != null) {
+                    variables.add(variable);
                 }
                 catalog |= declaration.isVersionless();
             }
@@ -535,20 +537,27 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 .visit(sourceFile, ctx);
     }
 
+    // Only when every classpath the configuration feeds already gets the dependency from a sibling, so that a
+    // testImplementation or compileOnly declaration doesn't keep it off the main runtime classpath
     private boolean declaredOnSibling(GradleProject gp, GradleDependencyConfiguration gdc) {
-        for (GradleDependencyConfiguration resolvable : gp.configurationsExtendingFrom(gdc, true)) {
-            if (!resolvable.isCanBeResolved()) {
-                continue;
+        Set<String> uncovered = new HashSet<>();
+        for (GradleDependencyConfiguration fed : gp.configurationsExtendingFrom(gdc, true)) {
+            if (fed.isCanBeResolved()) {
+                uncovered.add(fed.getName());
             }
-            for (GradleDependencyConfiguration sibling : gp.getNameToConfiguration().values()) {
-                if (sibling != gdc && !sibling.isCanBeResolved() &&
-                        sibling.findRequestedDependency(groupId, artifactId) != null &&
-                        gp.configurationsExtendingFrom(sibling, true).contains(resolvable)) {
-                    return true;
+        }
+        if (uncovered.isEmpty()) {
+            return false;
+        }
+        for (GradleDependencyConfiguration sibling : gp.getNameToConfiguration().values()) {
+            if (sibling != gdc && !sibling.isCanBeResolved() &&
+                    sibling.findRequestedDependency(groupId, artifactId) != null) {
+                for (GradleDependencyConfiguration fed : gp.configurationsExtendingFrom(sibling, true)) {
+                    uncovered.remove(fed.getName());
                 }
             }
         }
-        return false;
+        return uncovered.isEmpty();
     }
 
     private UpgradeDependencyVersion upgradeDependencyVersion() {

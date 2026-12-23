@@ -21,11 +21,11 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.maven.table.MavenMetadataFailures;
+import org.openrewrite.maven.trait.MavenManagedDependency;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.ExactVersion;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
-import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.RemoveContentVisitor;
 import org.openrewrite.xml.tree.Xml;
 
@@ -127,6 +127,18 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
 
     String displayName = "Change Maven managed dependency groupId, artifactId and optionally the version";
 
+    @Override
+    public String getInstanceName() {
+        if (oldGroupId == null || oldArtifactId == null) {
+            return getDisplayName();
+        }
+        String newCoordinates = (newGroupId == null ? oldGroupId : newGroupId) + ":" +
+                                (newArtifactId == null ? oldArtifactId : newArtifactId) +
+                                (newVersion == null ? "" : ":" + newVersion);
+        return String.format("Change Maven managed dependency `%s:%s` to `%s`",
+                oldGroupId, oldArtifactId, newCoordinates);
+    }
+
     String description = "Change the groupId, artifactId and optionally the version of a specified Maven managed dependency.";
 
     @Override
@@ -135,6 +147,8 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
             @Nullable
             final VersionComparator versionComparator = newVersion != null ? Semver.validate(newVersion, versionPattern).getValue() : null;
             private final Map<String, List<String>> availableVersionsByArtifact = new HashMap<>();
+            private final MavenManagedDependency.Matcher oldManagedDependencies = new MavenManagedDependency.Matcher()
+                    .groupId(oldGroupId).artifactId(oldArtifactId);
             private Set<String> safeVersionPlaceholdersToChange = new HashSet<>();
             // The resolved version of each entry this pass changed, by tag id, and the ids of those it renamed.
             private Map<UUID, @Nullable String> changedVersions = new HashMap<>();
@@ -221,37 +235,32 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 Xml.Tag t = super.visitTag(tag, ctx);
-                if (isManagedDependencyTag(oldGroupId, oldArtifactId)) {
-                    if (newVersion != null) {
-                        String currentVersionValue = t.getChildValue("version").orElse(null);
-                        if (isImplicitlyDefinedVersionProperty(currentVersionValue)) {
-                            return t;
-                        }
+                Optional<MavenManagedDependency> maybeManaged = oldManagedDependencies.get(new Cursor(getCursor().getParentOrThrow(), t));
+                if (maybeManaged.isPresent()) {
+                    MavenManagedDependency managed = maybeManaged.get();
+                    if (newVersion != null && isImplicitlyDefinedVersionProperty(managed.getDeclaredVersion())) {
+                        return t;
                     }
 
                     if (newGroupId != null) {
-                        t = (Xml.Tag) new ChangeTagValueVisitor<>(t.getChild("groupId").orElse(null), newGroupId).visitNonNull(t, ctx);
+                        managed = managed.withDeclaredGroupId(newGroupId);
                     }
                     if (newArtifactId != null) {
-                        t = (Xml.Tag) new ChangeTagValueVisitor<>(t.getChild("artifactId").orElse(null), newArtifactId).visitNonNull(t, ctx);
+                        managed = managed.withDeclaredArtifactId(newArtifactId);
                     }
                     String renamedVersion = null;
                     ResolvedPom pom = getResolutionResult().getPom();
-                    String changedGroupId = pom.getValue(t.getChildValue("groupId").orElse(newGroupId != null ? newGroupId : oldGroupId));
-                    String changedArtifactId = pom.getValue(t.getChildValue("artifactId").orElse(newArtifactId != null ? newArtifactId : oldArtifactId));
-                    if (newVersion != null) {
+                    String changedGroupId = pom.getValue(Optional.ofNullable(managed.getDeclaredGroupId()).orElse(newGroupId != null ? newGroupId : oldGroupId));
+                    String changedArtifactId = pom.getValue(Optional.ofNullable(managed.getDeclaredArtifactId()).orElse(newArtifactId != null ? newArtifactId : oldArtifactId));
+                    t = managed.getTree();
+                    String declaredVersion = managed.getDeclaredVersion();
+                    if (newVersion != null && declaredVersion != null) {
                         try {
-                            Optional<Xml.Tag> versionTag = t.getChild("version");
-                            if (versionTag.isPresent()) {
-                                String resolvedNewVersion = resolveSemverVersion(ctx, changedGroupId, changedArtifactId, pom.getValue(versionTag.get().getValue().orElse(null)));
-                                renamedVersion = resolvedNewVersion;
-                                String versionTagValue = t.getChildValue("version").orElse(null);
-                                if (versionTagValue == null || !safeVersionPlaceholdersToChange.contains(versionTagValue)) {
-                                    t = (Xml.Tag) new ChangeTagValueVisitor<>(versionTag.get(), resolvedNewVersion).visitNonNull(t, ctx);
-                                } else {
-                                    t = changeChildTagValue(t, "version", resolvedNewVersion, ctx);
-                                }
-                            }
+                            String resolvedNewVersion = resolveSemverVersion(ctx, changedGroupId, changedArtifactId, pom.getValue(declaredVersion));
+                            renamedVersion = resolvedNewVersion;
+                            t = safeVersionPlaceholdersToChange.contains(declaredVersion) ?
+                                    changeChildTagValue(t, "version", resolvedNewVersion, ctx) :
+                                    managed.withDeclaredVersion(resolvedNewVersion).getTree();
                         } catch (MavenDownloadingException e) {
                             if (isGlobPattern()) {
                                 return tag;
@@ -261,7 +270,7 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                     }
                     if (t != tag) {
                         maybeUpdateModel();
-                        doAfterVisit(isManagedDependencyImportTag(oldGroupId, oldArtifactId) ?
+                        doAfterVisit(managed.isImport() ?
                                 RemoveRedundantDependencyVersions.versionsManagedByBom(changedGroupId, changedArtifactId, null) :
                                 new RemoveRedundantDependencyVersions(changedGroupId, changedArtifactId, null, null).getVisitor());
                         changedVersions.put(t.getId(), renamedVersion);

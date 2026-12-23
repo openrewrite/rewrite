@@ -1,0 +1,21 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  sub:
+    dependencies:
+      foo:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  /foo@1.0.0:
+    resolution: {integrity: sha512-vZgkWqn2bu0CiHgVvT3PmiU687OxJZPij395kEFQL9y7GrsS3t+TiM4SU+LTB0BCFl6LK4z3uGgN+GLUiiMl9A==}
+    dev: false

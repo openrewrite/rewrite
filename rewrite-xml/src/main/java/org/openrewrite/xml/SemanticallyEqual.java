@@ -33,7 +33,10 @@ public class SemanticallyEqual {
     private SemanticallyEqual() {
     }
 
-    public static boolean areEqual(Xml first, Xml second) {
+    public static boolean areEqual(@Nullable Xml first, @Nullable Xml second) {
+        if (first == null || second == null) {
+            return first == second;
+        }
         SemanticallyEqualVisitor sme = new SemanticallyEqualVisitor();
         sme.visit(first, second);
         return sme.areEqual;
@@ -54,8 +57,22 @@ public class SemanticallyEqual {
                 return null;
             }
             Xml.Document otherDocument = (Xml.Document)other;
-            visitTag(document.getRoot(), otherDocument.getRoot());
+            List<Content> theseRoots = significantRoots(document);
+            List<Content> thoseRoots = significantRoots(otherDocument);
+            if (theseRoots.size() != thoseRoots.size()) {
+                areEqual = false;
+                return null;
+            }
+            for (int i = 0; i < theseRoots.size() && areEqual; i++) {
+                visit(theseRoots.get(i), thoseRoots.get(i));
+            }
             return null;
+        }
+
+        private static List<Content> significantRoots(Xml.Document document) {
+            return document.getRoots().stream()
+                    .filter(it -> it instanceof Xml.Tag || it instanceof Xml.CharData)
+                    .collect(toList());
         }
 
         @Override

@@ -176,24 +176,6 @@ public enum Scope {
     }
 
     /**
-     * There are more, and more complex, gradle dependency configurations than there are maven scopes.
-     * <p/>
-     * In Maven you place a dependency that should be available at runtime but not at compile time into the "runtime" scope.
-     * In Gradle you place a dependency that should be available at runtime but not at compile time into the "runtimeOnly" configuration.
-     * In this situation you should use {@link Scope#asConsumableGradleConfigurationName}.
-     * <p/>
-     * In Maven you read the runtime classpath from the "runtime" scope.
-     * In Gradle you read the runtime classpath from the "runtimeClasspath" configuration.
-     * In this situation you should use {@link Scope#asResolvableGradleConfigurationName}.
-     * <p/>
-     * This method is deprecated because its name is ambiguous about which of these possible mappings it is referring to.
-     */
-    @Deprecated
-    public static @Nullable String asGradleConfigurationName(@Nullable Scope scope) {
-        return asConsumableGradleConfigurationName(scope);
-    }
-
-    /**
      * Use when you want to know which Gradle configuration you should *add* an entry to in order to most closely match a given Maven scope.
      */
     public static @Nullable String asConsumableGradleConfigurationName(@Nullable Scope scope) {

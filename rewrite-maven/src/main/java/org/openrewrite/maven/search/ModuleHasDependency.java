@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.marker.JavaProject;
 import org.openrewrite.marker.SearchResult;
+import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.Scope;
@@ -98,8 +99,8 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
                 tree.getMarkers()
                         .findFirst(JavaProject.class)
                         .ifPresent(jp -> {
-                            if (hasDependency(tree)) {
-                                acc.getProjectsWithDependency().add(jp);
+                            if (hasDependency(tree, ctx)) {
+                                acc.projectsWithDependency.add(jp);
                             }
                         });
                 return tree;
@@ -107,8 +108,10 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
         };
     }
 
-    private boolean hasDependency(Tree tree) {
-        MavenResolutionResult resolutionResult = tree.getMarkers().findFirst(MavenResolutionResult.class).orElse(null);
+    private boolean hasDependency(Tree tree, ExecutionContext ctx) {
+        MavenResolutionResult resolutionResult = tree.getMarkers().findFirst(MavenResolutionResult.class)
+                .map(mrr -> MavenExecutionContextView.view(ctx).getResolutionResult(mrr))
+                .orElse(null);
         if (resolutionResult == null) {
             return false;
         }
@@ -140,7 +143,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
                     return tree;
                 }
                 JavaProject jp = maybeJp.get();
-                if (acc.getProjectsWithDependency().contains(jp)) {
+                if (acc.projectsWithDependency.contains(jp)) {
                     return SearchResult.found(tree, "Module has dependency: " + groupIdPattern + ":" + artifactIdPattern + (version == null ? "" : ":" + version));
                 }
                 return tree;

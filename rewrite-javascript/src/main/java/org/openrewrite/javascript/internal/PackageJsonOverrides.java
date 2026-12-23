@@ -76,7 +76,8 @@ public final class PackageJsonOverrides {
         this.path = path;
         this.workspace = workspace;
         this.release = PnpmRelease.of(rules, root.text, workspace.settings());
-        this.place = rules.overridePlace(root.text, workspace.settings(), release == null ? -1 : release.getMajor());
+        this.place = rules.overridePlace(root.text, workspace.settings(), release == null ? -1 :
+                release.overrideRules());
     }
 
     /**

@@ -57,6 +57,7 @@ import static org.openrewrite.Tree.randomId;
 
 public class YamlParser implements org.openrewrite.Parser {
     private static final Path GITHUB_ACTIONS_LOCKFILE = Paths.get(".github", "workflows", "actions.lock");
+    private static final Path KUSTOMIZATION = Paths.get("Kustomization");
 
     private static final Pattern VARIABLE_PATTERN = Pattern.compile(":\\s+(@[^\n\r@]+@)");
     // Match single-brace placeholder templates like {C App} that contain at least one space
@@ -440,17 +441,7 @@ public class YamlParser implements org.openrewrite.Parser {
                         Yaml.Scalar finalScalar = new Yaml.Scalar(randomId(), fmt, markers, style, anchor, tag, scalarValue);
                         BlockBuilder builder = blockStack.isEmpty() ? null : blockStack.peek();
                         if (builder instanceof SequenceBuilder) {
-                            // Inline sequences like [1, 2] need to keep track of any whitespace between the element
-                            // and its trailing comma.
-                            SequenceBuilder sequenceBuilder = (SequenceBuilder) builder;
-                            String betweenEvents = reader.readStringFromBuffer(event.getEndMark().getIndex(), parser.peekEvent().getStartMark().getIndex() - 1);
-                            int commaIndex = commentAwareIndexOf(',', betweenEvents);
-                            String commaPrefix = null;
-                            if (commaIndex != -1) {
-                                commaPrefix = betweenEvents.substring(0, commaIndex);
-                            }
-                            lastEnd = event.getEndMark().getIndex() + commaIndex + 1;
-                            sequenceBuilder.push(finalScalar, commaPrefix);
+                            lastEnd = pushSequenceItem(reader, parser, (SequenceBuilder) builder, finalScalar, event.getEndMark().getIndex());
                         } else if (builder == null) {
                             if (!"".equals(finalScalar.getValue())) {
                                 // If the "scalar" is just a comment, allow it to accrue to the Document.End rather than create a phantom scalar
@@ -487,6 +478,8 @@ public class YamlParser implements org.openrewrite.Parser {
                         if (blockStack.isEmpty()) {
                             assert document != null;
                             document = document.withBlock(mappingOrSequence);
+                        } else if (blockStack.peek() instanceof SequenceBuilder) {
+                            lastEnd = pushSequenceItem(reader, parser, (SequenceBuilder) blockStack.peek(), mappingOrSequence, lastEnd);
                         } else {
                             blockStack.peek().push(mappingOrSequence);
                         }
@@ -586,8 +579,13 @@ public class YamlParser implements org.openrewrite.Parser {
                                     "found undefined alias " + alias.getAnchor(), event.getStartMark());
                         }
                         BlockBuilder builder = blockStack.peek();
-                        builder.push(new Yaml.Alias(randomId(), fmt, Markers.EMPTY, anchor));
-                        lastEnd = event.getEndMark().getIndex();
+                        Yaml.Alias yamlAlias = new Yaml.Alias(randomId(), fmt, Markers.EMPTY, anchor);
+                        if (builder instanceof SequenceBuilder) {
+                            lastEnd = pushSequenceItem(reader, parser, (SequenceBuilder) builder, yamlAlias, event.getEndMark().getIndex());
+                        } else {
+                            builder.push(yamlAlias);
+                            lastEnd = event.getEndMark().getIndex();
+                        }
                         break;
                     }
                     case StreamEnd: {
@@ -684,6 +682,17 @@ public class YamlParser implements org.openrewrite.Parser {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static int pushSequenceItem(FormatPreservingReader reader, Parser parser, SequenceBuilder builder,
+                                        Yaml.Block item, int itemEnd) {
+        String betweenEvents = reader.readStringFromBuffer(itemEnd, parser.peekEvent().getStartMark().getIndex() - 1);
+        int commaIndex = commentAwareIndexOf(',', betweenEvents);
+        builder.push(item, commaIndex == -1 ? null : betweenEvents.substring(0, commaIndex));
+        if (commaIndex == -1) {
+            return itemEnd;
+        }
+        return itemEnd + betweenEvents.codePointCount(0, commaIndex) + 1;
     }
 
     /*
@@ -1120,7 +1129,8 @@ public class YamlParser implements org.openrewrite.Parser {
     public boolean accept(Path path) {
         String fileName = path.toString();
         return fileName.endsWith(".yml") || fileName.endsWith(".yaml") ||
-               path.endsWith(GITHUB_ACTIONS_LOCKFILE);
+               path.endsWith(GITHUB_ACTIONS_LOCKFILE) ||
+               path.endsWith(KUSTOMIZATION);
     }
 
     @Override

@@ -13,7 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-using System.Globalization;
 using System.Text.Json;
 using OpenRewrite.Core;
 using OpenRewrite.Core.Rpc;
@@ -431,15 +430,14 @@ public class JavaReceiver : JavaVisitor<RpcReceiveQueue>
 
     public override J VisitLiteral(Literal literal, RpcReceiveQueue q)
     {
-        var value = MaterializeScalar(q.Receive(literal.Value));
+        var value = q.Receive(literal.Value);
         var valueSource = q.Receive(literal.ValueSource);
         var unicodeEscapes = q.ReceiveList(literal.UnicodeEscapes, ue => new Literal.UnicodeEscape(
             q.Receive(ue?.ValueSourceIndex ?? 0),
             q.Receive(ue?.CodePoint)
         ));
         var type = q.Receive(literal.Type, t => (JavaType.Primitive)VisitType(t, q)!);
-        value = ToPrimitiveValue(value, (type as JavaType.Primitive)?.Kind);
-        return literal.WithId(_pvId).WithPrefix(_pvPrefix).WithMarkers(_pvMarkers).WithValue(value).WithValueSource(valueSource).WithUnicodeEscapes(unicodeEscapes).WithType(type);
+        return literal.WithId(_pvId).WithPrefix(_pvPrefix).WithMarkers(_pvMarkers).WithValue(MaterializeLiteralValue(value, type)).WithValueSource(valueSource).WithUnicodeEscapes(unicodeEscapes).WithType(type);
     }
 
     public override J VisitMethodDeclaration(MethodDeclaration method, RpcReceiveQueue q)
@@ -869,7 +867,7 @@ public class JavaReceiver : JavaVisitor<RpcReceiveQueue>
     /// <c>[TemplatePart(Name = "...")]</c> part name, a <c>Literal</c>'s string — and match them
     /// against CLR types, so the scalar has to be materialised here. The wire does not carry the
     /// numeric subtype (see JavaSender), so integers arrive as <c>long</c> and reals as
-    /// <c>double</c>; <see cref="VisitLiteral"/> restores a literal's subtype from its type.
+    /// <c>double</c>.
     /// </summary>
     internal static object? MaterializeScalar(object? value) => value switch
     {
@@ -878,38 +876,48 @@ public class JavaReceiver : JavaVisitor<RpcReceiveQueue>
         JsonElement { ValueKind: JsonValueKind.False } => false,
         JsonElement { ValueKind: JsonValueKind.Null } => null,
         JsonElement { ValueKind: JsonValueKind.Number } e =>
-            e.TryGetInt64(out var l) ? l : (object)e.GetDouble(),
+            e.TryGetInt64(out var l) ? (object)l : e.GetDouble(),
         _ => value
     };
 
     /// <summary>
-    /// Restores the CLR type a literal's value has when parsed in-process (see
-    /// <c>CSharpParser.NormalizeNumericLiteral</c>), since the wire only carries JSON numbers
-    /// and strings: an <c>int</c> literal would otherwise arrive as <c>long</c> and a
-    /// <c>char</c> as <c>string</c>, and compare unequal to the same literal parsed locally.
+    /// A literal's value boxed as the CLR type its <see cref="JavaType.Primitive"/> declares, which
+    /// is what <c>CSharpParser</c> produces, so a recipe matching <c>Value is int</c> sees the same
+    /// value whether the tree was parsed in this process or received over RPC. A value that does not
+    /// fit the declared kind falls back to <see cref="MaterializeScalar"/>.
     /// </summary>
-    internal static object? ToPrimitiveValue(object? value, JavaType.PrimitiveKind? kind)
+    internal static object? MaterializeLiteralValue(object? value, JavaType? type)
     {
-        if (value is null or bool || kind is null)
-            return value;
-        try
+        if (value is not JsonElement e || type is not JavaType.Primitive primitive)
         {
-            return kind switch
+            return MaterializeScalar(value);
+        }
+
+        if (e.ValueKind == JsonValueKind.Number)
+        {
+            switch (primitive.Kind)
             {
-                JavaType.PrimitiveKind.Int => Convert.ToInt32(value, CultureInfo.InvariantCulture),
-                JavaType.PrimitiveKind.Long => Convert.ToInt64(value, CultureInfo.InvariantCulture),
-                JavaType.PrimitiveKind.Short => Convert.ToInt16(value, CultureInfo.InvariantCulture),
-                JavaType.PrimitiveKind.Byte => Convert.ToSByte(value, CultureInfo.InvariantCulture),
-                JavaType.PrimitiveKind.Float => Convert.ToSingle(value, CultureInfo.InvariantCulture),
-                JavaType.PrimitiveKind.Double => Convert.ToDouble(value, CultureInfo.InvariantCulture),
-                JavaType.PrimitiveKind.Char when value is string { Length: 1 } c => c[0],
-                _ => value
-            };
+                case JavaType.PrimitiveKind.Int when e.TryGetInt32(out var i):
+                    return i;
+                case JavaType.PrimitiveKind.Long when e.TryGetInt64(out var l):
+                    return l;
+                case JavaType.PrimitiveKind.Short when e.TryGetInt16(out var s):
+                    return s;
+                case JavaType.PrimitiveKind.Byte when e.TryGetSByte(out var b):
+                    return b;
+                case JavaType.PrimitiveKind.Float when e.TryGetSingle(out var f):
+                    return f;
+                case JavaType.PrimitiveKind.Double when e.TryGetDouble(out var d):
+                    return d;
+            }
         }
-        catch (Exception e) when (e is FormatException or InvalidCastException or OverflowException)
+        else if (primitive.Kind == JavaType.PrimitiveKind.Char &&
+                 e.ValueKind == JsonValueKind.String && e.GetString() is { Length: 1 } c)
         {
-            return value;
+            return c[0];
         }
+
+        return MaterializeScalar(value);
     }
 
     // Utility methods
