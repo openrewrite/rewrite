@@ -22,6 +22,9 @@ import org.openrewrite.python.internal.PythonDependencyEdits;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.table.PythonDependencyEditsDeclined;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
+import org.openrewrite.python.trait.PythonDependencyFile;
+
+import java.util.function.UnaryOperator;
 
 
 import static java.util.Collections.singletonMap;
@@ -88,23 +91,19 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<PythonDep
 
     private void decide(PythonDependencyEdits.Decision decision) {
         PythonResolutionResult marker = decision.getManifest().getMarker();
-        if (marker.findDependency(packageName) == null &&
-            (marker.getResolvedDependency(packageName) != null || !needsResolved(decision))) {
-            decision.editManifest(m -> m.withPinnedTransitiveDependencies(
-                    singletonMap(PythonResolutionResult.normalizeName(packageName), version), null, null));
+        if (marker.findDependency(packageName) != null) {
+            return;
         }
-    }
-
-    /**
-     * Whether the package is left alone unless the lock holds it.
-     */
-    private static boolean needsResolved(PythonDependencyEdits.Decision decision) {
-        PythonResolutionResult marker = decision.getManifest().getMarker();
-        // Poetry has no table for such pins, so the package becomes a dependency, which it must be needed for. A lock that
-        // resolves nothing can't be read, and regenerating it says why.
-        return marker.getPackageManager() == PythonResolutionResult.PackageManager.Uv ||
-               decision.getManifest().addsToPoetryTable() &&
-               !(decision.isLocked() && marker.getResolvedDependencies().isEmpty());
+        UnaryOperator<PythonDependencyFile> pin = m -> m.withPinnedTransitiveDependencies(
+                singletonMap(PythonResolutionResult.normalizeName(packageName), version), null, null);
+        // Poetry has no table for such pins, so the package becomes a dependency, which it must be needed for
+        boolean inPoetryTable = decision.getManifest().addsToPoetryTable();
+        if (marker.getResolvedDependency(packageName) != null ||
+            marker.getPackageManager() != PythonResolutionResult.PackageManager.Uv && !inPoetryTable) {
+            decision.editManifest(pin);
+        } else if (inPoetryTable && marker.getResolvedDependencies().isEmpty()) {
+            decision.editManifestIfLocked(packageName, pin);
+        }
     }
 
     @Override

@@ -15,7 +15,6 @@
  */
 package org.openrewrite.python.internal;
 
-import lombok.Getter;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
@@ -103,11 +102,11 @@ public final class PythonDependencyEdits {
         /**
          * Whether the lock of the manifest's package manager is beside it.
          */
-        @Getter
         private final boolean locked;
         private @Nullable UnaryOperator<PythonDependencyFile> edit;
         private @Nullable String declined;
         private @Nullable String unchanged;
+        private @Nullable String onlyIfLocked;
 
         private Decision(PythonDependencyFile manifest, boolean locked) {
             this.manifest = manifest;
@@ -135,6 +134,17 @@ public final class PythonDependencyEdits {
         public void editManifest(UnaryOperator<PythonDependencyFile> edit, String declined) {
             editManifest(edit);
             this.unchanged = declined;
+        }
+
+        /**
+         * Make the edit only if the lock turns out to hold {@code packageName}, for a manifest whose marker resolves nothing.
+         * A lock that can't be read fails the edit, which reports why.
+         */
+        public void editManifestIfLocked(String packageName, UnaryOperator<PythonDependencyFile> edit) {
+            if (locked) {
+                editManifest(edit);
+                this.onlyIfLocked = packageName;
+            }
         }
 
         /**
@@ -242,6 +252,11 @@ public final class PythonDependencyEdits {
         ManifestFacts before;
         ManifestFacts after;
         UnaryOperator<PythonDependencyFile> edit;
+
+        /**
+         * The package the lock has to hold for the edit to be made, if any.
+         */
+        @Nullable String onlyIfLocked;
     }
 
     /**
@@ -323,6 +338,7 @@ public final class PythonDependencyEdits {
 
         /**
          * Edits a later recipe undid. Making one again would only have it undone again, so the lock follows without it.
+         * Also edits for a package that the lock turned out not to hold.
          */
         final Set<Key> undone = new HashSet<>();
 
@@ -552,7 +568,7 @@ public final class PythonDependencyEdits {
     private static @Nullable Edit edit(Decision decision, ManifestFacts before) {
         SourceFile edited = decision.edited();
         return edited == null ? null :
-                new Edit(before, facts(edited, before.getPackageManager()), requireNonNull(decision.edit));
+                new Edit(before, facts(edited, before.getPackageManager()), requireNonNull(decision.edit), decision.onlyIfLocked);
     }
 
     private static @Nullable SourceFile apply(UnaryOperator<PythonDependencyFile> edit, PythonDependencyFile manifest) {
@@ -660,7 +676,7 @@ public final class PythonDependencyEdits {
             if (tried != null && sameInputs(tried.edit.before, at)) {
                 SourceFile out = writeManifest(sf, file, at, project, tried, ctx);
                 if (tried.failure == null && out != sf) {
-                    project.written = new Edit(at, facts(out, at.getPackageManager()), tried.edit.edit);
+                    project.written = new Edit(at, facts(out, at.getPackageManager()), tried.edit.edit, null);
                     inCycle.manifests.put(path, project.written.after);
                 }
                 return out;
@@ -771,6 +787,14 @@ public final class PythonDependencyEdits {
                     catchUp(caughtUp, manifest, before, content, ctx) : caughtUp;
         }
 
+        if (edit.onlyIfLocked != null && lacks(PyProjectHelper.parseResolvedDependencies(before.getPackageManager(), content), edit.onlyIfLocked)) {
+            inCycle.undone.add(key);
+            if (deferrals != null) {
+                deferrals.pending.remove(key);
+            }
+            return caughtUp;
+        }
+
         // a lock an earlier recipe tried is in step with this recipe's manifest, and with no other
         Result result = tried != null ? regenerateFrom(edit.before, edit.after, content, ctx) :
                 regenerate(edit.before, edit.after, content, ctx);
@@ -799,6 +823,14 @@ public final class PythonDependencyEdits {
         }
         inCycle.tried = new Tried(sf.getSourcePath(), requireNonNull(result.getLockFileContent()), edit.after);
         return caughtUp;
+    }
+
+    /**
+     * Whether a lock that could be read does not hold the package.
+     */
+    private static boolean lacks(List<PythonResolutionResult.ResolvedDependency> resolved, String packageName) {
+        return !resolved.isEmpty() && resolved.stream().noneMatch(dependency ->
+                PythonResolutionResult.normalizeName(dependency.getName()).equals(PythonResolutionResult.normalizeName(packageName)));
     }
 
     /**
