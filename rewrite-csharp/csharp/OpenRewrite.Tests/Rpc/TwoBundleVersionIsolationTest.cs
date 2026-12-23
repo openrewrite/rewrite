@@ -48,7 +48,7 @@ public class TwoBundleVersionIsolationTest : IDisposable
         File.WriteAllText(Path.Combine(depV1Dir, "DepV1.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
                 <AssemblyName>DepPlugin</AssemblyName>
               </PropertyGroup>
               <ItemGroup>
@@ -81,7 +81,7 @@ public class TwoBundleVersionIsolationTest : IDisposable
         File.WriteAllText(Path.Combine(depV2Dir, "DepV2.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
                 <AssemblyName>DepPlugin</AssemblyName>
               </PropertyGroup>
               <ItemGroup>
@@ -114,7 +114,7 @@ public class TwoBundleVersionIsolationTest : IDisposable
         File.WriteAllText(Path.Combine(primaryADir, "PrimaryA.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
               </PropertyGroup>
               <ItemGroup>
                 <Reference Include="OpenRewrite">
@@ -154,7 +154,7 @@ public class TwoBundleVersionIsolationTest : IDisposable
         File.WriteAllText(Path.Combine(primaryBDir, "PrimaryB.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
               </PropertyGroup>
               <ItemGroup>
                 <Reference Include="OpenRewrite">

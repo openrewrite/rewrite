@@ -92,7 +92,7 @@ internal static class DependencyWorkspace
     private static ImmutableArray<MetadataReference> ResolveInternal(
         IReadOnlyDictionary<string, string> dependencies)
     {
-        var refAssemblies = ReferenceAssemblies.Net.Net90;
+        var refAssemblies = OpenRewrite.Test.Assemblies.Net110;
         var packages = dependencies
             .Select(d => new PackageIdentity(d.Key, d.Value))
             .ToImmutableArray();

@@ -43,7 +43,7 @@ public class InstallRecipesDependencyActivationTest : IDisposable
         File.WriteAllText(Path.Combine(depDir, "DepPlugin.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
               </PropertyGroup>
               <ItemGroup>
                 <Reference Include="OpenRewrite">
@@ -82,7 +82,7 @@ public class InstallRecipesDependencyActivationTest : IDisposable
         File.WriteAllText(Path.Combine(primaryDir, "PrimaryPlugin.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
               </PropertyGroup>
               <ItemGroup>
                 <Reference Include="OpenRewrite">

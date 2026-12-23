@@ -95,7 +95,7 @@ class CSharpParseProjectTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net10.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
                 <ItemGroup>
                   <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
@@ -161,7 +161,7 @@ class CSharpParseProjectTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net10.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
                 <ItemGroup>
                   <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
@@ -174,7 +174,7 @@ class CSharpParseProjectTest implements RewriteTest {
                   .orElseThrow(() -> new AssertionError("MSBuildProject marker not found"));
                 assertThat(marker.getSdk()).isEqualTo("Microsoft.NET.Sdk");
                 assertThat(marker.getTargetFrameworks()).hasSize(1);
-                assertThat(marker.getTargetFrameworks().getFirst().getTargetFramework()).isEqualTo("net10.0");
+                assertThat(marker.getTargetFrameworks().getFirst().getTargetFramework()).isEqualTo("net11.0");
                 assertThat(marker.getTargetFrameworks().getFirst().getPackageReferences()).hasSize(1);
                 assertThat(marker.getTargetFrameworks().getFirst().getPackageReferences().getFirst().getInclude())
                   .isEqualTo("Newtonsoft.Json");
@@ -190,7 +190,7 @@ class CSharpParseProjectTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net10.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
               </Project>
               """
@@ -217,7 +217,7 @@ class CSharpParseProjectTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net10.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
               </Project>
               """
@@ -273,7 +273,7 @@ class CSharpParseProjectTest implements RewriteTest {
           """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
               </PropertyGroup>
               <Import Project="PdbGit.targets" />
             </Project>
