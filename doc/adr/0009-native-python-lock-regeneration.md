@@ -4,7 +4,9 @@ Date: 2026-07-16
 
 ## Status
 
-Proposed
+Accepted. Amended by [ADR 0014](0014-native-python-delta-resolution-per-manager.md) on resolution (Phase B), and by
+[ADR 0019](0019-python-dependency-edits-keep-manifest-and-lock-in-step.md) on how the recipes use the engines and what
+they do when a lock can't follow.
 
 ## Context
 
@@ -388,12 +390,14 @@ Recipes surface failures two ways: the existing `Markup.warn` on the manifest (b
 preserved for compatibility), plus a new `PythonLockRegenerationFailures` data table
 (source path, package, kind, reason, detail) so fleet-scale runs can aggregate *why* locks
 did not regenerate — directly addressing the observability gap of the current
-mechanism. On any failure the old lock is left untouched.
+mechanism. On any failure the old lock is left untouched. The core dependency recipes leave the
+manifest untouched too, so the two stay in step (ADR 0019).
 
 ### Integration and compatibility
 
-- The five in-repo recipes and external callers of
-  `PyProjectHelper.regenerateLockContent` / `editAndRegenerate` are **unchanged**: the
+- `PyProjectHelper.regenerateLockContent` and `editAndRegenerate` are gone. The five in-repo
+  recipes share `PythonDependencyEdits` instead, which gives the engines parsed facts (ADR 0019).
+  Other callers use `LockFileRegeneration.regenerate`, which still takes text. The
   dispatch inside `LockFileRegeneration.forPackageManager` returns a native engine for
   both package managers. The shell-out paths are deleted, not kept as fallbacks — two
   engines producing different locks for the same input is exactly the disagreement this
