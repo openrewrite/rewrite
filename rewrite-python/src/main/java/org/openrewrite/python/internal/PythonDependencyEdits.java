@@ -616,6 +616,17 @@ public final class PythonDependencyEdits {
         return decision;
     }
 
+    /**
+     * Whether a migration still makes the edit an earlier cycle left to this one, now that its sources have changed.
+     */
+    private boolean isStillDecided(Edit left, PythonDependencyFile file, ManifestFacts at) {
+        if (!everyFile) {
+            return true;
+        }
+        Edit now = edit(decide(file, true), at);
+        return now != null && sameInputs(now.after, left.after);
+    }
+
     private static @Nullable Edit edit(Decision decision, ManifestFacts before) {
         SourceFile edited = decision.edited();
         return edited == null ? null :
@@ -740,7 +751,7 @@ public final class PythonDependencyEdits {
             return sf;
         }
         if (!lockFirst) {
-            if (tried != null && sameInputs(tried.edit.before, at)) {
+            if (tried != null && sameInputs(tried.edit.before, at) && isStillDecided(tried.edit, file, at)) {
                 SourceFile out = writeManifest(sf, file, at, project, tried, ctx);
                 if (tried.failure == null && out != sf) {
                     project.written = new Edit(at, facts(out, at.getPackageManager()), tried.edit.edit, null, false);

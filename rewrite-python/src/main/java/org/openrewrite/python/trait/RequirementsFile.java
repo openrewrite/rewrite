@@ -480,7 +480,7 @@ public class RequirementsFile implements PythonDependencyFile {
     /**
      * The names pip's users give these files, and those in a directory of them.
      */
-    private static final Pattern FILE_NAME = Pattern.compile("(?:[\\w.-]*[-_.])?requirements(?:[-_.][\\w.-]*)?\\.(?:txt|in)");
+    private static final Pattern FILE_NAME = Pattern.compile("(?:[\\w.-]*[-_.])?requirements(?:[-_.][\\w.-]*)?\\.(?:txt|in|lock)");
     private static final Pattern DIRECTORY_NAME = Pattern.compile("(?:[\\w.-]*[-_.])?requirements(?:[-_.][\\w.-]*)?");
     private static final Pattern PROSE = Pattern.compile(
             "(?i)(?:readme|licen[cs]e|notice|notes?|changelog|changes|history|authors|contributing|todo)(?:[-_.][\\w.-]*)?\\.(?:txt|in)");

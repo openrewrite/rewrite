@@ -380,6 +380,16 @@ class PythonDependencyEditsTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void migrationDecidesAgainOnceItsSourcesHaveChanged(boolean lockFirst) {
+        SourceFile manifest = pyproject(PYPROJECT);
+        Map<String, SourceFile> after = run(3, lockFirst ? List.of(lock(LOCK), manifest) : List.of(manifest, lock(LOCK)), new RemoveClickThenSix());
+        assertThat(after.get("pyproject.toml").printAll()).doesNotContain("\"six");
+        assertThat(after.get("uv.lock").printAll()).doesNotContain("\"six\"");
+        assertThat(failures()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void requirementThatNoLockFollowsIsEditedWithoutTheLock(boolean lockFirst) {
         SourceFile manifest = pyproject(PYPROJECT + """
 
@@ -531,6 +541,41 @@ class PythonDependencyEditsTest {
         @Override
         public void onComplete(ExecutionContext ctx) {
             PythonDependencyEdits.reportUnresolvedDeferrals(ctx);
+        }
+    }
+
+    /**
+     * Decides on another edit in the second cycle, as a migration does once its sources are migrated.
+     */
+    @Value
+    @EqualsAndHashCode(callSuper = false)
+    static class RemoveClickThenSix extends ScanningRecipe<PythonDependencyEdits> {
+        transient PythonLockRegenerationFailures failures = new PythonLockRegenerationFailures(this);
+        transient PythonDependencyEditsDeclined declines = new PythonDependencyEditsDeclined(this);
+
+        String displayName = "Remove one dependency and then another";
+        String description = "Remove one dependency and then another.";
+
+        @Override
+        public PythonDependencyEdits getInitialValue(ExecutionContext ctx) {
+            String packageName = ctx.getCycle() == 1 ? "click" : "six";
+            return PythonDependencyEdits.ofMigration(this, PythonDependencyEdits.rows(failures, declines, packageName), decision ->
+              decision.editManifestEvenIfNotLocked(m -> m.withReplacedDependency(packageName, null, null, null)));
+        }
+
+        @Override
+        public TreeVisitor<?, ExecutionContext> getScanner(PythonDependencyEdits edits) {
+            return edits.scanner();
+        }
+
+        @Override
+        public TreeVisitor<?, ExecutionContext> getVisitor(PythonDependencyEdits edits) {
+            return edits.visitor();
+        }
+
+        @Override
+        public boolean causesAnotherCycle() {
+            return true;
         }
     }
 

@@ -128,6 +128,35 @@ class RequirementEditTest implements RewriteTest {
     }
 
     @Test
+    void replaceInAPyprojectWithoutAProject() {
+        edit(REPLACE, toml(
+          """
+            [build-system]
+            requires = ["setuptools", "retry"]
+            """,
+          """
+            [build-system]
+            requires = ["setuptools", "tenacity>=8"]
+            """,
+          spec -> spec.path("pyproject.toml")
+        ));
+    }
+
+    @Test
+    void replaceInAnExportedLock() {
+        // as Rye writes, or `uv export -o requirements-dev.lock`
+        edit(REPLACE, named("requirements-dev.lock",
+          """
+            click==8.1.7
+            retry
+            """,
+          """
+            click==8.1.7
+            tenacity>=8
+            """));
+    }
+
+    @Test
     void removeKeepsTheCommentsOfOtherRequirements() {
         edit(REMOVE, toml(
           """

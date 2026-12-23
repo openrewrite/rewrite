@@ -508,6 +508,10 @@ public class PyProjectFile implements PythonDependencyFile {
                     PythonResolutionResult marker = doc.getMarkers()
                             .findFirst(PythonResolutionResult.class)
                             .orElseGet(() -> unresolved ? PyProjectHelper.createMarker(doc) : null);
+                    if (marker == null && unresolved) {
+                        // it has no [project], but maybe a [build-system] or the environments of a tool
+                        marker = RequirementLists.markerOf(doc);
+                    }
                     if (marker != null) {
                         return new PyProjectFile(cursor, marker);
                     }
