@@ -34,7 +34,8 @@ const TYPE_SYMBOL_FLAGS =
  * {@link Type} model. The JS analog of the C# {@code AssemblyTypeEnumerator.Enumerate}:
  * a {@code ts.Program} is rooted at each package's declaration entry, the {@code references}
  * closure supplies node_modules resolution, and the types each own package exports are
- * mapped with full members and methods. Types reached transitively come back shallow.
+ * mapped with full members and methods. A class another package declares comes back as a
+ * {@link Type.ShallowClass}, named but without a body, since that package's own types define it.
  * A package also defines its module, any `export as namespace` name, and its own id, as empty
  * classes: a call on the module is declared by the first, and a symbol names its declaring package
  * by the last. An untyped package defines nothing else.
@@ -94,9 +95,9 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
 
     const program = ts.createProgram(entries, compilerOptions, host);
     const checker = program.getTypeChecker();
-    const typeMapping = new JavaScriptTypeMapping(checker);
-
     const ownFiles = ownFilesOf(ownArtifacts);
+    // A class another package declares is a name here, which that package's own table defines.
+    const typeMapping = new JavaScriptTypeMapping(checker, undefined, false, ownFiles);
     const declaredHere = (symbol: ts.Symbol): boolean => {
         const files = (symbol.declarations ?? []).map(declaration => declaration.getSourceFile());
         // A runtime declaration file adds to globals the other runtime files declare too.
@@ -110,6 +111,11 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
         if (!fqn || fqn === "unknown" || fqn === "<unknown>" || fqn === Type.FUNCTION_TYPE_NAME || fqn === Type.OBJECT_TYPE_NAME) {
             return;
         }
+        // A class the package defines, though the type mapping saw only another file's declaration of
+        // it, is the package's to define in full: a global a runtime declaration file adds to, or
+        // another package's class that an alias of the package's own names. Completed before its
+        // arity is compared, since a class left as a name has no type parameters yet.
+        typeMapping.completeClass(cls);
         const existing = byFqn.get(fqn);
         if (!existing || arity(cls) < arity(existing)) {
             byFqn.set(fqn, cls);
@@ -126,7 +132,7 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
                 const declNodes = classLikeDeclarations(symbol);
                 if (declNodes.length > 0) {
                     const cls = typeMapping.declarationType(declNodes[0]);
-                    if (Type.isClass(cls)) {
+                    if (isClassType(cls)) {
                         // Walk every declaration so merged interfaces / class+namespace merges keep
                         // all their methods; populateMethods dedups by signature across the calls.
                         for (const declNode of declNodes) {
@@ -137,7 +143,7 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
                 } else {
                     // Type aliases / namespaces: keep only those that resolve to a nominal class.
                     const mapped = typeMapping.exportedType(symbol);
-                    if (Type.isClass(mapped)) {
+                    if (isClassType(mapped)) {
                         collect(mapped);
                     }
                 }
@@ -244,6 +250,11 @@ function withCachedLibFiles(host: ts.CompilerHost, options: ts.CompilerOptions):
         return sourceFile;
     };
     return host;
+}
+
+/** A class with or without its body, which the type mapping leaves off a class another file declares. */
+function isClassType(type: Type | undefined): type is Type.Class {
+    return Type.isClass(type) || type?.kind === Type.Kind.ShallowClass;
 }
 
 function arity(cls: Type.Class): number {
