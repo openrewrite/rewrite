@@ -1014,6 +1014,20 @@ public class CSharpVisitor<P> extends JavaVisitor<P>
         return delegateDeclaration.getPadding().withParameters(visitContainer(delegateDeclaration.getPadding().getParameters(), CsContainer.Location.DELEGATE_DECLARATION_PARAMETERS, p));
     }
 
+    public J visitExtensionBlock(Cs.ExtensionBlock extensionBlock, P p) {
+        extensionBlock = extensionBlock.withPrefix(visitSpace(extensionBlock.getPrefix(), CsSpace.Location.EXTENSION_BLOCK_PREFIX, p));
+        Statement tempStatement = (Statement) visitStatement(extensionBlock, p);
+        if (!(tempStatement instanceof Cs.ExtensionBlock))
+        {
+            return tempStatement;
+        }
+        extensionBlock = (Cs.ExtensionBlock) tempStatement;
+        extensionBlock = extensionBlock.withMarkers(visitMarkers(extensionBlock.getMarkers(), p));
+        extensionBlock = extensionBlock.getPadding().withTypeParameters(visitContainer(extensionBlock.getPadding().getTypeParameters(), CsContainer.Location.EXTENSION_BLOCK_TYPE_PARAMETERS, p));
+        extensionBlock = extensionBlock.getPadding().withParameters(visitContainer(extensionBlock.getPadding().getParameters(), CsContainer.Location.EXTENSION_BLOCK_PARAMETERS, p));
+        return extensionBlock.withBody(visitAndCast(extensionBlock.getBody(), p));
+    }
+
     public J visitConversionOperatorDeclaration(Cs.ConversionOperatorDeclaration conversionOperatorDeclaration, P p) {
         conversionOperatorDeclaration = conversionOperatorDeclaration.withPrefix(visitSpace(conversionOperatorDeclaration.getPrefix(), CsSpace.Location.CONVERSION_OPERATOR_DECLARATION_PREFIX, p));
         Statement tempStatement = (Statement) visitStatement(conversionOperatorDeclaration, p);

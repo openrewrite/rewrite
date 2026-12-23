@@ -147,6 +147,7 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
             RangeExpression rang => VisitRangeExpression(rang, q),
             IndexerDeclaration idxd => VisitIndexerDeclaration(idxd, q),
             DelegateDeclaration deld => VisitDelegateDeclaration(deld, q),
+            ExtensionBlock eb => VisitExtensionBlock(eb, q),
             ConversionOperatorDeclaration cod => VisitConversionOperatorDeclaration(cod, q),
             OperatorDeclaration opd => VisitOperatorDeclaration(opd, q),
             EnumDeclaration enumd => VisitEnumDeclaration(enumd, q),
@@ -910,6 +911,14 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         q.GetAndSend(deld, d => d.TypeParameters, c => VisitContainer(c!, q));
         q.GetAndSend(deld, d => d.Parameters, c => VisitContainer(c, q));
         return deld;
+    }
+
+    public override J VisitExtensionBlock(ExtensionBlock eb, RpcSendQueue q)
+    {
+        q.GetAndSend(eb, e => e.TypeParameters, c => VisitContainer(c!, q));
+        q.GetAndSend(eb, e => e.Parameters, c => VisitContainer(c, q));
+        q.GetAndSend(eb, e => (J)e.Body, el => Visit(el, q));
+        return eb;
     }
 
     public override J VisitConversionOperatorDeclaration(ConversionOperatorDeclaration cod, RpcSendQueue q)

@@ -961,6 +961,21 @@ class CSharpPrinterParityTest {
         class Undeclared where T : class { }
         """,
 
+      "extensionBlocks", """
+        static class Extensions
+        {
+            extension<T>(List<T> list) where T : struct
+            {
+                public int Twice => list.Count * 2;
+            }
+
+            extension /*c*/ ( string )
+            {
+                public static string Empty2() => "";
+            }
+        }
+        """,
+
       "delegatesAndEvents", """
         public delegate void Handler(object sender, EventArgs e);
 

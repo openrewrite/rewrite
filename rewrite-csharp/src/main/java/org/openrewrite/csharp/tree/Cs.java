@@ -6349,6 +6349,110 @@ public interface Cs extends J {
     }
 
     /**
+     * A C# 14 extension block declared inside a static class. The receiver parameter's name may be omitted.
+     * <pre>
+     * extension&lt;T&gt;(IEnumerable&lt;T&gt; source) where T : class
+     * {
+     *     public bool IsEmpty =&gt; !source.Any();
+     * }
+     * </pre>
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    final class ExtensionBlock implements Cs, Statement {
+
+        @Nullable
+        @NonFinal
+        transient WeakReference<Padding> padding;
+
+        @With
+        @EqualsAndHashCode.Include
+        @Getter
+        UUID id;
+
+        @With
+        @Getter
+        Space prefix;
+
+        @With
+        @Getter
+        Markers markers;
+
+        @Nullable
+        JContainer<J.TypeParameter> typeParameters;
+
+        public List<J.TypeParameter> getTypeParameters() {
+            return typeParameters == null ? emptyList() : typeParameters.getElements();
+        }
+
+        public ExtensionBlock withTypeParameters(@Nullable List<J.TypeParameter> typeParameters) {
+            return getPadding().withTypeParameters(JContainer.withElementsNullable(this.typeParameters, typeParameters));
+        }
+
+        JContainer<Statement> parameters;
+
+        public List<Statement> getParameters() {
+            return parameters.getElements();
+        }
+
+        public ExtensionBlock withParameters(List<Statement> parameters) {
+            return getPadding().withParameters(JContainer.withElements(this.parameters, parameters));
+        }
+
+        @With
+        @Getter
+        J.Block body;
+
+        @Override
+        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+            return v.visitExtensionBlock(this, p);
+        }
+
+        @Override
+        public CoordinateBuilder.Statement getCoordinates() {
+            return new CoordinateBuilder.Statement(this);
+        }
+
+        public Padding getPadding() {
+            Padding p;
+            if (this.padding == null) {
+                p = new Padding(this);
+                this.padding = new WeakReference<>(p);
+            } else {
+                p = this.padding.get();
+                if (p == null || p.t != this) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                }
+            }
+            return p;
+        }
+
+        @RequiredArgsConstructor
+        public static class Padding {
+            private final ExtensionBlock t;
+
+            public @Nullable JContainer<J.TypeParameter> getTypeParameters() {
+                return t.typeParameters;
+            }
+
+            public ExtensionBlock withTypeParameters(@Nullable JContainer<J.TypeParameter> typeParameters) {
+                return t.typeParameters == typeParameters ? t : new ExtensionBlock(t.id, t.prefix, t.markers, typeParameters, t.parameters, t.body);
+            }
+
+            public JContainer<Statement> getParameters() {
+                return t.parameters;
+            }
+
+            public ExtensionBlock withParameters(JContainer<Statement> parameters) {
+                return t.parameters == parameters ? t : new ExtensionBlock(t.id, t.prefix, t.markers, t.typeParameters, parameters, t.body);
+            }
+        }
+    }
+
+    /**
      * Represents a C# operator conversion declaration that defines custom type conversion behavior.
      * <pre>
      * // Implicit conversion

@@ -113,6 +113,7 @@ public class CSharpVisitor<P> : JavaVisitor<P>
             RangeExpression rang => VisitRangeExpression(rang, p),
             IndexerDeclaration idxd => VisitIndexerDeclaration(idxd, p),
             DelegateDeclaration deld => VisitDelegateDeclaration(deld, p),
+            ExtensionBlock eb => VisitExtensionBlock(eb, p),
             ConversionOperatorDeclaration cod => VisitConversionOperatorDeclaration(cod, p),
             OperatorDeclaration opd => VisitOperatorDeclaration(opd, p),
             EnumDeclaration enumd => VisitEnumDeclaration(enumd, p),
@@ -1214,6 +1215,21 @@ public class CSharpVisitor<P> : JavaVisitor<P>
             .WithIdentifierName((Identifier)Visit(node.IdentifierName, p)!)
             .WithTypeParameters(VisitContainer(node.TypeParameters, p))
             .WithParameters(VisitContainer(node.Parameters, p)!);
+    }
+
+    public virtual J VisitExtensionBlock(ExtensionBlock extensionBlock, P p)
+    {
+        extensionBlock = extensionBlock
+            .WithPrefix(VisitSpace(extensionBlock.Prefix, p))
+            .WithMarkers(VisitMarkers(extensionBlock.Markers, p));
+
+        var stmtResult = VisitStatement(extensionBlock, p);
+        if (stmtResult is not ExtensionBlock node) return stmtResult;
+
+        return node
+            .WithTypeParameters(VisitContainer(node.TypeParameters, p))
+            .WithParameters(VisitContainer(node.Parameters, p)!)
+            .WithBody((Block)Visit(node.Body, p)!);
     }
 
     public virtual J VisitConversionOperatorDeclaration(ConversionOperatorDeclaration conversion, P p)

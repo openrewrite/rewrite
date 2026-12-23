@@ -3023,6 +3023,19 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
     }
 
     @Override
+    public J visitExtensionBlock(Cs.ExtensionBlock extensionBlock, PrintOutputCapture<P> p) {
+        beforeSyntax(extensionBlock, p);
+        p.append("extension");
+        JContainer<J.TypeParameter> typeParameters = extensionBlock.getPadding().getTypeParameters();
+        visitContainer("<", typeParameters, ",", ">", p);
+        printParameterList("(", extensionBlock.getPadding().getParameters(), ")", p);
+        printTypeParameterConstraintsInSourceOrder(typeParameters == null ? null : typeParameters.getPadding().getElements(), p);
+        visit(extensionBlock.getBody(), p);
+        afterSyntax(extensionBlock, p);
+        return extensionBlock;
+    }
+
+    @Override
     public J visitEventDeclaration(Cs.EventDeclaration eventDeclaration, PrintOutputCapture<P> p) {
         beforeSyntax(eventDeclaration, p);
         visit(eventDeclaration.getAttributeLists(), p);

@@ -166,8 +166,8 @@ internal class CSharpTypeMapping
             ILocalSymbol l => MapVariable(l, l.Name, null, MapType(l.Type)),
             IParameterSymbol p => MapVariable(p, p.Name,
                 p.ContainingSymbol is IMethodSymbol method ? MapMethod(method) : null, MapType(p.Type)),
-            IPropertySymbol prop => MapVariable(prop, prop.Name, MapType(prop.ContainingType), MapType(prop.Type)),
-            IEventSymbol evt => MapVariable(evt, evt.Name, MapType(evt.ContainingType), MapType(evt.Type)),
+            IPropertySymbol prop => MapVariable(prop, prop.Name, MapDeclaringType(prop.ContainingType), MapType(prop.Type)),
+            IEventSymbol evt => MapVariable(evt, evt.Name, MapDeclaringType(evt.ContainingType), MapType(evt.Type)),
             _ => null
         };
     }
@@ -371,9 +371,7 @@ internal class CSharpTypeMapping
         var method = new JavaType.Method();
         _typeCache[symbol] = method;
 
-        var declaringType = symbol.ContainingType != null
-            ? MapType(symbol.ContainingType) as JavaType.FullyQualified
-            : null;
+        var declaringType = MapDeclaringType(symbol.ContainingType) as JavaType.FullyQualified;
         // In Roslyn, constructor ReturnType is void, but the Java model expects
         // the declaring type as the return type for constructors
         var returnType = symbol.MethodKind == MethodKind.Constructor && symbol.ContainingType != null
@@ -405,6 +403,9 @@ internal class CSharpTypeMapping
 
         return method;
     }
+
+    private JavaType? MapDeclaringType(INamedTypeSymbol? containingType) =>
+        MapType(containingType is { IsExtension: true } ? containingType.ContainingType : containingType);
 
     private JavaType.Variable MapVariable(ISymbol symbol, string name, JavaType? owner, JavaType? type)
     {
@@ -465,7 +466,7 @@ internal class CSharpTypeMapping
         if (symbol.IsAbstract) flags |= 1024; // Flag.Abstract
         if (symbol.IsSealed) flags |= 16;     // Flag.Final (sealed ~ final)
         // C#-specific: mark extension methods (bit 20, not used by Java Flag enum)
-        if (symbol is IMethodSymbol { IsExtensionMethod: true }) flags |= 1L << 20;
+        if (symbol is IMethodSymbol { IsExtensionMethod: true } or IMethodSymbol { ContainingType.IsExtension: true }) flags |= 1L << 20;
         return flags;
     }
 

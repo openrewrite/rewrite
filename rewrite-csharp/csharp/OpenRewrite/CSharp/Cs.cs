@@ -3462,6 +3462,47 @@ public sealed class DelegateDeclaration(
     public override int GetHashCode() => Id.GetHashCode();
 }
 
+/// <summary>
+/// A C# 14 extension block declared inside a static class:
+/// <c>extension&lt;T&gt;(IEnumerable&lt;T&gt; source) where T : class { ... }</c>.
+/// <see cref="Parameters"/> holds the receiver parameter, whose name may be omitted.
+/// </summary>
+public sealed class ExtensionBlock(
+    Guid id,
+    Space prefix,
+    Markers markers,
+    JContainer<TypeParameter>? typeParameters,
+    JContainer<Statement> parameters,
+    Block body
+) : Cs, Statement, IEquatable<ExtensionBlock>
+{
+    public Guid Id { get; } = id;
+    public Space Prefix { get; } = prefix;
+    public Markers Markers { get; } = markers;
+    public JContainer<TypeParameter>? TypeParameters { get; } = typeParameters;
+    public JContainer<Statement> Parameters { get; } = parameters;
+    public Block Body { get; } = body;
+
+    public ExtensionBlock WithId(Guid id) =>
+        id == Id ? this : new(id, Prefix, Markers, TypeParameters, Parameters, Body);
+    public ExtensionBlock WithPrefix(Space prefix) =>
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Markers, TypeParameters, Parameters, Body);
+    public ExtensionBlock WithMarkers(Markers markers) =>
+        ReferenceEquals(markers, Markers) ? this : new(Id, Prefix, markers, TypeParameters, Parameters, Body);
+    public ExtensionBlock WithTypeParameters(JContainer<TypeParameter>? typeParameters) =>
+        ReferenceEquals(typeParameters, TypeParameters) ? this : new(Id, Prefix, Markers, typeParameters, Parameters, Body);
+    public ExtensionBlock WithParameters(JContainer<Statement> parameters) =>
+        ReferenceEquals(parameters, Parameters) ? this : new(Id, Prefix, Markers, TypeParameters, parameters, Body);
+    public ExtensionBlock WithBody(Block body) =>
+        ReferenceEquals(body, Body) ? this : new(Id, Prefix, Markers, TypeParameters, Parameters, body);
+
+    Tree Tree.WithId(Guid id) => WithId(id);
+
+    public bool Equals(ExtensionBlock? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as ExtensionBlock);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
 public sealed class ConversionOperatorDeclaration(
     Guid id,
     Space prefix,

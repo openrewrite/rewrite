@@ -666,6 +666,14 @@ public class CSharpReceiver extends CSharpVisitor<RpcReceiveQueue> {
     }
 
     @Override
+    public J visitExtensionBlock(Cs.ExtensionBlock extensionBlock, RpcReceiveQueue q) {
+        return extensionBlock
+                .getPadding().withTypeParameters(q.receive(extensionBlock.getPadding().getTypeParameters(), el -> visitContainer(el, q)))
+                .getPadding().withParameters(q.receive(extensionBlock.getPadding().getParameters(), el -> visitContainer(el, q)))
+                .withBody(q.receive(extensionBlock.getBody(), el -> (J.Block) visitNonNull(el, q)));
+    }
+
+    @Override
     public J visitConversionOperatorDeclaration(Cs.ConversionOperatorDeclaration conversionOperatorDeclaration, RpcReceiveQueue q) {
         return conversionOperatorDeclaration
                 .withModifiers(q.receiveList(conversionOperatorDeclaration.getModifiers(), el -> (J.Modifier) visitNonNull(el, q)))

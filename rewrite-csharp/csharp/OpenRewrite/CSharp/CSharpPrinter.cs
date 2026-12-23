@@ -3862,6 +3862,18 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
         return delegateDeclaration;
     }
 
+    public override J VisitExtensionBlock(ExtensionBlock extensionBlock, PrintOutputCapture<P> p)
+    {
+        BeforeSyntax(extensionBlock, p);
+        p.Append("extension");
+        VisitContainer("<", extensionBlock.TypeParameters, ",", ">", p);
+        PrintParameterList("(", extensionBlock.Parameters, ")", p);
+        PrintTypeParameterConstraintsInSourceOrder(extensionBlock.TypeParameters, p);
+        Visit(extensionBlock.Body, p);
+        AfterSyntax(extensionBlock, p);
+        return extensionBlock;
+    }
+
     public override J VisitEventDeclaration(EventDeclaration eventDeclaration, PrintOutputCapture<P> p)
     {
         BeforeSyntax(eventDeclaration, p);
