@@ -225,6 +225,13 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
     }
 
     private Yaml.Mapping mergeMapping(Yaml.Mapping m1, Yaml.Mapping m2, P p, Cursor cursor) {
+        if (isFlowMapping(m1)) {
+            Yaml.Block incomingMapping = toFlowBlock(m2);
+            if (incomingMapping != null) {
+                return mergeIntoFlowMapping(m1, (Yaml.Mapping) incomingMapping, p, cursor);
+            }
+        }
+
         // Merge same key, different value together
         List<Yaml.Mapping.Entry> mergedEntries = map(m1.getEntries(), existingEntry -> {
             for (Yaml.Mapping.Entry incomingEntry : m2.getEntries()) {
@@ -384,7 +391,8 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
 
     private void removePrefixForDirectChildren(List<Yaml.Mapping.Entry> m1Entries, List<Yaml.Mapping.Entry> mutatedEntries) {
         for (int i = 0; i < m1Entries.size() - 1; i++) {
-            if (m1Entries.get(i).getValue() instanceof Yaml.Mapping && mutatedEntries.get(i).getValue() instanceof Yaml.Mapping &&
+            if (m1Entries.get(i).getValue() instanceof Yaml.Mapping &&
+                    !isFlowMapping(m1Entries.get(i).getValue()) && mutatedEntries.get(i).getValue() instanceof Yaml.Mapping &&
                     ((Yaml.Mapping) m1Entries.get(i).getValue()).getEntries().size() < ((Yaml.Mapping) mutatedEntries.get(i).getValue()).getEntries().size()) {
                 mutatedEntries.set(i + 1, mutatedEntries.get(i + 1).withPrefix(
                         linebreak() + substringOfAfterFirstLineBreak(mutatedEntries.get(i + 1).getPrefix())));
@@ -489,7 +497,8 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
 
         List<Yaml.Sequence.Entry> entries = concatAll(
                 filter(s1.getEntries(), it -> !mutatedEntries.contains(it)),
-                map(mutatedEntries, it -> autoFormatMultiline(it, p, cursor)),
+                map(mutatedEntries, it -> isFlowMapping(it.getBlock()) && s1.getEntries().contains(it) ?
+                        it : autoFormatMultiline(it, p, cursor)),
                 MergeYamlVisitor::insertPropertyOf).ls;
 
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
@@ -533,6 +542,96 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         Yaml.Sequence merged = s1.withEntries(existing);
         return added.isEmpty() ? merged :
                 placeFlowEntries(merged, concatAll(existing, added, MergeYamlVisitor::insertPropertyOf).ls, separator);
+    }
+
+    private Yaml.Mapping mergeIntoFlowMapping(Yaml.Mapping m1, Yaml.Mapping m2, P p, Cursor cursor) {
+        List<Yaml.Mapping.Entry> existing = map(m1.getEntries(), existingEntry -> {
+            for (Yaml.Mapping.Entry incomingEntry : m2.getEntries()) {
+                if (keyMatches(existingEntry, incomingEntry)) {
+                    return existingEntry.withValue((Yaml.Block) nested(existingEntry.getValue(), incomingEntry.getValue())
+                            .visitNonNull(existingEntry.getValue(), p, new Cursor(cursor, existingEntry)));
+                }
+            }
+            return existingEntry;
+        });
+        List<Yaml.Mapping.Entry> added = map(m2.getEntries(), it ->
+                existing.stream().anyMatch(existingEntry -> keyMatches(existingEntry, it)) ? null : it.withId(randomId()));
+        if (added.isEmpty()) {
+            return m1.withEntries(existing);
+        }
+        return placeFlowKeys(m1, concatAll(existing, added, it -> it.getKey().getValue()).ls, added.size());
+    }
+
+    /// The comma between two keys is part of the prefix of the second, along with any comment on the first.
+    private static Yaml.Mapping placeFlowKeys(Yaml.Mapping m1, List<Yaml.Mapping.Entry> merged, int added) {
+        List<Yaml.Mapping.Entry> existing = m1.getEntries();
+        String closing = m1.getClosingBracePrefix() == null ? "" : m1.getClosingBracePrefix();
+        if (existing.isEmpty()) {
+            return m1.withEntries(map(merged, (i, it) -> it.withPrefix(i == 0 ? " " : ", ")))
+                    .withClosingBracePrefix(closing.isEmpty() ? " " : closing);
+        }
+
+        int firstNew = 0;
+        while (existing.contains(merged.get(firstNew))) {
+            firstNew++;
+        }
+        int afterNew = firstNew + added;
+        String lastPrefix = existing.get(existing.size() - 1).getPrefix();
+        String separator = lastLine(lastPrefix.substring(commaIndex(lastPrefix) + 1));
+        if (separator.isEmpty() && existing.size() == 1) {
+            separator = " ";
+        }
+
+        String firstPrefix;
+        String nextPrefix = "," + separator;
+        String afterPrefix = "";
+        if (afterNew == merged.size()) {
+            int comma = commaIndex(closing);
+            String afterComma = closing.substring(comma + 1);
+            String comment = hasLineBreak(separator) ? inlineCommentOf(afterComma) : "";
+            firstPrefix = closing.substring(0, Math.max(comma, 0)) + "," + comment + separator;
+            closing = comment.isEmpty() ? afterComma : removeInlineComment(afterComma);
+        } else {
+            String prefix = merged.get(afterNew).getPrefix();
+            int comma = commaIndex(prefix);
+            String afterComma = prefix.substring(comma + 1);
+            String comment = inlineCommentOf(afterComma);
+            String remaining = comment.isEmpty() ? afterComma : removeInlineComment(afterComma);
+            if (firstNew == 0) {
+                firstPrefix = comment + lastLine(afterComma);
+                afterPrefix = "," + (isBlank(remaining) ? separator : remaining);
+            } else {
+                String beforeComma = prefix.substring(0, Math.max(comma, 0));
+                firstPrefix = beforeComma + "," + comment + lastLine(afterComma);
+                nextPrefix = lastLine(beforeComma) + "," + lastLine(afterComma);
+                afterPrefix = lastLine(beforeComma) + "," + remaining;
+            }
+        }
+
+        List<Yaml.Mapping.Entry> entries = new ArrayList<>(merged);
+        for (int i = firstNew; i < afterNew; i++) {
+            entries.set(i, entries.get(i).withPrefix(i == firstNew ? firstPrefix : nextPrefix));
+        }
+        if (afterNew < entries.size()) {
+            entries.set(afterNew, entries.get(afterNew).withPrefix(afterPrefix));
+        }
+        return m1.withEntries(entries).withClosingBracePrefix(closing);
+    }
+
+    private static boolean isFlowMapping(Yaml.Block block) {
+        return block instanceof Yaml.Mapping && ((Yaml.Mapping) block).getOpeningBracePrefix() != null;
+    }
+
+    private static int commaIndex(String prefix) {
+        boolean inComment = false;
+        for (int i = 0; i < prefix.length(); i++) {
+            char c = prefix.charAt(i);
+            if (c == ',' && !inComment) {
+                return i;
+            }
+            inComment = c == '#' || inComment && c != '\n';
+        }
+        return -1;
     }
 
     private static Yaml.Sequence.@Nullable Entry toFlowEntry(Yaml.Sequence.Entry entry) {
