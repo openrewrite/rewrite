@@ -67,12 +67,19 @@ public class PyProjectHelper {
 
     /**
      * Whether a declared version constraint already starts at or above {@code newVersion}, so that
-     * replacing it would lower the minimum version. An empty or unparseable constraint does not.
+     * replacing it would lower the minimum version. An empty or unparseable constraint does not. PEP 508 allows
+     * parentheses around it, which Poetry writes.
      */
     public static boolean startsAtOrAbove(String constraint, String newVersion) {
-        PythonVersionSpecifierSet current = PythonVersionSpecifierSet.parse(constraint);
-        PythonVersionSpecifierSet target = PythonVersionSpecifierSet.parse(normalizeVersionConstraint(newVersion));
-        return current != null && target != null && current.startsAtOrAbove(target);
+        String bare = constraint.trim();
+        PythonVersionSpecifierSet current = PythonVersionSpecifierSet.parse(
+                bare.startsWith("(") && bare.endsWith(")") ? bare.substring(1, bare.length() - 1) : bare);
+        String asked = normalizeVersionConstraint(newVersion);
+        int marker = asked == null ? -1 : asked.indexOf(';');
+        PythonVersionSpecifierSet target = PythonVersionSpecifierSet.parse(marker < 0 ? asked : asked.substring(0, marker));
+        // at the same version, there is still the marker to write
+        return current != null && target != null && current.startsAtOrAbove(target) &&
+               (marker < 0 || !target.startsAtOrAbove(current));
     }
 
     /**

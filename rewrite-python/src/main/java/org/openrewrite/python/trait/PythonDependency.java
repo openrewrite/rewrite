@@ -166,10 +166,7 @@ public class PythonDependency implements Trait<Toml> {
         if (name == null || raised == null || constraint.startsWith("@")) {
             return requirement;
         }
-        // PEP 508 allows parentheses, which Poetry writes
-        String bare = constraint.startsWith("(") && constraint.endsWith(")") ?
-                constraint.substring(1, constraint.length() - 1) : constraint;
-        return PyProjectHelper.startsAtOrAbove(bare, version) ? requirement : withPep508Version(requirement, name, raised);
+        return PyProjectHelper.startsAtOrAbove(constraint, version) ? requirement : withPep508Version(requirement, name, raised);
     }
 
     private String requirement() {

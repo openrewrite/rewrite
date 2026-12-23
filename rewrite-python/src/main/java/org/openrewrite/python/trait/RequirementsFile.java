@@ -21,6 +21,7 @@ import org.openrewrite.trait.SimpleTraitMatcher;
 
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 @Value
 public class RequirementsFile implements PythonDependencyFile {
@@ -77,11 +78,11 @@ public class RequirementsFile implements PythonDependencyFile {
             }
 
             String fixVersion = PythonDependencyFile.getByNormalizedName(upgrades, packageName);
-            if (fixVersion == null) {
+            if (fixVersion == null || !isRaised(trimmed, packageName, fixVersion) || pinsHashes(lines, i)) {
                 continue;
             }
 
-            String newSpec = PythonDependencyFile.rewritePep508Spec(trimmed, packageName, fixVersion);
+            String newSpec = upgraded(trimmed, packageName, fixVersion);
             if (!newSpec.equals(trimmed)) {
                 // Preserve leading whitespace from the original line
                 int leadingWs = 0;
@@ -152,12 +153,15 @@ public class RequirementsFile implements PythonDependencyFile {
         List<String> kept = new ArrayList<>();
         boolean changed = false;
 
-        for (String line : lines) {
-            String pkg = PyProjectHelper.extractPackageName(line.trim());
+        for (int i = 0; i < lines.length; i++) {
+            String pkg = PyProjectHelper.extractPackageName(lines[i].trim());
             if (pkg != null && normalizedNames.contains(PythonResolutionResult.normalizeName(pkg))) {
                 changed = true;
+                if (pinsHashes(lines, i)) {
+                    i = lastLine(lines, i);
+                }
             } else {
-                kept.add(line);
+                kept.add(lines[i]);
             }
         }
 
@@ -225,30 +229,81 @@ public class RequirementsFile implements PythonDependencyFile {
 
     @Override
     public @Nullable String whyNotDeclared(String packageName, @Nullable String insteadOf, @Nullable String scope) {
-        if (insteadOf == null || !matchesScope(scope) ||
-            PythonResolutionResult.normalizeName(insteadOf).equals(PythonResolutionResult.normalizeName(packageName))) {
+        if (insteadOf == null || !matchesScope(scope)) {
             return null;
         }
         String[] lines = ((PlainText) getTree()).getText().split("\n", -1);
-        List<String> existing = declarations(lines, packageName);
-        List<String> replaced = declarations(lines, insteadOf);
-        return !existing.isEmpty() && !replaced.isEmpty() &&
-               (existing.stream().anyMatch(RequirementsFile::hasOptions) || replaced.stream().anyMatch(RequirementsFile::hasOptions)) ?
-                "it already declares " + packageName + ", and hashes or options of these requirements can't be merged" : null;
+        List<Integer> replaced = declarations(lines, insteadOf);
+        List<Integer> existing = PythonResolutionResult.normalizeName(insteadOf).equals(PythonResolutionResult.normalizeName(packageName)) ?
+                Collections.emptyList() : declarations(lines, packageName);
+        if (!existing.isEmpty() && !replaced.isEmpty() &&
+            Stream.concat(existing.stream(), replaced.stream()).anyMatch(i -> hasOptions(lines[i]))) {
+            return "it already declares " + packageName + ", and hashes or options of these requirements can't be merged";
+        }
+        return replaced.stream().anyMatch(i -> pinsHashes(lines, i)) ?
+                "it pins hashes of " + insteadOf + ", which would not match the changed requirement" : null;
     }
 
-    private static List<String> declarations(String[] lines, String packageName) {
-        List<String> declarations = new ArrayList<>();
-        for (String line : lines) {
-            String name = PyProjectHelper.extractPackageName(line.trim());
+    @Override
+    public @Nullable String whyNotUpgraded(String packageName, String newVersion, @Nullable String scope) {
+        if (!matchesScope(scope)) {
+            return null;
+        }
+        String[] lines = ((PlainText) getTree()).getText().split("\n", -1);
+        return declarations(lines, packageName).stream()
+                .anyMatch(i -> pinsHashes(lines, i) && isRaised(lines[i].trim(), PyProjectHelper.extractPackageName(lines[i]), newVersion)) ?
+                "it pins hashes of " + packageName + ", which would not match the upgraded requirement" : null;
+    }
+
+    /**
+     * Whether {@code version} is above what {@code line} asks for, leaving out the options and the backslash after it.
+     */
+    private static boolean isRaised(String line, String packageName, String version) {
+        String requirement = OPTIONS.matcher(COMMENT.matcher(line).replaceFirst("")).replaceFirst("");
+        return !PythonDependencyFile.rewritePep508Spec(requirement, packageName, version).equals(requirement);
+    }
+
+    /**
+     * The lines on which a requirement of {@code packageName} starts.
+     */
+    private static List<Integer> declarations(String[] lines, String packageName) {
+        List<Integer> declarations = new ArrayList<>();
+        for (int i = 0; i < lines.length; i++) {
+            String name = PyProjectHelper.extractPackageName(lines[i].trim());
             if (name != null && PythonResolutionResult.normalizeName(name).equals(PythonResolutionResult.normalizeName(packageName))) {
-                declarations.add(line);
+                declarations.add(i);
             }
         }
         return declarations;
     }
 
+    private static int lastLine(String[] lines, int start) {
+        int last = start;
+        while (last < lines.length - 1 && lines[last].trim().endsWith("\\")) {
+            last++;
+        }
+        return last;
+    }
+
+    private static boolean pinsHashes(String[] lines, int start) {
+        for (int i = start; i <= lastLine(lines, start); i++) {
+            if (COMMENT.matcher(lines[i]).replaceFirst("").contains("--hash")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@code line} with its requirement raised and its comment kept.
+     */
+    private static String upgraded(String line, String packageName, String version) {
+        String requirement = COMMENT.matcher(line).replaceFirst("");
+        return PythonDependencyFile.rewritePep508Spec(requirement, packageName, version) + line.substring(requirement.length());
+    }
+
     private static final Pattern COMMENT = Pattern.compile("\\s+#.*$");
+    private static final Pattern OPTIONS = Pattern.compile("\\s*(\\s--.*|\\\\)$");
 
     /**
      * The line that declares {@code normalizedName} and covers the requirement of line {@code i}, or -1.
