@@ -357,6 +357,29 @@ class PoetryDependencyTablesTest implements RewriteTest {
     }
 
     @Test
+    void constraintThatOnlyOneOfTwoDeclarationsCanSayChangesNeither() {
+        String both = """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = ["requests>=2.28"]
+
+          [tool.poetry.dependencies]
+          requests = "^2.28"
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependency("requests", "httpx", "^1.0 || ^2.0"))
+            .dataTable(PythonDependencyEditsDeclined.Row.class, rows ->
+              assertThat(rows).singleElement().satisfies(row -> assertThat(row.getReason()).contains("^1.0 || ^2.0"))),
+          pyproject(both)
+        );
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependency("requests", "httpx", "^2.0")),
+          pyproject(both, both.replace("requests>=2.28", "httpx>=2.0,<3.0").replace("requests = \"^2.28", "httpx = \"^2.0"))
+        );
+    }
+
+    @Test
     void upgradeReadsPoetrysOwnSyntax() {
         edits(upgrade("^2.31"), "[tool.poetry.dependencies]\nrequests = \"^2.28\"\n", "[tool.poetry.dependencies]\nrequests = \"^2.31\"\n");
         leaves(upgrade("^2.31"), "[tool.poetry.dependencies]\nrequests = \"^2.32\"\n");

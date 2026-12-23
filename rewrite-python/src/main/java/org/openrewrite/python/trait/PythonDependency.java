@@ -53,6 +53,7 @@ public class PythonDependency implements Trait<Toml> {
     static final String POETRY_GROUP = "tool.poetry.group";
     private static final List<String> DIRECT_REFERENCES = Arrays.asList("git", "path", "file", "url");
     private static final Pattern BARE_KEY = Pattern.compile("[A-Za-z0-9_-]+");
+    private static final Pattern BARE_VERSION = Pattern.compile("[^<>=!~^]");
     private static final Pattern POETRY_RANGE = Pattern.compile("\\s*(\\^|~(?!=))");
     private static final String POETRY_DEV_DEPENDENCIES = "tool.poetry.dev-dependencies";
 
@@ -141,13 +142,18 @@ public class PythonDependency implements Trait<Toml> {
     /**
      * Writes the version constraint, keeping the declaration's extras and marker. A bare version means {@code >=}.
      * Where Poetry's {@code ^} or {@code ~} declares the version now, a lower bound is written with it too.
-     * A table entry with no version to replace, such as a git source, is left alone.
+     * A table entry with no version to replace, such as a git source, is left alone, and so is a declaration
+     * whose syntax can't say {@code version}.
      */
     public PythonDependency withDeclaredVersion(String version) {
         if (isPoetry()) {
             return withVersions(declared -> inStyleOf(declared, poetryConstraint(version)));
         }
-        String constraint = PyProjectHelper.normalizeVersionConstraint(version);
+        boolean inPipfile = !(getTree() instanceof Toml.Literal) && !PDM_OVERRIDES.equals(scope);
+        String constraint = inPipfile ? PipfileFile.constraint(version) : PyProjectHelper.normalizeVersionConstraint(version);
+        if (constraint == null) {
+            return this;
+        }
         if (!(getTree() instanceof Toml.Literal)) {
             return withVersions(declared -> constraint);
         }
@@ -188,8 +194,8 @@ public class PythonDependency implements Trait<Toml> {
      */
     static String poetryConstraint(String version) {
         String trimmed = version.trim();
-        return trimmed.startsWith("^") || trimmed.indexOf('*') >= 0 || trimmed.indexOf('|') >= 0 ? trimmed :
-                PyProjectHelper.normalizeVersionConstraint(trimmed);
+        boolean bare = BARE_VERSION.matcher(trimmed).lookingAt() && trimmed.indexOf('*') < 0 && trimmed.indexOf('|') < 0;
+        return bare ? ">=" + trimmed : trimmed;
     }
 
     /**
@@ -281,7 +287,7 @@ public class PythonDependency implements Trait<Toml> {
 
         // Otherwise keep the leading whitespace before the constraint and emit the new one.
         int lead = 0;
-        while (lead < constraint.length() && Character.isWhitespace(constraint.charAt(lead))) {
+        while (!newConstraint.isEmpty() && lead < constraint.length() && Character.isWhitespace(constraint.charAt(lead))) {
             lead++;
         }
         return prefix + constraint.substring(0, lead) + newConstraint + marker;

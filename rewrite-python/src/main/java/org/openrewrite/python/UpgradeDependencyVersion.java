@@ -28,6 +28,7 @@ import org.openrewrite.python.table.PythonLockRegenerationFailures;
 
 
 import static java.util.Collections.singletonMap;
+import static java.util.Objects.requireNonNull;
 
 /**
  * Upgrade the version constraint for a dependency. Supports {@code pyproject.toml}
@@ -74,7 +75,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<PythonDependencyEdi
         }
         return v.and(Validated.test("newVersion",
                 "must be a PEP 440 version or version specifier", newVersion,
-                nv -> nv != null && !nv.trim().isEmpty() &&
+                nv -> nv != null && !nv.trim().isEmpty() && !"*".equals(nv.trim()) &&
                         PythonVersionSpecifierSet.parse(PyProjectHelper.normalizeVersionConstraint(nv)) != null));
     }
 
@@ -118,7 +119,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<PythonDependencyEdi
         boolean inPoetryTable = decision.getManifest().declares(packageName, dep == null ? scope : "tool.poetry.dependencies",
                 dep == null ? groupName : null);
         if (inPoetryTable ||
-            dep != null && !PyProjectHelper.normalizeVersionConstraint(newVersion).equals(dep.getVersionConstraint())) {
+            dep != null && !requireNonNull(PyProjectHelper.normalizeVersionConstraint(newVersion)).equals(dep.getVersionConstraint())) {
             decision.editManifest(m -> m.withUpgradedVersions(
                     singletonMap(PythonResolutionResult.normalizeName(packageName), newVersion), scope, groupName));
         } else {

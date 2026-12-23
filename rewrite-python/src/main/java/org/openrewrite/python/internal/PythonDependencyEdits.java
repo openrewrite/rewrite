@@ -34,6 +34,7 @@ import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
@@ -152,6 +153,24 @@ public final class PythonDependencyEdits {
          */
         public void decline(@Nullable String reason) {
             this.declined = reason;
+        }
+
+        /**
+         * As {@link #editManifest(UnaryOperator, String)}, but declined for the constraint where that is all that
+         * keeps the manifest from being edited.
+         *
+         * @param edit takes the constraint to write
+         */
+        public void editManifest(String constraint, BiFunction<PythonDependencyFile, String, PythonDependencyFile> edit,
+                                 @Nullable String declined) {
+            this.edit = m -> edit.apply(m, constraint);
+            this.unchanged = declined;
+            if (PyProjectHelper.normalizeVersionConstraint(constraint) == null && apply(this.edit, manifest) == null &&
+                apply(m -> edit.apply(m, ""), manifest) != null) {
+                this.edit = null;
+                this.unchanged = null;
+                decline("it can't declare the constraint " + constraint + ", which no single PEP 440 specifier set says");
+            }
         }
 
         private @Nullable SourceFile edited() {

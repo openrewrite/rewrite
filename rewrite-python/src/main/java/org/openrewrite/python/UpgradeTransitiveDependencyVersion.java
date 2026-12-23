@@ -24,7 +24,7 @@ import org.openrewrite.python.table.PythonDependencyEditsDeclined;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
 import org.openrewrite.python.trait.PythonDependencyFile;
 
-import java.util.function.UnaryOperator;
+import java.util.function.BiFunction;
 
 
 import static java.util.Collections.singletonMap;
@@ -94,15 +94,15 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<PythonDep
         if (marker.findDependency(packageName) != null) {
             return;
         }
-        UnaryOperator<PythonDependencyFile> pin = m -> m.withPinnedTransitiveDependencies(
-                singletonMap(PythonResolutionResult.normalizeName(packageName), version), null, null);
+        BiFunction<PythonDependencyFile, String, PythonDependencyFile> pin = (m, constraint) -> m.withPinnedTransitiveDependencies(
+                singletonMap(PythonResolutionResult.normalizeName(packageName), constraint), null, null);
         // Poetry has no table for such pins, so the package becomes a dependency, which it must be needed for
         boolean inPoetryTable = decision.getManifest().addsToPoetryTable();
         if (marker.getResolvedDependency(packageName) != null ||
             marker.getPackageManager() != PythonResolutionResult.PackageManager.Uv && !inPoetryTable) {
-            decision.editManifest(pin);
+            decision.editManifest(version, pin, null);
         } else if (inPoetryTable && marker.getResolvedDependencies().isEmpty()) {
-            decision.editManifestIfLocked(packageName, pin);
+            decision.editManifestIfLocked(packageName, m -> pin.apply(m, version));
         }
     }
 

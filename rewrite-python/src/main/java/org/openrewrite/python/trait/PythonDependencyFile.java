@@ -132,14 +132,16 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
      * starts at or above it (see {@link PyProjectHelper#startsAtOrAbove}), so an
      * upgrade never lowers the minimum version. The version is normalized via
      * {@link PyProjectHelper#normalizeVersionConstraint(String)}, so both
-     * {@code "2.31.0"} and {@code ">=2.31.0"} are accepted.
+     * {@code "2.31.0"} and {@code ">=2.31.0"} are accepted. One that it can't
+     * normalize leaves {@code spec} unchanged.
      */
     static String rewritePep508Spec(String spec, String packageName, String newVersion) {
         int constraintStart = PythonDependency.constraintStart(spec, packageName);
         int semiIdx = spec.indexOf(';', constraintStart);
         String constraint = spec.substring(constraintStart, semiIdx >= 0 ? semiIdx : spec.length());
-        return PyProjectHelper.startsAtOrAbove(constraint, newVersion) ? spec :
-                PythonDependency.withPep508Version(spec, packageName, PyProjectHelper.normalizeVersionConstraint(newVersion));
+        String newConstraint = PyProjectHelper.normalizeVersionConstraint(newVersion);
+        return newConstraint == null || PyProjectHelper.startsAtOrAbove(constraint, newVersion) ? spec :
+                PythonDependency.withPep508Version(spec, packageName, newConstraint);
     }
 
     Pattern SINGLE_CLAUSE = Pattern.compile("(===|==|>=|<=|!=|~=|>|<)\\s*(\\S+)");

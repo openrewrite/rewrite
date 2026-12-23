@@ -22,6 +22,8 @@ import org.openrewrite.json.JsonParser;
 import org.openrewrite.json.tree.Json;
 import org.openrewrite.python.PipfileParser;
 import org.openrewrite.python.internal.pep440.PythonVersionSpecifierSet;
+import org.openrewrite.python.internal.pep508.Pep508Requirement;
+import org.openrewrite.python.internal.poetrylock.PoetryConstraint;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.marker.PythonResolutionResult.Dependency;
 import org.openrewrite.toml.TomlParser;
@@ -43,18 +45,24 @@ public class PyProjectHelper {
     /**
      * Normalize a version constraint so it is valid PEP 508. When the value
      * does not start with a comparison operator ({@code >=}, {@code <=}, etc.)
-     * we default to {@code >=}.
+     * we default to {@code >=}. What that leaves invalid is read as Poetry's
+     * syntax, so {@code ^2.0} is {@code >=2.0,<3.0} and {@code *} is empty.
+     *
+     * @return null when no single PEP 508 constraint says the same
      */
-    public static String normalizeVersionConstraint(String version) {
+    public static @Nullable String normalizeVersionConstraint(String version) {
         String trimmed = version.trim();
         if (trimmed.isEmpty()) {
             return trimmed;
         }
         char first = trimmed.charAt(0);
-        if (first == '>' || first == '<' || first == '=' || first == '!' || first == '~') {
-            return trimmed;
+        String constraint = first == '>' || first == '<' || first == '=' || first == '!' || first == '~' ?
+                trimmed : ">=" + trimmed;
+        // the version can come with a marker, as in ">=2.0; python_version < '3.9'"
+        if (PythonVersionSpecifierSet.parse(constraint) != null || Pep508Requirement.parse("name" + constraint) != null) {
+            return constraint;
         }
-        return ">=" + trimmed;
+        return "*".equals(trimmed) ? "" : PoetryConstraint.toPep440(trimmed);
     }
 
     /**

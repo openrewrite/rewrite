@@ -122,8 +122,9 @@ public class RequirementsFile implements PythonDependencyFile {
         StringBuilder sb = new StringBuilder(text);
         boolean changed = false;
         for (Map.Entry<String, String> entry : additions.entrySet()) {
-            if (!existingPackages.contains(PythonResolutionResult.normalizeName(entry.getKey()))) {
-                sb.append("\n").append(entry.getKey()).append(PyProjectHelper.normalizeVersionConstraint(entry.getValue()));
+            String constraint = PyProjectHelper.normalizeVersionConstraint(entry.getValue());
+            if (constraint != null && !existingPackages.contains(PythonResolutionResult.normalizeName(entry.getKey()))) {
+                sb.append("\n").append(entry.getKey()).append(constraint);
                 changed = true;
             }
         }
@@ -169,7 +170,8 @@ public class RequirementsFile implements PythonDependencyFile {
 
     @Override
     public RequirementsFile withChangedDependency(String oldPackageName, String newPackageName, @Nullable String newVersion, @Nullable String scope, @Nullable String groupName) {
-        if (!matchesScope(scope)) {
+        String newConstraint = newVersion == null ? null : PyProjectHelper.normalizeVersionConstraint(newVersion);
+        if (!matchesScope(scope) || newVersion != null && newConstraint == null) {
             return this;
         }
         PlainText pt = (PlainText) getTree();
@@ -187,8 +189,8 @@ public class RequirementsFile implements PythonDependencyFile {
                     leadingWs++;
                 }
                 String newSpec;
-                if (newVersion != null) {
-                    newSpec = newPackageName + PyProjectHelper.normalizeVersionConstraint(newVersion);
+                if (newConstraint != null) {
+                    newSpec = newPackageName + newConstraint;
                 } else {
                     // Replace just the name, keep the rest
                     newSpec = newPackageName + trimmed.substring(pkg.length());

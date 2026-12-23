@@ -97,6 +97,9 @@ public class PipfileFile implements PythonDependencyFile {
 
     @Override
     public PipfileFile withChangedDependency(String oldPackageName, String newPackageName, @Nullable String newVersion, @Nullable String scope, @Nullable String groupName) {
+        if (newVersion != null && PyProjectHelper.normalizeVersionConstraint(newVersion) == null) {
+            return this;
+        }
         Toml.Document doc = (Toml.Document) getTree();
         Toml.Document result = (Toml.Document) new PythonDependency.Matcher().scope(tableScope(scope)).packageName(oldPackageName)
                 .<Integer>asVisitor(dependency -> {
@@ -169,8 +172,18 @@ public class PipfileFile implements PythonDependencyFile {
         return false;
     }
 
+    /**
+     * The constraint as a Pipfile writes it, where {@code *} says there is none.
+     */
+    static @Nullable String constraint(String version) {
+        return "*".equals(version.trim()) ? "*" : PyProjectHelper.normalizeVersionConstraint(version);
+    }
+
     private static Toml.Document addToTable(Toml.Document doc, String tableName, String packageName, String version) {
-        String normalizedVersion = PyProjectHelper.normalizeVersionConstraint(version);
+        String normalizedVersion = constraint(version);
+        if (normalizedVersion == null) {
+            return doc;
+        }
         return (Toml.Document) new TomlIsoVisitor<Integer>() {
             @Override
             public Toml.Table visitTable(Toml.Table table, Integer p) {

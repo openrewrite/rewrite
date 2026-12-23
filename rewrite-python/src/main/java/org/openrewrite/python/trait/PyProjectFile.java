@@ -103,8 +103,8 @@ public class PyProjectFile implements PythonDependencyFile {
                             scope == null ? POETRY_DEPENDENCIES : scope, groupName, caret);
                     continue;
                 }
-                String pep508 = entry.getKey() + PyProjectHelper.normalizeVersionConstraint(entry.getValue());
-                doc = addDependencyToArray(doc, pep508, scope, groupName);
+                String constraint = PyProjectHelper.normalizeVersionConstraint(entry.getValue());
+                doc = constraint == null ? doc : addDependencyToArray(doc, entry.getKey() + constraint, scope, groupName);
             }
         }
         if (doc != original) {
@@ -195,9 +195,13 @@ public class PyProjectFile implements PythonDependencyFile {
 
     @Override
     public PyProjectFile withChangedDependency(String oldPackageName, String newPackageName, @Nullable String newVersion, @Nullable String scope, @Nullable String groupName) {
-        Toml.Document doc = (Toml.Document) getTree();
         PythonDependency.Matcher declaration = new PythonDependency.Matcher().packageName(oldPackageName)
                 .scope(scope).groupName(groupName);
+        if (newVersion != null && PyProjectHelper.normalizeVersionConstraint(newVersion) == null &&
+            declaration.lower(cursor).anyMatch(dependency -> !dependency.isPoetry())) {
+            return this;
+        }
+        Toml.Document doc = (Toml.Document) getTree();
         // a table can't hold the new name twice
         PoetryTables poetry = new PoetryTables(doc);
         Toml.Document unique = poetry.remove(declaration, dependency -> !dependency.isDirectReference() && !dependency.matches(newPackageName) &&
@@ -275,6 +279,9 @@ public class PyProjectFile implements PythonDependencyFile {
 
     private static Toml.Document addPdmOverride(Toml.Document doc, String packageName, String version) {
         String normalizedVersion = PyProjectHelper.normalizeVersionConstraint(version);
+        if (normalizedVersion == null) {
+            return doc;
+        }
         return (Toml.Document) new TomlIsoVisitor<Integer>() {
             @Override
             public Toml.Table visitTable(Toml.Table table, Integer p) {
