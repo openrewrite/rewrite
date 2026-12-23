@@ -37,6 +37,7 @@ import java.util.regex.Pattern;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.toList;
 
 /**
  * One dependency that a pyproject.toml or Pipfile declares: a PEP 508 requirement in one of pyproject.toml's
@@ -50,6 +51,7 @@ public class PythonDependency implements Trait<Toml> {
     static final String POETRY_DEPENDENCIES = "tool.poetry.dependencies";
     static final String POETRY_GROUP = "tool.poetry.group";
     private static final List<String> DIRECT_REFERENCES = Arrays.asList("git", "path", "file", "url");
+    private static final List<String> POETRY_CONDITIONS = Arrays.asList("python", "platform", "optional");
     private static final Pattern BARE_KEY = Pattern.compile("[A-Za-z0-9_-]+");
     private static final Pattern BARE_VERSION = Pattern.compile("[^<>=!~^]");
     private static final Pattern POETRY_RANGE = Pattern.compile("\\s*(\\^|~(?!=))");
@@ -178,6 +180,10 @@ public class PythonDependency implements Trait<Toml> {
         return scope.startsWith("tool.poetry.");
     }
 
+    boolean isInTableOf(PythonDependency other) {
+        return scope.equals(other.scope) && Objects.equals(groupName, other.groupName);
+    }
+
     /**
      * Whether Poetry gets the package from a repository, a file or a URL, which names that package and no other.
      */
@@ -210,7 +216,18 @@ public class PythonDependency implements Trait<Toml> {
      * {@code other} applies, and has its extras.
      */
     boolean covers(PythonDependency other) {
-        return Conditions.of(getTree()).cover(Conditions.of(other.getTree()));
+        if (!isPoetry()) {
+            return Conditions.of(getTree()).cover(Conditions.of(other.getTree()));
+        }
+        // Poetry can have an entry for each Python or platform
+        return conditions(other.getTree()).stream().allMatch(replaced ->
+                conditions(getTree()).stream().anyMatch(existing -> existing.cover(replaced)));
+    }
+
+    private static List<Conditions> conditions(Toml poetryEntry) {
+        List<Toml.Table> tables = tablesOf(poetryEntry);
+        return tables.isEmpty() ? singletonList(Conditions.of(emptyList(), POETRY_CONDITIONS)) :
+                tables.stream().map(table -> Conditions.of(table.getValues(), POETRY_CONDITIONS)).collect(toList());
     }
 
     /**
@@ -439,10 +456,14 @@ public class PythonDependency implements Trait<Toml> {
             if (declaration instanceof Toml.Literal) {
                 return of((String) ((Toml.Literal) declaration).getValue());
             }
+            Toml value = ((Toml.KeyValue) declaration).getValue();
+            return of(value instanceof Toml.Table ? ((Toml.Table) value).getValues() : emptyList(), PipenvLockEngine.MARKER_KEYS);
+        }
+
+        static Conditions of(List<Toml> entries, Collection<String> markerKeys) {
             Set<String> extras = new HashSet<>();
             Set<String> markers = new TreeSet<>();
-            Toml value = ((Toml.KeyValue) declaration).getValue();
-            for (Toml entry : value instanceof Toml.Table ? ((Toml.Table) value).getValues() : Collections.<Toml>emptyList()) {
+            for (Toml entry : entries) {
                 if (!(entry instanceof Toml.KeyValue)) {
                     continue;
                 }
@@ -454,7 +475,8 @@ public class PythonDependency implements Trait<Toml> {
                             extras.add(PythonResolutionResult.normalizeName(String.valueOf(((Toml.Literal) extra).getValue())));
                         }
                     }
-                } else if (("markers".equals(key) || PipenvLockEngine.MARKER_KEYS.contains(key)) && of instanceof Toml.Literal) {
+                } else if (("markers".equals(key) || markerKeys.contains(key)) && of instanceof Toml.Literal &&
+                           !Boolean.FALSE.equals(((Toml.Literal) of).getValue())) {
                     markers.add(key + String.valueOf(((Toml.Literal) of).getValue()).replaceAll("\\s+", ""));
                 }
             }

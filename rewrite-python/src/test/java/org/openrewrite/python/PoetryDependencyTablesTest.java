@@ -15,6 +15,7 @@
  */
 package org.openrewrite.python;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -308,11 +309,79 @@ class PoetryDependencyTablesTest implements RewriteTest {
             """);
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', quoteCharacter = '`', nullValues = "null", value = {
+      "\"^0.27\"                                          ; >=0.28 ; \"^0.28\"",
+      "'~0.27'                                            ; 0.28   ; '~0.28'",
+      "\"*\"                                              ; >=0.28 ; \">=0.28\"",
+      "\"^0.30\"                                          ; >=0.28 ; \"^0.30\"",
+      "\">=0.30,<1\"                                      ; ^0.28  ; \">=0.30,<1\"",
+      "\"^0.27\"                                          ; null   ; \"^0.27\"",
+      "\"^0.27\"                                          ; *      ; \"^0.27\"",
+      "{version = \"^0.27\", extras = [\"http2\"]}        ; >=0.28 ; {version = \"^0.28\", extras = [\"http2\"]}",
+      "{git = \"https://github.com/encode/httpx.git\"}    ; >=0.28 ; {git = \"https://github.com/encode/httpx.git\"}"
+    })
+    void changeToAPackageTheTableHasRaisesThatOne(String existing, @Nullable String version, String raised) {
+        for (String table : new String[]{"[tool.poetry.dependencies]\n", "[tool.poetry.group.dev.dependencies]\n"}) {
+            edits(new ChangeDependency("requests", "httpx", version),
+              table + "requests = \"^2.28\"\nhttpx = " + existing + "\n",
+              table + "httpx = " + raised + "\n");
+        }
+    }
+
     @Test
-    void changeToAPackageTheTableHasRemovesTheOldOne() {
+    void changeRaisesOnlyInTheTableThatHadTheOldOne() {
         edits(new ChangeDependency("requests", "httpx", ">=0.28"),
-          "[tool.poetry.dependencies]\nrequests = \"^2.28\"\nhttpx = \"^0.27\"\n",
-          "[tool.poetry.dependencies]\nhttpx = \"^0.27\"\n");
+          """
+            [tool.poetry.dependencies]
+            httpx = "^0.26"
+
+            [tool.poetry.group.dev.dependencies]
+            requests = "^2.28"
+
+            [tool.poetry.group.dev.dependencies.httpx]
+            version = "^0.27"
+            """,
+          """
+            [tool.poetry.dependencies]
+            httpx = "^0.26"
+
+            [tool.poetry.group.dev.dependencies]
+
+            [tool.poetry.group.dev.dependencies.httpx]
+            version = "^0.28"
+            """);
+    }
+
+    @Test
+    void entriesForEachPythonAreRaisedWhereTheyCoverTheOldOnes() {
+        edits(new ChangeDependency("requests", "httpx", ">=0.28"),
+          """
+            [tool.poetry.dependencies]
+            requests = {version = "^2.28", python = ">=3.9"}
+            httpx = [{version = "^0.26", python = "<3.9"}, {version = "^0.30", python = ">=3.9"}]
+            """,
+          """
+            [tool.poetry.dependencies]
+            httpx = [{version = "^0.28", python = "<3.9"}, {version = "^0.30", python = ">=3.9"}]
+            """);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', quoteCharacter = '`', value = {
+      "\"^2.28\"                                  ; httpx = {version = \"^0.27\", python = \">=3.9\"} ; for fewer environments",
+      "\"^2.28\"                                  ; httpx = {version = \"^0.27\", platform = \"linux\"} ; for fewer environments",
+      "\"^2.28\"                                  ; httpx = {version = \"^0.27\", optional = true} ; for fewer environments",
+      "\"^2.28\"                                  ; httpx = [{version = \"^0.27\", python = \"<3.9\"}, {version = \"^0.28\", python = \">=3.9\"}] ; for fewer environments",
+      "{version = \"^2.28\", extras = [\"socks\"]} ; httpx = \"^0.27\" ; for fewer environments or extras",
+      "\"^2.28\"                                  ; httpx.version = \"^0.27\" ; dotted keys"
+    })
+    void changeToAnEntryThatCannotStandForBothIsDeclined(String old, String existing, String reason) {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependency("requests", "httpx", ">=0.28")).dataTable(PythonDependencyEditsDeclined.Row.class, rows ->
+            assertThat(rows).singleElement().satisfies(row -> assertThat(row.getReason()).contains(reason))),
+          pyproject(PROJECT + "[tool.poetry.dependencies]\nrequests = " + old + "\n" + existing + "\n")
+        );
     }
 
     @Test
