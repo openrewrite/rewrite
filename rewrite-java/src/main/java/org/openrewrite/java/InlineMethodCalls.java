@@ -37,7 +37,7 @@ import static java.util.Objects.requireNonNull;
 @Value
 public class InlineMethodCalls extends Recipe {
     private static final String IDENTIFIER = "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*";
-    private static final Pattern BARE_METHOD_CALL = Pattern.compile("^" + IDENTIFIER + "\\(");
+    private static final Pattern BARE_METHOD_CALL = Pattern.compile("^(" + IDENTIFIER + ")\\(");
     /// Shared by substitution and argument collection so both agree on which placeholders exist. Literals and member
     /// selects like `other.name` are consumed without a group, so a parameter's name inside them is left alone.
     private static final Pattern TEMPLATE_TOKEN = Pattern.compile(
@@ -458,7 +458,7 @@ public class InlineMethodCalls extends Recipe {
                     templateString = replacement.substring(5);
                 } else if (original instanceof J.MethodInvocation &&
                         ((J.MethodInvocation) original).getSelect() != null &&
-                        BARE_METHOD_CALL.matcher(replacement).find()) {
+                        isBareCallOnReceiver()) {
                     // Original had a select but replacement is a bare method call; preserve the select
                     templateString = "#{this:any()}." + replacement;
                 } else {
@@ -470,6 +470,12 @@ public class InlineMethodCalls extends Recipe {
                 List<String> parameterNames = methodType.getParameterNames();
                 String varargsName = spreadVarargs < 0 ? null : parameterNames.get(parameterNames.size() - 1);
                 return substituteParameters(templateString, placeholders, varargsName, spreadVarargs);
+            }
+
+            private boolean isBareCallOnReceiver() {
+                Matcher bareCall = BARE_METHOD_CALL.matcher(replacement);
+                return bareCall.find() && (staticImports == null ||
+                        staticImports.stream().noneMatch(i -> i.endsWith("." + bareCall.group(1))));
             }
 
             private Object[] createParameters(String templateString, MethodCall original, JavaType.Method methodType,
