@@ -213,10 +213,14 @@ public final class PythonDependencyEdits {
         @Nullable ManifestFacts regenerated;
 
         /**
-         * Changed by a later recipe in an earlier cycle, after this run wrote its lock or put off doing so. That recipe
-         * may have left the manifest's marker as it was.
+         * Changed by a later recipe in an earlier cycle, after this run wrote its lock or put off doing so.
          */
         boolean changedSinceLocked;
+
+        /**
+         * A later recipe may have changed the manifest in an earlier cycle and left its marker as it was.
+         */
+        boolean staleMarker;
     }
 
     /**
@@ -253,6 +257,11 @@ public final class PythonDependencyEdits {
      */
     private static final class Deferrals {
         int cycle;
+
+        /**
+         * The manifests of the edits left to the next cycle by this one.
+         */
+        final Set<Path> manifests = new HashSet<>();
         final Map<Key, Verdict> verdicts = new HashMap<>();
         final Map<Key, Pending> pending = new LinkedHashMap<>();
 
@@ -307,9 +316,34 @@ public final class PythonDependencyEdits {
         final Set<Key> undone = new HashSet<>();
 
         /**
-         * The cycle that last wrote the lock of each manifest.
+         * Manifests whose lock was written so far in the run, and the recipe's rows to say so if it ends up behind.
          */
-        final Map<Path, Integer> relocked = new HashMap<>();
+        final Map<Path, Rows> relocked = new HashMap<>();
+
+        /**
+         * Manifests that a recipe may still change, or have changed, after this cycle wrote their lock.
+         */
+        final Set<Path> unchecked = new HashSet<>();
+
+        /**
+         * What each manifest declared at the start of the cycle.
+         */
+        final Map<Path, ManifestFacts> scanned = new HashMap<>();
+
+        /**
+         * What each manifest declared and its lock was written for, at the start of each cycle after the first.
+         */
+        final Map<Path, Set<List<LockInputs<?>>>> states = new HashMap<>();
+
+        /**
+         * Manifests that began this cycle as they began an earlier one, so that more cycles would only repeat.
+         */
+        final Set<Path> repeating = new HashSet<>();
+
+        /**
+         * The recipes that use this engine, by identity.
+         */
+        final Set<Recipe> dependencyRecipes = Collections.newSetFromMap(new IdentityHashMap<>());
 
         /**
          * The lock in hand as the recipes before this one would write it next cycle. Held only during that lock's visit.
@@ -373,9 +407,23 @@ public final class PythonDependencyEdits {
                     scanEdit(requireNonNull(file), project, ctx);
                 }
             }
-            if (project.facts != null && ctx.getCycle() <= 1) {
-                inCycle(ctx).locked.putIfAbsent(sf.getSourcePath(), project.facts);
+            if (project.facts != null) {
+                noteStart(project.facts, ctx);
             }
+        }
+    }
+
+    private static void noteStart(ManifestFacts scanned, ExecutionContext ctx) {
+        Path path = scanned.getPath();
+        InCycle inCycle = inCycle(ctx);
+        if (inCycle.scanned.putIfAbsent(path, scanned) != null) {
+            return;
+        }
+        if (ctx.getCycle() <= 1) {
+            inCycle.locked.putIfAbsent(path, scanned);
+        } else if (!inCycle.states.computeIfAbsent(path, k -> new HashSet<>())
+                .add(Arrays.asList(scanned.getInputs(), lockedFor(ctx, path, scanned).getInputs()))) {
+            inCycle.repeating.add(path);
         }
     }
 
@@ -389,6 +437,7 @@ public final class PythonDependencyEdits {
         Key key = new Key(recipe, path);
         Deferrals deferrals = ctx.getMessage(DEFERRED);
         if (inCycle.relocked.containsKey(path) || deferrals != null && deferrals.left.contains(key)) {
+            project.staleMarker = true;
             project.changedSinceLocked = !sameInputs(lockedFor(ctx, path, scanned), scanned);
             file = fileOf(refreshed(file.getTree())).orElse(file);
         }
@@ -505,6 +554,7 @@ public final class PythonDependencyEdits {
                 }
                 SourceFile sf = (SourceFile) tree;
                 InCycle inCycle = inCycle(ctx);
+                inCycle.dependencyRecipes.add(ctx.getCycleDetails().getCurrentRecipe());
                 if (inCycle.tried != null && !inCycle.tried.lock.equals(sf.getSourcePath())) {
                     inCycle.tried = null;
                 }
@@ -561,7 +611,7 @@ public final class PythonDependencyEdits {
         }
 
         ManifestFacts at = facts(sf, project.facts.getPackageManager());
-        if (project.changedSinceLocked || !sameInputs(project.facts, at)) {
+        if (project.staleMarker || !sameInputs(project.facts, at)) {
             // a recipe that edits the text alone leaves the marker as it was, and dependency recipes decide by the marker
             file = fileOf(refreshed(file.getTree())).orElse(file);
         }
@@ -737,7 +787,7 @@ public final class PythonDependencyEdits {
         return writeFor(now, lock, content, requireNonNull(result.getLockFileContent()), ctx);
     }
 
-    private static SourceFile writeFor(ManifestFacts now, SourceFile lock, String content, String regenerated, ExecutionContext ctx) {
+    private SourceFile writeFor(ManifestFacts now, SourceFile lock, String content, String regenerated, ExecutionContext ctx) {
         if (regenerated.equals(content)) {
             inCycle(ctx).locked.put(now.getPath(), now);
             return lock;
@@ -793,10 +843,30 @@ public final class PythonDependencyEdits {
         return writeFor(now, sf, content, requireNonNull(result.getLockFileContent()), ctx);
     }
 
-    private static void relocked(ExecutionContext ctx, Path manifest, ManifestFacts now) {
+    private void relocked(ExecutionContext ctx, Path manifest, ManifestFacts now) {
         InCycle inCycle = inCycle(ctx);
         inCycle.locked.put(manifest, now);
-        inCycle.relocked.put(manifest, ctx.getCycle());
+        inCycle.relocked.put(manifest, rows);
+        if (requireNonNull(projects.get(manifest)).visited != null && !othersMadeChanges(ctx)) {
+            // every recipe has visited the manifest in this cycle, and it stays as it now is
+            inCycle.scanned.put(manifest, now);
+        } else {
+            inCycle.unchecked.add(manifest);
+        }
+    }
+
+    /**
+     * Whether a recipe that does not use this engine made a change so far in this cycle, to whichever file.
+     */
+    @SuppressWarnings("deprecation")
+    private static boolean othersMadeChanges(ExecutionContext ctx) {
+        Set<Recipe> dependencyRecipes = inCycle(ctx).dependencyRecipes;
+        for (Recipe recipe : ctx.getCycleDetails().getMadeChangesInThisCycle()) {
+            if (!dependencyRecipes.contains(recipe)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -919,6 +989,10 @@ public final class PythonDependencyEdits {
         if (inCycle.cycle != ctx.getCycle()) {
             inCycle.cycle = ctx.getCycle();
             inCycle.manifests.clear();
+            inCycle.unchecked.clear();
+            inCycle.repeating.clear();
+            inCycle.scanned.clear();
+            inCycle.dependencyRecipes.clear();
             inCycle.tried = null;
         }
         return inCycle;
@@ -934,7 +1008,11 @@ public final class PythonDependencyEdits {
 
     private Deferrals defer(ExecutionContext ctx, Key key, String why, boolean made) {
         Deferrals deferrals = ctx.computeMessageIfAbsent(DEFERRED, k -> new Deferrals());
-        deferrals.cycle = ctx.getCycle();
+        if (deferrals.cycle != ctx.getCycle()) {
+            deferrals.cycle = ctx.getCycle();
+            deferrals.manifests.clear();
+        }
+        deferrals.manifests.add(key.manifest);
         deferrals.pending.put(key, new Pending(rows, "the edit needs another recipe cycle, because " + why, made));
         deferrals.left.add(key);
         ctx.putMessage(DEFERRED, deferrals);
@@ -952,27 +1030,30 @@ public final class PythonDependencyEdits {
     }
 
     /**
-     * Whether the cycle now running left an edit to the next one, or wrote a lock. Nothing tells this recipe that a later
-     * one changed the manifest after that, so the next cycle compares the two.
+     * Whether the cycle now running left an edit to the next one, or wrote a lock whose manifest a recipe outside this
+     * engine may change after that. Nothing tells this recipe that one did, so the next cycle compares the two.
      */
     public static boolean needsAnotherCycle() {
         ExecutionContext ctx = RecipeScheduler.currentContext();
-        if (ctx == null) {
+        InCycle inCycle = ctx == null ? null : ctx.getMessage(CYCLE);
+        if (inCycle == null) {
             return false;
         }
         Deferrals deferrals = ctx.getMessage(DEFERRED);
-        InCycle inCycle = ctx.getMessage(CYCLE);
-        return deferrals != null && deferrals.cycle == ctx.getCycle() ||
-               inCycle != null && inCycle.relocked.containsValue(ctx.getCycle());
+        return deferrals != null && deferrals.cycle == ctx.getCycle() && !inCycle.repeating.containsAll(deferrals.manifests) ||
+               inCycle.cycle == ctx.getCycle() && !inCycle.repeating.containsAll(inCycle.unchecked);
     }
 
     /**
-     * Report the edits left to a next cycle that the run ended before.
+     * Report the edits left to a next cycle that the run ended before, and the locks it may have left behind.
      */
     public static void reportUnresolvedDeferrals(ExecutionContext ctx) {
-        // the context can outlive the run, and a later run's files can have the same paths
-        ctx.pollMessage(CYCLE);
         Deferrals deferrals = ctx.getMessage(DEFERRED);
+        if (ctx.getMessage(CYCLE) != null) {
+            reportLocksBehind(deferrals, ctx);
+            // the context can outlive the run, and a later run's files can have the same paths
+            ctx.pollMessage(CYCLE);
+        }
         if (deferrals != null) {
             for (Map.Entry<Key, Pending> pending : deferrals.pending.entrySet()) {
                 pending.getValue().rows.failure(ctx, pending.getKey().manifest, cannotKnow(pending.getValue().why));
@@ -980,6 +1061,37 @@ public final class PythonDependencyEdits {
             deferrals.pending.clear();
             deferrals.verdicts.clear();
             deferrals.left.clear();
+        }
+    }
+
+    /**
+     * A lock is behind when its manifest began the last cycle declaring something else, unless only this engine changed
+     * files in that cycle.
+     */
+    private static void reportLocksBehind(@Nullable Deferrals deferrals, ExecutionContext ctx) {
+        InCycle inCycle = inCycle(ctx);
+        if (!othersMadeChanges(ctx)) {
+            return;
+        }
+        Set<Path> reported = new HashSet<>();
+        for (Key key : inCycle.reported.keySet()) {
+            reported.add(key.manifest);
+        }
+        if (deferrals != null) {
+            for (Key key : deferrals.pending.keySet()) {
+                reported.add(key.manifest);
+            }
+        }
+        for (Map.Entry<Path, Rows> relocked : inCycle.relocked.entrySet()) {
+            Path path = relocked.getKey();
+            ManifestFacts scanned = inCycle.scanned.get(path);
+            ManifestFacts locked = requireNonNull(inCycle.locked.get(path));
+            if (scanned != null && !reported.contains(path) &&
+                !sameInputs(scanned.getPackageManager() == locked.getPackageManager() ? scanned :
+                        scanned.withPackageManager(locked.getPackageManager()), locked)) {
+                relocked.getValue().failure(ctx, path, cannotKnow("the edit needs another recipe cycle, because another recipe " +
+                        "may have changed " + path + " after " + lockName(locked.getPackageManager()) + " was written"));
+            }
         }
     }
 }

@@ -34,6 +34,8 @@ import org.openrewrite.Parser;
 import org.openrewrite.Recipe;
 import org.openrewrite.Result;
 import org.openrewrite.SourceFile;
+import org.openrewrite.Tree;
+import org.openrewrite.TreeVisitor;
 import org.openrewrite.config.CompositeRecipe;
 import org.openrewrite.internal.InMemoryLargeSourceSet;
 import org.openrewrite.json.JsonParser;
@@ -525,14 +527,125 @@ class ChainedDependencyRecipesTest implements RewriteTest {
         assertInStep(files, after, "six>=1.17");
     }
 
+    /**
+     * The earlier recipe undoes the edit in every cycle, and the dependency recipe makes it again.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void runSettlesWhenAnEarlierRecipeSetsTheManifestEveryCycle(boolean manifestFirst) {
+        for (boolean uv : new boolean[]{true, false}) {
+            List<SourceFile> files = uv ? uvProject() : poetryProject();
+            files = manifestFirst ? files : reversed(files);
+            Recipe original = new ChangeValue("project.dependencies", uv ? "[\"click>=8.0\", \"six>=1.16\"]" : "[\"click==8.1.7\", \"six==1.16.0\"]");
+            Recipe upgrade = new UpgradeDependencyVersion("six", uv ? ">=1.17" : "==1.17.0", null, null);
+            Recipe remove = new RemoveDependency("click", null, null);
+            for (List<Recipe> recipes : List.of(List.of(original, upgrade), List.of(original, remove), List.of(original, upgrade, remove))) {
+                CycleCounter counter = new CycleCounter();
+                List<Recipe> counted = new ArrayList<>(recipes);
+                counted.add(counter);
+                Map<String, String> after = afterRunOf(files, 10, counted.toArray(new Recipe[0]));
+                assertThat(failures()).isEmpty();
+                assertThat(counter.cycles).isLessThanOrEqualTo(3);
+                assertInStep(files, after, !recipes.contains(upgrade) ? "six>=1.16" : "six>=1.17");
+            }
+        }
+    }
+
+    /**
+     * {@link ChangeValue} leaves the marker without the added dependency. Another recipe's change brings the third cycle.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void dependencyIsAddedOnceWhenALaterRecipeKeepsIt(boolean manifestFirst) {
+        serve("tomli", "2.0.1");
+        List<SourceFile> files = new ArrayList<>(manifestFirst ? uvProject() : reversed(uvProject()));
+        files.add(0, parsed(PythonParser.builder(), "app.py", "import six\n"));
+        Map<String, String> after = afterRunOf(files,
+          new AddDependency("tomli", ">=2.0", null, null, null),
+          new ChangeValue("project.dependencies", "[\"six>=1.16\", \"tomli>=2.0\"]"),
+          RewriteTest.toRecipe(() -> new PythonIsoVisitor<>() {
+              @Override
+              public Py.CompilationUnit visitCompilationUnit(Py.CompilationUnit cu, ExecutionContext ctx) {
+                  return ctx.getCycle() == 2 ? cu.withStatements(List.of()) : cu;
+              }
+          }));
+        assertThat(after.get("pyproject.toml")).containsOnlyOnce("tomli").doesNotContain("click");
+        assertThat(after.get("uv.lock")).contains("{ name = \"tomli\", specifier = \">=2.0\" }").doesNotContain("\"click\"");
+    }
+
+    @Test
+    void lockWrittenAfterItsManifestNeedsNoCycleToCheckIt() {
+        CycleCounter counter = new CycleCounter();
+        Map<String, String> after = afterRunOf(uvProject(), 10, new UpgradeDependencyVersion("six", ">=1.17", null, null), counter);
+        assertInStep(uvProject(), after, "six>=1.17");
+        assertThat(counter.cycles).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void lockLeftBehindWhenCyclesRunOutIsReported(boolean manifestFirst) {
+        for (boolean uv : new boolean[]{true, false}) {
+            List<SourceFile> files = uv ? uvProject() : poetryProject();
+            files = manifestFirst ? files : reversed(files);
+            Recipe upgrade = new UpgradeDependencyVersion("six", uv ? ">=1.17" : "==1.17.0", null, null);
+            Recipe undo = new ChangeValue("project.dependencies", uv ? "[\"click>=8.0\", \"six>=1.16\"]" : "[\"click==8.1.7\", \"six==1.16.0\"]");
+            int tooFew = manifestFirst ? 2 : 1;
+
+            afterRunOf(files, tooFew, upgrade, undo);
+            assertThat(failures()).singleElement().satisfies(row -> {
+                assertThat(row.getSourcePath()).isEqualTo("pyproject.toml");
+                assertThat(row.getDetail()).contains("needs another recipe cycle");
+            });
+
+            afterRunOf(files, tooFew, upgrade);
+            assertThat(failures()).isEmpty();
+        }
+    }
+
+    static final class CycleCounter extends Recipe {
+        transient int cycles;
+
+        @Override
+        public String getDisplayName() {
+            return "Count cycles";
+        }
+
+        @Override
+        public String getDescription() {
+            return "Counts the cycles of a run.";
+        }
+
+        @Override
+        public TreeVisitor<?, ExecutionContext> getVisitor() {
+            return new TreeVisitor<>() {
+                @Override
+                public Tree preVisit(Tree tree, ExecutionContext ctx) {
+                    stopAfterPreVisit();
+                    cycles = Math.max(cycles, ctx.getCycle());
+                    return tree;
+                }
+            };
+        }
+    }
+
     private Map<String, String> afterRunOf(List<SourceFile> inOrder, Recipe... recipes) {
+        Map<String, String> after = afterRunOf(inOrder, 3, recipes);
+        assertThat(failures()).isEmpty();
+        return after;
+    }
+
+    private List<PythonLockRegenerationFailures.Row> failures() {
+        return DataTableExecutionContextView.view(ctx).getDataTableStore().getRows(PythonLockRegenerationFailures.class.getName(), null)
+          .map(PythonLockRegenerationFailures.Row.class::cast).toList();
+    }
+
+    private Map<String, String> afterRunOf(List<SourceFile> inOrder, int maxCycles, Recipe... recipes) {
         InMemoryDataTableStore rows = new InMemoryDataTableStore();
         DataTableExecutionContextView.view(ctx).setDataTableStore(rows);
         Map<String, String> after = new HashMap<>();
-        for (Result result : new CompositeRecipe(List.of(recipes)).run(new InMemoryLargeSourceSet(inOrder), ctx).getChangeset().getAllResults()) {
+        for (Result result : new CompositeRecipe(List.of(recipes)).run(new InMemoryLargeSourceSet(inOrder), ctx, maxCycles).getChangeset().getAllResults()) {
             after.put(result.getAfter().getSourcePath().toString(), result.getAfter().printAll());
         }
-        assertThat(rows.getRows(PythonLockRegenerationFailures.class.getName(), null)).isEmpty();
         return after;
     }
 
