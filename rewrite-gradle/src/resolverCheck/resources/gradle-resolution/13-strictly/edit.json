@@ -1,0 +1,6 @@
+{
+  "project" : ":",
+  "groupId" : "org.apache.avro",
+  "artifactId" : "avro",
+  "version" : "1.11.3"
+}

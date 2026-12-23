@@ -1,0 +1,6 @@
+{
+  "project" : ":",
+  "groupId" : "org.apache.commons",
+  "artifactId" : "commons-text",
+  "version" : "1.11.0"
+}

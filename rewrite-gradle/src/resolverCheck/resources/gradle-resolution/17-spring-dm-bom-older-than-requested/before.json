@@ -1,0 +1,2348 @@
+{
+  ":" : {
+    "@ref" : 1,
+    "id" : "cd5206ce-2baa-4864-af56-2918a36865a8",
+    "group" : "",
+    "name" : "sample",
+    "version" : "unspecified",
+    "path" : ":",
+    "plugins" : [ {
+      "fullyQualifiedClassName" : "org.openrewrite.gradle.toolingapi.ToolingApiOpenRewriteModelPlugin"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.HelpTasksPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.SoftwareReportingTasksPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.buildinit.plugins.BuildInitPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.buildinit.plugins.WrapperPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.language.base.plugins.LifecycleBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.BasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmEcosystemPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.ReportingBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmToolchainsPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.testing.base.plugins.TestSuiteBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmTestSuitePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaLibraryPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "io.spring.gradle.dependencymanagement.DependencyManagementPlugin",
+      "id" : "io.spring.dependency-management"
+    } ],
+    "mavenRepositories" : [ {
+      "@ref" : 2,
+      "id" : "MavenRepo",
+      "uri" : "https://repo.maven.apache.org/maven2/",
+      "releases" : "true",
+      "snapshots" : "true",
+      "knownToExist" : false
+    } ],
+    "nameToConfiguration" : {
+      "annotationProcessor" : {
+        "name" : "annotationProcessor",
+        "description" : "Annotation processors and their dependencies for source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "api" : {
+        "name" : "api",
+        "description" : "API dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "apiElements" : {
+        "name" : "apiElements",
+        "description" : "API elements for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "api",
+          "description" : "API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-api"
+        }
+      },
+      "archives" : {
+        "name" : "archives",
+        "description" : "Configuration for archive artifacts.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "compileClasspath" : {
+        "name" : "compileClasspath",
+        "description" : "Compile classpath for source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "compileOnly",
+          "description" : "Compile-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "compileOnlyApi",
+            "description" : "Compile-only API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : {
+              "@ref" : 3,
+              "groupId" : "com.fasterxml.jackson.core",
+              "artifactId" : "jackson-databind",
+              "version" : "2.14.0"
+            },
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "compileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 4,
+          "gav" : {
+            "@ref" : 5,
+            "groupId" : "com.fasterxml.jackson.core",
+            "artifactId" : "jackson-databind",
+            "version" : "2.14.0"
+          },
+          "requested" : {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "compileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 6,
+            "gav" : {
+              "@ref" : 7,
+              "groupId" : "com.fasterxml.jackson.core",
+              "artifactId" : "jackson-annotations",
+              "version" : "2.12.0"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 8,
+                "groupId" : "com.fasterxml.jackson.core",
+                "artifactId" : "jackson-annotations",
+                "version" : "2.12.0"
+              },
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 9,
+              "gav" : {
+                "@ref" : 10,
+                "groupId" : "com.fasterxml.jackson",
+                "artifactId" : "jackson-bom",
+                "version" : "2.14.0"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 11,
+                  "groupId" : "com.fasterxml.jackson",
+                  "artifactId" : "jackson-bom",
+                  "version" : "2.14.0"
+                },
+                "type" : "pom",
+                "scope" : "platform-compile",
+                "exclusions" : [ ],
+                "attributes" : {
+                  "org.gradle.category" : "platform"
+                }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "pom",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 12,
+            "gav" : {
+              "@ref" : 13,
+              "groupId" : "com.fasterxml.jackson.core",
+              "artifactId" : "jackson-core",
+              "version" : "2.12.0"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 14,
+                "groupId" : "com.fasterxml.jackson.core",
+                "artifactId" : "jackson-core",
+                "version" : "2.12.0"
+              },
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 9 ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, 9 ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ {
+          "groupId" : "com.fasterxml.jackson.core",
+          "artifactId" : "jackson-annotations",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.core",
+          "artifactId" : "jackson-core",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-avro",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-cbor",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-csv",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-ion",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-properties",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-protobuf",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-smile",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-xml",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-yaml",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-eclipse-collections",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-guava",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hibernate4",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hibernate5",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hppc",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jaxrs",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-joda",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-joda-money",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jdk8",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-json-org",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jsr310",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jsr353",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-pcollections",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-base",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-cbor-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-json-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-smile-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-xml-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-yaml-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-all",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-annotation-support",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-objects",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-retrofit2",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-stree",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-afterburner",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-blackbird",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-guice",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-jaxb-annotations",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-jsonSchema",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-kotlin",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-mrbean",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-osgi",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-parameter-names",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-paranamer",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.11",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.12",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.13",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        } ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "classes",
+          "org.gradle.usage" : "java-api"
+        }
+      },
+      "compileOnly" : {
+        "name" : "compileOnly",
+        "description" : "Compile-only dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "compileOnlyApi" : {
+        "name" : "compileOnlyApi",
+        "description" : "Compile-only API dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "default" : {
+        "name" : "default",
+        "description" : "Configuration for default artifacts.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "runtimeElements",
+          "description" : "Runtime elements for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : true,
+          "isCanBeDeclared" : false,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { }
+            } ],
+            "requested" : [ {
+              "gav" : 3,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          }, {
+            "name" : "runtimeOnly",
+            "description" : "Runtime-only dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "runtimeElements",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : {
+            "org.gradle.category" : "library",
+            "org.gradle.dependency.bundling" : "external",
+            "org.gradle.jvm.version" : "21",
+            "org.gradle.libraryelements" : "jar",
+            "org.gradle.usage" : "java-runtime"
+          }
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "default",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "implementation" : {
+        "name" : "implementation",
+        "description" : "Implementation dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "api",
+          "description" : "API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "implementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "mainSourceElements" : {
+        "name" : "mainSourceElements",
+        "description" : "List of source directories contained in the Main SourceSet.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "mainSourceElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "verification",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.verificationtype" : "main-sources"
+        }
+      },
+      "runtimeClasspath" : {
+        "name" : "runtimeClasspath",
+        "description" : "Runtime classpath of source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "runtimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 15,
+          "gav" : 5,
+          "requested" : {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "runtimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 16,
+            "gav" : 7,
+            "requested" : {
+              "gav" : 8,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 17,
+              "gav" : 10,
+              "requested" : {
+                "gav" : 11,
+                "type" : "pom",
+                "scope" : "platform-runtime",
+                "exclusions" : [ ],
+                "attributes" : {
+                  "org.gradle.category" : "platform"
+                }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "pom",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 18,
+            "gav" : 13,
+            "requested" : {
+              "gav" : 14,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 17 ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, 17 ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ {
+          "groupId" : "com.fasterxml.jackson.core",
+          "artifactId" : "jackson-annotations",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.core",
+          "artifactId" : "jackson-core",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-avro",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-cbor",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-csv",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-ion",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-properties",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-protobuf",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-smile",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-xml",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-yaml",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-eclipse-collections",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-guava",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hibernate4",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hibernate5",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hppc",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jaxrs",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-joda",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-joda-money",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jdk8",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-json-org",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jsr310",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jsr353",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-pcollections",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-base",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-cbor-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-json-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-smile-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-xml-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-yaml-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-all",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-annotation-support",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-objects",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-retrofit2",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-stree",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-afterburner",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-blackbird",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-guice",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-jaxb-annotations",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-jsonSchema",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-kotlin",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-mrbean",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-osgi",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-parameter-names",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-paranamer",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.11",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.12",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.13",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        } ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "runtimeElements" : {
+        "name" : "runtimeElements",
+        "description" : "Runtime elements for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "runtimeElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "runtimeOnly" : {
+        "name" : "runtimeOnly",
+        "description" : "Runtime-only dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "testAnnotationProcessor" : {
+        "name" : "testAnnotationProcessor",
+        "description" : "Annotation processors and their dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "testCompileClasspath" : {
+        "name" : "testCompileClasspath",
+        "description" : "Compile classpath for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "testCompileOnly",
+          "description" : "Compile only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "compileOnlyApi",
+            "description" : "Compile-only API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "testImplementation",
+          "description" : "Implementation only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { }
+            } ],
+            "requested" : [ {
+              "gav" : 3,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "testCompileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 19,
+          "gav" : 5,
+          "requested" : {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "testCompileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 20,
+            "gav" : 7,
+            "requested" : {
+              "gav" : 8,
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 21,
+              "gav" : 10,
+              "requested" : {
+                "gav" : 11,
+                "type" : "pom",
+                "scope" : "platform-compile",
+                "exclusions" : [ ],
+                "attributes" : {
+                  "org.gradle.category" : "platform"
+                }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "pom",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 22,
+            "gav" : 13,
+            "requested" : {
+              "gav" : 14,
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 21 ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, 21 ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ {
+          "groupId" : "com.fasterxml.jackson.core",
+          "artifactId" : "jackson-annotations",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.core",
+          "artifactId" : "jackson-core",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-avro",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-cbor",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-csv",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-ion",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-properties",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-protobuf",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-smile",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-xml",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-yaml",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-eclipse-collections",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-guava",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hibernate4",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hibernate5",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hppc",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jaxrs",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-joda",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-joda-money",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jdk8",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-json-org",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jsr310",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jsr353",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-pcollections",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-base",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-cbor-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-json-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-smile-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-xml-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-yaml-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-all",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-annotation-support",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-objects",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-retrofit2",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-stree",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-afterburner",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-blackbird",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-guice",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-jaxb-annotations",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-jsonSchema",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-kotlin",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-mrbean",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-osgi",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-parameter-names",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-paranamer",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.11",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.12",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.13",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        } ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "classes",
+          "org.gradle.usage" : "java-api"
+        }
+      },
+      "testCompileOnly" : {
+        "name" : "testCompileOnly",
+        "description" : "Compile only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "testImplementation" : {
+        "name" : "testImplementation",
+        "description" : "Implementation only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "testImplementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "testResultsElementsForTest" : {
+        "name" : "testResultsElementsForTest",
+        "description" : "Binary results obtained from running all targets in the 'test' Test Suite.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "verification",
+          "org.gradle.testsuite.name" : "test",
+          "org.gradle.verificationtype" : "test-results"
+        }
+      },
+      "testRuntimeClasspath" : {
+        "name" : "testRuntimeClasspath",
+        "description" : "Runtime classpath of source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "testRuntimeOnly",
+          "description" : "Runtime only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "runtimeOnly",
+            "description" : "Runtime-only dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "testImplementation",
+          "description" : "Implementation only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { }
+            } ],
+            "requested" : [ {
+              "gav" : 3,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "testRuntimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 23,
+          "gav" : 5,
+          "requested" : {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "testRuntimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 24,
+            "gav" : 7,
+            "requested" : {
+              "gav" : 8,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 25,
+              "gav" : 10,
+              "requested" : {
+                "gav" : 11,
+                "type" : "pom",
+                "scope" : "platform-runtime",
+                "exclusions" : [ ],
+                "attributes" : {
+                  "org.gradle.category" : "platform"
+                }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "pom",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 26,
+            "gav" : 13,
+            "requested" : {
+              "gav" : 14,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 25 ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, 25 ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ {
+          "groupId" : "com.fasterxml.jackson.core",
+          "artifactId" : "jackson-annotations",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.core",
+          "artifactId" : "jackson-core",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-avro",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-cbor",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-csv",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-ion",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-properties",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-protobuf",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-smile",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-xml",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.dataformat",
+          "artifactId" : "jackson-dataformat-yaml",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-eclipse-collections",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-guava",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hibernate4",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hibernate5",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-hppc",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jaxrs",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-joda",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-joda-money",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jdk8",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-json-org",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jsr310",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-jsr353",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.datatype",
+          "artifactId" : "jackson-datatype-pcollections",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-base",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-cbor-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-json-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-smile-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-xml-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jaxrs",
+          "artifactId" : "jackson-jaxrs-yaml-provider",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-all",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-annotation-support",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-objects",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-retrofit2",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.jr",
+          "artifactId" : "jackson-jr-stree",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-afterburner",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-blackbird",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-guice",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-jaxb-annotations",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-jsonSchema",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-kotlin",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-mrbean",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-osgi",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-parameter-names",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-paranamer",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.11",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.12",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        }, {
+          "groupId" : "com.fasterxml.jackson.module",
+          "artifactId" : "jackson-module-scala_2.13",
+          "strictVersion" : "2.12.0",
+          "rejectedVersions" : [ ]
+        } ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "testRuntimeOnly" : {
+        "name" : "testRuntimeOnly",
+        "description" : "Runtime only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      }
+    },
+    "buildscript" : {
+      "id" : "397ad96e-6414-451f-9ed2-d1d6d8c1781f",
+      "mavenRepositories" : [ {
+        "@ref" : 27,
+        "id" : "Gradle Central Plugin Repository",
+        "uri" : "https://plugins.gradle.org/m2",
+        "releases" : "true",
+        "snapshots" : "true",
+        "knownToExist" : false
+      } ],
+      "nameToConfiguration" : {
+        "classpath" : {
+          "name" : "classpath",
+          "isTransitive" : true,
+          "isCanBeResolved" : true,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ {
+            "gav" : {
+              "@ref" : 28,
+              "groupId" : "io.spring.dependency-management",
+              "artifactId" : "io.spring.dependency-management.gradle.plugin",
+              "version" : "1.1.7"
+            },
+            "type" : "jar",
+            "scope" : "classpath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ {
+            "@ref" : 29,
+            "gav" : {
+              "@ref" : 30,
+              "groupId" : "io.spring.dependency-management",
+              "artifactId" : "io.spring.dependency-management.gradle.plugin",
+              "version" : "1.1.7"
+            },
+            "requested" : {
+              "gav" : 28,
+              "type" : "jar",
+              "scope" : "classpath",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 31,
+              "gav" : {
+                "@ref" : 32,
+                "groupId" : "io.spring.gradle",
+                "artifactId" : "dependency-management-plugin",
+                "version" : "1.1.7"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 33,
+                  "groupId" : "io.spring.gradle",
+                  "artifactId" : "dependency-management-plugin",
+                  "version" : "1.1.7"
+                },
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 1
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 0
+          } ],
+          "constraints" : [ {
+            "groupId" : "org.apache.logging.log4j",
+            "artifactId" : "log4j-core",
+            "requiredVersion" : "2.17.1",
+            "preferredVersion" : "",
+            "strictVersion" : "",
+            "rejectedVersions" : [ "[2.0, 2.17.1)" ]
+          } ],
+          "attributes" : {
+            "org.gradle.category" : "library",
+            "org.gradle.dependency.bundling" : "external",
+            "org.gradle.jvm.version" : "21",
+            "org.gradle.libraryelements" : "jar",
+            "org.gradle.plugin.api-version" : "9.8.2",
+            "org.gradle.usage" : "java-runtime"
+          }
+        }
+      }
+    },
+    "springDependencyManagementPlugin" : {
+      "importedBoms" : [ {
+        "@ref" : 34,
+        "groupId" : "com.fasterxml.jackson",
+        "artifactId" : "jackson-bom",
+        "version" : "2.12.0"
+      } ],
+      "importedProperties" : {
+        "version.plugin.clean" : "3.1.0",
+        "osgi.import" : "*",
+        "jackson.version" : "2.12.0",
+        "javadoc.maxmemory" : "1g",
+        "version.plugin.cobertura" : "2.7",
+        "project.build.resourceEncoding" : "UTF-8",
+        "version.plugin.surefire" : "2.22.2",
+        "version.plugin.release" : "3.0.0-M1",
+        "jackson.version.core" : "2.12.0",
+        "jackson.version.jaxrs" : "2.12.0",
+        "jackson.version.dataformat" : "2.12.0",
+        "osgi.versionpolicy" : "${range;[===,=+);${@}}",
+        "version.plugin.resources" : "3.1.0",
+        "version.plugin.moditect" : "1.0.0.RC1",
+        "version.junit" : "4.13.1",
+        "javac.target.version" : "1.7",
+        "version.plugin.jacoco" : "0.8.5",
+        "javac.debuglevel" : "lines,source,vars",
+        "jackson.version.datatype" : "2.12.0",
+        "version.plugin.deploy" : "3.0.0-M1",
+        "jackson.version.databind" : "2.12.0",
+        "version.plugin.bundle" : "5.1.1",
+        "version.plugin.replacer" : "1.5.3",
+        "javax.activation.version" : "1.2.0",
+        "osgi.dynamicImport" : "",
+        "packageVersion.template.output" : "${project.basedir}/target/generated-sources/${packageVersion.dir}/PackageVersion.java",
+        "osgi.includeResource" : "{maven-resources}",
+        "osgi.private" : "",
+        "version.plugin.javadoc" : "3.2.0",
+        "version.plugin.source" : "3.2.1",
+        "osgi.export" : "com.fasterxml.jackson.*;version=2.12.0",
+        "javac.src.version" : "1.7",
+        "jackson.version.annotations" : "2.12.0",
+        "maven.build.timestamp.format" : "yyyy-MM-dd HH:mm:ssZ",
+        "osgi.requiredExecutionEnvironment" : "",
+        "project.build.sourceEncoding" : "UTF-8",
+        "jackson.version.module" : "2.12.0",
+        "jackson.version.jacksonjr" : "2.12.0",
+        "packageVersion.template.input" : "${basedir}/src/main/java/${packageVersion.dir}/PackageVersion.java.in",
+        "jackson.version.module.kotlin" : "2.12.0",
+        "version.plugin.gpg" : "1.6",
+        "version.plugin.site" : "3.9.1",
+        "version.plugin.enforcer" : "3.0.0-M3",
+        "version.plugin.install" : "3.0.0-M1",
+        "generatedSourcesDir" : "${project.basedir}/target/generated-sources",
+        "version.plugin.jar" : "3.2.0",
+        "project.reporting.outputEncoding" : "UTF-8",
+        "osgi.mainClass" : "",
+        "jackson.version.module.scala" : "2.12.0",
+        "version.plugin.shade" : "3.2.4",
+        "version.plugin.compiler" : "3.8.1"
+      },
+      "managedVersions" : {
+        "com.fasterxml.jackson.datatype:jackson-datatype-jsr310" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-jsonSchema" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-jsr353" : "2.12.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-ion" : "2.12.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-csv" : "2.12.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-cbor" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-kotlin" : "2.12.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-xml" : "2.12.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-protobuf" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-guice" : "2.12.0",
+        "com.fasterxml.jackson.jaxrs:jackson-jaxrs-json-provider" : "2.12.0",
+        "com.fasterxml.jackson.jaxrs:jackson-jaxrs-cbor-provider" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-paranamer" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-jaxrs" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-joda" : "2.12.0",
+        "com.fasterxml.jackson.jaxrs:jackson-jaxrs-base" : "2.12.0",
+        "com.fasterxml.jackson.core:jackson-annotations" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-eclipse-collections" : "2.12.0",
+        "com.fasterxml.jackson.jaxrs:jackson-jaxrs-smile-provider" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-jaxb-annotations" : "2.12.0",
+        "junit:junit" : "4.13.1",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-properties" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-jdk8" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-json-org" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-pcollections" : "2.12.0",
+        "com.fasterxml.jackson.jaxrs:jackson-jaxrs-xml-provider" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-mrbean" : "2.12.0",
+        "com.fasterxml.jackson.jaxrs:jackson-jaxrs-yaml-provider" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-blackbird" : "2.12.0",
+        "com.fasterxml.jackson.jr:jackson-jr-retrofit2" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-osgi" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-scala_2.13" : "2.12.0",
+        "com.fasterxml.jackson.jr:jackson-jr-objects" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-scala_2.11" : "2.12.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-smile" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-scala_2.12" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-hppc" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-parameter-names" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-joda-money" : "2.12.0",
+        "com.fasterxml.jackson.module:jackson-module-afterburner" : "2.12.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml" : "2.12.0",
+        "com.fasterxml.jackson.core:jackson-databind" : "2.12.0",
+        "com.fasterxml.jackson.core:jackson-core" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-hibernate5" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-hibernate4" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-hibernate3" : "2.12.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-avro" : "2.12.0",
+        "com.fasterxml.jackson.datatype:jackson-datatype-guava" : "2.12.0",
+        "com.fasterxml.jackson.jr:jackson-jr-annotation-support" : "2.12.0",
+        "com.fasterxml.jackson.jr:jackson-jr-stree" : "2.12.0",
+        "com.fasterxml.jackson.jr:jackson-jr-all" : "2.12.0"
+      }
+    },
+    "buildFilePath" : "build.gradle"
+  }
+}

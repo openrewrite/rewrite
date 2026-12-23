@@ -1,0 +1,3244 @@
+{
+  ":" : {
+    "@ref" : 1,
+    "id" : "cd767e61-646f-4310-8f0a-91ec32b68f40",
+    "group" : "",
+    "name" : "sample",
+    "version" : "unspecified",
+    "path" : ":",
+    "plugins" : [ {
+      "fullyQualifiedClassName" : "org.openrewrite.gradle.toolingapi.ToolingApiOpenRewriteModelPlugin"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.HelpTasksPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.SoftwareReportingTasksPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.buildinit.plugins.BuildInitPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.buildinit.plugins.WrapperPlugin_Decorated"
+    } ],
+    "mavenRepositories" : [ ],
+    "nameToConfiguration" : { },
+    "buildscript" : {
+      "id" : "0625252d-46e7-4542-a92e-70165635898b",
+      "mavenRepositories" : [ {
+        "@ref" : 2,
+        "id" : "Gradle Central Plugin Repository",
+        "uri" : "https://plugins.gradle.org/m2",
+        "releases" : "true",
+        "snapshots" : "true",
+        "knownToExist" : false
+      } ],
+      "nameToConfiguration" : {
+        "classpath" : {
+          "name" : "classpath",
+          "isTransitive" : true,
+          "isCanBeResolved" : true,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ {
+            "groupId" : "org.apache.logging.log4j",
+            "artifactId" : "log4j-core",
+            "requiredVersion" : "2.17.1",
+            "preferredVersion" : "",
+            "strictVersion" : "",
+            "rejectedVersions" : [ "[2.0, 2.17.1)" ]
+          } ],
+          "attributes" : {
+            "org.gradle.category" : "library",
+            "org.gradle.dependency.bundling" : "external",
+            "org.gradle.jvm.version" : "21",
+            "org.gradle.libraryelements" : "jar",
+            "org.gradle.plugin.api-version" : "9.8.2",
+            "org.gradle.usage" : "java-runtime"
+          }
+        }
+      }
+    },
+    "buildFilePath" : "build.gradle"
+  },
+  ":app" : {
+    "@ref" : 3,
+    "id" : "5ceb27cc-3a49-437c-b50d-73c406df5517",
+    "group" : "sample",
+    "name" : "app",
+    "version" : "unspecified",
+    "path" : ":app",
+    "plugins" : [ {
+      "fullyQualifiedClassName" : "org.openrewrite.gradle.toolingapi.ToolingApiOpenRewriteModelPlugin"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.HelpTasksPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.SoftwareReportingTasksPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.buildinit.plugins.BuildInitPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.buildinit.plugins.WrapperPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.language.base.plugins.LifecycleBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.BasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmEcosystemPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.ReportingBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmToolchainsPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.testing.base.plugins.TestSuiteBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmTestSuitePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaLibraryPlugin_Decorated"
+    } ],
+    "mavenRepositories" : [ {
+      "@ref" : 4,
+      "id" : "MavenRepo",
+      "uri" : "https://repo.maven.apache.org/maven2/",
+      "releases" : "true",
+      "snapshots" : "true",
+      "knownToExist" : false
+    } ],
+    "nameToConfiguration" : {
+      "annotationProcessor" : {
+        "name" : "annotationProcessor",
+        "description" : "Annotation processors and their dependencies for source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "api" : {
+        "name" : "api",
+        "description" : "API dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "apiElements" : {
+        "name" : "apiElements",
+        "description" : "API elements for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "api",
+          "description" : "API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-api"
+        }
+      },
+      "archives" : {
+        "name" : "archives",
+        "description" : "Configuration for archive artifacts.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "compileClasspath" : {
+        "name" : "compileClasspath",
+        "description" : "Compile classpath for source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "compileOnly",
+          "description" : "Compile-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "compileOnlyApi",
+            "description" : "Compile-only API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : {
+              "@ref" : 5,
+              "groupId" : "sample",
+              "artifactId" : "core"
+            },
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          }, {
+            "gav" : {
+              "@ref" : 6,
+              "groupId" : "org.apache.commons",
+              "artifactId" : "commons-lang3",
+              "version" : "3.12.0"
+            },
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "compileClasspath",
+          "exclusions" : [ ],
+          "attributes" : {
+            "org.gradle.api.artifacts.ProjectDependency" : ":core"
+          }
+        }, {
+          "gav" : 6,
+          "type" : "jar",
+          "scope" : "compileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 7,
+          "gav" : {
+            "@ref" : 8,
+            "groupId" : "sample",
+            "artifactId" : "core",
+            "version" : "unspecified"
+          },
+          "requested" : {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "compileClasspath",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          },
+          "dependencies" : [ {
+            "@ref" : 9,
+            "gav" : {
+              "@ref" : 10,
+              "groupId" : "com.google.guava",
+              "artifactId" : "guava",
+              "version" : "31.1-jre"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 11,
+                "groupId" : "com.google.guava",
+                "artifactId" : "guava",
+                "version" : "31.1-jre"
+              },
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 12,
+              "gav" : {
+                "@ref" : 13,
+                "groupId" : "com.google.guava",
+                "artifactId" : "failureaccess",
+                "version" : "1.0.1"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 14,
+                  "groupId" : "com.google.guava",
+                  "artifactId" : "failureaccess",
+                  "version" : "1.0.1"
+                },
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 15,
+              "gav" : {
+                "@ref" : 16,
+                "groupId" : "com.google.guava",
+                "artifactId" : "listenablefuture",
+                "version" : "9999.0-empty-to-avoid-conflict-with-guava"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 17,
+                  "groupId" : "com.google.guava",
+                  "artifactId" : "listenablefuture",
+                  "version" : "9999.0-empty-to-avoid-conflict-with-guava"
+                },
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 18,
+              "gav" : {
+                "@ref" : 19,
+                "groupId" : "com.google.code.findbugs",
+                "artifactId" : "jsr305",
+                "version" : "3.0.2"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 20,
+                  "groupId" : "com.google.code.findbugs",
+                  "artifactId" : "jsr305",
+                  "version" : "3.0.2"
+                },
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 21,
+              "gav" : {
+                "@ref" : 22,
+                "groupId" : "org.checkerframework",
+                "artifactId" : "checker-qual",
+                "version" : "3.12.0"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 23,
+                  "groupId" : "org.checkerframework",
+                  "artifactId" : "checker-qual",
+                  "version" : "3.12.0"
+                },
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 24,
+              "gav" : {
+                "@ref" : 25,
+                "groupId" : "com.google.errorprone",
+                "artifactId" : "error_prone_annotations",
+                "version" : "2.11.0"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 26,
+                  "groupId" : "com.google.errorprone",
+                  "artifactId" : "error_prone_annotations",
+                  "version" : "2.11.0"
+                },
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 27,
+              "gav" : {
+                "@ref" : 28,
+                "groupId" : "com.google.j2objc",
+                "artifactId" : "j2objc-annotations",
+                "version" : "1.3"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 29,
+                  "groupId" : "com.google.j2objc",
+                  "artifactId" : "j2objc-annotations",
+                  "version" : "1.3"
+                },
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 30,
+          "gav" : {
+            "@ref" : 31,
+            "groupId" : "org.apache.commons",
+            "artifactId" : "commons-lang3",
+            "version" : "3.12.0"
+          },
+          "requested" : {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "compileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "classes",
+          "org.gradle.usage" : "java-api"
+        }
+      },
+      "compileOnly" : {
+        "name" : "compileOnly",
+        "description" : "Compile-only dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "compileOnlyApi" : {
+        "name" : "compileOnlyApi",
+        "description" : "Compile-only API dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "default" : {
+        "name" : "default",
+        "description" : "Configuration for default artifacts.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "runtimeElements",
+          "description" : "Runtime elements for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : true,
+          "isCanBeDeclared" : false,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { }
+            } ],
+            "requested" : [ {
+              "gav" : 5,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : {
+                "org.gradle.api.artifacts.ProjectDependency" : ":core"
+              }
+            }, {
+              "gav" : 6,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          }, {
+            "name" : "runtimeOnly",
+            "description" : "Runtime-only dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "runtimeElements",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          }, {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "runtimeElements",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : {
+            "org.gradle.category" : "library",
+            "org.gradle.dependency.bundling" : "external",
+            "org.gradle.jvm.version" : "21",
+            "org.gradle.libraryelements" : "jar",
+            "org.gradle.usage" : "java-runtime"
+          }
+        } ],
+        "requested" : [ {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "default",
+          "exclusions" : [ ],
+          "attributes" : {
+            "org.gradle.api.artifacts.ProjectDependency" : ":core"
+          }
+        }, {
+          "gav" : 6,
+          "type" : "jar",
+          "scope" : "default",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "implementation" : {
+        "name" : "implementation",
+        "description" : "Implementation dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "api",
+          "description" : "API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "implementation",
+          "exclusions" : [ ],
+          "attributes" : {
+            "org.gradle.api.artifacts.ProjectDependency" : ":core"
+          }
+        }, {
+          "gav" : 6,
+          "type" : "jar",
+          "scope" : "implementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "mainSourceElements" : {
+        "name" : "mainSourceElements",
+        "description" : "List of source directories contained in the Main SourceSet.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          }, {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "mainSourceElements",
+          "exclusions" : [ ],
+          "attributes" : {
+            "org.gradle.api.artifacts.ProjectDependency" : ":core"
+          }
+        }, {
+          "gav" : 6,
+          "type" : "jar",
+          "scope" : "mainSourceElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "verification",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.verificationtype" : "main-sources"
+        }
+      },
+      "runtimeClasspath" : {
+        "name" : "runtimeClasspath",
+        "description" : "Runtime classpath of source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          }, {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "runtimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : {
+            "org.gradle.api.artifacts.ProjectDependency" : ":core"
+          }
+        }, {
+          "gav" : 6,
+          "type" : "jar",
+          "scope" : "runtimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 32,
+          "gav" : 8,
+          "requested" : {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "runtimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          },
+          "dependencies" : [ {
+            "@ref" : 33,
+            "gav" : 10,
+            "requested" : {
+              "gav" : 11,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 34,
+              "gav" : 13,
+              "requested" : {
+                "gav" : 14,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 35,
+              "gav" : 16,
+              "requested" : {
+                "gav" : 17,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 36,
+              "gav" : 19,
+              "requested" : {
+                "gav" : 20,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 37,
+              "gav" : 22,
+              "requested" : {
+                "gav" : 23,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 38,
+              "gav" : 25,
+              "requested" : {
+                "gav" : 26,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 39,
+              "gav" : 28,
+              "requested" : {
+                "gav" : 29,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 40,
+          "gav" : 31,
+          "requested" : {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "runtimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "runtimeElements" : {
+        "name" : "runtimeElements",
+        "description" : "Runtime elements for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          }, {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "runtimeElements",
+          "exclusions" : [ ],
+          "attributes" : {
+            "org.gradle.api.artifacts.ProjectDependency" : ":core"
+          }
+        }, {
+          "gav" : 6,
+          "type" : "jar",
+          "scope" : "runtimeElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "runtimeOnly" : {
+        "name" : "runtimeOnly",
+        "description" : "Runtime-only dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "testAnnotationProcessor" : {
+        "name" : "testAnnotationProcessor",
+        "description" : "Annotation processors and their dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "testCompileClasspath" : {
+        "name" : "testCompileClasspath",
+        "description" : "Compile classpath for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "testCompileOnly",
+          "description" : "Compile only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "compileOnlyApi",
+            "description" : "Compile-only API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "testImplementation",
+          "description" : "Implementation only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { }
+            } ],
+            "requested" : [ {
+              "gav" : 5,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : {
+                "org.gradle.api.artifacts.ProjectDependency" : ":core"
+              }
+            }, {
+              "gav" : 6,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          }, {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "testCompileClasspath",
+          "exclusions" : [ ],
+          "attributes" : {
+            "org.gradle.api.artifacts.ProjectDependency" : ":core"
+          }
+        }, {
+          "gav" : 6,
+          "type" : "jar",
+          "scope" : "testCompileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 41,
+          "gav" : 8,
+          "requested" : {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "testCompileClasspath",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          },
+          "dependencies" : [ {
+            "@ref" : 42,
+            "gav" : 10,
+            "requested" : {
+              "gav" : 11,
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 43,
+              "gav" : 13,
+              "requested" : {
+                "gav" : 14,
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 44,
+              "gav" : 16,
+              "requested" : {
+                "gav" : 17,
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 45,
+              "gav" : 19,
+              "requested" : {
+                "gav" : 20,
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 46,
+              "gav" : 22,
+              "requested" : {
+                "gav" : 23,
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 47,
+              "gav" : 25,
+              "requested" : {
+                "gav" : 26,
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 48,
+              "gav" : 28,
+              "requested" : {
+                "gav" : 29,
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 49,
+          "gav" : 31,
+          "requested" : {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "testCompileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "classes",
+          "org.gradle.usage" : "java-api"
+        }
+      },
+      "testCompileOnly" : {
+        "name" : "testCompileOnly",
+        "description" : "Compile only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "testImplementation" : {
+        "name" : "testImplementation",
+        "description" : "Implementation only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          }, {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "testImplementation",
+          "exclusions" : [ ],
+          "attributes" : {
+            "org.gradle.api.artifacts.ProjectDependency" : ":core"
+          }
+        }, {
+          "gav" : 6,
+          "type" : "jar",
+          "scope" : "testImplementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "testResultsElementsForTest" : {
+        "name" : "testResultsElementsForTest",
+        "description" : "Binary results obtained from running all targets in the 'test' Test Suite.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "verification",
+          "org.gradle.testsuite.name" : "test",
+          "org.gradle.verificationtype" : "test-results"
+        }
+      },
+      "testRuntimeClasspath" : {
+        "name" : "testRuntimeClasspath",
+        "description" : "Runtime classpath of source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "testRuntimeOnly",
+          "description" : "Runtime only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "runtimeOnly",
+            "description" : "Runtime-only dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "testImplementation",
+          "description" : "Implementation only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { }
+            } ],
+            "requested" : [ {
+              "gav" : 5,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : {
+                "org.gradle.api.artifacts.ProjectDependency" : ":core"
+              }
+            }, {
+              "gav" : 6,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          }, {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "testRuntimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : {
+            "org.gradle.api.artifacts.ProjectDependency" : ":core"
+          }
+        }, {
+          "gav" : 6,
+          "type" : "jar",
+          "scope" : "testRuntimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 50,
+          "gav" : 8,
+          "requested" : {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "testRuntimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : {
+              "org.gradle.api.artifacts.ProjectDependency" : ":core"
+            }
+          },
+          "dependencies" : [ {
+            "@ref" : 51,
+            "gav" : 10,
+            "requested" : {
+              "gav" : 11,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 52,
+              "gav" : 13,
+              "requested" : {
+                "gav" : 14,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 53,
+              "gav" : 16,
+              "requested" : {
+                "gav" : 17,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 54,
+              "gav" : 19,
+              "requested" : {
+                "gav" : 20,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 55,
+              "gav" : 22,
+              "requested" : {
+                "gav" : 23,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 56,
+              "gav" : 25,
+              "requested" : {
+                "gav" : 26,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 57,
+              "gav" : 28,
+              "requested" : {
+                "gav" : 29,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 58,
+          "gav" : 31,
+          "requested" : {
+            "gav" : 6,
+            "type" : "jar",
+            "scope" : "testRuntimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "testRuntimeOnly" : {
+        "name" : "testRuntimeOnly",
+        "description" : "Runtime only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      }
+    },
+    "buildscript" : {
+      "id" : "3984e850-a835-4f11-a99e-2afd9dc27802",
+      "mavenRepositories" : [ {
+        "@ref" : 59,
+        "id" : "Gradle Central Plugin Repository",
+        "uri" : "https://plugins.gradle.org/m2",
+        "releases" : "true",
+        "snapshots" : "true",
+        "knownToExist" : false
+      } ],
+      "nameToConfiguration" : {
+        "classpath" : {
+          "name" : "classpath",
+          "isTransitive" : true,
+          "isCanBeResolved" : true,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ {
+            "groupId" : "org.apache.logging.log4j",
+            "artifactId" : "log4j-core",
+            "requiredVersion" : "2.17.1",
+            "preferredVersion" : "",
+            "strictVersion" : "",
+            "rejectedVersions" : [ "[2.0, 2.17.1)" ]
+          } ],
+          "attributes" : {
+            "org.gradle.category" : "library",
+            "org.gradle.dependency.bundling" : "external",
+            "org.gradle.jvm.version" : "21",
+            "org.gradle.libraryelements" : "jar",
+            "org.gradle.plugin.api-version" : "9.8.2",
+            "org.gradle.usage" : "java-runtime"
+          }
+        }
+      }
+    },
+    "buildFilePath" : "build.gradle"
+  },
+  ":core" : {
+    "@ref" : 60,
+    "id" : "49f0a5ba-cfdf-48d5-b70d-9e0b1a41716e",
+    "group" : "sample",
+    "name" : "core",
+    "version" : "unspecified",
+    "path" : ":core",
+    "plugins" : [ {
+      "fullyQualifiedClassName" : "org.openrewrite.gradle.toolingapi.ToolingApiOpenRewriteModelPlugin"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.HelpTasksPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.SoftwareReportingTasksPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.buildinit.plugins.BuildInitPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.buildinit.plugins.WrapperPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.language.base.plugins.LifecycleBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.BasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmEcosystemPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.ReportingBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmToolchainsPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.testing.base.plugins.TestSuiteBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmTestSuitePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaLibraryPlugin_Decorated"
+    } ],
+    "mavenRepositories" : [ {
+      "@ref" : 61,
+      "id" : "MavenRepo",
+      "uri" : "https://repo.maven.apache.org/maven2/",
+      "releases" : "true",
+      "snapshots" : "true",
+      "knownToExist" : false
+    } ],
+    "nameToConfiguration" : {
+      "annotationProcessor" : {
+        "name" : "annotationProcessor",
+        "description" : "Annotation processors and their dependencies for source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "api" : {
+        "name" : "api",
+        "description" : "API dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ {
+          "gav" : {
+            "@ref" : 62,
+            "groupId" : "com.google.guava",
+            "artifactId" : "guava",
+            "version" : "31.1-jre"
+          },
+          "type" : "jar",
+          "scope" : "api",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "apiElements" : {
+        "name" : "apiElements",
+        "description" : "API elements for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "api",
+          "description" : "API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "api",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 62,
+          "type" : "jar",
+          "scope" : "apiElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-api"
+        }
+      },
+      "archives" : {
+        "name" : "archives",
+        "description" : "Configuration for archive artifacts.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "compileClasspath" : {
+        "name" : "compileClasspath",
+        "description" : "Compile classpath for source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "compileOnly",
+          "description" : "Compile-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "compileOnlyApi",
+            "description" : "Compile-only API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ {
+              "gav" : 62,
+              "type" : "jar",
+              "scope" : "api",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 62,
+          "type" : "jar",
+          "scope" : "compileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 63,
+          "gav" : {
+            "@ref" : 64,
+            "groupId" : "com.google.guava",
+            "artifactId" : "guava",
+            "version" : "31.1-jre"
+          },
+          "requested" : {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "compileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 65,
+            "gav" : {
+              "@ref" : 66,
+              "groupId" : "com.google.guava",
+              "artifactId" : "failureaccess",
+              "version" : "1.0.1"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 67,
+                "groupId" : "com.google.guava",
+                "artifactId" : "failureaccess",
+                "version" : "1.0.1"
+              },
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 68,
+            "gav" : {
+              "@ref" : 69,
+              "groupId" : "com.google.guava",
+              "artifactId" : "listenablefuture",
+              "version" : "9999.0-empty-to-avoid-conflict-with-guava"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 70,
+                "groupId" : "com.google.guava",
+                "artifactId" : "listenablefuture",
+                "version" : "9999.0-empty-to-avoid-conflict-with-guava"
+              },
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 71,
+            "gav" : {
+              "@ref" : 72,
+              "groupId" : "com.google.code.findbugs",
+              "artifactId" : "jsr305",
+              "version" : "3.0.2"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 73,
+                "groupId" : "com.google.code.findbugs",
+                "artifactId" : "jsr305",
+                "version" : "3.0.2"
+              },
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 74,
+            "gav" : {
+              "@ref" : 75,
+              "groupId" : "org.checkerframework",
+              "artifactId" : "checker-qual",
+              "version" : "3.12.0"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 76,
+                "groupId" : "org.checkerframework",
+                "artifactId" : "checker-qual",
+                "version" : "3.12.0"
+              },
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 77,
+            "gav" : {
+              "@ref" : 78,
+              "groupId" : "com.google.errorprone",
+              "artifactId" : "error_prone_annotations",
+              "version" : "2.11.0"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 79,
+                "groupId" : "com.google.errorprone",
+                "artifactId" : "error_prone_annotations",
+                "version" : "2.11.0"
+              },
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 80,
+            "gav" : {
+              "@ref" : 81,
+              "groupId" : "com.google.j2objc",
+              "artifactId" : "j2objc-annotations",
+              "version" : "1.3"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 82,
+                "groupId" : "com.google.j2objc",
+                "artifactId" : "j2objc-annotations",
+                "version" : "1.3"
+              },
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "classes",
+          "org.gradle.usage" : "java-api"
+        }
+      },
+      "compileOnly" : {
+        "name" : "compileOnly",
+        "description" : "Compile-only dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "compileOnlyApi" : {
+        "name" : "compileOnlyApi",
+        "description" : "Compile-only API dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "default" : {
+        "name" : "default",
+        "description" : "Configuration for default artifacts.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "runtimeElements",
+          "description" : "Runtime elements for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : true,
+          "isCanBeDeclared" : false,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ {
+                "gav" : 62,
+                "type" : "jar",
+                "scope" : "api",
+                "exclusions" : [ ],
+                "attributes" : { }
+              } ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { }
+            } ],
+            "requested" : [ {
+              "gav" : 62,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          }, {
+            "name" : "runtimeOnly",
+            "description" : "Runtime-only dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "runtimeElements",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : {
+            "org.gradle.category" : "library",
+            "org.gradle.dependency.bundling" : "external",
+            "org.gradle.jvm.version" : "21",
+            "org.gradle.libraryelements" : "jar",
+            "org.gradle.usage" : "java-runtime"
+          }
+        } ],
+        "requested" : [ {
+          "gav" : 62,
+          "type" : "jar",
+          "scope" : "default",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "implementation" : {
+        "name" : "implementation",
+        "description" : "Implementation dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "api",
+          "description" : "API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "api",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 62,
+          "type" : "jar",
+          "scope" : "implementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "mainSourceElements" : {
+        "name" : "mainSourceElements",
+        "description" : "List of source directories contained in the Main SourceSet.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ {
+              "gav" : 62,
+              "type" : "jar",
+              "scope" : "api",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 62,
+          "type" : "jar",
+          "scope" : "mainSourceElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "verification",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.verificationtype" : "main-sources"
+        }
+      },
+      "runtimeClasspath" : {
+        "name" : "runtimeClasspath",
+        "description" : "Runtime classpath of source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ {
+              "gav" : 62,
+              "type" : "jar",
+              "scope" : "api",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 62,
+          "type" : "jar",
+          "scope" : "runtimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 83,
+          "gav" : 64,
+          "requested" : {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "runtimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 84,
+            "gav" : 66,
+            "requested" : {
+              "gav" : 67,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 85,
+            "gav" : 69,
+            "requested" : {
+              "gav" : 70,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 86,
+            "gav" : 72,
+            "requested" : {
+              "gav" : 73,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 87,
+            "gav" : 75,
+            "requested" : {
+              "gav" : 76,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 88,
+            "gav" : 78,
+            "requested" : {
+              "gav" : 79,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 89,
+            "gav" : 81,
+            "requested" : {
+              "gav" : 82,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "runtimeElements" : {
+        "name" : "runtimeElements",
+        "description" : "Runtime elements for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ {
+              "gav" : 62,
+              "type" : "jar",
+              "scope" : "api",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 62,
+          "type" : "jar",
+          "scope" : "runtimeElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "runtimeOnly" : {
+        "name" : "runtimeOnly",
+        "description" : "Runtime-only dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "testAnnotationProcessor" : {
+        "name" : "testAnnotationProcessor",
+        "description" : "Annotation processors and their dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "testCompileClasspath" : {
+        "name" : "testCompileClasspath",
+        "description" : "Compile classpath for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "testCompileOnly",
+          "description" : "Compile only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "compileOnlyApi",
+            "description" : "Compile-only API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "testImplementation",
+          "description" : "Implementation only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ {
+                "gav" : 62,
+                "type" : "jar",
+                "scope" : "api",
+                "exclusions" : [ ],
+                "attributes" : { }
+              } ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { }
+            } ],
+            "requested" : [ {
+              "gav" : 62,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 62,
+          "type" : "jar",
+          "scope" : "testCompileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 90,
+          "gav" : 64,
+          "requested" : {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "testCompileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 91,
+            "gav" : 66,
+            "requested" : {
+              "gav" : 67,
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 92,
+            "gav" : 69,
+            "requested" : {
+              "gav" : 70,
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 93,
+            "gav" : 72,
+            "requested" : {
+              "gav" : 73,
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 94,
+            "gav" : 75,
+            "requested" : {
+              "gav" : 76,
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 95,
+            "gav" : 78,
+            "requested" : {
+              "gav" : 79,
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 96,
+            "gav" : 81,
+            "requested" : {
+              "gav" : 82,
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "classes",
+          "org.gradle.usage" : "java-api"
+        }
+      },
+      "testCompileOnly" : {
+        "name" : "testCompileOnly",
+        "description" : "Compile only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "testImplementation" : {
+        "name" : "testImplementation",
+        "description" : "Implementation only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ {
+              "gav" : 62,
+              "type" : "jar",
+              "scope" : "api",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 62,
+          "type" : "jar",
+          "scope" : "testImplementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      },
+      "testResultsElementsForTest" : {
+        "name" : "testResultsElementsForTest",
+        "description" : "Binary results obtained from running all targets in the 'test' Test Suite.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "verification",
+          "org.gradle.testsuite.name" : "test",
+          "org.gradle.verificationtype" : "test-results"
+        }
+      },
+      "testRuntimeClasspath" : {
+        "name" : "testRuntimeClasspath",
+        "description" : "Runtime classpath of source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "testRuntimeOnly",
+          "description" : "Runtime only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "runtimeOnly",
+            "description" : "Runtime-only dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        }, {
+          "name" : "testImplementation",
+          "description" : "Implementation only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ {
+                "gav" : 62,
+                "type" : "jar",
+                "scope" : "api",
+                "exclusions" : [ ],
+                "attributes" : { }
+              } ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { }
+            } ],
+            "requested" : [ {
+              "gav" : 62,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { }
+          } ],
+          "requested" : [ {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ {
+          "gav" : 62,
+          "type" : "jar",
+          "scope" : "testRuntimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 97,
+          "gav" : 64,
+          "requested" : {
+            "gav" : 62,
+            "type" : "jar",
+            "scope" : "testRuntimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 98,
+            "gav" : 66,
+            "requested" : {
+              "gav" : 67,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 99,
+            "gav" : 69,
+            "requested" : {
+              "gav" : 70,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 100,
+            "gav" : 72,
+            "requested" : {
+              "gav" : 73,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 101,
+            "gav" : 75,
+            "requested" : {
+              "gav" : 76,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 102,
+            "gav" : 78,
+            "requested" : {
+              "gav" : 79,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 103,
+            "gav" : 81,
+            "requested" : {
+              "gav" : 82,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        }
+      },
+      "testRuntimeOnly" : {
+        "name" : "testRuntimeOnly",
+        "description" : "Runtime only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { }
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { }
+      }
+    },
+    "buildscript" : {
+      "id" : "1f96e2ae-5c6b-4eab-90ff-06fde05fe6ec",
+      "mavenRepositories" : [ {
+        "@ref" : 104,
+        "id" : "Gradle Central Plugin Repository",
+        "uri" : "https://plugins.gradle.org/m2",
+        "releases" : "true",
+        "snapshots" : "true",
+        "knownToExist" : false
+      } ],
+      "nameToConfiguration" : {
+        "classpath" : {
+          "name" : "classpath",
+          "isTransitive" : true,
+          "isCanBeResolved" : true,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ {
+            "groupId" : "org.apache.logging.log4j",
+            "artifactId" : "log4j-core",
+            "requiredVersion" : "2.17.1",
+            "preferredVersion" : "",
+            "strictVersion" : "",
+            "rejectedVersions" : [ "[2.0, 2.17.1)" ]
+          } ],
+          "attributes" : {
+            "org.gradle.category" : "library",
+            "org.gradle.dependency.bundling" : "external",
+            "org.gradle.jvm.version" : "21",
+            "org.gradle.libraryelements" : "jar",
+            "org.gradle.plugin.api-version" : "9.8.2",
+            "org.gradle.usage" : "java-runtime"
+          }
+        }
+      }
+    },
+    "buildFilePath" : "build.gradle"
+  }
+}

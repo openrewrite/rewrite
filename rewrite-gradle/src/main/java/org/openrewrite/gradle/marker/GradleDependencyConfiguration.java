@@ -203,12 +203,22 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         resolutionContext.markForReResolution(repositories, ctx);
         return this;
     }
+
+    /**
+     * Has a configuration marked for re-resolution resolve with Gradle's resolver, together with the rest of its project.
+     */
+    void resolveWith(ProjectResolution project) {
+        if (resolutionContext.isResolveRequired()) {
+            resolutionContext.project = project;
+        }
+    }
     private class LazyResolutionContext {
         private boolean resolveRequired;
         private boolean transitivesResolved;
         private @Nullable List<MavenRepository> repositories;
         private @Nullable ExecutionContext ctx;
         private @Nullable List<ResolvedDependency> resolved;
+        private @Nullable ProjectResolution project;
 
         public boolean isResolveRequired() {
             // Resolution (or upgrade-to-deep) is still possible as long as we retain repositories + ctx.
@@ -266,6 +276,33 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
             List<MavenRepository> repositories = this.repositories;
             if (repositories == null || ctx == null) {
                 return;
+            }
+            if (project != null && isCanBeResolved) {
+                GradleDependencyConfiguration gradle = project.configuration(name);
+                if (gradle != null) {
+                    List<ResolvedDependency> newResolved = new ArrayList<>(gradle.getDirectResolved());
+                    if (gradle.getExceptionType() != null) {
+                        // As before, a dependency that no longer resolves keeps what it last resolved to, which recipes
+                        // such as AddExplicitDependencyVersion read
+                        Set<GroupArtifact> resolvedGas = new HashSet<>();
+                        for (ResolvedDependency d : newResolved) {
+                            resolvedGas.add(d.getGav().asGroupArtifact());
+                        }
+                        for (ResolvedDependency previous : directResolved) {
+                            GroupArtifact ga = previous.getGav().asGroupArtifact();
+                            if (!resolvedGas.contains(ga) && findRequestedDependency(ga.getGroupId(), ga.getArtifactId()) != null) {
+                                newResolved.add(previous);
+                                resolvedGas.add(ga);
+                            }
+                        }
+                    }
+                    unsafeSetDirectResolved(newResolved);
+                    exceptionType = gradle.getExceptionType();
+                    message = gradle.getExceptionMessage();
+                    resolved = null;
+                    resolveRequired = false;
+                    return;
+                }
             }
             if (isCanBeResolved) {
                 MavenPomDownloader mpd = new MavenPomDownloader(ctx);
@@ -369,7 +406,7 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
      * Lists all the constraints in effect for the current configuration, including those constraints inherited from
      * parent configurations.
      */
-    List<GradleDependencyConstraint> getAllConstraints() {
+    public List<GradleDependencyConstraint> getAllConstraints() {
         Set<GradleDependencyConstraint> constraintSet = constraints != null ? new LinkedHashSet<>(constraints) : new LinkedHashSet<>();
         for (GradleDependencyConfiguration parentConfiguration : allExtendsFrom()) {
             constraintSet.addAll(parentConfiguration.getConstraints());

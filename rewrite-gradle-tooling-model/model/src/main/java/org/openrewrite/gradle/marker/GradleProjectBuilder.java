@@ -298,7 +298,10 @@ public final class GradleProjectBuilder {
         return maybeUnspecified;
     }
 
-    static Map<String, GradleDependencyConfiguration> dependencyConfigurations(ConfigurationContainer configurationContainer) {
+    /**
+     * The markers of every configuration in the container. rewrite-gradle's bundled resolver builds them this way too.
+     */
+    public static Map<String, GradleDependencyConfiguration> dependencyConfigurations(ConfigurationContainer configurationContainer) {
         // In the order the container lists them
         Map<String, GradleDependencyConfiguration> results = new LinkedHashMap<>();
         List<Configuration> configurations = new ArrayList<>(configurationContainer);
@@ -327,7 +330,11 @@ public final class GradleProjectBuilder {
                             exceptionMessage = e.getMessage();
                         }
                     }
-                    Map<GroupArtifact, ResolvedDependency> gaToResolved = resolvedConf.getFirstLevelModuleDependencies().stream()
+                    // With an error, only the lenient view lists what did resolve; the strict one throws
+                    Set<ResolvedDependency> firstLevel = resolvedConf.hasError() ?
+                            resolvedConf.getLenientConfiguration().getFirstLevelModuleDependencies() :
+                            resolvedConf.getFirstLevelModuleDependencies();
+                    Map<GroupArtifact, ResolvedDependency> gaToResolved = firstLevel.stream()
                             .collect(toMap(GradleProjectBuilder::groupArtifact, dep -> dep, (a, b) -> a, LinkedHashMap::new));
                     resolved = resolved(gaToRequested, gaToResolved, detectedCycles);
                 } else {

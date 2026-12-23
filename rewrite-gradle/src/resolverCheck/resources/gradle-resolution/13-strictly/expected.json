@@ -1,0 +1,20 @@
+{
+  "compileClasspath" : {
+    "com.fasterxml.jackson.core:jackson-annotations" : "2.14.2",
+    "com.fasterxml.jackson.core:jackson-core" : "2.13.0",
+    "com.fasterxml.jackson.core:jackson-databind" : "2.14.2",
+    "com.fasterxml.jackson:jackson-bom" : "2.14.2",
+    "org.apache.avro:avro" : "1.11.3",
+    "org.apache.commons:commons-compress" : "1.22",
+    "org.slf4j:slf4j-api" : "1.7.36"
+  },
+  "runtimeClasspath" : {
+    "com.fasterxml.jackson.core:jackson-annotations" : "2.14.2",
+    "com.fasterxml.jackson.core:jackson-core" : "2.13.0",
+    "com.fasterxml.jackson.core:jackson-databind" : "2.14.2",
+    "com.fasterxml.jackson:jackson-bom" : "2.14.2",
+    "org.apache.avro:avro" : "1.11.3",
+    "org.apache.commons:commons-compress" : "1.22",
+    "org.slf4j:slf4j-api" : "1.7.36"
+  }
+}

@@ -1,0 +1,3 @@
+# Fixtures that differ from Gradle because today's marker does not record what decides them.
+06-configuration-exclude   the marker records excludes on dependencies, not on configurations
+13-strictly                the marker records a strictly version on a dependency as its plain version

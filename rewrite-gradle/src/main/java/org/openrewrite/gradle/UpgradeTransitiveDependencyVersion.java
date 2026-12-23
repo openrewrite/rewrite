@@ -23,6 +23,7 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.SpringBomProperty;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
+import org.openrewrite.gradle.marker.GradleDependencyConstraint;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.groovy.GroovyIsoVisitor;
@@ -587,7 +588,24 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                         }
                     }
                 }
-                return gp.addOrUpdateConstraints(configsToUpdate, ctx);
+                if (managed == null) {
+                    return gp.addOrUpdateConstraints(configsToUpdate, ctx);
+                }
+                // With the plugin applied the upgrade is a resolution rule, which the model records as a strict constraint
+                return gp.mapConfigurations(conf -> {
+                    Set<GroupArtifactVersion> gavs = configsToUpdate.get(conf.getName());
+                    if (gavs == null) {
+                        return conf;
+                    }
+                    for (GroupArtifactVersion gav : gavs) {
+                        conf = conf.addOrUpdateConstraint(GradleDependencyConstraint.builder()
+                                .groupId(gav.getGroupId() == null ? "" : gav.getGroupId())
+                                .artifactId(gav.getArtifactId())
+                                .strictVersion(gav.getVersion())
+                                .build(), gp.getMavenRepositories(), ctx);
+                    }
+                    return conf;
+                }, ctx);
             }
         };
     }

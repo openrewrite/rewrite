@@ -473,6 +473,113 @@ dependencies {
 
 }
 
+
+// Gradle's own dependency resolver, which re-resolves markers after recipes edit a build. rewrite-gradle bundles it
+// stripped to the classes the resolver loads, relocated so that a host's Gradle classes never meet it, and downgraded
+// to run on Java 8. Its own classes, in src/resolver, compile against the distribution.
+val gradleResolverVersion = "9.9.4"
+val gradleResolverPrefix = "org/openrewrite/gradle/internal/gradle99/"
+val gradleResolverDistribution = configurations.detachedConfiguration(
+    dependencies.create("gradle-distribution:gradle:$gradleResolverVersion@zip")
+)
+val gradleResolverJars = tasks.register<Sync>("gradleResolverJars") {
+    from({ zipTree(gradleResolverDistribution.singleFile) }) {
+        // lib/api holds stubs of the public API, which only compilation against it needs
+        include("gradle-$gradleResolverVersion/lib/*.jar", "gradle-$gradleResolverVersion/lib/plugins/*.jar",
+            "gradle-$gradleResolverVersion/LICENSE", "gradle-$gradleResolverVersion/NOTICE")
+        eachFile { path = name }
+    }
+    into(layout.buildDirectory.dir("gradle-resolver/distribution"))
+    includeEmptyDirs = false
+}
+val gradleResolverDistributionJars = files(gradleResolverJars.map { fileTree(it.destinationDir) { include("*.jar") } })
+val resolver: SourceSet = sourceSets.create("resolver")
+val gradleResolverToolingModel = configurations.create("gradleResolverToolingModel") { isTransitive = false }
+dependencies {
+    "resolverCompileOnly"(gradleResolverDistributionJars)
+    "resolverCompileOnly"(sourceSets.main.get().output)
+    "resolverCompileOnly"(project(":rewrite-core"))
+    "resolverCompileOnly"(project(":rewrite-maven"))
+    "resolverCompileOnly"(project(":rewrite-java"))
+    "resolverCompileOnly"(project(":rewrite-gradle-tooling-model:model"))
+    "gradleResolverToolingModel"(project(":rewrite-gradle-tooling-model:model"))
+}
+tasks.named<JavaCompile>(resolver.compileJavaTaskName) {
+    options.release.set(8)
+}
+val gradleResolverBundle = tasks.register<org.openrewrite.gradle.resolver.GradleResolverBundle>("gradleResolverBundle") {
+    gradleJars.from(gradleResolverDistributionJars)
+    keepList.set(layout.projectDirectory.file("src/resolver/gradle-classes.txt"))
+    wholeJars.set(providers.gradleProperty("gradleResolverWholeJars").map { it.toBoolean() }.orElse(false))
+    // Gradle's http transport, which RewriteResourceConnectorFactory replaces. Apache's HTTP client stays, since
+    // Gradle's retry logic checks errors against its exception types.
+    excluded.add("org/gradle/internal/resource/transport/http/")
+    leftOutJars.addAll("kotlin-compiler-embeddable", "kotlin-build-tools")
+    // ResolutionBuild turns Gradle's native integration off
+    leftOutResources.addAll(".so", ".dll", ".dylib", ".jnilib", ".a")
+    ownClasses.from(resolver.output)
+    renamedClasses.from(gradleResolverToolingModel)
+    // The tooling model's marker builders, so that a refreshed marker is built by the same code as a parsed one
+    renamed.put("org/openrewrite/gradle/marker/GradleProjectBuilder", "${gradleResolverPrefix}GradleProjectBuilder")
+    renamed.put("org/openrewrite/gradle/marker/GradleSettingsBuilder", "${gradleResolverPrefix}GradleSettingsBuilder")
+    prefix.set(gradleResolverPrefix)
+    replaced.set("org/gradle/")
+    backports.set("${gradleResolverPrefix}Java8Backports")
+    notices.from(gradleResolverJars.map { fileTree(it.destinationDir) { include("LICENSE", "NOTICE") } })
+    bundle.set(layout.buildDirectory.file("gradle-resolver/gradle-resolver-$gradleResolverVersion.jar"))
+}
+tasks.named<Jar>("jar") {
+    from(gradleResolverBundle.flatMap { it.bundle }.map { zipTree(it) })
+}
+dependencies {
+    testRuntimeOnly(files(gradleResolverBundle.flatMap { it.bundle }))
+}
+providers.gradleProperty("gradleResolverTrace").orNull?.let { trace ->
+    // One trace file per test JVM
+    tasks.named<Test>("test") { jvmArgs("-Xlog:class+load=info:file=$trace-tests-%p.log") }
+}
+
+// Rewrites src/resolver/gradle-classes.txt from traces of the checks below, run on a bundle of whole jars:
+//   ./gradlew :rewrite-gradle:checkGradleResolutionJava8 :rewrite-gradle:checkGradleResolutionJava21 :rewrite-gradle:test \
+//       -PgradleResolverWholeJars=true -PgradleResolverTrace=/tmp/resolver
+//   ./gradlew :rewrite-gradle:recordGradleResolverClasses -PgradleResolverTrace=/tmp/resolver
+tasks.register<org.openrewrite.gradle.resolver.GradleResolverKeepList>("recordGradleResolverClasses") {
+    description = "Writes the keep list of the bundled Gradle resolver from traces of its checks."
+    traces.from(providers.gradleProperty("gradleResolverTrace").map { trace ->
+        File(trace).parentFile.listFiles { f -> f.name.startsWith(File(trace).name) }?.toList() ?: emptyList()
+    })
+    prefix.set(gradleResolverPrefix)
+    replaced.set("org/gradle/")
+    gradleJars.from(gradleResolverDistributionJars)
+    keepList.set(layout.projectDirectory.file("src/resolver/gradle-classes.txt"))
+}
+
+// Replays the fixtures in src/resolverCheck/resources with the bundled resolver, on the oldest and newest Java it runs on
+val resolverCheck: SourceSet = sourceSets.create("resolverCheck")
+configurations[resolverCheck.implementationConfigurationName].extendsFrom(configurations.implementation.get(), configurations.api.get())
+dependencies {
+    "resolverCheckImplementation"(sourceSets.main.get().output)
+    "resolverCheckRuntimeOnly"(files(gradleResolverBundle.flatMap { it.bundle }))
+}
+tasks.named<JavaCompile>(resolverCheck.compileJavaTaskName) {
+    options.release.set(8)
+}
+for (javaVersion in listOf(8, 21)) {
+    tasks.register<JavaExec>("checkGradleResolutionJava$javaVersion") {
+        group = "verification"
+        description = "Resolves the resolution fixtures with the bundled Gradle resolver on Java $javaVersion."
+        classpath = resolverCheck.runtimeClasspath
+        mainClass.set("org.openrewrite.gradle.internal.GradleResolutionCheck")
+        args(layout.projectDirectory.dir("src/resolverCheck/resources/gradle-resolution").asFile.path)
+        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(javaVersion)) })
+        if (providers.gradleProperty("gradleResolverDebug").isPresent) systemProperty("rewrite.gradle.resolution.debug", "true")
+        providers.gradleProperty("gradleResolverTrace").orNull?.let { trace ->
+            jvmArgs(if (javaVersion == 8) "-verbose:class" else "-Xlog:class+load=info:file=$trace-java$javaVersion.log")
+            if (javaVersion == 8) standardOutput = File("$trace-java$javaVersion.log").outputStream()
+        }
+    }
+}
+
 java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(21))
