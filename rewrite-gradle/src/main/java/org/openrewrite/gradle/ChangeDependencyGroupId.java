@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.internal.StringUtils;
@@ -33,7 +34,7 @@ import static java.util.Objects.requireNonNull;
 
 @EqualsAndHashCode(callSuper = false)
 @Value
-public class ChangeDependencyGroupId extends Recipe {
+public class ChangeDependencyGroupId extends ScanningRecipe<SharedDeclarations> {
     @Option(displayName = "Group",
             description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
             example = "com.fasterxml.jackson*")
@@ -71,7 +72,25 @@ public class ChangeDependencyGroupId extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
+    public SharedDeclarations getInitialValue(ExecutionContext ctx) {
+        return new SharedDeclarations();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(SharedDeclarations acc) {
+        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof JavaSourceFile && tree.getMarkers().findFirst(GradleProject.class).isPresent()) {
+                    acc.record((JavaSourceFile) tree, (JavaSourceFile) tree);
+                }
+                return tree;
+            }
+        });
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(SharedDeclarations acc) {
         return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
             final DependencyMatcher depMatcher = requireNonNull(DependencyMatcher.build(groupId + ":" + artifactId).getValue());
 
@@ -86,9 +105,11 @@ public class ChangeDependencyGroupId extends Recipe {
                     if (maybeGp.isPresent()) {
                         gradleProject = maybeGp.get();
                         J result = super.visit(tree, ctx);
-                        if (result != tree && result instanceof JavaSourceFile) {
+                        if (result instanceof JavaSourceFile && (result != tree || isChangedElsewhere(sf))) {
                             JavaSourceFile updated = (JavaSourceFile) result;
-                            return updated.withMarkers(updated.getMarkers().setByType(updateGradleModel(gradleProject, ctx)));
+                            GradleProject changed = updateGradleModel(gradleProject, ctx);
+                            return changed == gradleProject ? updated :
+                                    updated.withMarkers(updated.getMarkers().setByType(changed));
                         }
                     }
                     return sf;
@@ -106,6 +127,11 @@ public class ChangeDependencyGroupId extends Recipe {
                         .get(getCursor())
                         .map(gmd -> gmd.map(gd -> gd.withDeclaredGroupId(newGroupId).getTree()))
                         .orElse(m);
+            }
+
+            private boolean isChangedElsewhere(JavaSourceFile buildFile) {
+                return acc.declaredElsewhere(buildFile.getSourcePath()).keySet().stream()
+                        .anyMatch(ga -> depMatcher.matches(ga.getGroupId(), ga.getArtifactId()));
             }
 
             private GradleProject updateGradleModel(GradleProject gp, ExecutionContext ctx) {

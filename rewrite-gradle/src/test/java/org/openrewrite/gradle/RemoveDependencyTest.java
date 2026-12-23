@@ -28,7 +28,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.*;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
-import static org.openrewrite.gradle.toolingapi.Assertions.notComparedWithRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.java.Assertions.mavenProject;
 
@@ -698,7 +697,6 @@ class RemoveDependencyTest implements RewriteTest {
     @Test
     void dependenciesBlockInFreestandingScript() {
         rewriteRun(
-          spec -> spec.beforeRecipe(notComparedWithRealGradle("The marker of a build file does not follow a dependency edited in a script it applies")),
           buildGradle(
             """
               repositories {

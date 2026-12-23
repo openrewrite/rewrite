@@ -19,7 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.gradle.internal.DependencyDeclarations;
+import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.kotlin.tree.K;
@@ -43,7 +43,7 @@ import java.util.Iterator;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class ChangeDependencyConfiguration extends Recipe {
+public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarations> {
     @Option(displayName = "Group",
             description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
             example = "com.fasterxml.jackson*")
@@ -84,23 +84,53 @@ public class ChangeDependencyConfiguration extends Recipe {
     Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
-            // Still need to be able to change the configuration for project dependencies which are not yet supported by the `GradleDependency.Matcher`
-            final MethodMatcher dependencyDsl = new MethodMatcher("DependencyHandlerSpec *(..)");
+    public SharedDeclarations getInitialValue(ExecutionContext ctx) {
+        return new SharedDeclarations();
+    }
 
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(SharedDeclarations acc) {
+        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
             @Override
-            public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                J j = super.visit(tree, ctx);
-                if (tree instanceof JavaSourceFile && j instanceof JavaSourceFile && j != tree) {
-                    Optional<GradleProject> gradleProject = j.getMarkers().findFirst(GradleProject.class);
-                    if (gradleProject.isPresent()) {
-                        j = j.withMarkers(j.getMarkers().setByType(DependencyDeclarations.update(
-                                gradleProject.get(), (JavaSourceFile) tree, (JavaSourceFile) j, ctx)));
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit) {
+                    JavaSourceFile sourceFile = (JavaSourceFile) tree;
+                    acc.record(sourceFile, (JavaSourceFile) changeDeclarations().visitNonNull(sourceFile, ctx));
+                }
+                return tree;
+            }
+        });
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(SharedDeclarations acc) {
+        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (!(tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit)) {
+                    return tree;
+                }
+                JavaSourceFile before = (JavaSourceFile) tree;
+                JavaSourceFile after = (JavaSourceFile) changeDeclarations().visitNonNull(before, ctx);
+                Optional<GradleProject> project = after.getMarkers().findFirst(GradleProject.class);
+                if (project.isPresent()) {
+                    GradleProject updated = acc.update(project.get(), before, after, ctx);
+                    if (updated != project.get()) {
+                        after = after.withMarkers(after.getMarkers().setByType(updated));
                     }
                 }
-                return j;
+                if (after != before) {
+                    JavaSourceSet.markDirty(ctx, after);
+                }
+                return after;
             }
+        });
+    }
+
+    private JavaIsoVisitor<ExecutionContext> changeDeclarations() {
+        return new JavaIsoVisitor<ExecutionContext>() {
+            // Still need to be able to change the configuration for project dependencies which are not yet supported by the `GradleDependency.Matcher`
+            final MethodMatcher dependencyDsl = new MethodMatcher("DependencyHandlerSpec *(..)");
 
             @Override
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
@@ -123,7 +153,7 @@ public class ChangeDependencyConfiguration extends Recipe {
                 DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
                 if (kotlin && matchedDependency.isPresent()) {
                     return dependencyMatcher.matches(matchedDependency.get().getGroupId(), matchedDependency.get().getArtifactId()) ?
-                            changeConfiguration(m, ctx) : m;
+                            changeConfiguration(m) : m;
                 }
                 List<Expression> args = m.getArguments();
                 if (args.get(0) instanceof J.Literal) {
@@ -242,17 +272,12 @@ public class ChangeDependencyConfiguration extends Recipe {
                     return m;
                 }
 
-                return changeConfiguration(m, ctx);
+                return changeConfiguration(m);
             }
 
-            private J.MethodInvocation changeConfiguration(J.MethodInvocation m, ExecutionContext ctx) {
+            private J.MethodInvocation changeConfiguration(J.MethodInvocation m) {
                 if (newConfiguration.equals(m.getSimpleName())) {
                     return m;
-                }
-
-                SourceFile sf = getCursor().firstEnclosing(SourceFile.class);
-                if (sf != null) {
-                    JavaSourceSet.markDirty(ctx, sf);
                 }
                 return m.withName(m.getName().withSimpleName(newConfiguration));
             }
@@ -308,6 +333,6 @@ public class ChangeDependencyConfiguration extends Recipe {
 
                 return StringUtils.isBlank(configuration) || configuration.equals(m.getSimpleName());
             }
-        });
+        };
     }
 }

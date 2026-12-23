@@ -25,7 +25,6 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
-import static org.openrewrite.gradle.toolingapi.Assertions.notComparedWithRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.java.Assertions.mavenProject;
 
@@ -353,8 +352,7 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
     @Test
     void dependenciesBlockInFreestandingScript() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyConfiguration("org.openrewrite", "*", "implementation", ""))
-            .beforeRecipe(notComparedWithRealGradle("The marker of a build file does not follow a dependency edited in a script it applies")),
+          spec -> spec.recipe(new ChangeDependencyConfiguration("org.openrewrite", "*", "implementation", "")),
           buildGradle(
             """
               repositories {
