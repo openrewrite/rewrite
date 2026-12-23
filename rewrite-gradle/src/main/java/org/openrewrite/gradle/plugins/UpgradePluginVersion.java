@@ -23,6 +23,7 @@ import org.openrewrite.gradle.*;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.PluginClasspath;
 import org.openrewrite.gradle.internal.ProjectRepositories;
+import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
 import org.openrewrite.gradle.trait.GradlePlugin;
@@ -325,12 +326,14 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                 }
                 J visited = super.visit(tree, ctx);
                 if (tree instanceof SourceFile && visited != tree && visited != null) {
-                    // The build script's classpath requests the plugins whose versions this file now names
                     GradleProject gradleProject = visited.getMarkers().findFirst(GradleProject.class).orElse(null);
                     if (gradleProject != null) {
-                        GradleProject upgraded = PluginClasspath.upgrade(gradleProject, acc.pluginIdToNewVersion, ctx);
-                        if (upgraded != gradleProject) {
-                            visited = visited.withMarkers(visited.getMarkers().setByType(upgraded));
+                        // The build script's classpath requests the plugins whose versions this file now names
+                        GradleProject updated = PluginClasspath.upgrade(gradleProject, acc.pluginIdToNewVersion, ctx);
+                        // A new Spring Boot plugin imports a new BOM, which changes what the dependency management plugin manages
+                        updated = SpringManagedVersions.update(updated, tree, visited, ctx);
+                        if (updated != gradleProject) {
+                            visited = visited.withMarkers(visited.getMarkers().setByType(updated));
                         }
                     }
                 }

@@ -23,6 +23,7 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.internal.AddDependencyVisitor;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.SpringBomProperty;
+import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.SpringDependencyManagementPlugin;
@@ -623,6 +624,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             gradleProject = constrainBomGoverned(gradleProject.mapConfigurations(conf -> scope.includesConfiguration(sf, conf) ?
                                             conf.upgradeDirectDependencies(upgrades, repositories, ctx) : conf, ctx)
                                     .upgradeBuildscriptDirectDependencyVersions(upgrades, ctx), ctx);
+                            gradleProject = SpringManagedVersions.update(gradleProject, tree, t, ctx);
                             if (projectMarker.get() != gradleProject) {
                                 t = t.withMarkers(t.getMarkers().setByType(gradleProject));
                             }

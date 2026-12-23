@@ -40,6 +40,7 @@ import org.openrewrite.semver.Semver;
 import java.io.Serializable;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import static java.util.Collections.*;
 import static java.util.stream.Collectors.toList;
@@ -222,6 +223,19 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         if (resolutionContext.isResolveRequired()) {
             resolutionContext.project = project;
         }
+    }
+
+    /**
+     * A copy without the constraints that {@code drop} matches. Unlike the getters, this does not resolve the
+     * configuration first.
+     */
+    GradleDependencyConfiguration withoutConstraints(Predicate<GradleDependencyConstraint> drop) {
+        List<GradleDependencyConstraint> kept = constraints == null ? null : new ArrayList<>(constraints);
+        if (kept != null) {
+            kept.removeIf(drop);
+        }
+        return new GradleDependencyConfiguration(name, description, isTransitive, isCanBeResolved, isCanBeConsumed,
+                isCanBeDeclared, extendsFrom, requested, directResolved, exceptionType, message, kept, attributes, exclusions);
     }
 
     /**
