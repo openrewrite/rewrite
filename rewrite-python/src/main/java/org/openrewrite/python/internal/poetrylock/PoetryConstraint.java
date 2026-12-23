@@ -16,6 +16,7 @@
 package org.openrewrite.python.internal.poetrylock;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.python.internal.pep440.PythonVersion;
 import org.openrewrite.python.internal.pep440.PythonVersionSpecifierSet;
 
 import java.util.ArrayList;
@@ -74,7 +75,7 @@ public final class PoetryConstraint {
         } else if (part.startsWith("~") && !part.startsWith("~=")) {
             return tilde(part.substring(1));
         } else if (startsWithOperator(part)) {
-            return part;
+            return part.startsWith("=") && !part.startsWith("==") ? "=" + part : part;
         }
         return "==" + part;
     }
@@ -85,18 +86,19 @@ public final class PoetryConstraint {
     }
 
     /**
-     * Caret: {@code >=v} up to the next increment of the most significant non-zero component.
+     * Caret: {@code >=v} up to the next increment of the most significant non-zero component of the first three.
      */
     private static @Nullable String caret(String version) {
-        int[] parts = numericParts(version);
-        if (parts == null) {
+        PythonVersion from = PythonVersion.parse(version);
+        if (from == null) {
             return null;
         }
+        long[] release = from.getRelease();
         int bumped = 0;
-        while (bumped < parts.length - 1 && parts[bumped] == 0) {
+        while (bumped < Math.min(release.length, 3) - 1 && release[bumped] == 0) {
             bumped++;
         }
-        return ">=" + version + ",<" + bump(parts, bumped);
+        return range(version, from, bumped);
     }
 
     /**
@@ -104,34 +106,22 @@ public final class PoetryConstraint {
      * component is given).
      */
     private static @Nullable String tilde(String version) {
-        int[] parts = numericParts(version);
-        if (parts == null) {
-            return null;
-        }
-        return ">=" + version + ",<" + bump(parts, Math.min(1, parts.length - 1));
+        PythonVersion from = PythonVersion.parse(version);
+        return from == null ? null : range(version, from, Math.min(1, from.getRelease().length - 1));
     }
 
-    private static String bump(int[] parts, int index) {
-        StringBuilder upper = new StringBuilder();
-        for (int i = 0; i < parts.length; i++) {
+    /**
+     * A pre-, post- or dev release has the upper bound of the release it belongs to, as in Poetry.
+     */
+    private static String range(String version, PythonVersion from, int bumped) {
+        long[] release = from.getRelease();
+        StringBuilder upper = new StringBuilder(from.getEpoch() == 0 ? "" : from.getEpoch() + "!");
+        for (int i = 0; i < release.length; i++) {
             if (i > 0) {
                 upper.append('.');
             }
-            upper.append(i < index ? parts[i] : i == index ? parts[i] + 1 : 0);
+            upper.append(i < bumped ? release[i] : i == bumped ? release[i] + 1 : 0);
         }
-        return upper.toString();
-    }
-
-    private static int @Nullable [] numericParts(String version) {
-        String[] raw = version.split("\\.");
-        int[] parts = new int[raw.length];
-        for (int i = 0; i < raw.length; i++) {
-            try {
-                parts[i] = Integer.parseInt(raw[i].trim());
-            } catch (NumberFormatException e) {
-                return null;
-            }
-        }
-        return parts.length == 0 ? null : parts;
+        return ">=" + version + ",<" + upper;
     }
 }

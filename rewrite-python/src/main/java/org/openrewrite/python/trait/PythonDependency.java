@@ -116,10 +116,15 @@ public class PythonDependency implements Trait<Toml> {
 
     /**
      * Writes the version constraint, keeping the declaration's extras and marker. A bare version means {@code >=}.
-     * A Pipfile entry with no version to replace, such as a git source, is left alone.
+     * A Pipfile entry with no version to replace, such as a git source, is left alone, and so is a declaration
+     * whose syntax can't say {@code version}.
      */
     public PythonDependency withDeclaredVersion(String version) {
-        String constraint = PyProjectHelper.normalizeVersionConstraint(version);
+        String constraint = getTree() instanceof Toml.KeyValue && !PDM_OVERRIDES.equals(scope) ?
+                PipfileFile.constraint(version) : PyProjectHelper.normalizeVersionConstraint(version);
+        if (constraint == null) {
+            return this;
+        }
         if (getTree() instanceof Toml.KeyValue) {
             Toml.KeyValue kv = (Toml.KeyValue) getTree();
             Toml.Literal literal = versionLiteral(kv);
@@ -203,7 +208,7 @@ public class PythonDependency implements Trait<Toml> {
 
         // Otherwise keep the leading whitespace before the constraint and emit the new one.
         int lead = 0;
-        while (lead < constraint.length() && Character.isWhitespace(constraint.charAt(lead))) {
+        while (!newConstraint.isEmpty() && lead < constraint.length() && Character.isWhitespace(constraint.charAt(lead))) {
             lead++;
         }
         return prefix + constraint.substring(0, lead) + newConstraint + marker;

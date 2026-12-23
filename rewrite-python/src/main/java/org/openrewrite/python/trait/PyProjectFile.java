@@ -54,8 +54,8 @@ public class PyProjectFile implements PythonDependencyFile {
         Toml.Document original = doc;
         for (Map.Entry<String, String> entry : additions.entrySet()) {
             if (PyProjectHelper.findDependencyInScope(marker, entry.getKey(), scope, groupName) == null) {
-                String pep508 = entry.getKey() + PyProjectHelper.normalizeVersionConstraint(entry.getValue());
-                doc = addDependencyToArray(doc, pep508, scope, groupName);
+                String constraint = PyProjectHelper.normalizeVersionConstraint(entry.getValue());
+                doc = constraint == null ? doc : addDependencyToArray(doc, entry.getKey() + constraint, scope, groupName);
             }
         }
         if (doc != original) {
@@ -122,6 +122,9 @@ public class PyProjectFile implements PythonDependencyFile {
 
     @Override
     public PyProjectFile withChangedDependency(String oldPackageName, String newPackageName, @Nullable String newVersion, @Nullable String scope, @Nullable String groupName) {
+        if (newVersion != null && PyProjectHelper.normalizeVersionConstraint(newVersion) == null) {
+            return this;
+        }
         Toml.Document doc = (Toml.Document) getTree();
         Toml.Document result = (Toml.Document) new PythonDependency.Matcher().packageName(oldPackageName)
                 .scope(scope).groupName(groupName)
@@ -184,6 +187,9 @@ public class PyProjectFile implements PythonDependencyFile {
 
     private static Toml.Document addPdmOverride(Toml.Document doc, String packageName, String version) {
         String normalizedVersion = PyProjectHelper.normalizeVersionConstraint(version);
+        if (normalizedVersion == null) {
+            return doc;
+        }
         return (Toml.Document) new TomlIsoVisitor<Integer>() {
             @Override
             public Toml.Table visitTable(Toml.Table table, Integer p) {
