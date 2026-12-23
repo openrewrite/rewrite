@@ -34,9 +34,9 @@ Each port was traced for what it reads (`NpmInputs`, `PnpmInputs`, `YarnClassicI
 | File | Kept | Why |
 |---|---|---|
 | package.json (and pnpm's package.yaml/json5) | Its **facts** (`PackageJsonFacts`): the members some port or decider reads, as `JSON.parse` values, and the layout npm detects (the newlines and indent after `{`, the ending, a BOM). For a file `JSON.parse` rejects, only why. | Ports parse JSON and read named fields. `toJson()` writes the values out again, so a port parses the same values in the same key order, and npm writes the lock in the root's indent and newline. No source text is kept. |
-| A lock | Path, package manager (`writes`), size. **No text.** | The lock in hand is the base at its visit. |
-| `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`, `.env*`, `pnpm-workspace.yaml` | Whole, refreshed from the file in hand at its visit. | Ports read nearly every key; Berry rewrites `.yarnrc.yml` and pnpm prunes `pnpm-workspace.yaml` in place. Each is small and there are few. |
-| `*.patch` | Whole for Yarn Berry, which applies it; otherwise its existence. | Berry hashes the applied patch into the lock; pnpm hashes it; npm and Bun check existence. |
+| A lock | Path, package managers that write one of its name, a digest. **No text.** | The lock in hand is the base at its visit. |
+| `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`, `.env*`, `pnpm-workspace.yaml` | Its **entries** (`ConfigFileFacts`) and their digest, without the comments and blank lines of a YAML or ini file, refreshed at its visit. | Ports read nearly every key. An edit is made to the file in hand, so its comments need not be kept. |
+| `*.patch` | The SHA-256 pnpm records of it (`PatchDigest`); its text only where the repository has a Yarn Berry lock. | Berry applies the patch to compute a checksum; pnpm and Bun read its hash or existence. |
 | Paths | Every path the scan saw. | Workspace globs, corepack and install-root walks read existence. |
 
 The facts keep `name`, `version`, `private`, `flat`, `workspaces`, the four dependency maps,
@@ -52,12 +52,12 @@ the `_`-prefixed members old npm reads, and of `scripts` only the lifecycle hook
 
 - `generate` decides every manifest's edit from the facts, as `editedBefore` leaves them, and regenerates nothing.
   `FileEditor` gains a facts overload: each editor writes the facts out, edits the parsed tree, and reads the facts
-  back. Package-manager files keep the text overload.
+  back. Package-manager files are edited the same way, from their entries.
 - The visitor notes the file in hand for every file a port reads, before it decides or writes anything: a manifest's
-  facts, a package-manager file's text. A regeneration after that visit reads it as visited.
+  facts, a package-manager file's entries. A regeneration after that visit reads it as visited.
 - At a lock's visit, the request is built from the lock in hand and the facts as they stand, and dropped after the
-  call. The result is written over the lock in hand. What the port writes beside the lock (pnpm's pruned workspace
-  file, npm's yarn.lock) and the parsed graph for the manifest's marker are kept only until those files' visits.
+  call. The result is written over the lock in hand. What the port writes beside the lock (the settings pnpm
+  prunes from its workspace file, applied there to the file in hand; npm's yarn.lock) and the parsed graph for the manifest's marker are kept only until those files' visits.
 - A manifest visited after its lock was written, and found changed in a field the port reads, makes the lock stale:
   the existing `staleUntilRegenerated`/`deferToNextCycle` rules apply. That compares digests of how each file was left, so
   `left` keeps digests.
@@ -75,31 +75,38 @@ instead, and the scan records it: scan order and visit order are the same.
   and asks for another cycle, as a deferral does. In the next cycle the file is edited if the verdict holds for the
   facts it was made from, and the lock is regenerated again from the lock in hand and written.
 - A created package-manager file is added after the files that exist, so it is visited after its lock; a failed one is deleted.
-- An edited file read by several locks (a catalog shared by two pnpm locks) takes the second path for all of them.
+- Locks that install the same edit are held back or written together: those that read one edited catalog file, and the
+  lock of a workspace member beside the root lock of another package manager that installs the member too.
 - A verdict is keyed by a digest of what the regeneration read (below), and used only when the next cycle reads the
   same. A manifest that waits a second time on the same inputs is `CANNOT_KNOW`, so no run waits forever. One that
   waits on new inputs (a plain recipe changed it after its lock's visit) waits once more.
-- A lock an earlier recipe in the run leaves for the next cycle is left by every later recipe too, so the earlier
-  recipe's verdict still matches what it reads then.
+- A lock an earlier recipe in the run leaves for the next cycle is left by every later recipe too. The earlier recipe
+  hands on the lock its dry run made, for that visit only, so a later recipe tries its own edit from what it will find
+  in the next cycle, and a chain of recipes needs no cycle for each. After a rejection it hands on the lock without its
+  edit.
+- A verdict keeps what the dry run changed of the lock (`LockDelta`: offsets and new lines), not the lock. The next cycle
+  applies it when everything read is as it was, and regenerates otherwise.
+- Every row is written once per run, in whichever cycle finds it. `DataTable.insertRow` drops a row after the first
+  cycle, as most recipes would write theirs again, so the engine writes later ones to the store itself, and
+  `SourcesFileResults` rows for the files a later cycle is the first to change.
 
 ### Cost
 
-- A run that edits a project whose manifest is visited before its lock takes one more cycle, and regenerates that
-  lock twice. Registry documents are cached for the run (`NpmRegistryClient`), so the second costs CPU, not network.
-  Tests of those projects expect changes in cycle 2.
-- If the second regeneration fails where the dry run succeeded (the registry changed between cycles), the manifest
-  is already edited; that is reported as `CANNOT_KNOW` on both files.
+- A run that edits a project whose manifest is visited before its lock takes one more cycle. The lock is regenerated
+  once more only when a file it reads changed in between. Tests of those projects expect changes in cycle 2.
+- If that second regeneration fails once the manifest is written (a registry stopped answering between the cycles), the
+  lock takes the dry run's change, so the two stay one change. Without one, the row for the manifest is `CANNOT_KNOW` and
+  the lock is warned.
 - npm reads a yarn.lock beside its lock only as arborist's parsed entries. So at yarn.lock's visit, while an edit
   that regenerates the npm lock is pending, the scan keeps that parse, not the text. The yarn.lock npm writes is kept
   as the value it prints from. 405 repositories of 53,910 hold both locks in one directory.
 - pnpm with `shared-workspace-lockfile=false` reads every project's lock. A lock not in hand makes that regeneration
   `CANNOT_KNOW`. That is 2 real repositories of 1,386 that hold a pnpm lock.
-- `pnpm-workspace.yaml` is pruned in place, comments kept, so it is still kept whole. Rebuilding it from parsed YAML
-  would lose its comments. It is small and one per workspace.
 - A regeneration also reads manifests outside its lock, such as every `package.json` under its root. It learns
   whether another project's lock rejects that project's edit only at that lock's visit. A rejection made from the lock
   in hand is kept for the run, a verdict is keyed by each file as read with this cycle's edits, and manifests another
-  lock decides are left out of the key. So a reader's verdict still matches once those locks decide.
+  lock decides, those above it included, are left out of the key. So a reader's verdict still matches once those locks
+  decide.
 - A lock's importers that install alike share one regeneration, so a large workspace stays within one file's time limit.
 - `generate`'s decisions see facts. A decision that depended on a dropped member would differ at the visit,
   which decides again from the file in hand; the overturn rules above handle that.
