@@ -53,13 +53,14 @@
  * SOFTWARE.
  * </pre>
  * The same license covers what pnpm 11.2.2 bundles and this package ports: {@code internal.lock.JsYaml} and
- * {@code internal.lock.JsYamlDumper}, @zkochan/js-yaml 0.0.11 (Copyright (C) 2011-2015 by Vitaly Puzrin);
+ * {@code internal.lock.JsYamlDumper}, @zkochan/js-yaml 0.0.11 and, for pnpm 11.29.0, js-yaml 4.3.2 and 5.5.0
+ * (Copyright (C) 2011-2015 by Vitaly Puzrin);
  * {@code KeySorting}, sort-keys 6.0.0 and is-plain-obj 4.1.0, and {@code internal.lock.StripBom}, strip-bom 5.0.0
  * (Copyright (c) Sindre Sorhus &lt;sindresorhus@gmail.com&gt;
  * (https://sindresorhus.com)) with @pnpm/util.lex-comparator 3.0.2 and comver-to-semver 2.0.0 (Copyright (c)
  * 2022-2026 Zoltan Kochan); {@code ObjectHasher}, object-hash 3.0.0 (Copyright (c) 2014 object-hash contributors);
  * version-selector-type 3.0.0 (Copyright (c) 2017-2020 Zoltan Kochan &lt;z@kochan.io&gt;); parse-npm-tarball-url
- * 5.0.0 and normalize-registry-url 2.0.1 (Copyright (c) 2017-2026 Zoltan Kochan); get-npm-tarball-url 2.1.0
+ * 5.0.0 and normalize-registry-url 2.0.1 and 2.0.0 (Copyright (c) 2017-2026 Zoltan Kochan); get-npm-tarball-url 2.1.0
  * (Copyright (c) 2017-2023 Zoltan Kochan &lt;z@kochan.io&gt;); @pnpm/config.env-replace 4.1.0;
  * {@code SemverRangeIntersect}, semver-range-intersect 0.3.1 (Copyright (c) 2019 sounisi5011); {@code GraphCycles},
  * graph-cycles 3.0.0 and rotated-array-set 3.0.0 (Copyright (c) 2021 Gustaf Räntilä); {@code Tinyglobby},
@@ -86,7 +87,8 @@
  * PERFORMANCE OF THIS SOFTWARE.
  * </pre>
  * <p>
- * The compatibility database pnpm applies, {@code compat-db.json}, is generated from @yarnpkg/extensions 2.0.6, and
+ * The compatibility databases pnpm applies, {@code compat-db.json} and {@code compat-db-2.0.7.json}, are generated
+ * from @yarnpkg/extensions 2.0.6 and 2.0.7, and
  * {@code internal.lock.YarnpkgSemverUtils} ports {@code satisfiesWithPrereleases} of @yarnpkg/core's semverUtils, both
  * distributed under the BSD 2-Clause License:
  * <pre>

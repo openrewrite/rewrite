@@ -1,0 +1,13 @@
+ ERROR  /@a(b)/foo@1.0.0(bar@1.0.0) is an invalid relative dependency path
+
+pnpm: /@a(b)/foo@1.0.0(bar@1.0.0) is an invalid relative dependency path
+    at Object.parse2 [as parse] (/Users/greg/tmp/pnpm8-audit/work/pm/pnpm/8.1.0/package/dist/pnpm.cjs:113575:15)
+    at nameVerFromPkgSnapshot (/Users/greg/tmp/pnpm8-audit/work/pm/pnpm/8.1.0/package/dist/pnpm.cjs:113684:28)
+    at addPreferredVersionsFromLockfile (/Users/greg/tmp/pnpm8-audit/work/pm/pnpm/8.1.0/package/dist/pnpm.cjs:192224:89)
+    at getPreferredVersionsFromLockfileAndManifests (/Users/greg/tmp/pnpm8-audit/work/pm/pnpm/8.1.0/package/dist/pnpm.cjs:192218:7)
+    at _installInContext (/Users/greg/tmp/pnpm8-audit/work/pm/pnpm/8.1.0/package/dist/pnpm.cjs:193117:142)
+    at async installInContext (/Users/greg/tmp/pnpm8-audit/work/pm/pnpm/8.1.0/package/dist/pnpm.cjs:193447:16)
+    at async _install (/Users/greg/tmp/pnpm8-audit/work/pm/pnpm/8.1.0/package/dist/pnpm.cjs:192987:25)
+    at async mutateModules (/Users/greg/tmp/pnpm8-audit/work/pm/pnpm/8.1.0/package/dist/pnpm.cjs:192722:23)
+    at async install (/Users/greg/tmp/pnpm8-audit/work/pm/pnpm/8.1.0/package/dist/pnpm.cjs:192649:24)
+    at async installDeps (/Users/greg/tmp/pnpm8-audit/work/pm/pnpm/8.1.0/package/dist/pnpm.cjs:194605:31)

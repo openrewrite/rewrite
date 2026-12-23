@@ -13,14 +13,22 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import {emptyMarkers, markers, Markers} from "../markers";
+import {emptyMarkers, markers, Markers, MarkersKind, ParseExceptionResult} from "../markers";
 import {Parser, ParserInput, parserInputRead, Parsers} from "../parser";
 import {SourceFile} from "../tree";
 import {randomId} from "../uuid";
 import {Xml} from "./tree";
+import {PlainText} from "../text/tree";
+
+/**
+ * Markup outside a document's single root element, mirroring `XmlParserVisitor.ContentOutsideRootException`.
+ */
+class ContentOutsideRootError extends Error {
+    override name = "ContentOutsideRootException";
+}
 
 const ACCEPTED_FILE_EXTENSIONS = new Set([
-    "xml", "wsdl", "xhtml", "xsd", "xsl", "xslt", "xmi", "tld", "jxb", "xjb", "jsp", "jspx", "tagx",
+    "xml", "wsdl", "xhtml", "xsd", "xsl", "xslt", "xmi", "tld", "jxb", "xjb", "jsp", "jspx", "tag", "tagx",
     "mapxmi", "tblxmi", "dbxmi", "schxmi",
     "det", "pjb", "qjb", "sjb", "prt", "srt", "psc", "ssc", "tbd", "tfm", "dqs", "stp", "dcn", "pst",
     "csproj", "vbproj", "fsproj", "props", "targets", "slnx",
@@ -29,7 +37,8 @@ const ACCEPTED_FILE_EXTENSIONS = new Set([
 ]);
 
 const HTML_VOID_ELEMENTS = new Set([
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"
+    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link",
+    "meta", "param", "source", "track", "wbr"
 ]);
 
 /**
@@ -51,6 +60,7 @@ export class XmlParser extends Parser {
         }
         const lower = fileName.toLowerCase();
         return lower === "nuget.config" || lower === "packages.config" ||
+            lower === ".wmproject.properties" ||
             ((lower.startsWith("app.") || lower.startsWith("web.")) && lower.endsWith(".config"));
     }
 
@@ -68,6 +78,26 @@ export class XmlParser extends Parser {
                 };
                 yield await this.requirePrintEqualsInput(document, input, text);
             } catch (e: any) {
+                if (e instanceof ContentOutsideRootError && isHtmlLike(sourcePath)) {
+                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as
+                    // text, marked so that it is still reported as not parsed as markup
+                    const plainText: PlainText = {
+                        kind: PlainText.Kind.PlainText,
+                        id: randomId(),
+                        markers: markers({
+                            kind: MarkersKind.ParseExceptionResult,
+                            id: randomId(),
+                            parserType: this.constructor.name,
+                            exceptionType: e.name,
+                            message: e.stack ?? e.message
+                        } satisfies ParseExceptionResult as ParseExceptionResult),
+                        sourcePath,
+                        text: parserInputRead(input),
+                        snippets: []
+                    };
+                    yield plainText;
+                    continue;
+                }
                 yield this.error(input, e instanceof Error ? e : new Error(String(e)));
             }
         }
@@ -76,7 +106,7 @@ export class XmlParser extends Parser {
 
 function isHtmlLike(sourcePath: string): boolean {
     const p = sourcePath.toLowerCase();
-    return p.endsWith(".jsp") || p.endsWith(".html") || p.endsWith(".htm");
+    return p.endsWith(".jsp") || p.endsWith(".tag") || p.endsWith(".html") || p.endsWith(".htm");
 }
 
 const NAME_START_CHAR = ":A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF" +
@@ -117,6 +147,18 @@ class XmlParserReader {
     parse(): Omit<Xml.Document, "sourcePath"> {
         const prefix = this.markupWhitespace();
         const prolog = this.parseProlog();
+        if (this.htmlMode) {
+            const roots = this.parseHtmlRoots();
+            return {
+                kind: Xml.Kind.Document,
+                id: randomId(),
+                prefix,
+                markers: emptyMarkers,
+                prolog,
+                roots,
+                eof: this.source.substring(this.cursor)
+            };
+        }
         const beforeRoot = this.cursor;
         const rootPrefix = this.markupWhitespace();
         let root: Xml.Tag | undefined;
@@ -125,15 +167,16 @@ class XmlParserReader {
         } else if (this.cursor === this.source.length) {
             this.cursor = beforeRoot;
         } else {
-            throw this.error("Expected the root element");
+            throw new ContentOutsideRootError(this.error("Expected the root element").message);
         }
+        this.requireNothingAfterRoot();
         return {
             kind: Xml.Kind.Document,
             id: randomId(),
             prefix,
             markers: emptyMarkers,
             prolog,
-            root,
+            roots: root ? [root] : [],
             eof: this.source.substring(this.cursor)
         };
     }
@@ -142,7 +185,7 @@ class XmlParserReader {
         const xmlDecl = this.startsWithXmlDecl() ? this.parseXmlDecl() : undefined;
 
         const misc: Xml.Misc[] = [];
-        while (true) {
+        while (!this.htmlMode) {
             const start = this.cursor;
             const prefix = this.markupWhitespace();
             if (this.startsWith("<!--")) {
@@ -161,18 +204,6 @@ class XmlParserReader {
             }
         }
 
-        const jspDirectives: Xml.JspDirective[] = [];
-        while (true) {
-            const start = this.cursor;
-            const prefix = this.markupWhitespace();
-            if (this.startsWith("<%@")) {
-                jspDirectives.push(this.parseJspDirective(prefix));
-            } else {
-                this.cursor = start;
-                break;
-            }
-        }
-
         return {
             kind: Xml.Kind.Prolog,
             id: randomId(),
@@ -180,8 +211,39 @@ class XmlParserReader {
             markers: emptyMarkers,
             xmlDecl,
             misc,
-            jspDirectives
+            jspDirectives: []
         };
+    }
+
+    /**
+     * As in the Java parser, everything after an HTML or JSP page's XML declaration is a root, up to the whitespace
+     * that ends the page. Unlike it, this reads a single element, so a page with text or several elements at the
+     * top level is reported as content outside the root.
+     */
+    private parseHtmlRoots(): Xml.Content[] {
+        const roots: Xml.Content[] = [];
+        let hasElement = false;
+        while (true) {
+            const start = this.cursor;
+            const prefix = this.markupWhitespace();
+            if (this.startsWith("<!--")) {
+                roots.push(this.parseComment(prefix));
+            } else if (this.startsWithDocTypeDecl()) {
+                roots.push(this.parseDocTypeDecl(prefix));
+            } else if (this.startsWith("<?") && !this.startsWithXmlDecl()) {
+                roots.push(this.parseProcessingInstruction(prefix));
+            } else if (this.startsWithJsp()) {
+                roots.push(this.parseJsp(prefix));
+            } else if (!hasElement && this.startsWithTag()) {
+                roots.push(this.parseTag(prefix));
+                hasElement = true;
+            } else {
+                this.cursor = start;
+                break;
+            }
+        }
+        this.requireNothingAfterRoot();
+        return roots;
     }
 
     private parseXmlDecl(): Xml.XmlDecl {
@@ -311,14 +373,8 @@ class XmlParserReader {
                 text,
                 afterText: ""
             };
-        } else if (this.startsWith("<%--")) {
-            return this.parseJspComment(prefix);
-        } else if (this.startsWith("<%!")) {
-            return this.parseDelimited(prefix, Xml.Kind.JspDeclaration, "<%!", "%>");
-        } else if (this.startsWith("<%=")) {
-            return this.parseDelimited(prefix, Xml.Kind.JspExpression, "<%=", "%>");
-        } else if (this.startsWith("<%") && this.cursor + 2 < this.source.length && !"@-".includes(this.source[this.cursor + 2])) {
-            return this.parseDelimited(prefix, Xml.Kind.JspScriptlet, "<%", "%>");
+        } else if (this.startsWithJsp()) {
+            return this.parseJsp(prefix);
         } else if (this.startsWith("<?") && !this.startsWithXmlDecl()) {
             return this.parseProcessingInstruction(prefix);
         } else if (this.startsWithTag()) {
@@ -679,6 +735,53 @@ class XmlParserReader {
             throw this.error(`Expected '${s}' to close '${opened}'`);
         }
         return index;
+    }
+
+    private startsWithJsp(): boolean {
+        return this.startsWith("<%") && this.cursor + 2 < this.source.length;
+    }
+
+    /**
+     * A JSP element, which may appear in the prolog as well as in content, mirroring the `jsp` grammar rule.
+     */
+    private parseJsp(prefix: string): Xml.JspDirective | Xml.JspScriptlet | Xml.JspExpression |
+        Xml.JspDeclaration | Xml.JspComment {
+        if (this.startsWith("<%--")) {
+            return this.parseJspComment(prefix);
+        } else if (this.startsWith("<%!")) {
+            return this.parseDelimited(prefix, Xml.Kind.JspDeclaration, "<%!", "%>");
+        } else if (this.startsWith("<%=")) {
+            return this.parseDelimited(prefix, Xml.Kind.JspExpression, "<%=", "%>");
+        } else if (this.startsWith("<%@")) {
+            return this.parseJspDirective(prefix);
+        }
+        return this.parseDelimited(prefix, Xml.Kind.JspScriptlet, "<%", "%>");
+    }
+
+    /**
+     * What follows the root element is kept as `eof`, which a recipe never sees, so only what may follow a
+     * document's root is accepted there: whitespace, comments, processing instructions and JSP blocks.
+     */
+    private requireNothingAfterRoot(): void {
+        let i = this.cursor;
+        while (i < this.source.length) {
+            let end = -1;
+            if (isJavaWhitespace(this.source.charCodeAt(i)) || this.source.charCodeAt(i) === 0x1A) {
+                end = i + 1;
+            } else {
+                for (const [open, close] of [["<!--", "-->"], ["<%--", "--%>"], ["<%", "%>"], ["<?", "?>"]]) {
+                    if (this.source.startsWith(open, i)) {
+                        const closeAt = this.source.indexOf(close, i + open.length);
+                        end = closeAt < 0 ? -1 : closeAt + close.length;
+                        break;
+                    }
+                }
+            }
+            if (end < 0) {
+                throw new ContentOutsideRootError(this.error("Content after the root element", i).message);
+            }
+            i = end;
+        }
     }
 
     private error(message: string, at: number = this.cursor): Error {

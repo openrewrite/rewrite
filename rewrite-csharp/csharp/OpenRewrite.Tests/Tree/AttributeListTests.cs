@@ -335,4 +335,125 @@ public class AttributeListTests : RewriteTest
             )
         );
     }
+
+    [Fact]
+    public void AttributeOnIndexer()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                using System.Runtime.CompilerServices;
+                class Grid {
+                    [IndexerName("Cell")]
+                    public int this[int row, int col] => row * col;
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void AttributeOnFinalizer()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                class Resource {
+                    [System.Obsolete] ~Resource() { }
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void AttributeOnConversionOperator()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                struct Money {
+                    [System.Obsolete]
+                    public static implicit operator decimal(Money m) => 0;
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void AttributeOnLocalFunction()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                class C {
+                    void M() {
+                        [System.Obsolete] static int Local() => 1;
+                        Local();
+                    }
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void GenericLocalFunctionWithConstraint()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                class C {
+                    void M() {
+                        static T Echo<T>(T value) where T : class => value;
+                        Echo("x");
+                    }
+                }
+                """
+            )
+        );
+    }
+
+    /// <summary>
+    /// The attributes of an indexer, a finalizer, a conversion operator and a local function are attribute
+    /// lists in an <see cref="AnnotatedStatement"/> around the declaration, as a method's and a property's are.
+    /// </summary>
+    [Fact]
+    public void AttributesWrapTheDeclarationTheyAnnotate()
+    {
+        const string source = """
+            using System;
+            using System.Runtime.CompilerServices;
+            struct Grid {
+                [IndexerName("Cell")] public int this[int i] => i;
+                [Obsolete] ~Grid() { }
+                [Obsolete] public static implicit operator int(Grid g) => 0;
+                void M() {
+                    [Obsolete] int Local() => 1;
+                }
+            }
+            """;
+        var cu = new CSharpParser().Parse(source);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(cu));
+        var annotated = new List<AnnotatedStatement>();
+        new AnnotatedStatements(annotated).Visit(cu, 0);
+
+        Assert.Collection(annotated,
+            a => Assert.IsType<IndexerDeclaration>(a.Statement),
+            a => Assert.Equal("~Grid", Assert.IsType<MethodDeclaration>(a.Statement).Name.SimpleName),
+            a => Assert.IsType<ConversionOperatorDeclaration>(a.Statement),
+            a => Assert.Equal("Local", Assert.IsType<MethodDeclaration>(a.Statement).Name.SimpleName));
+        Assert.Equal(["IndexerName", "Obsolete", "Obsolete", "Obsolete"],
+            annotated.Select(a => new CSharpPrinter<int>().Print(a.AttributeLists.Single().Attributes.Single().Element.AnnotationType).Trim()));
+    }
+
+    private sealed class AnnotatedStatements(List<AnnotatedStatement> found) : CSharpVisitor<int>
+    {
+        public override J VisitAnnotatedStatement(AnnotatedStatement annotatedStatement, int p)
+        {
+            found.Add(annotatedStatement);
+            return base.VisitAnnotatedStatement(annotatedStatement, p);
+        }
+    }
 }

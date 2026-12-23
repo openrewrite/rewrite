@@ -204,6 +204,104 @@ public class MethodDeclarationTests : RewriteTest
         );
     }
 
+    [Fact]
+    public void ExternMembersWithoutABody()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                using System.Runtime.CompilerServices;
+                using System.Runtime.InteropServices;
+
+                class Handle
+                {
+                    [MethodImpl(MethodImplOptions.InternalCall)]
+                    public extern Handle(char[]? value);
+                    public extern Handle(char[] value, int startIndex, int length) ;
+                    extern ~Handle();
+
+                    void M()
+                    {
+                        [DllImport("native")] static extern int Native(int x);
+                        static extern int Last(int x) ;
+                    }
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void ExternConstructorEndsInASemicolonInPlaceOfItsBody()
+    {
+        const string source = """
+            class Handle
+            {
+                public extern Handle(char[]? value) ;
+                void M()
+                {
+                    static extern int Native(int x);
+                    Native(1);
+                }
+            }
+            """;
+        var cu = new CSharpParser().Parse(source);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(cu));
+        var members = Assert.IsType<ClassDeclaration>(cu.Members[0].Element).Body.Statements;
+
+        // as the body of an abstract method is
+        var constructor = Assert.IsType<MethodDeclaration>(members[0].Element);
+        Assert.NotNull(constructor.Body?.Markers.FindFirst<Semicolon>());
+        Assert.Equal(" ", constructor.Body!.Prefix.Whitespace);
+        var method = Assert.IsType<MethodDeclaration>(members[1].Element);
+        var native = Assert.IsType<MethodDeclaration>(method.Body!.Statements[0].Element);
+        Assert.NotNull(native.Body?.Markers.FindFirst<Semicolon>());
+        Assert.Equal("\n        ", method.Body.Statements[1].Element.Prefix.Whitespace);
+    }
+
+    [Fact]
+    public void PartialConstructorAndEventDeclarations()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                using System;
+                partial class C
+                {
+                    public partial C(int x) ;
+                    public partial event EventHandler E;
+                }
+                partial class C
+                {
+                    public partial C(int x) { }
+                    public partial event EventHandler E { add { } remove { } }
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void PartialConstructorDeclarationEndsInASemicolonInPlaceOfItsBody()
+    {
+        const string source = """
+            partial class C
+            {
+                public partial C(int x) ;
+                public partial C(int x) { }
+            }
+            """;
+        var cu = new CSharpParser().Parse(source);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(cu));
+        var members = Assert.IsType<ClassDeclaration>(cu.Members[0].Element).Body.Statements;
+
+        var declaration = Assert.IsType<MethodDeclaration>(members[0].Element);
+        Assert.NotNull(declaration.Body?.Markers.FindFirst<Semicolon>());
+        Assert.Equal(" ", declaration.Body!.Prefix.Whitespace);
+        var implementation = Assert.IsType<MethodDeclaration>(members[1].Element);
+        Assert.Null(implementation.Body?.Markers.FindFirst<Semicolon>());
+    }
+
     /// <summary>
     /// Verifies that the printer does not crash with an InvalidCastException when a recipe
     /// transforms the Return statement inside an expression-bodied method into a different

@@ -18,14 +18,19 @@ package org.openrewrite.csharp.rpc;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.openrewrite.csharp.CSharpIsoVisitor;
 import org.openrewrite.csharp.tree.Cs;
+import org.openrewrite.java.tree.Comment;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.marketplace.RecipeBundle;
 import org.openrewrite.marketplace.RecipeMarketplace;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
@@ -94,7 +99,7 @@ class CSharpRpcTest implements RewriteTest {
                     public string FirstName { get; set; }
                     public string LastName { get; set; }
                     public int Age { get; set; }
-            
+
                     public string FullName => $"{FirstName} {LastName}";
                 }
             }
@@ -109,18 +114,18 @@ class CSharpRpcTest implements RewriteTest {
             using System;
             using System.Collections.Generic;
             using System.Linq;
-            
+
             namespace Services
             {
                 public class DataService
                 {
                     private readonly List<string> _items = new();
-            
+
                     public void AddItem(string item)
                     {
                         _items.Add(item);
                     }
-            
+
                     public IEnumerable<string> GetItems()
                     {
                         return _items.Where(x => !string.IsNullOrEmpty(x));
@@ -165,7 +170,7 @@ class CSharpRpcTest implements RewriteTest {
         rewriteRun(csharp(
           """
             using System.Threading.Tasks;
-            
+
             namespace Services
             {
                 public class AsyncService
@@ -243,7 +248,7 @@ class CSharpRpcTest implements RewriteTest {
             namespace Models
             {
                 public record Point(int X, int Y);
-            
+
                 public record Person(string FirstName, string LastName)
                 {
                     public string FullName => $"{FirstName} {LastName}";
@@ -289,6 +294,50 @@ class CSharpRpcTest implements RewriteTest {
                 }
             }
             """
+        ));
+    }
+
+    @Test
+    void parseDirectivesInsideTrivia() {
+        // Directives outside the gaps between statements live in Space.Comments as
+        // Cs.DirectiveComment and must round-trip over RPC and print back on the Java side.
+        rewriteRun(csharp(
+          """
+            namespace Test
+            {
+                public class Foo
+                {
+                    public int A(int a)
+                    {
+                        try { }
+            #pragma warning disable CS0618 // reason
+                        catch { }
+                        if (a > 0) { }
+                        #region Else
+                        else { }
+                        #endregion
+                        return Add(a,
+            #nullable enable
+                            a);
+                    }
+                    int Add(int a, int b) => a + b;
+                }
+            }
+            """,
+          spec -> spec.afterRecipe(cu -> {
+              List<Comment> comments = new ArrayList<>();
+              new CSharpIsoVisitor<Integer>() {
+                  @Override
+                  public Space visitSpace(Space space, Space.Location loc, Integer p) {
+                      comments.addAll(space.getComments());
+                      return space;
+                  }
+              }.visit(cu, 0);
+              assertThat(comments).filteredOn(Cs.DirectiveComment.class::isInstance)
+                .extracting(c -> (Object) ((Cs.DirectiveComment) c).getDirective().getClass())
+                .containsExactly(Cs.PragmaWarningDirective.class, Cs.RegionDirective.class,
+                  Cs.NullableDirective.class);
+          })
         ));
     }
 
@@ -396,12 +445,12 @@ class CSharpRpcTest implements RewriteTest {
                 public class Animal
                 {
                     private readonly string _name;
-            
+
                     public Animal(string name)
                     {
                         _name = name;
                     }
-            
+
                     public string GetName()
                     {
                         return _name;
@@ -424,7 +473,7 @@ class CSharpRpcTest implements RewriteTest {
                     {
                     }
                 }
-            
+
                 public class Derived : Base
                 {
                     public Derived(int x) : base(x)
@@ -445,7 +494,7 @@ class CSharpRpcTest implements RewriteTest {
                 public class Point
                 {
                     private int _x;
-            
+
                     public Point(int x) => _x = x;
                 }
             }
@@ -472,7 +521,7 @@ class CSharpRpcTest implements RewriteTest {
         rewriteRun(csharp(
           """
             using System;
-            
+
             namespace TypeTest
             {
                 public class Calculator
@@ -481,7 +530,7 @@ class CSharpRpcTest implements RewriteTest {
                     {
                         return a + b;
                     }
-            
+
                     public string Greet(string name)
                     {
                         return "Hello, " + name;
@@ -520,19 +569,19 @@ class CSharpRpcTest implements RewriteTest {
         rewriteRun(csharp(
           """
             using System;
-            
+
             namespace TypeAttrTest
             {
                 public class Animal
                 {
                     public string Name { get; set; }
                     public int Age;
-            
+
                     public int GetAge()
                     {
                         return Age;
                     }
-            
+
                     public void Process(int x)
                     {
                         var y = x + x;
@@ -540,13 +589,13 @@ class CSharpRpcTest implements RewriteTest {
                         {
                         }
                     }
-            
+
                     public static void UseDelegate()
                     {
                         Action a = UseDelegate;
                     }
                 }
-            
+
                 public enum Color
                 {
                     Red,
@@ -587,7 +636,7 @@ class CSharpRpcTest implements RewriteTest {
                 {
                     public virtual string Name { get; set; }
                 }
-            
+
                 public class Dog : Animal
                 {
                     public void Speak()
@@ -605,14 +654,14 @@ class CSharpRpcTest implements RewriteTest {
         rewriteRun(csharp(
           """
             using System.Collections.Generic;
-            
+
             namespace Models
             {
                 public class Container
                 {
                     private List<string> _items = new List<string>();
                     private Dictionary<string, int> _counts = new Dictionary<string, int>();
-            
+
                     public List<string> GetItems()
                     {
                         return _items;
@@ -628,7 +677,7 @@ class CSharpRpcTest implements RewriteTest {
         rewriteRun(csharp(
           """
             using System;
-            
+
             namespace Models
             {
                 public class Button
@@ -655,7 +704,7 @@ class CSharpRpcTest implements RewriteTest {
                         {
                             return n * 2;
                         }
-            
+
                         return Double(x);
                     }
                 }
@@ -808,7 +857,7 @@ class CSharpRpcTest implements RewriteTest {
                     public string Name { get; set; }
                     public int Age { get; set; }
                 }
-            
+
                 public class Factory
                 {
                     public Person Create()
@@ -831,7 +880,7 @@ class CSharpRpcTest implements RewriteTest {
                 {
                     Cleanup();
                 }
-            
+
                 void Cleanup() { }
             }
             """
@@ -846,7 +895,7 @@ class CSharpRpcTest implements RewriteTest {
             {
                 string x = null!;
                 string y = GetValue()!;
-            
+
                 static string GetValue() => null!;
             }
             """
@@ -861,7 +910,7 @@ class CSharpRpcTest implements RewriteTest {
             {
                 int? x;
                 string? y;
-            
+
                 int? Add(int? a, string? b)
                 {
                     return a;
@@ -958,7 +1007,7 @@ class CSharpRpcTest implements RewriteTest {
                             return x + 1;
                         }
                     }
-            
+
                     public int Fast(int x) => unchecked(x * 2);
                 }
             }
@@ -1021,18 +1070,20 @@ class CSharpRpcTest implements RewriteTest {
         rewriteRun(csharp(
           """
             using System.Collections.Generic;
-
-            public static class Extensions
+            namespace App
             {
-                extension<T>(List<T> list) where T : struct
+                public static class Extensions
                 {
-                    public int Twice => list.Count * 2;
-                    public void Clear2() { list.Clear(); }
-                }
+                    extension(string text)
+                    {
+                        public bool IsBlank => text.Trim().Length == 0;
+                        public string Twice() => text + text;
+                    }
 
-                extension(string)
-                {
-                    public static string Empty2 => "";
+                    extension<T>( IEnumerable<T> items ) where T : class
+                    {
+                        public static T? None => null;
+                    }
                 }
             }
             """
@@ -1069,7 +1120,7 @@ class CSharpRpcTest implements RewriteTest {
                 public class Grid
                 {
                     private int[] data = new int[10];
-            
+
                     public int this[int index]
                     {
                         get { return data[index]; }
@@ -1091,12 +1142,12 @@ class CSharpRpcTest implements RewriteTest {
                 {
                     public int X;
                     public int Y;
-            
+
                     public static Point operator +(Point a, Point b)
                     {
                         return new Point();
                     }
-            
+
                     public static implicit operator int(Point p) => p.X;
                 }
             }
@@ -1265,7 +1316,7 @@ class CSharpRpcTest implements RewriteTest {
             namespace App
             {
                 public record Person(string Name, int Age);
-            
+
                 public class Demo
                 {
                     public void Run()
@@ -1321,7 +1372,7 @@ class CSharpRpcTest implements RewriteTest {
         rewriteRun(csharp(
           """
             using System;
-            
+
             namespace App
             {
                 public class Demo
@@ -1345,7 +1396,7 @@ class CSharpRpcTest implements RewriteTest {
                 public class Demo
                 {
                     private int _value;
-            
+
                     public ref int GetRef()
                     {
                         return ref _value;
@@ -1361,7 +1412,7 @@ class CSharpRpcTest implements RewriteTest {
         rewriteRun(csharp(
           """
             using System;
-            
+
             namespace App
             {
                 public class Demo
@@ -1509,7 +1560,7 @@ class CSharpRpcTest implements RewriteTest {
         rewriteRun(csharp(
           """
             using System;
-            
+
             namespace Polyfills
             {
             #if !NET6_0_OR_GREATER
@@ -1541,7 +1592,7 @@ class CSharpRpcTest implements RewriteTest {
                         : this(type, false, null, ol)
                     {
                     }
-            
+
                     public NavItem(string? type, bool isHidden, string? head, NavLevel ol)
                     {
                         Type = type;
@@ -1549,13 +1600,13 @@ class CSharpRpcTest implements RewriteTest {
                         Head = head;
                         Ol = ol;
                     }
-            
+
                     public string? Type { get; }
                     public bool IsHidden { get; }
                     public string? Head { get; }
                     public NavLevel Ol { get; }
                 }
-            
+
                 public class NavLevel
                 {
                 }
@@ -1573,12 +1624,12 @@ class CSharpRpcTest implements RewriteTest {
                 public class Config
                 {
                     private string _name;
-            
+
                     public Config(string? name)
                     {
                         _name = name ?? "default";
                     }
-            
+
                     public string Name => _name;
                 }
             }
@@ -1597,21 +1648,21 @@ class CSharpRpcTest implements RewriteTest {
                     TEXT,
                     BINARY
                 }
-            
+
                 public abstract class BaseFile
                 {
                     public abstract ContentType FileType { get; }
                 }
-            
+
                 public class TextFile : BaseFile
                 {
                     public TextFile(string content)
                     {
                         Content = content ?? throw new System.ArgumentNullException(nameof(content));
                     }
-            
+
                     public string Content { get; }
-            
+
                     public override ContentType FileType => ContentType.TEXT;
                 }
             }
@@ -1624,7 +1675,7 @@ class CSharpRpcTest implements RewriteTest {
         rewriteRun(csharp(
           """
             using System;
-            
+
             namespace ControlFlow
             {
                 public class Handler
@@ -1635,12 +1686,12 @@ class CSharpRpcTest implements RewriteTest {
                         {
                             return;
                         }
-            
+
                         while (input != null)
                         {
                             break;
                         }
-            
+
                         switch (input)
                         {
                             case string s:
@@ -1649,7 +1700,7 @@ class CSharpRpcTest implements RewriteTest {
                             default:
                                 break;
                         }
-            
+
                         try
                         {
                             var text = (string)input;

@@ -148,7 +148,7 @@ public class CSharpReceiver : CSharpVisitor<RpcReceiveQueue>
             RangeExpression rang => VisitRangeExpression(rang, q),
             IndexerDeclaration idxd => VisitIndexerDeclaration(idxd, q),
             DelegateDeclaration deld => VisitDelegateDeclaration(deld, q),
-            ExtensionBlock eb => VisitExtensionBlock(eb, q),
+            ExtensionBlockDeclaration ebd => VisitExtensionBlockDeclaration(ebd, q),
             ConversionOperatorDeclaration cod => VisitConversionOperatorDeclaration(cod, q),
             OperatorDeclaration opd => VisitOperatorDeclaration(opd, q),
             EnumDeclaration enumd => VisitEnumDeclaration(enumd, q),
@@ -854,12 +854,15 @@ public class CSharpReceiver : CSharpVisitor<RpcReceiveQueue>
         return deld.WithId(PvId).WithPrefix(PvPrefix).WithMarkers(PvMarkers).WithAttributes(attrs!).WithModifiers(modifiers!).WithReturnType(returnType!).WithIdentifierName((Identifier)name!).WithTypeParameters(typeParams).WithParameters(parameters!);
     }
 
-    public override J VisitExtensionBlock(ExtensionBlock eb, RpcReceiveQueue q)
+    public override J VisitExtensionBlockDeclaration(ExtensionBlockDeclaration ebd, RpcReceiveQueue q)
     {
-        var typeParams = q.Receive(eb.TypeParameters, c => VisitContainer(c!, q));
-        var parameters = q.Receive(eb.Parameters, c => VisitContainer(c, q));
-        var body = q.Receive((J)eb.Body, el => (J)VisitNonNull(el, q));
-        return eb.WithId(PvId).WithPrefix(PvPrefix).WithMarkers(PvMarkers).WithTypeParameters(typeParams).WithParameters(parameters!).WithBody((Block)body!);
+        var attrs = q.ReceiveList(ebd.AttributeLists, t => (AttributeList)VisitNonNull(t, q));
+        var modifiers = q.ReceiveList(ebd.Modifiers, m => (Modifier)VisitNonNull(m, q));
+        var keyword = q.Receive((J)ebd.ExtensionKeyword, el => (J)VisitNonNull(el, q));
+        var typeParams = q.Receive(ebd.TypeParameters, c => VisitContainer(c!, q));
+        var parameters = q.Receive(ebd.Parameters, c => VisitContainer(c, q));
+        var body = q.Receive((J)ebd.Body, el => (J)VisitNonNull(el, q));
+        return ebd.WithId(PvId).WithPrefix(PvPrefix).WithMarkers(PvMarkers).WithAttributeLists(attrs!).WithModifiers(modifiers!).WithExtensionKeyword((Keyword)keyword!).WithTypeParameters(typeParams).WithParameters(parameters!).WithBody((Block)body!);
     }
 
     public override J VisitConversionOperatorDeclaration(ConversionOperatorDeclaration cod, RpcReceiveQueue q)
@@ -1137,6 +1140,14 @@ public class CSharpReceiver : CSharpVisitor<RpcReceiveQueue>
                 if (c is CsDocComment.DocComment docComment)
                 {
                     return (Comment)new CsDocCommentReceiver(_outer).Visit(docComment, q)!;
+                }
+                if (c is DirectiveComment dir)
+                {
+                    return dir
+                        .WithId(q.ReceiveAndGet<Guid, string>(dir.Id, Guid.Parse))
+                        .WithMarkers(q.Receive(dir.Markers)!)
+                        .WithDirective((Statement)q.Receive(dir.Directive, d => (Statement)_outer.Visit(d, q)!)!)
+                        .WithSuffix(q.Receive(dir.Suffix)!);
                 }
                 var multiline = q.Receive(c.Multiline);
                 var text = q.Receive(c.Text);

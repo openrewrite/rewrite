@@ -1792,7 +1792,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
                 id 'java'
             }
             repositories { mavenCentral() }
-            
+
             dependencies {
                 implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.18.0'
                 implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.15.3'
@@ -1993,8 +1993,8 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
                   repositories { mavenCentral() }
                   dependencies {
                       constraints {
-                          pitest('org.apache.commons:commons-lang3:3.14.0')
                           testImplementation('org.apache.commons:commons-lang3:3.14.0')
+                          pitest('org.apache.commons:commons-lang3:3.14.0')
                       }
 
                       testImplementation 'org.apache.activemq:artemis-jakarta-server:2.28.0'

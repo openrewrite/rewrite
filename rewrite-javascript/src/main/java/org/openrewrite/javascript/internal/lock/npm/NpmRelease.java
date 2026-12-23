@@ -1882,7 +1882,9 @@ public final class NpmRelease implements Comparable<NpmRelease> {
      * before, 7.7.2 again, as 7.3.6 to 7.5.1 (npm 8.7.0 to 9.7.1) answer, and 7.3.5 (npm 7.7.0 to 8.6.0) and 7.3.4
      * (npm 7.1.0 to 7.6.3) but for {@code >=} and a 0, any character, 0, any character, 0, which their {@code GTE0}
      * (dots unescaped) reads as any; 7.3.2 before npm 7.1.0, which also keeps every set and comparator as parsed, so
-     * that a prerelease another group admits satisfies a range with a group of any version.
+     * that a prerelease another group admits satisfies a range with a group of any version. 7.8.6, from npm 11.21.2
+     * and 12.2.2, gives 7.8.5's answers: it trims the space after a comparator's operator by a scan that ends where
+     * 7.8.5's regex match did.
      */
     NodeSemver.Release semver() {
         return atLeast(11, 18, 0) ? NodeSemver.Release.V7_8_5 :

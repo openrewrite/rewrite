@@ -1,0 +1,65 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      linter:
+        specifier: 2.0.0
+        version: 2.0.0(plugin@1.0.0)
+      toolkit:
+        specifier: 1.0.0
+        version: 1.0.0
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  linter@2.0.0:
+    resolution: {integrity: sha512-UeJCL0DqAbbKCEPEuYDHaWHdKCSOdl1boRI7cCpnf8nZXLIBG1C1a/EJGstMmsTM2kxSYvcLRbGXV27lEliOFg==}
+    peerDependencies:
+      plugin: ^2.0.0
+    peerDependenciesMeta:
+      plugin:
+        optional: true
+
+  plugin@1.0.0:
+    resolution: {integrity: sha512-vuFt7jeM3Oizky0iwtirpkBNNg/9y05bSD8kidnEdvjC6geNgmQDeE0nON8HbVc8UEr2o2gD6LPVB5I70JMJMQ==}
+
+  toolkit@1.0.0:
+    resolution: {integrity: sha512-ziVCUl5ALrET2BqkvuLfc6Eo80h3mxQn47oL0dY0aghXtwilzkicpTAD6atz67btnpux0m9CLYRJAOm20cZqXA==}
+
+  uses@1.0.0:
+    resolution: {integrity: sha512-kmaVQF8PuCHGA+yRSRVWn1DQHc4vvN3b50IfJXRJCOjBt5zB2wxpQl8rZDn21UZh5J3xrMOVr6JObg1QSq/lPQ==}
+    peerDependencies:
+      plugin: ^1.0.0
+    peerDependenciesMeta:
+      plugin:
+        optional: true
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  linter@2.0.0(plugin@1.0.0):
+    optionalDependencies:
+      plugin: 1.0.0
+
+  plugin@1.0.0: {}
+
+  toolkit@1.0.0:
+    dependencies:
+      plugin: 1.0.0
+      uses: 1.0.0(plugin@1.0.0)
+
+  uses@1.0.0(plugin@1.0.0):
+    optionalDependencies:
+      plugin: 1.0.0
+
+  z@1.0.0: {}

@@ -19,7 +19,7 @@ describe('Pattern Matching', () => {
     describe('Pattern', () => {
         test('creates a pattern with correct template parts and captures', () => {
             const p = pattern`${capture()} + ${capture()}`;
-            
+
             expect(p.templateParts).toBeDefined();
             expect(p.captures).toBeDefined();
             expect(p.captures.length).toBe(2);

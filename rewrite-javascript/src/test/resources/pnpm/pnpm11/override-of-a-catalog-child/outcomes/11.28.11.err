@@ -1,0 +1,18 @@
+Scope: all 2 workspace projects
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 14ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_SPEC_NOT_SUPPORTED_BY_ANY_RESOLVER] "ms@catalog:" isn't supported by any available resolver.
+
+This error happened while installing the dependencies of ld@1.0.0
+
+An external package outside of the pnpm workspace declared a dependency using
+the catalog protocol. This is likely a bug in that external package. Only
+packages within the pnpm workspace may use catalogs. Usages of the catalog
+protocol are replaced with real specifiers on 'pnpm publish'.
+
+This is likely a bug in the publishing automation of this package. Consider filing
+a bug with the authors of:
+
+  ld@1.0.0
+

@@ -174,13 +174,13 @@ class TabsAndIndentsTest implements RewriteTest {
 
                       if (true == false)
                           doTheThing();
-    
+
                       doTheOtherThing();
                       somethingElseEntirely();
-    
+
                       foo();
                   }
-                  
+
                   public static void doTheThing() {}
                   public static void doTheOtherThing() {}
                   public static void somethingElseEntirely() {}
@@ -589,7 +589,7 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               import java.util.Collection;
-              
+
               class Test {
                   Test withData(Object... arg0) {
                       return this;
@@ -616,7 +616,7 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               import java.util.*;
-              
+
               class Test {
                   Test withData(Object... arg0) {
                       return this;
@@ -676,7 +676,7 @@ class TabsAndIndentsTest implements RewriteTest {
             """
               import java.util.*;
               import java.util.stream.Collectors;
-              
+
               class Test {
                   void method(Collection<List<String>> c) {
                       c.stream().map(x -> x.stream().max((r1, r2) -> {
@@ -699,7 +699,7 @@ class TabsAndIndentsTest implements RewriteTest {
             """
               import java.util.*;
               import java.util.stream.Collectors;
-              
+
               class Test {
                   void method(Collection<List<String>> c) {
                       c.stream().map(x -> x.stream().max((r1, r2) ->
@@ -1279,7 +1279,7 @@ class TabsAndIndentsTest implements RewriteTest {
             """
               import lombok.EqualsAndHashCode;
               import java.util.UUID;
-              
+
               class Test {
                   @SuppressWarnings(
                           value = "unchecked"
@@ -1567,7 +1567,7 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               import java.io.File;
-              
+
               class Test {
                   void method(int n, File f, int m, int l) {
                       method(n, new File(
@@ -1629,7 +1629,7 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               import java.util.stream.Stream;
-              
+
               class Test {
                   Test t = this;
                   Test method(Stream n, int m) {
@@ -1666,7 +1666,7 @@ class TabsAndIndentsTest implements RewriteTest {
               """,
             """
               import java.util.function.Supplier;
-              
+
               public class Test {
                   public void method(int n) {
                       Supplier<Integer> ns = () ->
@@ -1684,7 +1684,7 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               import java.util.function.Supplier;
-              
+
               class Test {
                   void method(Supplier<String> s, int n) {
                       method(() -> {
@@ -1718,7 +1718,7 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               import java.io.IOException;
-              
+
               class Test {
                   void method() throws IOException,
                           Exception {
@@ -1845,7 +1845,7 @@ class TabsAndIndentsTest implements RewriteTest {
               import java.io.ByteArrayInputStream;
               import java.io.InputStream;
               import java.io.Serializable;
-              
+
               @SuppressWarnings
                       (value = "1.0")
               public
@@ -1932,7 +1932,7 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               import java.io.File;
-              
+
               class Test {
                   void method(int m, File f, File f2) {
                       method(m, new File(
@@ -1996,7 +1996,7 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               import java.util.function.Function;
-              
+
               abstract class Test {
                   abstract Test a(Function<Test, Test> f);
                   abstract Test b(Function<Test, Test> f);
@@ -2049,7 +2049,7 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               import java.util.stream.Stream;
-              
+
               public class Test {
                   boolean b;
                   public Stream<Test> method() {
@@ -2592,9 +2592,9 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               package org.b;
-              
+
               import org.a.A;
-              
+
               class B
                       extends A {
               }
@@ -2611,9 +2611,9 @@ class TabsAndIndentsTest implements RewriteTest {
           java(
             """
               package org.b;
-              
+
               import org.a.A;
-              
+
               class B extends
                       A {
               }
@@ -2754,7 +2754,7 @@ class TabsAndIndentsTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void method(String file1, String file2) {
                       try (FileInputStream fis1 = new FileInputStream(file1);
@@ -2792,7 +2792,7 @@ class TabsAndIndentsTest implements RewriteTest {
             """,
             """
             import java.io.*;
-            
+
             class Test {
                 void method(String file1, String file2) {
                     try (
@@ -2992,7 +2992,7 @@ class TabsAndIndentsTest implements RewriteTest {
               }
               """,
             """
-              class Test { 
+              class Test {
                   private final String foo = ""\"
               \t\t\tYES
               \t\t\t""\";

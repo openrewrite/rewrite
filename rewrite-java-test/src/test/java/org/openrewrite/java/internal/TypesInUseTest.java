@@ -18,11 +18,15 @@ package org.openrewrite.java.internal;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.Issue;
 import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.TypeNameMatcher;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.marker.SearchResult;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 import static java.util.Collections.emptyList;
@@ -32,6 +36,26 @@ import static org.openrewrite.java.Assertions.java;
 
 @SuppressWarnings("ConstantConditions")
 class TypesInUseTest implements RewriteTest {
+
+    @Test
+    void changingMarkersKeepsTypesInUse() {
+        rewriteRun(
+          java(
+            "class A { java.util.List<String> l; }",
+            spec -> spec.afterRecipe(cu -> {
+                TypesInUse before = cu.getTypesInUse();
+                J.CompilationUnit marked = SearchResult.found(cu);
+
+                TypesInUse after = marked.getTypesInUse();
+                assertThat(after).isNotSameAs(before);
+                assertThat(after.getCu()).isSameAs(marked);
+                assertThat(after.getTypesInUse()).isSameAs(before.getTypesInUse());
+                assertThat(after.hasType("java.util.List", false)).isTrue();
+                assertThat(marked.withMarkers(marked.getMarkers())).isSameAs(marked);
+            })
+          )
+        );
+    }
 
     @Test
     void methodIndexIgnoresUnknownDeclaringTypes() {
@@ -187,6 +211,78 @@ class TypesInUseTest implements RewriteTest {
                 assertThat(tiu.declaresMethod(new MethodMatcher("A g()"))).isTrue();
                 assertThat(tiu.declaresMethod(new MethodMatcher("A *(..)"))).isTrue();
                 assertThat(tiu.declaresMethod(new MethodMatcher("A nonexistent()"))).isFalse();
+            })
+          )
+        );
+    }
+
+    @Test
+    void genericNamesakesAreDistinctInTypeIndex() {
+        rewriteRun(
+          java(
+            "class A {}",
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Class plain = JavaType.ShallowClass.build("System.Action");
+                JavaType.Parameterized generic = new JavaType.Parameterized(null,
+                  JavaType.ShallowClass.build("System.Action`1"), List.of(JavaType.Primitive.Int));
+                TypesInUse plainOnly = TypesInUse.of(cu, Set.of(plain), emptySet(), emptySet(), emptySet());
+                TypesInUse genericOnly = TypesInUse.of(cu, Set.of(generic), emptySet(), emptySet(), emptySet());
+
+                assertThat(plainOnly.hasType("System.Action", false)).isTrue();
+                assertThat(plainOnly.hasType("System.Action`1", false)).isFalse();
+                assertThat(genericOnly.hasType("System.Action`1", false)).isTrue();
+                assertThat(genericOnly.hasType("System.Action", false)).isFalse();
+                assertThat(plainOnly.hasTypeMatching(TypeNameMatcher.fromPattern("*..Action`1"), false)).isFalse();
+                assertThat(genericOnly.hasTypeMatching(TypeNameMatcher.fromPattern("*..Action`1"), false)).isTrue();
+                assertThat(genericOnly.hasTypeMatching(TypeNameMatcher.fromPattern("*..Action"), false)).isFalse();
+            })
+          )
+        );
+    }
+
+    @Test
+    void genericTypeHasNonGenericSupertypeInTypeIndex() {
+        rewriteRun(
+          java(
+            "class A {}",
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Class task = JavaType.ShallowClass.build("System.Threading.Tasks.Task");
+                JavaType.Parameterized generic = new JavaType.Parameterized(null,
+                  JavaType.ShallowClass.build("System.Threading.Tasks.Task`1").withSupertype(task),
+                  List.of(JavaType.Primitive.Int));
+                TypesInUse genericOnly = TypesInUse.of(cu, Set.of(generic), emptySet(), emptySet(), emptySet());
+                TypesInUse plainOnly = TypesInUse.of(cu, Set.of(task), emptySet(), emptySet(), emptySet());
+
+                assertThat(genericOnly.hasType("System.Threading.Tasks.Task`1", false)).isTrue();
+                assertThat(genericOnly.hasType("System.Threading.Tasks.Task", false)).isTrue();
+                assertThat(plainOnly.hasType("System.Threading.Tasks.Task`1", false)).isFalse();
+            })
+          )
+        );
+    }
+
+    @Test
+    void genericDeclaringTypesAreDistinctInMethodIndex() {
+        rewriteRun(
+          java(
+            "class A {}",
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Method plain = new JavaType.Method(null, 0, JavaType.ShallowClass.build("N.Box"),
+                  "Put", JavaType.Primitive.Void, emptyList(), emptyList(), emptyList(), emptyList(), null, emptyList());
+                JavaType.Method generic = plain.withDeclaringType(JavaType.ShallowClass.build("N.Box`1"));
+                TypesInUse plainOnly = TypesInUse.of(cu, emptySet(), Set.of(plain), Set.of(plain), emptySet());
+                TypesInUse genericOnly = TypesInUse.of(cu, emptySet(), Set.of(generic), Set.of(generic), emptySet());
+                MethodMatcher plainMatcher = new MethodMatcher("N.Box Put(..)");
+                MethodMatcher genericMatcher = new MethodMatcher("N.Box`1 Put(..)");
+
+                assertThat(plainOnly.hasMethodUse(plainMatcher)).isTrue();
+                assertThat(plainOnly.hasMethodUse(genericMatcher)).isFalse();
+                assertThat(genericOnly.hasMethodUse(genericMatcher)).isTrue();
+                assertThat(genericOnly.hasMethodUse(plainMatcher)).isFalse();
+                assertThat(plainOnly.declaresMethod(plainMatcher)).isTrue();
+                assertThat(plainOnly.declaresMethod(genericMatcher)).isFalse();
+                assertThat(genericOnly.declaresMethod(genericMatcher)).isTrue();
+                assertThat(genericOnly.declaresMethod(plainMatcher)).isFalse();
             })
           )
         );

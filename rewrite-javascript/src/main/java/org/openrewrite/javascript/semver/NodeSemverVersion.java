@@ -296,20 +296,13 @@ final class NodeSemverVersion {
         return a.compareTo(b) < 0 ? -1 : 1;
     }
 
-    // node-semver compareIdentifiers: numeric < alphanumeric; numerics compare as numbers, others as ASCII.
+    // node-semver compareIdentifiers: a numeric identifier too large for a number is kept as a string, and compared as
+    // the number it reads as all the same
     private static int compareIdentifiers(Object a, Object b) {
-        boolean aNum = a instanceof Long;
-        boolean bNum = b instanceof Long;
-        if (aNum && bNum) {
+        if (a instanceof Long && b instanceof Long) {
             return Long.compare((Long) a, (Long) b);
         }
-        if (aNum) {
-            return -1;
-        }
-        if (bNum) {
-            return 1;
-        }
-        return ((String) a).compareTo((String) b);
+        return a.equals(b) ? 0 : compareStringIdentifiers(a.toString(), b.toString());
     }
 
     private static String join(List<?> parts) {

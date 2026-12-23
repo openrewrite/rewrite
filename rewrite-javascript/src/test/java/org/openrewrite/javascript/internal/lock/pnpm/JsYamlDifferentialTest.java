@@ -23,6 +23,8 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.JsYaml;
 import org.openrewrite.javascript.internal.lock.JsYamlDumper;
@@ -34,6 +36,8 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +48,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The YAML reader and writer against @zkochan/js-yaml 0.0.11, which pnpm 11.2.2 bundles, by the rows of
- * {@code pnpm/generate/yaml-differential.js}.
+ * {@code pnpm/generate/yaml-differential.js}; and the writer against 0.0.7 under the options of pnpm 10's writes of
+ * pnpm-workspace.yaml, by those of {@code pnpm/generate/yaml-write-differential.js}.
  */
 class JsYamlDifferentialTest {
 
@@ -60,7 +65,7 @@ class JsYamlDifferentialTest {
         List<String> differences = new ArrayList<>();
         for (String[] row : rows("dump")) {
             String expected = row[2];
-            Object value = value(tree(row[1]));
+            Object value = value(tree(row[1]), new HashMap<>());
             String actual;
             try {
                 actual = JsYamlDumper.dump(value);
@@ -75,6 +80,68 @@ class JsYamlDifferentialTest {
             }
         }
         assertThat(differences).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"defaults", "options", "blank"})
+    void dumpsAsPnpm10WritesTheWorkspaceManifest(String kind) {
+        List<String> differences = new ArrayList<>();
+        for (String[] row : rows("pnpm/differential/yaml-write.tsv.gz", kind)) {
+            String expected = row[2];
+            Object value = value(tree(row[1]), new HashMap<>());
+            String actual;
+            try {
+                actual = "defaults".equals(kind) ?
+                        JsYamlDumper.dumpWithTheDefaultOptions(value, JsYamlDumper.Release.V0_0_7) :
+                        JsYamlDumper.dump(value, "blank".equals(kind), JsYamlDumper.Release.V0_0_7);
+            } catch (RuntimeException e) {
+                if (!expected.startsWith("!")) {
+                    differences.add(row[1] + " => " + expected + " / threw " + e);
+                }
+                continue;
+            }
+            if (expected.startsWith("!") || !actual.equals(tree(expected).textValue())) {
+                differences.add(row[1] + " => " + expected + " / " + MAPPER.valueToTree(actual));
+            }
+        }
+        assertThat(differences).isEmpty();
+    }
+
+    // js-yaml's DEPRECATED_BASE60_SYNTAX ends at the end of the string, so a sexagesimal form before a line break is
+    // a literal block, not quoted
+    @Test
+    void aSexagesimalFormBeforeALineBreakIsALiteralBlock() {
+        Map<String, @Nullable Object> manifest = new LinkedHashMap<>();
+        manifest.put("a", "1:30\n");
+        assertThat(JsYamlDumper.dumpWithTheDefaultOptions(manifest, JsYamlDumper.Release.V0_0_7))
+          .isEqualTo("a: |\n  1:30\n");
+    }
+
+    // a Date or Uint8Array met twice is a duplicate reference too, numbering the anchors after it, though never one
+    @Test
+    void aTimestampOrBinaryMetTwiceNumbersTheAnchorsAfterIt() {
+        assertThat(JsYamlDumper.dumpWithTheDefaultOptions(
+          JsYaml.load("a: &t 2001-12-14\nb: *t\nc: &m {x: 1}\nd: *m\n"), JsYamlDumper.Release.V0_0_7))
+          .isEqualTo("a: 2001-12-14T00:00:00.000Z\nb: 2001-12-14T00:00:00.000Z\nc: &ref_1\n  x: 1\nd: *ref_1\n");
+        assertThat(JsYamlDumper.dumpWithTheDefaultOptions(
+          JsYaml.load("a: &t !!binary AQID\nb: *t\nc: &m {x: 1}\nd: *m\n"), JsYamlDumper.Release.V0_0_7))
+          .isEqualTo("a: !!binary AQID\nb: !!binary AQID\nc: &ref_1\n  x: 1\nd: *ref_1\n");
+    }
+
+    // as pnpm 11.28.13's @zkochan/js-yaml 0.0.11 and pnpm 11.29.1's own serializer wrote them
+    @Test
+    void quotesWhatTheSerializerOfPnpm11290ReadsAsANumber() {
+        String[][] rows = {{"2024_01", "'2024_01'", "2024_01"}, {"1_000", "'1_000'", "1_000"},
+          {"0b1_1", "'0b1_1'", "0b1_1"}, {"0x1_f", "'0x1_f'", "0x1_f"}, {".5_0", "'.5_0'", ".5_0"},
+          {"+.5", "+.5", "'+.5'"}, {"1.0", "'1.0'", "'1.0'"}, {"1.0.0", "1.0.0", "1.0.0"}};
+        for (String[] row : rows) {
+            Map<String, @Nullable Object> lock = Collections.singletonMap("overrides",
+              Collections.singletonMap(row[0], row[0]));
+            assertThat(JsYamlDumper.lockfileYamlDump(lock, () -> false))
+              .isEqualTo("overrides:\n  " + row[1] + ": " + row[1] + "\n");
+            assertThat(JsYamlDumper.lockfileYamlDump(lock, () -> true))
+              .isEqualTo("overrides:\n  " + row[2] + ": " + row[2] + "\n");
+        }
     }
 
     @Test
@@ -105,10 +172,20 @@ class JsYamlDifferentialTest {
         assertThat(differences).isEmpty();
     }
 
-    private static @Nullable Object value(JsonNode tagged) {
+    // an {"r":[id,value]} is an object met again later as {"r":[id]}, the same instance each time
+    private static @Nullable Object value(JsonNode tagged, Map<Integer, @Nullable Object> shared) {
         Map.Entry<String, JsonNode> entry = tagged.fields().next();
         JsonNode v = entry.getValue();
         switch (entry.getKey()) {
+            case "r": {
+                int id = v.get(0).intValue();
+                if (v.size() == 1) {
+                    return shared.get(id);
+                }
+                Object object = value(v.get(1), shared);
+                shared.put(id, object);
+                return object;
+            }
             case "u":
                 return Js.UNDEFINED;
             case "z":
@@ -131,14 +208,14 @@ class JsYamlDifferentialTest {
             case "a": {
                 List<@Nullable Object> out = new ArrayList<>();
                 for (JsonNode element : v) {
-                    out.add(value(element));
+                    out.add(value(element, shared));
                 }
                 return out;
             }
             case "o": {
                 Map<String, @Nullable Object> out = new LinkedHashMap<>();
                 for (JsonNode pair : v) {
-                    out.put(pair.get(0).textValue(), value(pair.get(1)));
+                    out.put(pair.get(0).textValue(), value(pair.get(1), shared));
                 }
                 return out;
             }
@@ -199,9 +276,12 @@ class JsYamlDifferentialTest {
     }
 
     private static List<String[]> rows(String kind) {
+        return rows("pnpm/differential/yaml.tsv.gz", kind);
+    }
+
+    private static List<String[]> rows(String resource, String kind) {
         List<String[]> out = new ArrayList<>();
-        InputStream gzipped = JsYamlDifferentialTest.class.getClassLoader()
-          .getResourceAsStream("pnpm/differential/yaml.tsv.gz");
+        InputStream gzipped = JsYamlDifferentialTest.class.getClassLoader().getResourceAsStream(resource);
         assertThat(gzipped).isNotNull();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(new GZIPInputStream(gzipped),
           StandardCharsets.UTF_8))) {

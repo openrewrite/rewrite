@@ -47,13 +47,13 @@ public sealed class Document : Xml, SourceFile
     public Checksum? Checksum { get; }
     public OpenRewrite.Core.FileAttributes? FileAttributes { get; }
     public Prolog? Prolog { get; }
-    public Tag Root { get; }
+    public IList<Content> Roots { get; }
     public string Eof { get; }
 
     public Document(
         Guid id, string sourcePath, string prefix, Markers markers,
         string? charsetName, bool charsetBomMarked, Checksum? checksum,
-        OpenRewrite.Core.FileAttributes? fileAttributes, Prolog? prolog, Tag root, string eof)
+        OpenRewrite.Core.FileAttributes? fileAttributes, Prolog? prolog, IList<Content> roots, string eof)
     {
         Id = id;
         SourcePath = sourcePath;
@@ -64,21 +64,38 @@ public sealed class Document : Xml, SourceFile
         Checksum = checksum;
         FileAttributes = fileAttributes;
         Prolog = prolog;
-        Root = root;
+        Roots = roots;
         Eof = eof;
     }
 
-    public Tree WithId(Guid id) => id == Id ? this : new Document(id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Root, Eof);
-    public SourceFile WithSourcePath(string sourcePath) => sourcePath == SourcePath ? this : new Document(Id, sourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Root, Eof);
-    public Document WithPrefix(string prefix) => prefix == Prefix ? this : new Document(Id, SourcePath, prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Root, Eof);
-    public Document WithMarkers(Markers markers) => ReferenceEquals(markers, Markers) ? this : new Document(Id, SourcePath, Prefix, markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Root, Eof);
-    public Document WithCharsetName(string? charsetName) => charsetName == CharsetName ? this : new Document(Id, SourcePath, Prefix, Markers, charsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Root, Eof);
-    public Document WithCharsetBomMarked(bool charsetBomMarked) => charsetBomMarked == CharsetBomMarked ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, charsetBomMarked, Checksum, FileAttributes, Prolog, Root, Eof);
-    public Document WithChecksum(Checksum? checksum) => checksum == Checksum ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, checksum, FileAttributes, Prolog, Root, Eof);
-    public Document WithFileAttributes(OpenRewrite.Core.FileAttributes? fileAttributes) => fileAttributes == FileAttributes ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, fileAttributes, Prolog, Root, Eof);
-    public Document WithProlog(Prolog? prolog) => ReferenceEquals(prolog, Prolog) ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, prolog, Root, Eof);
-    public Document WithRoot(Tag root) => ReferenceEquals(root, Root) ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, root, Eof);
-    public Document WithEof(string eof) => eof == Eof ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Root, eof);
+    public Tree WithId(Guid id) => id == Id ? this : new Document(id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Roots, Eof);
+    public SourceFile WithSourcePath(string sourcePath) => sourcePath == SourcePath ? this : new Document(Id, sourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Roots, Eof);
+    public Document WithPrefix(string prefix) => prefix == Prefix ? this : new Document(Id, SourcePath, prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Roots, Eof);
+    public Document WithMarkers(Markers markers) => ReferenceEquals(markers, Markers) ? this : new Document(Id, SourcePath, Prefix, markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Roots, Eof);
+    public Document WithCharsetName(string? charsetName) => charsetName == CharsetName ? this : new Document(Id, SourcePath, Prefix, Markers, charsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Roots, Eof);
+    public Document WithCharsetBomMarked(bool charsetBomMarked) => charsetBomMarked == CharsetBomMarked ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, charsetBomMarked, Checksum, FileAttributes, Prolog, Roots, Eof);
+    public Document WithChecksum(Checksum? checksum) => checksum == Checksum ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, checksum, FileAttributes, Prolog, Roots, Eof);
+    public Document WithFileAttributes(OpenRewrite.Core.FileAttributes? fileAttributes) => fileAttributes == FileAttributes ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, fileAttributes, Prolog, Roots, Eof);
+    public Document WithProlog(Prolog? prolog) => ReferenceEquals(prolog, Prolog) ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, prolog, Roots, Eof);
+    public Document WithRoots(IList<Content> roots) => ReferenceEquals(roots, Roots) ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, roots, Eof);
+    public Document WithEof(string eof) => eof == Eof ? this : new Document(Id, SourcePath, Prefix, Markers, CharsetName, CharsetBomMarked, Checksum, FileAttributes, Prolog, Roots, eof);
+
+    /// <summary>The first top-level element, which in an XML document is its only one.</summary>
+    public Tag? Root => Roots.OfType<Tag>().FirstOrDefault();
+
+    /// <summary>
+    /// Replaces the first top-level element, or removes it when <paramref name="root"/> is null.
+    /// A document without any top-level element gets <paramref name="root"/> as its last.
+    /// </summary>
+    public Document WithRoot(Tag? root)
+    {
+        var current = Root;
+        if (ReferenceEquals(current, root))
+            return this;
+        if (current == null)
+            return WithRoots([..Roots, root!]);
+        return WithRoots(ListUtils.Map(Roots, c => ReferenceEquals(c, current) ? root : c));
+    }
 }
 
 public sealed class Prolog : Xml
@@ -141,10 +158,10 @@ public sealed class ProcessingInstruction : Xml, Content, Misc
     public string Prefix { get; }
     public Markers Markers { get; }
     public string Name { get; }
-    public CharData ProcessingInstructions { get; }
+    public CharData? ProcessingInstructions { get; }
     public string BeforeTagDelimiterPrefix { get; }
 
-    public ProcessingInstruction(Guid id, string prefix, Markers markers, string name, CharData processingInstructions, string beforeTagDelimiterPrefix)
+    public ProcessingInstruction(Guid id, string prefix, Markers markers, string name, CharData? processingInstructions, string beforeTagDelimiterPrefix)
     {
         Id = id;
         Prefix = prefix;
@@ -158,7 +175,7 @@ public sealed class ProcessingInstruction : Xml, Content, Misc
     public ProcessingInstruction WithPrefix(string prefix) => prefix == Prefix ? this : new ProcessingInstruction(Id, prefix, Markers, Name, ProcessingInstructions, BeforeTagDelimiterPrefix);
     public ProcessingInstruction WithMarkers(Markers markers) => ReferenceEquals(markers, Markers) ? this : new ProcessingInstruction(Id, Prefix, markers, Name, ProcessingInstructions, BeforeTagDelimiterPrefix);
     public ProcessingInstruction WithName(string name) => name == Name ? this : new ProcessingInstruction(Id, Prefix, Markers, name, ProcessingInstructions, BeforeTagDelimiterPrefix);
-    public ProcessingInstruction WithProcessingInstructions(CharData processingInstructions) => ReferenceEquals(processingInstructions, ProcessingInstructions) ? this : new ProcessingInstruction(Id, Prefix, Markers, Name, processingInstructions, BeforeTagDelimiterPrefix);
+    public ProcessingInstruction WithProcessingInstructions(CharData? processingInstructions) => ReferenceEquals(processingInstructions, ProcessingInstructions) ? this : new ProcessingInstruction(Id, Prefix, Markers, Name, processingInstructions, BeforeTagDelimiterPrefix);
     public ProcessingInstruction WithBeforeTagDelimiterPrefix(string beforeTagDelimiterPrefix) => beforeTagDelimiterPrefix == BeforeTagDelimiterPrefix ? this : new ProcessingInstruction(Id, Prefix, Markers, Name, ProcessingInstructions, beforeTagDelimiterPrefix);
 }
 
@@ -247,7 +264,10 @@ public sealed class Attribute : Xml
 
     public sealed class Value : Xml
     {
-        public enum Quote { Double, Single }
+        /// <summary>
+        /// None is an HTML attribute value written without quotes, such as the main in class=main.
+        /// </summary>
+        public enum Quote { Double, Single, None }
 
         public Guid Id { get; }
         public string Prefix { get; }
@@ -320,7 +340,7 @@ public sealed class Comment : Xml, Content, Misc
     public Comment WithText(string text) => text == Text ? this : new Comment(Id, Prefix, Markers, text);
 }
 
-public sealed class DocTypeDecl : Xml, Misc
+public sealed class DocTypeDecl : Xml, Content, Misc
 {
     public Guid Id { get; }
     public string Prefix { get; }

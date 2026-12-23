@@ -26,7 +26,9 @@ import org.openrewrite.internal.StringUtils;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.xml.internal.grammar.XMLParser;
 import org.openrewrite.xml.internal.grammar.XMLParserBaseVisitor;
+import org.openrewrite.xml.marker.HtmlImpliedClose;
 import org.openrewrite.xml.marker.HtmlVoidElement;
+import org.openrewrite.xml.marker.ImplicitTrue;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
@@ -36,6 +38,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -84,6 +87,42 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
 
     @Override
     public Xml.Document visitDocument(XMLParser.DocumentContext ctx) {
+        return document(ctx, () -> visitProlog(ctx.prolog()), () -> {
+            Xml.Tag root = visitElement(ctx.element());
+            return root == null ? emptyList() : singletonList(root);
+        });
+    }
+
+    /// An HTML page may declare beans before its `<html>`, open a scriptlet block there that it closes after
+    /// `</html>`, or be a fragment of several elements. So everything after its XML declaration is a root, up to
+    /// the whitespace that ends the page, and a recipe that adds or removes a top-level node never leaves a tree
+    /// the parser would make differently.
+    @Override
+    public Xml.Document visitHtmlDocument(XMLParser.HtmlDocumentContext ctx) {
+        List<ParserRuleContext> rootNodes = new ArrayList<>();
+        for (int i = 0; i < ctx.getChildCount(); i++) {
+            ParseTree child = ctx.getChild(i);
+            if (isRecoveredFrom(child)) {
+                break;
+            }
+            if (child instanceof XMLParser.ContentContext || child instanceof XMLParser.DoctypedeclContext) {
+                rootNodes.add((ParserRuleContext) child);
+            }
+        }
+        return document(ctx, () -> prolog("", ctx.xmldecl(), emptyList()), () -> {
+            List<Content> roots = new ArrayList<>(rootNodes.size());
+            for (ParserRuleContext rootNode : rootNodes) {
+                roots.add((Content) visit(rootNode));
+            }
+            if (!rootNodes.isEmpty()) {
+                // Text consumes the first character of whatever follows it, which here is left to `eof`
+                resetCursor(rootNodes.get(rootNodes.size() - 1).getStop().getStopIndex() + 1);
+            }
+            return roots;
+        });
+    }
+
+    private Xml.Document document(ParserRuleContext ctx, Supplier<Xml.Prolog> prolog, Supplier<List<Content>> roots) {
         Xml.Document document = convert(ctx, (c, prefix) -> new Xml.Document(
                 randomId(),
                 path,
@@ -93,26 +132,98 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 charsetBomMarked,
                 null,
                 fileAttributes,
-                visitProlog(ctx.prolog()),
-                visitElement(ctx.element()),
+                prolog.get(),
+                null,
+                roots.get(),
                 source.substring(cursor))
         );
         if (unbalancedTag != null && (unclosedElement || !htmlMode)) {
             throw unbalancedTag;
         }
+        requireNothingAfterRoot(document.getEof(), !document.getRoots().isEmpty());
         return document;
+    }
+
+    /// Markup the grammar could not read, such as a stray end tag, which with everything after it is left to `eof`
+    /// to be reported there.
+    private static boolean isRecoveredFrom(ParseTree child) {
+        return child instanceof ErrorNode ||
+               child instanceof ParserRuleContext && ((ParserRuleContext) child).exception != null;
+    }
+
+    // Ctrl-Z, which old Windows editors leave at the end of a file
+    private static final char END_OF_FILE = '\u001A';
+
+    /// The grammar stops at the end of the root element and leaves the rest of the source to `eof`, which a
+    /// recipe never sees. Markup there is a second top-level element or end tags left over from misnesting, and
+    /// would be silently invisible.
+    private void requireNothingAfterRoot(String eof, boolean hasRoot) {
+        int i = 0;
+        while (i < eof.length()) {
+            int end;
+            if (Character.isWhitespace(eof.charAt(i)) || eof.charAt(i) == END_OF_FILE) {
+                end = i + 1;
+            } else if (eof.startsWith("<!--", i)) {
+                end = endOf(eof, i, "<!--", "-->");
+            } else if (eof.startsWith("<%--", i)) {
+                end = endOf(eof, i, "<%--", "--%>");
+            } else if (eof.startsWith("<%", i)) {
+                end = endOf(eof, i, "<%", "%>");
+            } else if (eof.startsWith("<?", i)) {
+                end = endOf(eof, i, "<?", "?>");
+            } else {
+                end = -1;
+            }
+            if (end < 0) {
+                int offset = source.length() - eof.length() + i;
+                String before = source.substring(0, offset);
+                int line = (int) before.chars().filter(c -> c == '\n').count() + 1;
+                int column = offset - before.lastIndexOf('\n');
+                if (htmlMode) {
+                    throw new ContentOutsideRootException(String.format(
+                            "Markup that closes no open element in %s at line %d, column %d, such as an end tag " +
+                            "without a matching start tag.", path, line, column));
+                }
+                throw new ContentOutsideRootException(hasRoot ? String.format(
+                        "Content after the root element in %s at line %d, column %d. A document has a single " +
+                        "root element; this is likely an end tag that closes no open element, or a second " +
+                        "top-level element.",
+                        path, line, column) : String.format(
+                        "Expected the root element in %s at line %d, column %d, where there is text instead, " +
+                        "such as a template directive or stray characters before the markup.",
+                        path, line, column));
+            }
+            i = end;
+        }
+    }
+
+    /// Markup outside a document's single root element, or in HTML that closes no open element, which
+    /// [org.openrewrite.xml.XmlParser] reads as plain text in HTML.
+    public static class ContentOutsideRootException extends IllegalStateException {
+        ContentOutsideRootException(String message) {
+            super(message);
+        }
+    }
+
+    private static int endOf(String text, int start, String opener, String terminator) {
+        int end = text.indexOf(terminator, start + opener.length());
+        return end < 0 ? -1 : end + terminator.length();
     }
 
     @Override
     public Xml.Prolog visitProlog(XMLParser.PrologContext ctx) {
-        return convert(ctx, (c, prefix) -> new Xml.Prolog(
+        return convert(ctx, (c, prefix) -> prolog(prefix, ctx.xmldecl(), ctx.misc()));
+    }
+
+    private Xml.Prolog prolog(String prefix, XMLParser.@Nullable XmldeclContext xmldecl,
+                              List<? extends ParserRuleContext> misc) {
+        return new Xml.Prolog(
                 randomId(),
                 prefix,
                 Markers.EMPTY,
-                visitXmldecl(ctx.xmldecl()),
-                ctx.misc().stream().map(this::visit).map(Misc.class::cast).collect(toList()),
-                ctx.jspdirective().stream().map(this::visit).map(Xml.JspDirective.class::cast).collect(toList()))
-        );
+                visitXmldecl(xmldecl),
+                misc.stream().map(this::visit).map(Misc.class::cast).collect(toList()),
+                emptyList());
     }
 
     @Override
@@ -122,10 +233,6 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                     prefix,
                     Markers.EMPTY,
                     comment.getText().substring("<!--".length(), comment.getText().length() - "-->".length())));
-        } else if (ctx.jspdeclaration() != null) {
-            return visitJspdeclaration(ctx.jspdeclaration());
-        } else if (ctx.jspcomment() != null) {
-            return visitJspcomment(ctx.jspcomment());
         } else {
             return super.visitMisc(ctx);
         }
@@ -385,6 +492,11 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
 
                         recordUnbalancedTag(name, c);
 
+                        if (ctx.OPEN(1) != null && HtmlXmlLexer.isVirtual(ctx.OPEN(1).getSymbol())) {
+                            // HTML allows the end tag to be left off, which the lexer supplied without any width
+                            markers = markers.add(new HtmlImpliedClose(randomId()));
+                            content = withoutTrailingWhitespace(content, ctx.OPEN(1).getSymbol().getStartIndex());
+                        } else
                         // ANTLR may synthesize missing closing-tag tokens during error recovery
                         // on malformed input; tolerate any combination of null OPEN/Name/CLOSE.
                         if (ctx.OPEN(1) != null || ctx.Name(1) != null || ctx.CLOSE(1) != null) {
@@ -414,6 +526,30 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         );
     }
 
+    /// Leaves the whitespace at the end of an element whose end tag was left off to be the prefix of whatever follows
+    /// the element, as it is when the end tag is there.
+    private List<Content> withoutTrailingWhitespace(List<Content> content, int end) {
+        if (content.isEmpty() || !(content.get(content.size() - 1) instanceof Xml.CharData)) {
+            return content;
+        }
+        Xml.CharData last = (Xml.CharData) content.get(content.size() - 1);
+        if (last.isCdata()) {
+            return content;
+        }
+        String trailing = last.getText().isEmpty() ? last.getPrefix() + last.getAfterText() : last.getAfterText();
+        if (trailing.isEmpty()) {
+            return content;
+        }
+        int start = end - trailing.length();
+        cursor = source.offsetByCodePoints(cursor, start - codePointCursor);
+        codePointCursor = start;
+        List<Content> withoutTrailing = new ArrayList<>(content.subList(0, content.size() - 1));
+        if (!last.getText().isEmpty()) {
+            withoutTrailing.add(last.withAfterText(""));
+        }
+        return withoutTrailing;
+    }
+
     /// Note an element whose closing tag is missing or names another element. The grammar does not compare the
     /// two names, so `<a><b></a>` would otherwise close `<b>` with `</a>` and shift every enclosing close tag by
     /// one level, leaving ANTLR to recover at end of input by discarding the outermost element's content.
@@ -423,6 +559,9 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     /// unclosed is the first mismatch reported, as the likely cause of the shift.
     private void recordUnbalancedTag(String name, XMLParser.ElementContext ctx) {
         Token open = ctx.getStart();
+        if (ctx.OPEN(1) != null && HtmlXmlLexer.isVirtual(ctx.OPEN(1).getSymbol())) {
+            return;
+        }
         if (!isSourceToken(ctx.OPEN(1)) || !isSourceToken(ctx.SLASH()) ||
             !isSourceToken(ctx.Name(1)) || !isSourceToken(ctx.CLOSE(1))) {
             unclosedElement = true;
@@ -447,21 +586,35 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     @Override
     public Xml.Attribute visitAttribute(XMLParser.AttributeContext ctx) {
         return convert(ctx, (c, prefix) -> {
+            boolean booleanAttribute = htmlMode && isSourceToken(c.Name()) && c.EQUALS() == null && c.STRING() == null;
             requireWellFormedAttribute(isXmlWhitespace(prefix) && isSourceToken(c.Name()) &&
-                                       isSourceToken(c.EQUALS()) && isSourceToken(c.STRING()), c);
+                                       (booleanAttribute ||
+                                        (isSourceToken(c.EQUALS()) && isSourceToken(c.STRING()))), c);
 
             Xml.Ident key = convert(c.Name(), (t, p) -> new Xml.Ident(randomId(), p, Markers.EMPTY, t.getText()));
 
+            if (booleanAttribute) {
+                Xml.Attribute.Value value = new Xml.Attribute.Value(randomId(), "", Markers.EMPTY,
+                        Xml.Attribute.Value.Quote.Double, "true");
+                return new Xml.Attribute(randomId(), prefix,
+                        Markers.build(singletonList(new ImplicitTrue(randomId()))), key, "", value);
+            }
+
             String beforeEquals = convert(c.EQUALS(), (e, p) -> p);
 
-            Xml.Attribute.Value value = convert(c.STRING(), (v, p) -> new Xml.Attribute.Value(
-                            randomId(),
-                            p,
-                            Markers.EMPTY,
-                            v.getText().startsWith("'") ? Xml.Attribute.Value.Quote.Single : Xml.Attribute.Value.Quote.Double,
-                            v.getText().substring(1, c.STRING().getText().length() - 1)
-                    )
-            );
+            Xml.Attribute.Value value = convert(c.STRING(), (v, p) -> {
+                String text = v.getText();
+                if (htmlMode && !text.startsWith("'") && !text.startsWith("\"")) {
+                    return new Xml.Attribute.Value(randomId(), p, Markers.EMPTY, Xml.Attribute.Value.Quote.None, text);
+                }
+                return new Xml.Attribute.Value(
+                        randomId(),
+                        p,
+                        Markers.EMPTY,
+                        text.startsWith("'") ? Xml.Attribute.Value.Quote.Single : Xml.Attribute.Value.Quote.Double,
+                        text.substring(1, text.length() - 1)
+                );
+            });
 
             requireWellFormedAttribute(isXmlWhitespace(beforeEquals) && isXmlWhitespace(value.getPrefix()), c);
 
@@ -584,6 +737,13 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
      *  Clamps to the end of source if a synthesized token (from ANTLR error recovery
      *  on malformed input) would advance past the end of the source string.
      */
+    private void resetCursor(int codePointIndex) {
+        if (codePointIndex < codePointCursor) {
+            cursor = source.offsetByCodePoints(cursor, codePointIndex - codePointCursor);
+            codePointCursor = codePointIndex;
+        }
+    }
+
     @SuppressWarnings("UnusedReturnValue")
     private int advanceCursor(int newCodePointIndex) {
         if (newCodePointIndex <= codePointCursor) {
@@ -606,7 +766,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         }
 
         T t = conversion.apply(ctx, prefix(ctx));
-        if (ctx.getStop() != null) {
+        if (ctx.getStop() != null && !HtmlXmlLexer.isVirtual(ctx.getStop())) {
             advanceCursor(ctx.getStop().getStopIndex() + 1);
         }
 

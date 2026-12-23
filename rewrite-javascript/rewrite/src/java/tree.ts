@@ -53,6 +53,48 @@ export namespace Expression {
         }
         return expr;
     }
+
+    export interface UnwrappedWithSpace {
+        readonly expr: Expression;
+        readonly prefix: J.Space;
+        readonly after: J.Space;
+    }
+
+    export function unwrapWithSpace(expr: Expression): UnwrappedWithSpace;
+    export function unwrapWithSpace(expr: Expression | undefined): UnwrappedWithSpace | undefined;
+    export function unwrapWithSpace(expr: Expression | undefined): UnwrappedWithSpace | undefined {
+        if (expr === undefined) {
+            return undefined;
+        }
+        const prefixes: J.Space[] = [];
+        const afters: J.Space[] = [];
+        while (expr.kind === J.Kind.Parentheses) {
+            const parens = expr as J.Parentheses<Expression>;
+            prefixes.push(parens.prefix);
+            afters.push(parens.tree.after);
+            expr = parens.tree.element;
+        }
+        prefixes.push(expr.prefix);
+        return {expr, prefix: mergeSpaces(prefixes), after: mergeSpaces(afters.reverse())};
+    }
+
+    function mergeSpaces(spaces: J.Space[]): J.Space {
+        if (spaces.length === 1) {
+            return spaces[0];
+        }
+        let whitespace = "";
+        const comments: Comment[] = [];
+        for (const s of spaces) {
+            if (comments.length === 0) {
+                whitespace += s.whitespace;
+            } else if (s.whitespace !== "") {
+                const last = comments.length - 1;
+                comments[last] = {...comments[last], suffix: comments[last].suffix + s.whitespace};
+            }
+            comments.push(...s.comments);
+        }
+        return comments.length === 0 ? space(whitespace) : {kind: J.Kind.Space, whitespace, comments};
+    }
 }
 
 export interface MethodCall extends Expression {

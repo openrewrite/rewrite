@@ -17,10 +17,12 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,12 +31,20 @@ class PnpmAuthHeadersTest {
     private static final String URL = "https://private.example/";
     private static final String KEY = "//private.example/:_authToken=";
 
+    static Stream<String> nativeReleases() {
+        return Stream.concat(Pnpm10Test.pnpm10Releases(),
+          Stream.of("11.0.3", "11.1.2", "11.1.3", "11.5.2", "11.5.3", "11.10.0", "11.16.0"));
+    }
+
+    static Stream<String> placeholderReleases() {
+        return Stream.concat(Pnpm10Test.pnpm10Releases(), Stream.of("11.1.3", "11.5.3", "11.10.0", "11.16.0"));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"10.0.0", "10.11.0", "10.34.9", "11.0.3", "11.1.2", "11.1.3", "11.5.2",
-      "11.5.3", "11.10.0", "11.16.0"})
+    @MethodSource("nativeReleases")
     void exactNativeSourcePolicyAndPrecedence(String version) {
-        boolean dropsProject = version.equals("10.34.9") || version.equals("11.5.3") ||
-          version.equals("11.10.0") || version.equals("11.16.0");
+        boolean dropsProject = java.util.List.of("10.34.4", "10.34.9", "11.5.3", "11.10.0", "11.16.0")
+          .contains(Pnpm10Test.recorded(version));
         PnpmRelease release = PnpmRelease.of(version);
         Map<String, String> env = Map.of("TOKEN", "synthetic-env");
         assertThat(options(KEY + "${TOKEN}", null, env, release).authHeaders().authorization(URL, "@s/p"))
@@ -61,7 +71,7 @@ class PnpmAuthHeadersTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"10.0.0", "10.11.0", "10.34.9", "11.1.3", "11.5.3", "11.10.0", "11.16.0"})
+    @MethodSource("placeholderReleases")
     void unsetVariablesNeverBecomeAuthorization(String version) {
         PnpmRelease release = PnpmRelease.of(version);
         assertThat(options(KEY + "${MISSING}", null, Map.of(), release).authHeaders().authorization(URL, "p"))
@@ -98,14 +108,45 @@ class PnpmAuthHeadersTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"10.0.0", "10.11.0", "10.34.9", "11.0.3", "11.1.2", "11.1.3", "11.5.2",
-      "11.5.3", "11.10.0", "11.16.0"})
+    @MethodSource("nativeReleases")
     void defaultUnscopedCredentialsHaveTheNativesPrecedence(String version) {
-        boolean rescoped = java.util.List.of("10.34.9", "11.5.2", "11.5.3", "11.10.0", "11.16.0").contains(version);
+        boolean rescoped = java.util.List.of("10.34.1", "10.34.4", "10.34.9", "11.5.2", "11.5.3", "11.10.0", "11.16.0")
+          .contains(Pnpm10Test.recorded(version));
         PnpmAuthHeaders auth = options("registry=" + URL + "\n" + KEY + "synthetic-scoped\n" +
           "_authToken=synthetic-default", null, Map.of(), PnpmRelease.of(version)).authHeaders();
         assertThat(auth.authorization(URL, "p"))
           .isEqualTo(rescoped ? "Bearer synthetic-scoped" : "Bearer synthetic-default");
+    }
+
+    /**
+     * A registry URL with userinfo and an .npmrc token for it: real pnpm 8.11.0 sent {@code Bearer tok}, 8.12.0 and
+     * 8.15.9 the URL's Basic credentials (pnpm/pnpm#7376); without the token every release sends the URL's.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.11.0", "8.12.0", "8.15.9"})
+    void registryUrlCredentialsAgainstAToken(String version) {
+        String url = "https://alice:secret@private.example/";
+        PnpmRelease release = PnpmRelease.of(version);
+        assertThat(options(KEY + "tok", null, Map.of(), release).authHeaders().authorization(url, "p"))
+          .isEqualTo("8.11.0".equals(version) ? "Bearer tok" : "Basic YWxpY2U6c2VjcmV0");
+        assertThat(options(null, null, Map.of(), release).authHeaders().authorization(url, "p"))
+          .isEqualTo("Basic YWxpY2U6c2VjcmV0");
+    }
+
+    /**
+     * A token keyed by the host alone and a registry URL with a port: real pnpm 8.6.3 sent none to {@code :5799},
+     * 8.6.4 on did (pnpm/pnpm#6708); 8.6.3 to 8.6.10 sent none to an explicit {@code :80}, 8.6.11 on did
+     * (pnpm/pnpm#6864).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.3", "8.6.4", "8.6.10", "8.6.11", "8.15.9"})
+    void aTokenOfTheHostAloneForARegistryWithAPort(String version) {
+        PnpmRelease release = PnpmRelease.of(version);
+        PnpmAuthHeaders auth = options("//localhost/:_authToken=tok", null, Map.of(), release).authHeaders();
+        assertThat(auth.authorization("http://localhost:5799/zz", "zz"))
+          .isEqualTo("8.6.3".equals(version) ? null : "Bearer tok");
+        assertThat(auth.authorization("http://localhost:80/zz", "zz"))
+          .isEqualTo("8.6.11".equals(version) || "8.15.9".equals(version) ? "Bearer tok" : null);
     }
 
     @Test

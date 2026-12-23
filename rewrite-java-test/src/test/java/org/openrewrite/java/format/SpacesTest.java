@@ -26,6 +26,7 @@ import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.style.SpacesStyle;
 import org.openrewrite.style.LineWrapSetting;
 import org.openrewrite.style.NamedStyles;
+import org.openrewrite.style.StyleHelper;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
@@ -47,6 +48,140 @@ import static org.openrewrite.java.Assertions.java;
   "LoopConditionNotUpdatedInsideLoop"
 })
 class SpacesTest implements RewriteTest {
+
+    @Test
+    void keepUnarySignsAsSeparateTokens() {
+        rewriteRun(
+          spaces(),
+          java(
+            """
+              class Test {
+                  int positive(int n) {
+                      return + +n;
+                  }
+                  int negative(int n) {
+                      return - -n;
+                  }
+                  int increment(int n) {
+                      return + ++n;
+                  }
+                  int decrement(int n) {
+                      return - --n;
+                  }
+                  int literal() {
+                      return - -1;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepAdditiveAndUnarySignsSeparateWithoutOperatorSpaces() {
+        rewriteRun(
+          spaces(style -> style.withAroundOperators(style.getAroundOperators().withAdditive(false))),
+          java(
+            """
+              class Test {
+                  int sum(int n, int m) {
+                      return n + +m;
+                  }
+                  int difference(int n, int m) {
+                      return n - -m;
+                  }
+                  int increment(int n, int m) {
+                      return n + ++m;
+                  }
+                  int decrement(int n, int m) {
+                      return n - --m;
+                  }
+                  int literal(int n) {
+                      return n - -1;
+                  }
+                  int product(int n, int a, int b) {
+                      return n - -a * b;
+                  }
+                  int sumProduct(int n, int a, int b) {
+                      return n + +a * b;
+                  }
+                  int quotient(int n, int a, int b) {
+                      return n - --a / b;
+                  }
+                  int noncolliding(int n, int a, int b) {
+                      return n + -a * b;
+                  }
+              }
+              """,
+            """
+              class Test {
+                  int sum(int n, int m) {
+                      return n+ +m;
+                  }
+                  int difference(int n, int m) {
+                      return n- -m;
+                  }
+                  int increment(int n, int m) {
+                      return n+ ++m;
+                  }
+                  int decrement(int n, int m) {
+                      return n- --m;
+                  }
+                  int literal(int n) {
+                      return n- -1;
+                  }
+                  int product(int n, int a, int b) {
+                      return n- -a * b;
+                  }
+                  int sumProduct(int n, int a, int b) {
+                      return n+ +a * b;
+                  }
+                  int quotient(int n, int a, int b) {
+                      return n- --a / b;
+                  }
+                  int noncolliding(int n, int a, int b) {
+                      return n+-a * b;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeSpacesBetweenNoncollidingUnarySigns() {
+        rewriteRun(
+          spaces(),
+          java(
+            """
+              class Test {
+                  int positiveNegative(int n) {
+                      return +   -n;
+                  }
+                  int negativePositive(int n) {
+                      return -   +n;
+                  }
+                  int complement(int n) {
+                      return ~  ~n;
+                  }
+              }
+              """,
+            """
+              class Test {
+                  int positiveNegative(int n) {
+                      return +-n;
+                  }
+                  int negativePositive(int n) {
+                      return -+n;
+                  }
+                  int complement(int n) {
+                      return ~~n;
+                  }
+              }
+              """
+          )
+        );
+    }
 
     @DocumentExample
     @Test
@@ -1979,6 +2114,43 @@ class SpacesTest implements RewriteTest {
     }
 
     @Test
+    void beforeLeftBraceArrayInitializerLeftBraceTrueOnlyForNewArrays() {
+        rewriteRun(
+          spaces(style -> style.withBeforeLeftBrace(style.getBeforeLeftBrace().withArrayInitializerLeftBrace(true))),
+          java(
+            """
+              class Test {
+                  static final int[] A = {1, 2, 3};
+
+                  void unchanged() {
+                      int[] b = {1, 2, 3};
+                      int[][] c = {{1}, {2}};
+                  }
+
+                  void changed() {
+                      int[] d = new int[]{1, 2, 3};
+                  }
+              }
+              """,
+            """
+              class Test {
+                  static final int[] A = {1, 2, 3};
+
+                  void unchanged() {
+                      int[] b = {1, 2, 3};
+                      int[][] c = {{1}, {2}};
+                  }
+
+                  void changed() {
+                      int[] d = new int[] {1, 2, 3};
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void beforeLeftBraceArrayInitializerLeftBraceFalse() {
         rewriteRun(
           spaces(style -> style.withBeforeLeftBrace(style.getBeforeLeftBrace().withArrayInitializerLeftBrace(false))),
@@ -2009,7 +2181,7 @@ class SpacesTest implements RewriteTest {
           java(
             """
               package abc;
-              
+
               @interface MyAnno {
                   String[] names;
                   Integer[] counts;
@@ -2019,14 +2191,14 @@ class SpacesTest implements RewriteTest {
           java(
             """
               package abc;
-              
+
               @MyAnno(names={"a","b"},counts={1,2})
               class Test {
               }
               """,
             """
               package abc;
-              
+
               @MyAnno(names = {"a", "b"}, counts = {1, 2})
               class Test {
               }
@@ -4696,7 +4868,7 @@ class SpacesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (FileReader fr = new FileReader("input.txt");BufferedReader br = new BufferedReader(fr);FileWriter fw = new FileWriter("output.txt")) {
@@ -4706,7 +4878,7 @@ class SpacesTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (FileReader fr = new FileReader("input.txt") ; BufferedReader br = new BufferedReader(fr) ; FileWriter fw = new FileWriter("output.txt")) {
@@ -4725,7 +4897,7 @@ class SpacesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (FileReader fr = new FileReader("input.txt") ; BufferedReader br = new BufferedReader(fr) ; FileWriter fw = new FileWriter("output.txt")) {
@@ -4735,7 +4907,7 @@ class SpacesTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (FileReader fr = new FileReader("input.txt");BufferedReader br = new BufferedReader(fr);FileWriter fw = new FileWriter("output.txt")) {
@@ -5212,7 +5384,7 @@ class SpacesTest implements RewriteTest {
     void handleIfWithoutBlock() {
         rewriteRun(
           spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SpacesVisitor<>(IntelliJ.spaces(), null, null, IntelliJ.wrappingAndBraces().withKeepWhenFormatting(IntelliJ.wrappingAndBraces().getKeepWhenFormatting().withLineBreaks(false)), null))),
+            new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(IntelliJ.wrappingAndBraces().withKeepWhenFormatting(IntelliJ.wrappingAndBraces().getKeepWhenFormatting().withLineBreaks(false)))), null))),
           java(
             """
             class Test {

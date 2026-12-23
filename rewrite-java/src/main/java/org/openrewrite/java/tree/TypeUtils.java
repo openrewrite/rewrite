@@ -17,6 +17,7 @@ package org.openrewrite.java.tree;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Incubating;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaTypeVisitor;
 import org.openrewrite.java.internal.JavaReflectionTypeMapping;
 import org.openrewrite.java.internal.JavaTypeCache;
@@ -25,7 +26,6 @@ import java.util.*;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
-import static java.util.Collections.newSetFromMap;
 import static org.openrewrite.java.tree.TypeUtils.ComparisonContext.InferenceDirection.FROM;
 import static org.openrewrite.java.tree.TypeUtils.ComparisonContext.InferenceDirection.TO;
 
@@ -106,6 +106,34 @@ public class TypeUtils {
 
     public static String toFullyQualifiedName(String fqn) {
         return fqn.replace('$', '.');
+    }
+
+    /**
+     * The name as C# source writes it. A .NET generic type's name ends in its arity, as in
+     * {@code System.Collections.Generic.List`1}, and so do the names of the generic types it is nested in. This leaves
+     * those out, so {@code N.Outer`1$Inner`2} becomes {@code N.Outer$Inner}. A JVM name has no arity and comes back as
+     * it is.
+     */
+    public static String withoutArity(String name) {
+        if (name.indexOf('`') < 0) {
+            return name;
+        }
+        StringBuilder source = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            int end = i + 1;
+            if (c == '`') {
+                while (end < name.length() && Character.isDigit(name.charAt(end))) {
+                    end++;
+                }
+            }
+            if (end > i + 1 && (end == name.length() || name.charAt(end) == '.' || name.charAt(end) == '$')) {
+                i = end - 1;
+            } else {
+                source.append(c);
+            }
+        }
+        return source.toString();
     }
 
     public static boolean fullyQualifiedNamesAreEqual(@Nullable String fqn1, @Nullable String fqn2) {
@@ -449,6 +477,78 @@ public class TypeUtils {
     }
 
     /**
+     * Whether a variable is a field (or constant, or enum value) declared by the class {@code fqn}.
+     * Local variables and parameters, whose owner is a method, are never fields of a class.
+     * <p>
+     * The answer is the same however the code reaches the field. With {@code INHERITED} declared by {@code Parent},
+     * and {@code Child extends Parent}, a read of {@code INHERITED} is declared by {@code Parent} and not by
+     * {@code Child}, whether it is written {@code Parent.INHERITED}, {@code Child.INHERITED} or reached through
+     * {@code import static Child.INHERITED}, which records {@code Child} as the field's owner.
+     *
+     * @param variable The variable, as {@link J.Identifier#getFieldType()} holds it.
+     * @param fqn      The fully qualified name of the declaring class.
+     */
+    public static boolean isFieldDeclaredBy(JavaType.@Nullable Variable variable, String fqn) {
+        if (variable == null || !(variable.getOwner() instanceof JavaType.FullyQualified)) {
+            return false;
+        }
+        JavaType.FullyQualified owner = (JavaType.FullyQualified) variable.getOwner();
+        // Only a static import records another type than the declaring one as a field's owner: the subtype it names.
+        // Where no type up from the owner holds the field, as a shallow one holds none, the owner is all there is.
+        if (variable.hasFlags(Flag.Static) && !declaresField(owner, variable.getName())) {
+            owner = findDeclaredField(owner, variable.getName())
+                    .map(field -> asFullyQualified(field.getOwner()))
+                    .orElse(owner);
+        }
+        return isOfClassType(owner, fqn);
+    }
+
+    private static boolean declaresField(JavaType.FullyQualified type, String name) {
+        for (JavaType.Variable member : type.getMembers()) {
+            if (name.equals(member.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a variable is the field (or constant, or enum value) {@code fieldName} declared by the class {@code fqn},
+     * such as {@code isFieldDeclaredBy(variable, "java.nio.charset.StandardCharsets", "UTF_8")}.
+     */
+    public static boolean isFieldDeclaredBy(JavaType.@Nullable Variable variable, String fqn, String fieldName) {
+        return variable != null && fieldName.equals(variable.getName()) && isFieldDeclaredBy(variable, fqn);
+    }
+
+    /**
+     * Whether an expression refers to a field (or constant, or enum value) declared by the class {@code fqn},
+     * whether it is written as a simple name, like {@code GET}, or qualified, like {@code HttpMethod.GET}.
+     *
+     * @param expression A {@link J.Identifier} or {@link J.FieldAccess}. Any other expression is not a field.
+     * @param fqn        The fully qualified name of the declaring class.
+     */
+    public static boolean isFieldDeclaredBy(@Nullable Expression expression, String fqn) {
+        return isFieldDeclaredBy(fieldType(expression), fqn);
+    }
+
+    /**
+     * Whether an expression refers to the field (or constant, or enum value) {@code fieldName} declared by the class
+     * {@code fqn}, such as {@code isFieldDeclaredBy(arg, "java.nio.charset.StandardCharsets", "UTF_8")}.
+     */
+    public static boolean isFieldDeclaredBy(@Nullable Expression expression, String fqn, String fieldName) {
+        return isFieldDeclaredBy(fieldType(expression), fqn, fieldName);
+    }
+
+    private static JavaType.@Nullable Variable fieldType(@Nullable Expression expression) {
+        if (expression instanceof J.Identifier) {
+            return ((J.Identifier) expression).getFieldType();
+        } else if (expression instanceof J.FieldAccess) {
+            return ((J.FieldAccess) expression).getName().getFieldType();
+        }
+        return null;
+    }
+
+    /**
      * @param type          The declaring type of the method invocation or constructor.
      * @param matchOverride Whether to match the {@code Object} type.
      * @return True if the declaring type matches the criteria of this matcher.
@@ -760,27 +860,32 @@ public class TypeUtils {
 
     private static JavaType resolveTypeParameters(JavaType type, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
         return Objects.requireNonNull(new JavaTypeVisitor<Map<JavaType.GenericTypeVariable, JavaType>>() {
-            @Nullable Set<JavaType> visited;
+            @Nullable Map<JavaType, JavaType> visited;
 
             @Override
             public JavaType visit(@Nullable JavaType javaType, Map<JavaType.GenericTypeVariable, JavaType> genericTypeVariableJavaTypeMap) {
-                // Prevent infinite recursion
-                if (javaType != null) {
-                    if (visited == null) {
-                        visited = newSetFromMap(new IdentityHashMap<>());
-                    }
-                    if (!visited.add(javaType)) {
-                        return javaType;
-                    }
+                if (javaType == null) {
+                    return super.visit(javaType, genericTypeVariableJavaTypeMap);
                 }
-                return super.visit(javaType, genericTypeVariableJavaTypeMap);
+                if (visited == null) {
+                    visited = new IdentityHashMap<>();
+                }
+                JavaType seen = visited.get(javaType);
+                if (seen != null) {
+                    return seen;
+                }
+                visited.put(javaType, javaType);
+                JavaType resolved = super.visit(javaType, genericTypeVariableJavaTypeMap);
+                visited.put(javaType, resolved);
+                return resolved;
             }
 
             @Override
             public JavaType visitGenericTypeVariable(JavaType.GenericTypeVariable generic, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
                 if (!replacements.containsKey(generic)) {
                     replacements.put(generic, generic);
-                    JavaType.GenericTypeVariable resolved = (JavaType.GenericTypeVariable) super.visitGenericTypeVariable(generic, replacements);
+                    JavaType.GenericTypeVariable resolved = generic.withBounds(
+                            ListUtils.map(generic.getBounds(), bound -> visit(bound, replacements)));
                     replacements.put(generic, resolved);
                     return resolved;
                 } else {
@@ -789,8 +894,45 @@ public class TypeUtils {
             }
 
             @Override
+            public JavaType visitParameterized(JavaType.Parameterized parameterized, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
+                return parameterized.withTypeParameters(
+                        ListUtils.map(parameterized.getTypeParameters(), t -> visit(t, replacements)));
+            }
+
+            @Override
+            public JavaType visitArray(JavaType.Array array, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
+                return array.withElemType(visit(array.getElemType(), replacements));
+            }
+
+            @Override
+            public JavaType visitIntersection(JavaType.Intersection intersection, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
+                return intersection.withBounds(
+                        ListUtils.map(intersection.getBounds(), bound -> visit(bound, replacements)));
+            }
+
+            @Override
             public JavaType visitClass(JavaType.Class aClass, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
                 return aClass;
+            }
+
+            @Override
+            public JavaType visitAnnotation(JavaType.Annotation annotation, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
+                return annotation;
+            }
+
+            @Override
+            public JavaType visitMultiCatch(JavaType.MultiCatch multiCatch, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
+                return multiCatch;
+            }
+
+            @Override
+            public JavaType visitMethod(JavaType.Method method, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
+                return method;
+            }
+
+            @Override
+            public JavaType visitVariable(JavaType.Variable variable, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
+                return variable;
             }
         }.visit(type, replacements));
     }
@@ -1055,15 +1197,100 @@ public class TypeUtils {
             }
         }
 
-        return methodResult
-                .filter(m -> !m.getFlags().contains(Flag.Private))
-                .filter(m -> !m.getFlags().contains(Flag.Static))
-                // If access level is default then check if subclass package is the same from parent class
-                // A protected method is overridable from any package, but only by a class; an interface
-                // does not inherit the protected members of java.lang.Object (JLS 9.2).
-                .filter(m -> m.getFlags().contains(Flag.Public) ||
-                             (m.getFlags().contains(Flag.Protected) && !isInterface(dt)) ||
-                             m.getDeclaringType().getPackageName().equals(dt.getPackageName()));
+        return methodResult.filter(m -> isOverridableFrom(m, dt));
+    }
+
+    /**
+     * Given a method type, finds every method it overrides, in its declaring type's superclasses and interfaces,
+     * however far up. Where {@link #findOverriddenMethod(JavaType.Method)} stops at the first, this answers questions
+     * like "is any method this one overrides annotated with X" without a loop that climbs one override at a time.
+     * <p>
+     * The nearest come first: the walk is breadth-first, the superclass before the interfaces at each level, so the
+     * first element can differ from what {@link #findOverriddenMethod(JavaType.Method)} returns. Each supertype is
+     * visited once, and the same visibility rules apply as in {@link #findOverriddenMethod(JavaType.Method)}.
+     *
+     * @return The overridden methods, nearest first. Empty if there are none, or if the method or its declaring type
+     * is null.
+     */
+    public static List<JavaType.Method> findOverriddenMethods(JavaType.@Nullable Method method) {
+        if (method == null || method.getDeclaringType() == null) {
+            return Collections.emptyList();
+        }
+        JavaType.FullyQualified dt = method.getDeclaringType();
+        List<JavaType> argTypes = method.getParameterTypes();
+        List<JavaType.Method> overridden = new ArrayList<>();
+        Set<JavaType.Method> found = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<JavaType.FullyQualified> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        seen.add(dt);
+        // Each supertype is queued with what the type variables of the types below it are bound to
+        Deque<Map.Entry<JavaType.FullyQualified, Map<JavaType, JavaType>>> queue = new ArrayDeque<>();
+        addSupertypes(dt, Collections.emptyMap(), queue);
+        while (!queue.isEmpty()) {
+            Map.Entry<JavaType.FullyQualified, Map<JavaType, JavaType>> next = queue.poll();
+            JavaType.FullyQualified clazz = next.getKey();
+            if (!seen.add(clazz)) {
+                continue;
+            }
+            for (JavaType.Method m : clazz.getMethods()) {
+                if (methodHasSignature(clazz, m, method.getName(), argTypes, next.getValue())) {
+                    if (isOverridableFrom(m, dt) && found.add(m)) {
+                        overridden.add(m);
+                    }
+                    break;
+                }
+            }
+            addSupertypes(clazz, next.getValue(), queue);
+        }
+        return overridden;
+    }
+
+    private static void addSupertypes(JavaType.FullyQualified type, Map<JavaType, JavaType> bindings,
+                                      Deque<Map.Entry<JavaType.FullyQualified, Map<JavaType, JavaType>>> queue) {
+        Map<JavaType, JavaType> bound = bindTypeParameters(type, bindings);
+        if (type.getSupertype() != null) {
+            queue.add(new AbstractMap.SimpleImmutableEntry<>(type.getSupertype(), bound));
+        }
+        for (JavaType.FullyQualified i : type.getInterfaces()) {
+            queue.add(new AbstractMap.SimpleImmutableEntry<>(i, bound));
+        }
+    }
+
+    /**
+     * What the type variables of {@code type}'s generic declaration are bound to, as its supertypes see them. For
+     * {@code B<String>}, whose declaration is {@code class B<U> extends A<U>}, that is {@code U -> String}, so that
+     * {@code A<U>}'s {@code T} resolves through {@code U} to {@code String}. Each argument is resolved through the
+     * bindings of the types below, which is what carries a binding up more than one level.
+     */
+    private static Map<JavaType, JavaType> bindTypeParameters(JavaType.FullyQualified type, Map<JavaType, JavaType> bindings) {
+        if (!(type instanceof JavaType.Parameterized)) {
+            return Collections.emptyMap();
+        }
+        List<JavaType> variables = ((JavaType.Parameterized) type).getType().getTypeParameters();
+        List<JavaType> arguments = type.getTypeParameters();
+        if (variables.size() != arguments.size()) {
+            return Collections.emptyMap();
+        }
+        Map<JavaType, JavaType> bound = new IdentityHashMap<>();
+        for (int i = 0; i < variables.size(); i++) {
+            bound.put(variables.get(i), resolve(arguments.get(i), bindings));
+        }
+        return bound;
+    }
+
+    private static JavaType resolve(JavaType type, Map<JavaType, JavaType> bindings) {
+        JavaType bound = bindings.get(type);
+        return bound == null ? type : bound;
+    }
+
+    private static boolean isOverridableFrom(JavaType.Method m, JavaType.FullyQualified dt) {
+        // If access level is default then check if subclass package is the same from parent class
+        // A protected method is overridable from any package, but only by a class; an interface
+        // does not inherit the protected members of java.lang.Object (JLS 9.2).
+        return !m.getFlags().contains(Flag.Private) &&
+               !m.getFlags().contains(Flag.Static) &&
+               (m.getFlags().contains(Flag.Public) ||
+                (m.getFlags().contains(Flag.Protected) && !isInterface(dt)) ||
+                m.getDeclaringType().getPackageName().equals(dt.getPackageName()));
     }
 
     private static boolean isInterface(JavaType.FullyQualified type) {
@@ -1072,29 +1299,31 @@ public class TypeUtils {
     }
 
     public static Optional<JavaType.Method> findDeclaredMethod(JavaType.@Nullable FullyQualified clazz, String name, List<JavaType> argumentTypes) {
-        return findDeclaredMethod(clazz, name, argumentTypes, Collections.newSetFromMap(new IdentityHashMap<>()));
+        return findDeclaredMethod(clazz, name, argumentTypes, Collections.newSetFromMap(new IdentityHashMap<>()), Collections.emptyMap());
     }
 
     private static Optional<JavaType.Method> findDeclaredMethod(JavaType.@Nullable FullyQualified clazz, String name,
-                                                                List<JavaType> argumentTypes, Set<JavaType.FullyQualified> seen) {
+                                                                List<JavaType> argumentTypes, Set<JavaType.FullyQualified> seen,
+                                                                Map<JavaType, JavaType> bindings) {
         // A type graph can reach the same type by many paths, and an incompletely attributed one can even be cyclic.
         // Without this, the search is exponential in the depth of the hierarchy and does not terminate on a cycle.
         if (clazz == null || !seen.add(clazz)) {
             return Optional.empty();
         }
         for (JavaType.Method method : clazz.getMethods()) {
-            if (methodHasSignature(clazz, method, name, argumentTypes)) {
+            if (methodHasSignature(clazz, method, name, argumentTypes, bindings)) {
                 return Optional.of(method);
             }
         }
 
-        Optional<JavaType.Method> methodResult = findDeclaredMethod(clazz.getSupertype(), name, argumentTypes, seen);
+        Map<JavaType, JavaType> bound = bindTypeParameters(clazz, bindings);
+        Optional<JavaType.Method> methodResult = findDeclaredMethod(clazz.getSupertype(), name, argumentTypes, seen, bound);
         if (methodResult.isPresent()) {
             return methodResult;
         }
 
         for (JavaType.FullyQualified i : clazz.getInterfaces()) {
-            methodResult = findDeclaredMethod(i, name, argumentTypes, seen);
+            methodResult = findDeclaredMethod(i, name, argumentTypes, seen, bound);
             if (methodResult.isPresent()) {
                 return methodResult;
             }
@@ -1102,7 +1331,53 @@ public class TypeUtils {
         return Optional.empty();
     }
 
-    private static boolean methodHasSignature(JavaType.FullyQualified clazz, JavaType.Method m, String name, List<JavaType> argTypes) {
+    /**
+     * The field {@code name} as {@code clazz} declares it, or else inherits it.
+     */
+    public static Optional<JavaType.Variable> findDeclaredField(JavaType.@Nullable FullyQualified clazz, String name) {
+        if (clazz == null) {
+            return Optional.empty();
+        }
+        return findDeclaredField(clazz, name, clazz, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static Optional<JavaType.Variable> findDeclaredField(JavaType.@Nullable FullyQualified clazz, String name,
+                                                                 JavaType.FullyQualified inheritor,
+                                                                 Set<JavaType.FullyQualified> seen) {
+        if (clazz == null || !seen.add(clazz)) {
+            return Optional.empty();
+        }
+        for (JavaType.Variable field : clazz.getMembers()) {
+            if (name.equals(field.getName())) {
+                // A field the inheritor does not inherit still hides the ones of that name above it
+                return clazz == inheritor || isInheritedBy(field, clazz, inheritor) ? Optional.of(field) : Optional.empty();
+            }
+        }
+        Optional<JavaType.Variable> field = findDeclaredField(clazz.getSupertype(), name, inheritor, seen);
+        if (field.isPresent()) {
+            return field;
+        }
+        for (JavaType.FullyQualified i : clazz.getInterfaces()) {
+            field = findDeclaredField(i, name, inheritor, seen);
+            if (field.isPresent()) {
+                return field;
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean isInheritedBy(JavaType.Variable field, JavaType.FullyQualified declaring, JavaType.FullyQualified inheritor) {
+        return !field.hasFlags(Flag.Private) &&
+               (field.hasFlags(Flag.Public) || field.hasFlags(Flag.Protected) ||
+                declaring.getPackageName().equals(inheritor.getPackageName()));
+    }
+
+    /**
+     * @param bindings What the type variables of the types below {@code clazz} are bound to, so that a type argument
+     *                 of {@code clazz} that is one of them resolves to what it is bound to.
+     */
+    private static boolean methodHasSignature(JavaType.FullyQualified clazz, JavaType.Method m, String name, List<JavaType> argTypes,
+                                              Map<JavaType, JavaType> bindings) {
         if (!name.equals(m.getName())) {
             return false;
         }
@@ -1122,7 +1397,7 @@ public class TypeUtils {
         for (int j = 0; j < typeParameters.size(); j++) {
             JavaType typeAttributed = typeParameters.get(j);
             JavaType generic = declaringTypeParams.get(j);
-            parameterMap.put(generic, typeAttributed);
+            parameterMap.put(generic, resolve(typeAttributed, bindings));
         }
 
         for (int i = 0; i < mArgs.size(); i++) {

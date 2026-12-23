@@ -640,7 +640,7 @@ func TestTypeAttributionVariableFlags(t *testing.T) {
 		}
 	})
 
-	// Public is 1, Private is 2.
-	assert.Equal(t, map[string]int64{"N": 1, "m": 2, "V": 1, "t": 0, "x": 0}, fieldFlags)
+	// Public is 1, Private is 2, Static is 8.
+	assert.Equal(t, map[string]int64{"N": 1, "m": 2, "V": 1 | 8, "t": 0, "x": 0}, fieldFlags)
 	assert.Equal(t, map[string]int64{"N": 1, "m": 2}, memberFlags)
 }

@@ -29,7 +29,7 @@ class WhitespaceTest implements RewriteTest {
         rewriteRun(python(
           """
             #!/usr/bin/env python3.6
-            
+
             print(42)
             """
         ));
@@ -89,7 +89,7 @@ class WhitespaceTest implements RewriteTest {
         rewriteRun(python(
           """
             print(42); print(43) ;print(44)%s
-            print(42); print(43) ;print(44) ; 
+            print(42); print(43) ;print(44) ;
             """.formatted(firstLineEnding)
         ));
     }
@@ -119,7 +119,7 @@ class WhitespaceTest implements RewriteTest {
           """
             def foo():
                 print(42); print(43) ;print(44)%s
-                print(42); print(43) ;print(44) ; 
+                print(42); print(43) ;print(44) ;
             """.formatted(firstLineEnding)
         ));
     }

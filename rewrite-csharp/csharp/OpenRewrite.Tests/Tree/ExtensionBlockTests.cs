@@ -13,29 +13,31 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using OpenRewrite.Core;
 using OpenRewrite.CSharp;
 using OpenRewrite.Java;
 using OpenRewrite.Test;
-using ExecutionContext = OpenRewrite.Core.ExecutionContext;
 
 namespace OpenRewrite.Tests.Tree;
 
+/// <summary>
+/// C# 14 extension blocks parse into a <see cref="ExtensionBlockDeclaration"/> that holds their members.
+/// </summary>
 public class ExtensionBlockTests : RewriteTest
 {
     [Fact]
-    public void StaticMemberOnNullableReceiver()
+    public void ExtensionBlockWithMethodAndProperty()
     {
         RewriteRun(
             CSharp(
                 """
-                static class Extensions
+                public static class Extensions
                 {
-                    extension(int? value)
+                    extension(string text)
                     {
-                        public static int Size<T>() => 1;
+                        public bool IsBlank => text.Trim().Length == 0;
+
+                        public string Twice() => text + text;
                     }
                 }
                 """
@@ -44,72 +46,18 @@ public class ExtensionBlockTests : RewriteTest
     }
 
     [Fact]
-    public void InstanceMembers()
-    {
-        RewriteRun(
-            CSharp(
-                """
-                using System.Collections.Generic;
-                using System.Linq;
-
-                public static class EnumerableExtensions
-                {
-                    extension<TSource>(IEnumerable<TSource> source)
-                    {
-                        public bool IsEmpty => !source.Any();
-
-                        public IEnumerable<TSource> Where(System.Func<TSource, bool> predicate)
-                        {
-                            foreach (var item in source)
-                                if (predicate(item)) yield return item;
-                        }
-                    }
-
-                    public static void Classic(this string s) { }
-                }
-                """
-            )
-        );
-    }
-
-    [Fact]
-    public void UnnamedReceiver()
-    {
-        RewriteRun(
-            CSharp(
-                """
-                static class Extensions
-                {
-                    extension(string)
-                    {
-                        public static string Empty2 => "";
-                    }
-                    extension( ref  int /* receiver */ )
-                    {
-                        public static int Zero() => 0;
-                    }
-                }
-                """
-            )
-        );
-    }
-
-    [Fact]
-    public void ConstraintsAndWhitespace()
+    public void GenericExtensionBlockWithConstraint()
     {
         RewriteRun(
             CSharp(
                 """
                 using System.Collections.Generic;
-
-                static class Extensions
+                public static class Extensions
                 {
-                    // leading comment
-                    extension /*a*/ < T , U > /*b*/ ( Dictionary<T, U>  map ) where T : notnull where U : class , new()
+                    extension<T>( IEnumerable<T> source ) where T : class
                     {
+                        public T? FirstOrNone() { foreach (var item in source) return item; return null; }
                     }
-
-                    extension<T>(List<T> list) where T : struct { public int Twice => list.Count * 2; }
                 }
                 """
             )
@@ -117,27 +65,19 @@ public class ExtensionBlockTests : RewriteTest
     }
 
     [Fact]
-    public void MembersAreInTheLst()
+    public void ExtensionBlockWithStaticMembersAndUnnamedReceiver()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new RenameSizeToLength()),
             CSharp(
                 """
-                static class Extensions
+                public static class Extensions
                 {
-                    extension(int? value)
+                    extension (int)
                     {
-                        public static int Size() => 1;
+                        public static int Zero => 0;
                     }
-                }
-                """,
-                """
-                static class Extensions
-                {
-                    extension(int? value)
-                    {
-                        public static int Length() => 1;
-                    }
+
+                    /* before */ extension(int value) /* after */ { }
                 }
                 """
             )
@@ -145,102 +85,47 @@ public class ExtensionBlockTests : RewriteTest
     }
 
     [Fact]
-    public void Shape()
+    public void ExtensionBlockWithTrailingSemicolon()
     {
-        var cu = new CSharpParser().Parse(
-            """
-            static class Extensions
-            {
-                extension<T>(List<T> list) where T : struct
+        RewriteRun(
+            CSharp(
+                """
+                public static class Extensions
                 {
-                    public int Twice => list.Count * 2;
+                    extension(int value)
+                    {
+                        public int Doubled => value * 2;
+                    } ;
                 }
-            }
-            """);
-        var cls = Assert.IsType<ClassDeclaration>(cu.Members[0].Element);
-        var block = Assert.IsType<ExtensionBlock>(Assert.Single(cls.Body.Statements).Element);
-        Assert.Equal("T", Assert.Single(block.TypeParameters!.Elements).Element.Name is Identifier id ? id.SimpleName : null);
-        var receiver = Assert.IsType<VariableDeclarations>(Assert.Single(block.Parameters.Elements).Element);
-        Assert.Equal("list", Assert.Single(receiver.Variables).Element.Name.SimpleName);
-        Assert.IsType<PropertyDeclaration>(Assert.Single(block.Body.Statements).Element);
+                """
+            )
+        );
     }
 
     [Fact]
-    public async Task MembersAreAttributedToTheEnclosingClass()
+    public void ExtensionBlockHoldsItsMembers()
     {
         const string source = """
-            static class Extensions
+            public static class Extensions
             {
-                extension(string s)
+                extension<T>(T[] items)
                 {
-                    public int Twice() => s.Length * 2;
-                    public static string Make() => "";
-                    public bool IsBlank => s.Trim().Length == 0;
+                    public int Size => items.Length;
+                    public T At(int index) => items[index];
                 }
             }
-            class User
-            {
-                int M() => "x".Twice() + string.Make().Length + ("".IsBlank ? 1 : 0);
-            }
             """;
-        var refs = await Assemblies.Net90.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
-        var syntax = CSharpSyntaxTree.ParseText(source);
-        var compilation = CSharpCompilation.Create("Extensions", [syntax], refs,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
-        var cu = new CSharpParser().Parse(source, semanticModel: compilation.GetSemanticModel(syntax));
+        var cu = new CSharpParser().Parse(source);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(cu));
+        var type = Assert.IsType<ClassDeclaration>(cu.Members[0].Element);
+        var block = Assert.IsType<ExtensionBlockDeclaration>(type.Body.Statements.Single().Element);
 
-        var extensions = Assert.IsType<ClassDeclaration>(cu.Members[0].Element);
-        var block = Assert.IsType<ExtensionBlock>(Assert.Single(extensions.Body.Statements).Element);
-        var members = block.Body.Statements.Select(s => s.Element).ToList();
-
-        var twice = Assert.IsType<MethodDeclaration>(members[0]).MethodType;
-        Assert.NotNull(twice);
-        Assert.Same(extensions.Type, twice.DeclaringType);
-        Assert.Empty(twice.ParameterTypes ?? []);
-        Assert.NotEqual(0L, twice.FlagsBitMap & (1L << 20));
-        Assert.Same(extensions.Type, Assert.IsType<MethodDeclaration>(members[1]).MethodType?.DeclaringType);
-
-        var invocations = new List<MethodInvocation>();
-        var fieldAccesses = new List<FieldAccess>();
-        new CollectingVisitor(invocations, fieldAccesses).Visit(cu, 0);
-        Assert.Same(extensions.Type, invocations.Single(i => i.Name.SimpleName == "Twice").MethodType?.DeclaringType);
-        Assert.Same(extensions.Type, invocations.Single(i => i.Name.SimpleName == "Make").MethodType?.DeclaringType);
-        var isBlank = Assert.IsType<JavaType.Variable>(
-            fieldAccesses.Single(f => f.Name.Element.SimpleName == "IsBlank").Name.Element.FieldType);
-        Assert.Same(extensions.Type, isBlank.Owner);
-    }
-
-    private sealed class CollectingVisitor(List<MethodInvocation> invocations, List<FieldAccess> fieldAccesses)
-        : CSharpVisitor<int>
-    {
-        public override J VisitMethodInvocation(MethodInvocation method, int p)
-        {
-            invocations.Add(method);
-            return base.VisitMethodInvocation(method, p);
-        }
-
-        public override J VisitFieldAccess(FieldAccess fieldAccess, int p)
-        {
-            fieldAccesses.Add(fieldAccess);
-            return base.VisitFieldAccess(fieldAccess, p);
-        }
-    }
-
-    private sealed class RenameSizeToLength : global::OpenRewrite.Core.Recipe
-    {
-        public override string DisplayName => "Rename Size to Length";
-        public override string Description => "Renames method declarations named Size.";
-
-        public override ITreeVisitor<ExecutionContext> GetVisitor() => new Visitor();
-
-        private sealed class Visitor : CSharpVisitor<ExecutionContext>
-        {
-            public override J VisitMethodDeclaration(MethodDeclaration method, ExecutionContext ctx)
-            {
-                var m = (MethodDeclaration)base.VisitMethodDeclaration(method, ctx);
-                return m.Name.SimpleName == "Size" ? m.WithName(m.Name.WithSimpleName("Length")) : m;
-            }
-        }
+        Assert.Equal(KeywordKind.Extension, block.ExtensionKeyword.Kind);
+        Assert.Equal("T", Assert.IsType<Identifier>(Assert.Single(block.TypeParameters!.Elements).Element.Name).SimpleName);
+        var receiver = Assert.IsType<VariableDeclarations>(Assert.Single(block.Parameters.Elements).Element);
+        Assert.Equal("items", receiver.Variables.Single().Element.Name.SimpleName);
+        Assert.Collection(block.Body.Statements,
+            s => Assert.Equal("Size", Assert.IsType<PropertyDeclaration>(s.Element).Name.SimpleName),
+            s => Assert.Equal("At", Assert.IsType<MethodDeclaration>(s.Element).Name.SimpleName));
     }
 }

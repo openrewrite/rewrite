@@ -72,6 +72,8 @@ import static org.openrewrite.yaml.Assertions.yaml;
 /**
  * A recording under {@code lock/catalogs/<family>/<scenario>/} (or another recipe's directory) as a recipe run's
  * sources: each file before the edit and as the package manager left it, and its registry responses served offline.
+ * In this repository a member's manifest is stored as {@code package.json.fixture}, so that tools building it don't
+ * install the recordings.
  */
 final class CatalogRecording {
 
@@ -161,6 +163,18 @@ final class CatalogRecording {
      * file as the package manager did, without a warning, and a second run over that changes nothing.
      */
     void assertEveryVisitOrder(Recipe... recipes) {
+        assertEveryVisitOrder(null, recipes);
+    }
+
+    /**
+     * {@link #assertEveryVisitOrder(Recipe...)} where the package manager fails the last edit, which each order reports
+     * in a warning naming {@code failure}; a second run may report it again.
+     */
+    void assertEveryVisitOrderFails(String failure, Recipe... recipes) {
+        assertEveryVisitOrder(failure, recipes);
+    }
+
+    private void assertEveryVisitOrder(@Nullable String failure, Recipe... recipes) {
         Map<String, String> before = new LinkedHashMap<>();
         Map<String, String> after = new LinkedHashMap<>();
         before.put("package.json", read("pkg-before"));
@@ -192,17 +206,27 @@ final class CatalogRecording {
                 sources.add(parse(path, before.get(path), listed(members.keySet())));
             }
             List<SourceFile> edited = run(sources, recipes);
+            boolean failed = false;
             for (SourceFile sf : edited) {
                 String path = sf.getSourcePath().toString();
                 if (!after.get(path).equals(printed(sf))) {
                     failures.add(order + ": " + path + " is\n" + printed(sf));
                 }
-                sf.getMarkers().findFirst(Markup.class).ifPresent(m -> failures.add(order + ": " + path +
-                        " is marked " + m.getMessage()));
+                for (Markup markup : sf.getMarkers().findAll(Markup.class)) {
+                    if (failure != null && markup.getMessage().contains(failure)) {
+                        failed = true;
+                    } else {
+                        failures.add(order + ": " + path + " is marked " + markup.getMessage());
+                    }
+                }
+            }
+            if (failure != null && !failed) {
+                failures.add(order + ": no file is marked " + failure);
             }
             List<SourceFile> again = run(edited, recipes);
             for (int i = 0; i < again.size(); i++) {
-                if (again.get(i) != edited.get(i)) {
+                if (failure == null ? again.get(i) != edited.get(i) :
+                        !printed(again.get(i)).equals(printed(edited.get(i)))) {
                     failures.add(order + ": a second run changes " + again.get(i).getSourcePath() + " to\n" +
                             printed(again.get(i)));
                 }
@@ -418,7 +442,7 @@ final class CatalogRecording {
         }
         try (Stream<Path> walk = Files.walk(root)) {
             for (Path file : walk.filter(Files::isRegularFile).collect(toList())) {
-                files.put(root.relativize(file).toString().replace('\\', '/'),
+                files.put(root.relativize(file).toString().replace('\\', '/').replaceFirst("\\.fixture$", ""),
                         new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
             }
         } catch (IOException e) {

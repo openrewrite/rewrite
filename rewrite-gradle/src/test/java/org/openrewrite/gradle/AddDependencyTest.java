@@ -1420,6 +1420,90 @@ class AddDependencyTest implements RewriteTest {
     }
 
     @Test
+    void addDependencyToMainWhenSiblingOnlyFeedsTestClasspaths() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    testImplementation "com.google.guava:guava:29.0-jre"
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation "com.google.guava:guava:29.0-jre"
+
+                    testImplementation "com.google.guava:guava:29.0-jre"
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void addDependencyToMainWhenSiblingOnlyFeedsCompileClasspath() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    compileOnly "com.google.guava:guava:29.0-jre"
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    compileOnly "com.google.guava:guava:29.0-jre"
+
+                    implementation "com.google.guava:guava:29.0-jre"
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
     void transitiveDependencyIsDeclaredUnlessAcceptTransitive() {
         @Language("groovy")
         String before = """
@@ -1702,8 +1786,9 @@ class AddDependencyTest implements RewriteTest {
         );
     }
 
-    @Test
-    void addDependencyUpgradesVersionVariable() {
+    @ParameterizedTest
+    @ValueSource(strings = {"${guavaVersion}", "${project.guavaVersion}"})
+    void addDependencyUpgradesVersionVariable(String versionRef) {
         rewriteRun(
           spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
           mavenProject("project",
@@ -1725,9 +1810,9 @@ class AddDependencyTest implements RewriteTest {
                 }
 
                 dependencies {
-                    implementation "com.google.guava:guava:${guavaVersion}"
+                    implementation "com.google.guava:guava:%s"
                 }
-                """,
+                """.formatted(versionRef),
               """
                 plugins {
                     id 'java-library'
@@ -1742,9 +1827,9 @@ class AddDependencyTest implements RewriteTest {
                 }
 
                 dependencies {
-                    implementation "com.google.guava:guava:${guavaVersion}"
+                    implementation "com.google.guava:guava:%s"
                 }
-                """
+                """.formatted(versionRef)
             )
           )
         );
@@ -2649,6 +2734,55 @@ class AddDependencyTest implements RewriteTest {
         }
 
         @Test
+        void versionSelectorIsResolvedInJvmTestSuite() {
+            rewriteRun(
+              spec -> spec.recipe(new AddDependency("com.google.guava", "guava", "29.x", "-jre", null, null, null, null, null, null)),
+              mavenProject("project",
+                srcMainJava(
+                  java(usingGuavaIntMath, sourceSpecs -> sourceSet(sourceSpecs, "integrationTest"))),
+                buildGradle(
+                  //language=groovy
+                  """
+                    plugins {
+                        id "java-library"
+                        id 'jvm-test-suite'
+                    }
+
+                    repositories {
+                        mavenCentral()
+                    }
+
+                    testing {
+                        suites {
+                            integrationTest(JvmTestSuite) {
+                            }
+                        }
+                    }
+                    """,
+                  """
+                    plugins {
+                        id "java-library"
+                        id 'jvm-test-suite'
+                    }
+
+                    repositories {
+                        mavenCentral()
+                    }
+
+                    testing {
+                        suites {
+                            integrationTest(JvmTestSuite) {
+                                dependencies {
+                                    implementation "com.google.guava:guava:29.0-jre"
+                                }
+                            }
+                        }
+                    }
+                    """
+                )));
+        }
+
+        @Test
         void actNormalForDefaultTestWithoutSuiteDefinition() {
             rewriteRun(
               spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre")),
@@ -2902,7 +3036,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -2913,11 +3047,11 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 dependencies {
                     testImplementation("org.apache.httpcomponents:httpclient:4.5.14")
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -2926,7 +3060,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -2937,13 +3071,13 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 dependencies {
                     implementation("org.apache.httpcomponents.client5:httpclient5:5.4.4")
-                
+
                     testImplementation("org.apache.httpcomponents:httpclient:4.5.14")
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -2963,7 +3097,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -2974,7 +3108,7 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -2983,7 +3117,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -2994,11 +3128,11 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
-                
+
                 dependencies {
                     implementation("org.apache.httpcomponents.client5:httpclient5:5.4.4")
                 }
@@ -3019,11 +3153,11 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     id "java-library"
                 }
-    
+
                 repositories {
                     mavenCentral()
                 }
-    
+
                 apply from: "dependencies.gradle"
                 """,
               //language=groovy
@@ -3031,13 +3165,13 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     id "java-library"
                 }
-    
+
                 repositories {
                     mavenCentral()
                 }
-    
+
                 apply from: "dependencies.gradle"
-    
+
                 dependencies {
                     implementation "com.google.guava:guava:29.0-jre"
                 }

@@ -1,0 +1,42 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      a:
+        specifier: 1.0.0
+        version: 1.0.0
+      vite-plugin-vue-devtools:
+        specifier: 7.5.0
+        version: 7.5.0(vue@3.0.0)
+      vue:
+        specifier: 3.0.0
+        version: 3.0.0
+
+packages:
+
+  a@1.0.0:
+    resolution: {integrity: sha512-LLdgMdeWXrkS9bWV5TXFT3qHVckwPDynvl8Sp5sGFqEXYh1i9pvWchedRL80kxU800vE1jeGgi2JsLMAaB/EuQ==}
+
+  vite-plugin-vue-devtools@7.5.0:
+    resolution: {integrity: sha512-ak+M8OegA5WwFhtRTnrCN8OmHk33nzlwMW3t0aA6qlJHt/dnRrkNf0+Gqu69jEvB8lKF84quWPeQo/chVL0oBA==}
+    peerDependencies:
+      vue: '*'
+
+  vue@3.0.0:
+    resolution: {integrity: sha512-a6nj2P8V7BXJgiLgt8leXcBTe52aujsw/72IOxrgSLPo1IBTt/nO3GNXj3A+O7wqoICcUGw3VkKc8DJtTMS2ng==}
+
+snapshots:
+
+  a@1.0.0: {}
+
+  vite-plugin-vue-devtools@7.5.0(vue@3.0.0):
+    dependencies:
+      vue: 3.0.0
+
+  vue@3.0.0: {}

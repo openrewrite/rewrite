@@ -19,12 +19,15 @@ import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.search.FindTypes;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.NameTree;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.java.tree.TypeTree;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.test.RecipeQualityValidation;
@@ -33,6 +36,7 @@ import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 import org.openrewrite.test.TypeValidation;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.Collections.emptyList;
@@ -46,6 +50,7 @@ import static org.openrewrite.java.Assertions.withSourceTypesOnClasspath;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.test.SourceSpecs.text;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 import static org.openrewrite.yaml.Assertions.yaml;
 
@@ -1316,7 +1321,7 @@ class ChangeTypeTest implements RewriteTest {
           spec -> spec.recipe(new ChangeType("a.Foo$Builder", "b.Target", true))
             // a.Foo is not on the classpath, so `Foo.Builder` has no type
             .typeValidationOptions(TypeValidation.none())
-            .afterTypeValidationOptions(TypeValidation.none().identifiers(true)),
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none().identifiers(true)).build()),
           java(
             """
               import a.Foo;
@@ -2790,7 +2795,7 @@ class ChangeTypeTest implements RewriteTest {
               }),
               new ChangeType("a.Response", "b.Response$Builder", true)
             )
-            .afterTypeValidationOptions(TypeValidation.none()),
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none()).build()),
           java("package a; public class Response {}"),
           java("package b; public class Response { public static class Builder {} }"),
           java(
@@ -3767,17 +3772,101 @@ class ChangeTypeTest implements RewriteTest {
           xml(
             """
               <?xml version="1.0" encoding="UTF-8"?>
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="abc" class="test.type.A"/>
               </beans>
               """,
             """
               <?xml version="1.0" encoding="UTF-8"?>
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="abc" class="test.type.B"/>
               </beans>
               """
           )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<!DOCTYPE beans PUBLIC '-//SPRING//DTD BEAN//EN' 'http://www.springframework.org/dtd/spring-beans.dtd'>",
+      "<!DOCTYPE beans PUBLIC '-//SPRING//DTD BEAN 2.0//EN' 'spring-beans-2.0.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'http://springframework.org/dtd/spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'classpath:org/springframework/beans/factory/xml/spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'C:\\schemas\\spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'https://example.com/dtd/custom-spring-beans-v3.dtd'>",
+      "<!DOCTYPE beans PUBLIC 'custom' 'spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM '../dtd/spring-beans-2.0.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'https://www.springframework.org/dtd/spring-beans-2.0.dtd'>"
+    })
+    void springBeansDtd(String doctype) {
+        rewriteRun(xml(doctype + "<beans><bean class='a.A1'/></beans>",
+                       doctype + "<beans><bean class='a.A2'/></beans>"));
+    }
+
+    @Test
+    void springPropertyValues() {
+        String source = """
+          <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
+            <bean class="a.A1">
+              <constructor-arg value="a.A1"/>
+              <property name="implementation" value="a.A1"/>
+              <property name="mapping">
+                <map><entry key="impl" value="a.A1"/></map>
+              </property>
+              <property name="options">
+                <props><prop key="implementation">a.A1</prop></props>
+              </property>
+              <property name="clazz"><value>a.A1</value></property>
+            </bean>
+          </beans>
+          """;
+        rewriteRun(xml(source, source.replace("a.A1", "a.A2")));
+    }
+
+    @Test
+    void prefixedSpringElements() {
+        String source = """
+          <beans:beans xmlns:beans="http://www.springframework.org/schema/beans">
+            <beans:bean class="a.A1">
+              <beans:constructor-arg type="a.A1" value="a.A1"/>
+              <beans:property value="a.A1"/>
+              <beans:property><beans:value>a.A1</beans:value></beans:property>
+              <beans:map key-type="a.A1" value-type="a.A1">
+                <beans:entry key="a.A1" value="a.A1"/>
+              </beans:map>
+              <beans:props><beans:prop key="a.A1">a.A1</beans:prop></beans:props>
+            </beans:bean>
+          </beans:beans>
+          """;
+        rewriteRun(xml(source, source.replace("a.A1", "a.A2")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"web-app", "web-fragment"})
+    void servletDeploymentDescriptor(String root) {
+        String source = """
+          <%1$s xmlns="https://jakarta.ee/xml/ns/jakartaee">
+            <filter><filter-class>a.A1</filter-class></filter>
+            <servlet><servlet-class>a.A1</servlet-class></servlet>
+            <listener><listener-class>a.A1</listener-class></listener>
+            <error-page><exception-type>a.A1</exception-type></error-page>
+          </%1$s>
+          """.formatted(root);
+        rewriteRun(xml(source, source.replace("a.A1", "a.A2"),
+          spec -> spec.path("web-app".equals(root) ? "WEB-INF/web.xml" : "META-INF/web-fragment.xml")));
+    }
+
+    @Test
+    void unrelatedDocuments() {
+        rewriteRun(
+          xml("<!DOCTYPE beans SYSTEM 'https://example.com/spring-beans/other.dtd'>" +
+              "<beans><bean class='a.A1'/></beans>"),
+          xml("<web-fragment><listener><listener-class>a.A1</listener-class></listener></web-fragment>",
+            spec -> spec.path("WEB-INF/web.xml")),
+          xml("<web-fragment><exception-type>a.A1</exception-type></web-fragment>",
+            spec -> spec.path("META-INF/web-fragment.xml")),
+          xml("<config><listener-class>a.A1</listener-class></config>", spec -> spec.path("web.xml"))
         );
     }
 
@@ -4009,12 +4098,12 @@ class ChangeTypeTest implements RewriteTest {
             .parser(JavaParser.fromJavaVersion().dependsOn(
                 """
                   package com.demo;
-                  
+
                   public class Before { }
                   """,
                 """
                   package com.demo;
-                  
+
                   public class After { }
                   """
               )
@@ -4023,16 +4112,16 @@ class ChangeTypeTest implements RewriteTest {
             //language=java
             """
               package app;
-              
+
               import com.demo.Before;
-              
+
               class X extends Before { }
               """,
             """
               package app;
-              
+
               import com.demo.After;
-              
+
               class X extends After { }
               """,
             spec -> spec.afterRecipe(cu ->
@@ -4931,5 +5020,295 @@ class ChangeTypeTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void changeTypeInJsp() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          jsp(
+            """
+              <%@ page import="com.acme.model.Owner, com.acme.model.OwnerRepository, com.acme.model.*" %>
+              <html>
+              <jsp:useBean id="owner" class="com.acme.model.Owner" scope="request"/>
+              </html>
+              """,
+            """
+              <%@ page import="com.acme.domain.PetOwner, com.acme.model.OwnerRepository, com.acme.model.*" %>
+              <html>
+              <jsp:useBean id="owner" class="com.acme.domain.PetOwner" scope="request"/>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeTypeInTagFile() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          xml(
+            """
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.model.Owner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.model.Owner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.model.Owner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
+              """,
+            """
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.domain.PetOwner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.domain.PetOwner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.domain.PetOwner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
+              """,
+            spec -> spec.path("WEB-INF/tags/owner.tagx")
+          )
+        );
+    }
+
+    @Test
+    void newTypeThatExtendsTheOldTypeDoesNotBecomeItsOwnSupertype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.JobLauncher", "a.JobOperator", true)),
+          java(
+            """
+              package a;
+              public interface JobLauncher {
+                  void run();
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package a;
+              public interface JobOperator extends JobLauncher {
+                  void stop();
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              import a.JobLauncher;
+              import a.JobOperator;
+
+              class Test {
+                  JobLauncher launcher;
+                  JobOperator operator;
+              }
+              """,
+            """
+              import a.JobOperator;
+
+              class Test {
+                  JobOperator launcher;
+                  JobOperator operator;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
+                @Override
+                public @Nullable JavaType visitType(@Nullable JavaType type, Integer p) {
+                    JavaType.FullyQualified fq = TypeUtils.asFullyQualified(type);
+                    if (fq != null) {
+                        assertThat(fq.getInterfaces())
+                          .extracting(JavaType.FullyQualified::getFullyQualifiedName)
+                          .doesNotContain(fq.getFullyQualifiedName());
+                    }
+                    return type;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
+    void classBetweenTheOldAndTheNewTypeKeepsItsSupertype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "a.TaskOperator", true)),
+          java("package a; public class Launcher {}", SourceSpec::skip),
+          java("package a; public class SimpleOperator extends Launcher {}", SourceSpec::skip),
+          java("package a; public class TaskOperator extends SimpleOperator {}", SourceSpec::skip),
+          java("package a; public class OtherLauncher extends Launcher {}", SourceSpec::skip),
+          java(
+            """
+              package a;
+              public class Operators {
+                  public static TaskOperator[] all() {
+                      return null;
+                  }
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              import a.*;
+
+              class Test {
+                  SimpleOperator simple;
+                  OtherLauncher other;
+                  Launcher launcher;
+                  Object all = Operators.all();
+              }
+              """,
+            """
+              import a.*;
+
+              class Test {
+                  SimpleOperator simple;
+                  OtherLauncher other;
+                  TaskOperator launcher;
+                  Object all = Operators.all();
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(supertypeOfField(cu, 0)).isEqualTo("a.Launcher");
+                assertThat(supertypeOfField(cu, 1)).isEqualTo("a.TaskOperator");
+            })
+          )
+        );
+    }
+
+    @Test
+    void classThatTheDeclaredNewTypeExtendsKeepsItsSupertype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "a.TaskOperator", true)),
+          java("package a; public class Launcher {}", SourceSpec::skip),
+          java("package a; public class SimpleOperator extends Launcher {}", SourceSpec::skip),
+          java(
+            """
+              package a;
+
+              public class TaskOperator extends SimpleOperator {
+                  Launcher delegate;
+              }
+              """,
+            """
+              package a;
+
+              public class TaskOperator extends SimpleOperator {
+                  TaskOperator delegate;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.FullyQualified simple = requireNonNull(cu.getClasses().getFirst().getType()).getSupertype();
+                assertThat(supertypeOf(simple)).isEqualTo("a.Launcher");
+            })
+          )
+        );
+    }
+
+    @Test
+    void classBetweenKeepsItsSupertypeWhereOnlyAStaticFieldRefersToTheNewType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "a.TaskOperator", true)),
+          java("package a; public class Launcher {}", SourceSpec::skip),
+          java("package a; public class SimpleOperator extends Launcher {}", SourceSpec::skip),
+          java(
+            "package a; public class TaskOperator extends SimpleOperator { public static int MAX; }",
+            SourceSpec::skip
+          ),
+          java(
+            """
+              import a.Launcher;
+              import a.SimpleOperator;
+
+              import static a.TaskOperator.MAX;
+
+              class Test {
+                  SimpleOperator simple;
+                  Launcher launcher;
+                  int max = MAX;
+              }
+              """,
+            """
+              import a.SimpleOperator;
+              import a.TaskOperator;
+
+              import static a.TaskOperator.MAX;
+
+              class Test {
+                  SimpleOperator simple;
+                  TaskOperator launcher;
+                  int max = MAX;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(supertypeOfField(cu, 0)).isEqualTo("a.Launcher"))
+          )
+        );
+    }
+
+    @Test
+    void reusedVisitorLearnsTheSupertypesOfTheNewTypeFromEachFile() {
+        // given
+        List<SourceFile> sources = JavaParser.fromJavaVersion().build().parse(
+          "package a; public class Launcher {}",
+          "package a; public class SimpleOperator extends Launcher {}",
+          "package a; public class TaskOperator extends SimpleOperator {}",
+          "package a; class One { SimpleOperator simple; Launcher launcher; }",
+          "package a; class Two { SimpleOperator simple; Launcher launcher; TaskOperator operator; }"
+        ).toList();
+        JavaVisitor<ExecutionContext> visitor =
+          ChangeType.visitor("a.Launcher", JavaType.buildType("a.TaskOperator"), true);
+
+        // when
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        visitor.visit(sources.get(3), ctx);
+        J.CompilationUnit two = (J.CompilationUnit) visitor.visitNonNull(sources.get(4), ctx);
+
+        // then
+        assertThat(supertypeOfField(two, 0)).isEqualTo("a.Launcher");
+    }
+
+    @Test
+    void interfaceThatExtendsTheOldTypeIndirectly() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "b.Operator", true)),
+          java("package a; public interface Launcher {}", SourceSpec::skip),
+          java("package b; public interface Operator {}", SourceSpec::skip),
+          java("package a; public interface JobLauncher extends Launcher {}", SourceSpec::skip),
+          java("package a; public interface AsyncJobLauncher extends JobLauncher {}", SourceSpec::skip),
+          java(
+            """
+              import a.AsyncJobLauncher;
+              import a.Launcher;
+
+              class Test {
+                  AsyncJobLauncher async;
+                  Launcher launcher;
+              }
+              """,
+            """
+              import a.AsyncJobLauncher;
+              import b.Operator;
+
+              class Test {
+                  AsyncJobLauncher async;
+                  Operator launcher;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(TypeUtils.isAssignableTo("b.Operator", typeOfField(cu, 0))).isTrue();
+                assertThat(TypeUtils.isAssignableTo("a.Launcher", typeOfField(cu, 0))).isFalse();
+            })
+          )
+        );
+    }
+
+    private static String supertypeOfField(J.CompilationUnit cu, int index) {
+        return supertypeOf(typeOfField(cu, index));
+    }
+
+    private static String supertypeOf(JavaType.@Nullable FullyQualified type) {
+        return requireNonNull(requireNonNull(type).getSupertype()).getFullyQualifiedName();
+    }
+
+    private static JavaType.@Nullable FullyQualified typeOfField(J.CompilationUnit cu, int index) {
+        Statement field = cu.getClasses().getFirst().getBody().getStatements().get(index);
+        return ((J.VariableDeclarations) field).getTypeAsFullyQualified();
     }
 }

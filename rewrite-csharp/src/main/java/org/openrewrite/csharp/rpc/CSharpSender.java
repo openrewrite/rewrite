@@ -732,11 +732,14 @@ public class CSharpSender extends CSharpVisitor<RpcSendQueue> {
     }
 
     @Override
-    public J visitExtensionBlock(Cs.ExtensionBlock extensionBlock, RpcSendQueue q) {
-        q.getAndSend(extensionBlock, e -> e.getPadding().getTypeParameters(), el -> visitContainer(el, q));
-        q.getAndSend(extensionBlock, e -> e.getPadding().getParameters(), el -> visitContainer(el, q));
-        q.getAndSend(extensionBlock, Cs.ExtensionBlock::getBody, el -> visit(el, q));
-        return extensionBlock;
+    public J visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, RpcSendQueue q) {
+        q.getAndSendList(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getAttributeLists, Tree::getId, el -> visit(el, q));
+        q.getAndSendList(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getModifiers, Tree::getId, el -> visit(el, q));
+        q.getAndSend(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getExtensionKeyword, el -> visit(el, q));
+        q.getAndSend(extensionBlockDeclaration, e -> e.getPadding().getTypeParameters(), el -> visitContainer(el, q));
+        q.getAndSend(extensionBlockDeclaration, e -> e.getPadding().getParameters(), el -> visitContainer(el, q));
+        q.getAndSend(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getBody, el -> visit(el, q));
+        return extensionBlockDeclaration;
     }
 
     @Override
@@ -902,12 +905,20 @@ public class CSharpSender extends CSharpVisitor<RpcSendQueue> {
                             // A structured doc comment is a proper tree, so it is keyed by its id
                             // (like Javadoc.DocComment on the Java side) and decomposed over RPC.
                             return ((CsDocComment.DocComment) c).getId();
+                        } else if (c instanceof Cs.DirectiveComment) {
+                            return ((Cs.DirectiveComment) c).getId();
                         }
                         throw new IllegalArgumentException("Unexpected comment type " + c.getClass().getName());
                     },
                     c -> {
                         if (c instanceof CsDocComment.DocComment) {
                             new CsDocCommentSender(delegate).visit((CsDocComment.DocComment) c, q);
+                        } else if (c instanceof Cs.DirectiveComment) {
+                            Cs.DirectiveComment dc = (Cs.DirectiveComment) c;
+                            q.getAndSend(dc, Cs.DirectiveComment::getId);
+                            q.getAndSend(dc, d -> asRef(d.getMarkers()));
+                            q.getAndSend(dc, Cs.DirectiveComment::getDirective, d -> delegate.visit(d, q));
+                            q.getAndSend(dc, Cs.DirectiveComment::getSuffix);
                         } else if (c instanceof TextComment) {
                             TextComment tc = (TextComment) c;
                             q.getAndSend(tc, TextComment::isMultiline);

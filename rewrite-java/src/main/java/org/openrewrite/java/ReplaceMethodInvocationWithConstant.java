@@ -27,7 +27,7 @@ import org.openrewrite.java.tree.Expression;
 public class ReplaceMethodInvocationWithConstant extends Recipe {
 
     @Option(displayName = "Method pattern",
-            description = "A pattern to match method invocations to replace. " + MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = "A pattern to match method invocations to replace. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "java.lang.StringBuilder append(java.lang.String)")
     String methodPattern;
 

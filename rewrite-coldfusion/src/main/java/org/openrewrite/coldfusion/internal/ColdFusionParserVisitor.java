@@ -897,7 +897,7 @@ public class ColdFusionParserVisitor extends CFMLParserBaseVisitor<J> {
         return new J.MethodDeclaration(randomId(), tag.getPrefix(), Markers.build(attributes.markers),
                 attributes.annotations, emptyList(), null, attributes.type,
                 new J.MethodDeclaration.IdentifierWithAnnotations(attributes.name, emptyList()),
-                JContainer.build(Space.EMPTY, parameters, Markers.EMPTY), null, body, null, null);
+                JContainer.build(Space.EMPTY, parameters, Markers.EMPTY), emptyList(), null, body, null, null);
     }
 
     /**
@@ -1279,7 +1279,7 @@ public class ColdFusionParserVisitor extends CFMLParserBaseVisitor<J> {
         J.MethodDeclaration method = new J.MethodDeclaration(randomId(), prefix, Markers.build(attributes.markers),
                 attributes.annotations, modifiers, null, returnType != null ? returnType : attributes.type,
                 new J.MethodDeclaration.IdentifierWithAnnotations(name, emptyList()),
-                JContainer.build(parametersPrefix, parameters, Markers.EMPTY), null, body, null, null);
+                JContainer.build(parametersPrefix, parameters, Markers.EMPTY), emptyList(), null, body, null, null);
         if (ctx.SEMI() != null) {
             return new JRightPadded<>(method, sourceBefore(ctx.SEMI().getSymbol()), semicolon());
         }

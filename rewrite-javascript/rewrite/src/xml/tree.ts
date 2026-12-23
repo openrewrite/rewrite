@@ -53,12 +53,22 @@ export namespace Xml {
          * An HTML void element such as `<br>`, which prints with a bare `>` and has neither content nor a closing tag.
          */
         HtmlVoidElement: "org.openrewrite.xml.marker.HtmlVoidElement",
+        /**
+         * An HTML element whose end tag was left off, such as the first `<li>` in `<li>one<li>two`, which prints
+         * its content but no closing tag.
+         */
+        HtmlImpliedClose: "org.openrewrite.xml.marker.HtmlImpliedClose",
+        /**
+         * An HTML attribute written without a value, such as `disabled`. Its value reads as `"true"`, but neither
+         * that value nor the `=` before it is printed.
+         */
+        ImplicitTrue: "org.openrewrite.xml.marker.ImplicitTrue",
     } as const;
 
     /**
      * What may appear between a tag's start and end, mirroring `org.openrewrite.xml.tree.Content`.
      */
-    export type Content = Tag | CharData | Comment | ProcessingInstruction |
+    export type Content = Tag | CharData | Comment | ProcessingInstruction | DocTypeDecl |
         JspDirective | JspScriptlet | JspExpression | JspDeclaration | JspComment;
 
     /**
@@ -70,17 +80,27 @@ export namespace Xml {
         readonly kind: typeof Kind.Document
         readonly prolog: Prolog
         /**
-         * Absent from a document without a root element, such as an empty file or one holding only a prolog,
-         * which the Java parser accepts as well.
+         * The top-level content after the prolog, in source order. An XML document has its single root element
+         * here, or nothing when it has none, such as an empty file or one holding only a prolog. An HTML or JSP
+         * page, which only the Java parser reads, may have several top-level elements, and the text and JSP
+         * elements between them. {@link getRoot} returns the first element.
          */
-        readonly root?: Tag
+        readonly roots: Content[]
         readonly eof: string
     }
 
     export interface Prolog extends Xml {
         readonly kind: typeof Kind.Prolog
         readonly xmlDecl?: XmlDecl
+        /**
+         * Everything before the root element, in source order, JSP directives and scriptlets included.
+         */
         readonly misc: Misc[]
+        /**
+         * Always empty: JSP directives are kept in order with the rest of `misc`.
+         *
+         * @deprecated Kept for the RPC wire format, to be removed together with `Xml.Prolog.jspDirectives` in Java.
+         */
         readonly jspDirectives: JspDirective[]
     }
 
@@ -141,7 +161,10 @@ export namespace Xml {
         readonly value: AttributeValue
     }
 
-    export type Quote = "Double" | "Single";
+    /**
+     * `None` is an HTML attribute value written without quotes, such as the `main` in `class=main`.
+     */
+    export type Quote = "Double" | "Single" | "None";
 
     export interface AttributeValue extends Xml {
         readonly kind: typeof Kind.AttributeValue
@@ -258,6 +281,13 @@ export function isComment(xml: Xml): xml is Xml.Comment {
 }
 
 /**
+ * The first top-level element of a document, which in an XML document is its only one.
+ */
+export function getRoot(document: Xml.Document): Xml.Tag | undefined {
+    return document.roots.find((c): c is Xml.Tag => isTag(c));
+}
+
+/**
  * The child tags of a tag, optionally only those with the given name.
  */
 export function getChildren(tag: Xml.Tag, name?: string): Xml.Tag[] {
@@ -276,12 +306,29 @@ export function getValue(tag: Xml.Tag): string | undefined {
         return undefined;
     }
     if (tag.content.length === 1 && isCharData(tag.content[0])) {
-        return tag.content[0].text;
+        const charData = tag.content[0];
+        // The parser gives a reference its own piece; other text, such as that of an HTML <script>, is literal
+        return charData.text.startsWith("&") && charData.text.endsWith(";") ? unescapeCharData(charData) : charData.text;
     }
     if (tag.content.every(isCharData)) {
-        return tag.content.map(c => unescapeXml((c as Xml.CharData).text)).join("");
+        // An entity reference is character data of its own, so the whitespace around it is part of the value
+        let value = "";
+        let whitespace = "";
+        for (const charData of tag.content as Xml.CharData[]) {
+            whitespace += charData.prefix;
+            if (charData.text) {
+                value += (value ? whitespace : "") + unescapeCharData(charData);
+                whitespace = "";
+            }
+            whitespace += charData.afterText;
+        }
+        return value;
     }
     return undefined;
+}
+
+function unescapeCharData(charData: Xml.CharData): string {
+    return charData.cdata ? charData.text : unescapeXml(charData.text);
 }
 
 export function getChildValue(tag: Xml.Tag, name: string): string | undefined {
@@ -310,6 +357,23 @@ export function withName(tag: Xml.Tag, name: string): Xml.Tag {
     if (tag.name === name) {
         return tag;
     }
+    if (!tag.closing && tag.content && tag.name.toLowerCase() !== name.toLowerCase() &&
+        tag.markers.markers.some(m => m.kind === Xml.MarkersKind.HtmlImpliedClose)) {
+        // HTML lets the end tag be left off for the old element, which need not hold for the new one
+        return {
+            ...tag,
+            name,
+            markers: {...tag.markers, markers: tag.markers.markers.filter(m => m.kind !== Xml.MarkersKind.HtmlImpliedClose)},
+            closing: {
+                kind: Xml.Kind.TagClosing,
+                id: randomId(),
+                prefix: "",
+                markers: emptyMarkers,
+                name,
+                beforeTagDelimiterPrefix: ""
+            }
+        };
+    }
     return {
         ...tag,
         name,
@@ -332,8 +396,30 @@ export function withAttributeValue(tag: Xml.Tag, key: string, value: string): Xm
         return tag;
     }
     const attributes = [...tag.attributes];
-    attributes[index] = {...attribute, value: {...attribute.value, value: escaped}};
+    attributes[index] = {
+        ...attribute,
+        markers: escaped !== "true" && hasMarker(attribute, Xml.MarkersKind.ImplicitTrue) ?
+            withoutMarker(attribute.markers, Xml.MarkersKind.ImplicitTrue) : attribute.markers,
+        value: {
+            ...attribute.value,
+            quote: attribute.value.quote === "None" && !UNQUOTABLE.test(escaped) ? "Double" : attribute.value.quote,
+            value: escaped
+        }
+    };
     return {...tag, attributes};
+}
+
+/**
+ * What the Java HTML lexer reads back as an unquoted attribute value, mirroring `Xml.Attribute.Value.withValue`.
+ */
+const UNQUOTABLE = /^[^"'=< \t\n\r\f>][^ \t\n\r\f>]*$/;
+
+function hasMarker(x: Xml, kind: string): boolean {
+    return x.markers.markers.some(m => m.kind === kind);
+}
+
+function withoutMarker(markers: Markers, kind: string): Markers {
+    return {...markers, markers: markers.markers.filter(m => m.kind !== kind)};
 }
 
 /**
@@ -397,14 +483,14 @@ export function withValue(tag: Xml.Tag, value: string): Xml.Tag {
             markers: tag.markers.markers.filter(m => m.kind !== Xml.MarkersKind.HtmlVoidElement)
         } : tag.markers,
         content: [charData],
-        closing: tag.closing ?? {
+        closing: tag.closing ?? (tag.markers.markers.some(m => m.kind === Xml.MarkersKind.HtmlImpliedClose) ? undefined : {
             kind: Xml.Kind.TagClosing,
             id: randomId(),
             prefix: "",
             markers: emptyMarkers,
             name: tag.name,
             beforeTagDelimiterPrefix: ""
-        }
+        })
     };
 }
 
@@ -422,7 +508,7 @@ const XML_ENTITIES: { [name: string]: string } = {
  * escaped, and a `>` is left as it is, as in a UI5 expression binding such as `{= ${a} > 1 }`.
  */
 export function escapeXml(text: string, quote?: Xml.Quote): string {
-    const pattern = quote === "Double" ? /[&<"]/g : quote === "Single" ? /[&<']/g : /[&<>]/g;
+    const pattern = quote === "Double" || quote === "None" ? /[&<"]/g : quote === "Single" ? /[&<']/g : /[&<>]/g;
     return text.replace(pattern, c => {
         switch (c) {
             case "&":
