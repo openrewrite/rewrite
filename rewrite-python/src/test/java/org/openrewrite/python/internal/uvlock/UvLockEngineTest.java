@@ -29,6 +29,9 @@ import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 
+import org.openrewrite.toml.TomlParser;
+import org.openrewrite.toml.tree.Toml;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -995,6 +998,122 @@ class UvLockEngineTest {
         assertThat(http.requests).isEmpty();
     }
 
+    // ---- extras of the project that include others ----
+
+    /**
+     * uv lists what {@code all} gets through {@code fpds[dev]} on {@code all} too. Expected as uv 0.14.0 writes them.
+     */
+    @Test
+    void editOfAnExtraReachesTheExtrasThatIncludeIt() {
+        String both = "\"six==1.16.0\", \"tomli==2.0.1\"";
+        String withoutSix = OWN_EXTRAS_LOCK
+          .replace("    { name = \"six\" },\n", "")
+          .replace("    { name = \"six\", marker = \"extra == 'dev'\", specifier = \"==1.16.0\" },\n", "")
+          .replaceFirst("(?s)\\[\\[package]]\nname = \"six\".*?\n]\n\n", "");
+        assertThat(withoutSix).doesNotContain("six");
+        assertThat(ownExtras(both, "\"tomli==2.0.1\"", OWN_EXTRAS_LOCK)).isEqualTo(withoutSix);
+
+        // all still gets tomli from tests
+        assertThat(ownExtras(both, "\"six==1.16.0\"", OWN_EXTRAS_LOCK)).isEqualTo(OWN_EXTRAS_LOCK
+          .replace("dev = [\n    { name = \"six\" },\n    { name = \"tomli\" },\n]", "dev = [\n    { name = \"six\" },\n]")
+          .replace("    { name = \"tomli\", marker = \"extra == 'dev'\", specifier = \"==2.0.1\" },\n", ""));
+
+        // all has iniconfig already, and gets six anew
+        stubPypiSix();
+        assertThat(ownExtras("\"tomli==2.0.1\"", "\"tomli==2.0.1\", \"iniconfig==2.0.0\"", withoutSix)).isEqualTo(withoutSix
+          .replace("dev = [\n", "dev = [\n    { name = \"iniconfig\" },\n")
+          .replace("    { name = \"iniconfig\", marker = \"extra == 'tests'\"",
+            "    { name = \"iniconfig\", marker = \"extra == 'dev'\", specifier = \"==2.0.0\" },\n    { name = \"iniconfig\", marker = \"extra == 'tests'\""));
+        assertThat(ownExtras("\"tomli==2.0.1\"", both, withoutSix).split("\\{ name = \"six\" }", -1)).hasSize(3);
+    }
+
+    private String ownExtras(String devBefore, String devAfter, String lock) {
+        String pyproject = """
+          [project]
+          name = "fpds"
+          version = "0.1.0"
+          requires-python = ">=3.11"
+          dependencies = []
+
+          [project.optional-dependencies]
+          dev = [%s]
+          tests = ["iniconfig==2.0.0", "tomli==2.0.1"]
+          all = [
+              "fpds[dev]",
+              "fpds[tests]",
+          ]
+          """;
+        Result result = UvLockEngine.regenerate(UvLockEngine.inputs(document(pyproject.formatted(devAfter))),
+          UvLockEngine.inputs(document(pyproject.formatted(devBefore))), lock, ctx);
+        assertThat(result.getErrorMessage()).isNull();
+        return result.getLockFileContent();
+    }
+
+    private static Toml.Document document(String pyproject) {
+        return (Toml.Document) new TomlParser().parse(new InMemoryExecutionContext(), pyproject).findFirst().orElseThrow();
+    }
+
+    private static final String OWN_EXTRAS_LOCK = """
+      version = 1
+      revision = 3
+      requires-python = ">=3.11"
+
+      [[package]]
+      name = "fpds"
+      version = "0.1.0"
+      source = { virtual = "." }
+
+      [package.optional-dependencies]
+      all = [
+          { name = "iniconfig" },
+          { name = "six" },
+          { name = "tomli" },
+      ]
+      dev = [
+          { name = "six" },
+          { name = "tomli" },
+      ]
+      tests = [
+          { name = "iniconfig" },
+          { name = "tomli" },
+      ]
+
+      [package.metadata]
+      requires-dist = [
+          { name = "fpds", extras = ["dev"], marker = "extra == 'all'" },
+          { name = "fpds", extras = ["tests"], marker = "extra == 'all'" },
+          { name = "iniconfig", marker = "extra == 'tests'", specifier = "==2.0.0" },
+          { name = "six", marker = "extra == 'dev'", specifier = "==1.16.0" },
+          { name = "tomli", marker = "extra == 'dev'", specifier = "==2.0.1" },
+          { name = "tomli", marker = "extra == 'tests'", specifier = "==2.0.1" },
+      ]
+      provides-extras = ["dev", "tests", "all"]
+
+      [[package]]
+      name = "iniconfig"
+      version = "2.0.0"
+      source = { registry = "https://pypi.org/simple" }
+      wheels = [
+          { url = "https://files.pythonhosted.org/packages/iniconfig-2.0.0-py3-none-any.whl", hash = "sha256:aaaa" },
+      ]
+
+      [[package]]
+      name = "six"
+      version = "1.16.0"
+      source = { registry = "https://pypi.org/simple" }
+      wheels = [
+          { url = "https://files.pythonhosted.org/packages/six-1.16.0-py3-none-any.whl", hash = "sha256:aaaa" },
+      ]
+
+      [[package]]
+      name = "tomli"
+      version = "2.0.1"
+      source = { registry = "https://pypi.org/simple" }
+      wheels = [
+          { url = "https://files.pythonhosted.org/packages/tomli-2.0.1-py3-none-any.whl", hash = "sha256:aaaa" },
+      ]
+      """;
+
     // ---- markers gating on multiple extras ----
 
     private static final String MULTI_EXTRA_LOCK = """
@@ -1155,6 +1274,16 @@ class UvLockEngineTest {
           resource("m4-exclude-newer-span/pyproject.toml").replace("six==1.16.0", "six>=1.17"), lifted, ctx);
         assertThat(result.getErrorMessage()).isNull();
         assertThat(result.getLockFileContent()).contains("version = \"1.19.0\"");
+
+        // a package's own relative cutoff, which uv writes as a table
+        String relative = "[options.exclude-newer-package]\nsix = { timestamp = \"0001-01-01T00:00:00Z\", span = \"PT1S\" }\n";
+        lifted = lifted.replace("[options.exclude-newer-package]\nsix = false\n", relative);
+        http.route("https://files.pythonhosted.org/f3/six-1.18.0-py3-none-any.whl.metadata",
+          "Metadata-Version: 2.1\nName: six\nVersion: 1.18.0\n");
+        result = UvLockEngine.regenerate(
+          resource("m4-exclude-newer-span/pyproject.toml").replace("six==1.16.0", "six>=1.17"), lifted, ctx);
+        assertThat(result.getErrorMessage()).isNull();
+        assertThat(result.getLockFileContent()).contains(relative).contains("version = \"1.18.0\"");
     }
 
     // ---- lazy wheel metadata: listing advertises no PEP 658 sidecar ----

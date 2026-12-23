@@ -92,9 +92,12 @@ public final class UvLockEngine {
         if (options == null || options.getExcludeNewer() == null) {
             return null;
         }
-        String span = options.getExcludeNewerSpan();
+        return cutoff(options.getExcludeNewer(), options.getExcludeNewerSpan(), now);
+    }
+
+    private static Instant cutoff(String timestamp, @Nullable String span, Instant now) {
         if (span == null) {
-            return Instant.parse(options.getExcludeNewer());
+            return Instant.parse(timestamp);
         }
         return span.contains("T") ?
                 now.minus(Duration.parse(span)) :
@@ -360,6 +363,7 @@ public final class UvLockEngine {
 
         // uv lists only the files uploaded before this moment
         private final @Nullable Instant excludeNewerCutoff;
+        private final Instant now;
 
         Run(UvProjection pyproject, @Nullable UvProjection original, UvLock lock, ExecutionContext ctx) {
             this.pyproject = pyproject;
@@ -374,7 +378,8 @@ public final class UvLockEngine {
             this.nonRegistrySources = pyproject.getNonRegistrySources();
             this.uvVersion = PythonExecutionContextView.view(ctx).getUvVersion();
             Instant now = ctx.getMessage(CURRENT_TIME);
-            this.excludeNewerCutoff = excludeNewerCutoff(lock.getOptions(), now != null ? now : Instant.now());
+            this.now = now != null ? now : Instant.now();
+            this.excludeNewerCutoff = excludeNewerCutoff(lock.getOptions(), this.now);
         }
 
         Result regenerate() {
@@ -620,8 +625,8 @@ public final class UvLockEngine {
                 updated = updated.withPackages(inUvOrder(inCurrentMarkerForms(updated.getPackages())))
                         .withResolutionMarkers(currentForms(null, inSolveOrder(updated.getResolutionMarkers())));
                 // a relative exclude-newer is written as its span beside the sentinel timestamp
-                if (updated.getOptions() != null && updated.getOptions().getExcludeNewerSpan() != null) {
-                    updated = updated.withOptions(updated.getOptions().withExcludeNewer(UvLockOptions.RELATIVE_EXCLUDE_NEWER_TIMESTAMP));
+                if (updated.getOptions() != null) {
+                    updated = updated.withOptions(withSentinels(updated.getOptions()));
                 }
             }
             // uv restamps a lock it changed with its own revision
@@ -636,6 +641,17 @@ public final class UvLockEngine {
                 updated = updated.withRevision(writeRevision);
             }
             return Result.success(UvLockWriter.write(updated));
+        }
+
+        private static UvLockOptions withSentinels(UvLockOptions options) {
+            if (options.getExcludeNewerPackage() != null) {
+                Map<String, UvLockOptions.PackageCutoff> cutoffs = new LinkedHashMap<>(options.getExcludeNewerPackage());
+                cutoffs.replaceAll((pkg, cutoff) -> cutoff.getSpan() == null ? cutoff :
+                        new UvLockOptions.PackageCutoff(UvLockOptions.RELATIVE_EXCLUDE_NEWER_TIMESTAMP, cutoff.getSpan()));
+                options = options.withExcludeNewerPackage(cutoffs);
+            }
+            return options.getExcludeNewerSpan() == null ? options :
+                    options.withExcludeNewer(UvLockOptions.RELATIVE_EXCLUDE_NEWER_TIMESTAMP);
         }
 
         // uv simplifies edge markers under parent reachability from 0.11.25. Without a configured release,
@@ -1212,6 +1228,109 @@ public final class UvLockEngine {
                 }
             }
             changes.addAll(changeByName.values());
+            removals.addAll(removalsThroughOwnExtras(removals, newMetadata.getRequiresDist()));
+        }
+
+        /**
+         * uv lists what an extra gets through the project's own extras, as in {@code all = ["app[dev]"]}, on that extra
+         * too. So a removal from {@code dev} is also one from {@code all}, unless something else gives it to that.
+         */
+        private List<Removal> removalsThroughOwnExtras(List<Removal> removals, @Nullable List<UvLockRequirement> declared) {
+            List<Removal> through = new ArrayList<>();
+            for (Iterator<Removal> it = removals.iterator(); it.hasNext(); ) {
+                Removal removal = it.next();
+                if (removal.extraGroup == null) {
+                    continue;
+                }
+                for (String extra : extrasGetting(removal.extraGroup, declared)) {
+                    if (!getsStill(extra, removal.canonicalName, declared)) {
+                        if (!extra.equals(removal.extraGroup)) {
+                            through.add(new Removal(removal.canonicalName, extra, null));
+                        }
+                    } else if (extra.equals(removal.extraGroup)) {
+                        it.remove();
+                    }
+                }
+            }
+            return through;
+        }
+
+        /**
+         * Whether {@code extra} still gets a package from its own declarations or those of an extra it includes.
+         */
+        private boolean getsStill(String extra, String name, @Nullable List<UvLockRequirement> declared) {
+            Map<String, Boolean> included = includedExtras(extra, declared);
+            boolean gets = false;
+            for (UvLockRequirement req : declared != null ? declared : Collections.<UvLockRequirement>emptyList()) {
+                String of = UvLockRequirements.extraGroupOf(req);
+                if (!req.getName().equals(name) || of == null || !included.containsKey(of)) {
+                    continue;
+                }
+                if (!included.get(of) || !isAlwaysIn(of, req) || req.getExtras() != null) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                            "The extra " + extra + " gets " + name + " from several of the project's extras under different " +
+                                    "conditions, which the native engine does not combine");
+                }
+                gets = true;
+            }
+            return gets;
+        }
+
+        /** {@code extra} and each extra that includes it. */
+        private Set<String> extrasGetting(String extra, @Nullable List<UvLockRequirement> declared) {
+            Set<String> getting = new LinkedHashSet<>();
+            getting.add(extra);
+            for (UvLockRequirement req : ownExtras(declared)) {
+                String of = requireNonNull(UvLockRequirements.extraGroupOf(req));
+                if (includedExtras(of, declared).containsKey(extra)) {
+                    getting.add(of);
+                }
+            }
+            return getting;
+        }
+
+        /** {@code extra} and each extra it includes, with whether it does so under no other condition. */
+        private Map<String, Boolean> includedExtras(String extra, @Nullable List<UvLockRequirement> declared) {
+            Map<String, Boolean> included = new HashMap<>();
+            included.put(extra, true);
+            boolean changed;
+            do {
+                changed = false;
+                for (UvLockRequirement req : ownExtras(declared)) {
+                    String of = requireNonNull(UvLockRequirements.extraGroupOf(req));
+                    if (!included.containsKey(of)) {
+                        continue;
+                    }
+                    boolean always = included.get(of) && isAlwaysIn(of, req);
+                    for (String to : requireNonNull(req.getExtras())) {
+                        if (!included.containsKey(to) || always && !included.get(to)) {
+                            included.put(to, always);
+                            changed = true;
+                        }
+                    }
+                }
+            } while (changed);
+            return included;
+        }
+
+        private List<UvLockRequirement> ownExtras(@Nullable List<UvLockRequirement> declared) {
+            List<UvLockRequirement> own = new ArrayList<>();
+            for (UvLockRequirement req : declared != null ? declared : Collections.<UvLockRequirement>emptyList()) {
+                String of = UvLockRequirements.extraGroupOf(req);
+                if (of == null || req.getExtras() == null || !req.getName().equals(packages.get(rootIndex).getName())) {
+                    continue;
+                }
+                if (UvLockRequirements.MULTI_EXTRA.equals(of)) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, req.getName(),
+                            "The project includes its own extras under a marker on several extras, which is not supported");
+                }
+                own.add(req);
+            }
+            return own;
+        }
+
+        private static boolean isAlwaysIn(String extra, UvLockRequirement req) {
+            return ("extra == '" + extra + "'").equals(req.getMarker());
         }
 
         private void collectConstraints(Change change, @Nullable List<UvLockRequirement> section) {
@@ -2271,11 +2390,30 @@ public final class UvLockEngine {
             if (addition.devGroup != null) {
                 builder.devDependencies(addGroupEdge(root.getDevDependencies(), addition.devGroup, edge));
             } else if (addition.extraGroup != null) {
-                builder.optionalDependencies(addGroupEdge(root.getOptionalDependencies(), addition.extraGroup, edge));
+                builder.optionalDependencies(addExtraEdges(root, addition.extraGroup, edge));
             } else {
                 builder.dependencies(addEdgeSorted(root.getDependencies(), edge));
             }
             packages.set(rootIndex, builder.build());
+        }
+
+        private @Nullable Map<String, List<UvLockDependency>> addExtraEdges(UvLockPackage root, String extraGroup, UvLockDependency edge) {
+            Map<String, List<UvLockDependency>> extras = root.getOptionalDependencies();
+            List<UvLockRequirement> declared = root.getMetadata() != null ? root.getMetadata().getRequiresDist() : null;
+            for (String extra : extrasGetting(extraGroup, declared)) {
+                List<UvLockDependency> edges = extras == null ? null : extras.get(extra);
+                UvLockDependency has = edges == null ? null : edges.stream()
+                        .filter(e -> e.getName().equals(edge.getName())).findFirst().orElse(null);
+                if (!includedExtras(extra, declared).get(extraGroup) || has != null && !has.equals(edge)) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, edge.getName(),
+                            "The extra " + extra + " gets " + edge.getName() + " from several of the project's extras or " +
+                                    "under a condition, which the native engine does not combine");
+                }
+                if (has == null) {
+                    extras = addGroupEdge(extras, extra, edge);
+                }
+            }
+            return extras;
         }
 
         private static Map<String, List<UvLockDependency>> addGroupEdge(@Nullable Map<String, List<UvLockDependency>> groups,
@@ -2968,12 +3106,10 @@ public final class UvLockEngine {
         // a file without an upload time is excluded too, as uv cannot place it before the cutoff
         private boolean excludedAsNewer(String pkg, PackageFile file) {
             Instant cutoff = excludeNewerCutoff;
-            Map<String, Object> perPackage = lock.getOptions() != null ? lock.getOptions().getExcludeNewerPackage() : null;
-            Object override = perPackage != null ? perPackage.get(pkg) : null;
-            if (Boolean.FALSE.equals(override)) {
-                return false;
-            } else if (override instanceof String) {
-                cutoff = Instant.parse((String) override);
+            Map<String, UvLockOptions.PackageCutoff> perPackage = lock.getOptions() != null ? lock.getOptions().getExcludeNewerPackage() : null;
+            UvLockOptions.PackageCutoff override = perPackage != null ? perPackage.get(pkg) : null;
+            if (override != null) {
+                cutoff = override.getTimestamp() == null ? null : cutoff(override.getTimestamp(), override.getSpan(), now);
             }
             if (cutoff == null) {
                 return false;

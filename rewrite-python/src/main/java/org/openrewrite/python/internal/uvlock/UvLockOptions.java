@@ -51,7 +51,20 @@ public class UvLockOptions {
     @Nullable
     String excludeNewerSpan;
 
-    /** The {@code [options.exclude-newer-package]} sub-table: a timestamp string, or {@code false}, per package. */
+    /** The {@code [options.exclude-newer-package]} sub-table. */
     @Nullable
-    Map<String, Object> excludeNewerPackage;
+    Map<String, PackageCutoff> excludeNewerPackage;
+
+    /**
+     * One package's own exclude-newer, with a span when it is relative. Without a timestamp it has no cutoff, which uv
+     * writes as {@code false}.
+     */
+    @Value
+    static class PackageCutoff {
+        @Nullable
+        String timestamp;
+
+        @Nullable
+        String span;
+    }
 }
