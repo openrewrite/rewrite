@@ -216,6 +216,35 @@ class RegenerateLockFilesTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void editOfAManifestThatCannotBeReadIsReported(boolean lockFirst) {
+        List<SourceFile> files = List.of(
+          ChainedDependencyRecipesTest.parsed(PyProjectTomlParser.builder(), "pyproject.toml", """
+            [project]
+            name = "app"
+            version = "0.1.0"
+            requires-python = ">=3.12"
+            dependencies = ["six>=1.16"]
+
+            [tool.pdm.dev-dependencies]
+            dev = ["click>=8.0"]
+            app = { path = "app" }
+            """),
+          ChainedDependencyRecipesTest.parsed(TomlParser.builder(), "pdm.lock", """
+            [metadata]
+            groups = ["default", "dev"]
+            strategy = ["inherit_metadata"]
+            lock_version = "4.5.0"
+            content_hash = "sha256:00"
+            """));
+        files = lockFirst ? ChainedDependencyRecipesTest.reversed(files) : files;
+        assertThat(run(files, new RegenerateLockFiles())).isEmpty();
+        assertThat(failures()).isEmpty();
+        run(files, rewriting("pyproject.toml", s -> s.replace("dev = [\"click>=8.0\"]\n", "")), new RegenerateLockFiles());
+        assertThat(failures()).singleElement().satisfies(row -> assertThat(row.getSourcePath()).isEqualTo("pyproject.toml"));
+    }
+
     private static final String GROUPED = """
       [project]
       name = "chained"

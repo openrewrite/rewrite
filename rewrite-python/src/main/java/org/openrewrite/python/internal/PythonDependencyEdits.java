@@ -881,7 +881,9 @@ public final class PythonDependencyEdits {
     }
 
     private static boolean sameInputs(ManifestFacts a, ManifestFacts b) {
-        return a.getInputs().equals(b.getInputs());
+        // inputs that can't be read fail alike, whatever else the manifest declares
+        return a.getInputs().equals(b.getInputs()) &&
+               (a.getInputs().getFailure() == null || a.getValues().equals(b.getValues()));
     }
 
     private void declined(ExecutionContext ctx, Path path, Decision decision) {
