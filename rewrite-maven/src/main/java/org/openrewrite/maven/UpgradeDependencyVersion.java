@@ -16,6 +16,7 @@
 package org.openrewrite.maven;
 
 import lombok.EqualsAndHashCode;
+import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
@@ -323,7 +324,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         } else {
                             Optional<MavenManagedDependency> managed = managedDependencies.get(cursor);
                             if (managed.isPresent() && managed.get().isImport()) {
-                                doAfterVisit(new UpgradeDependencyManagementImportVisitor());
+                                doAfterVisit(new UpgradeDependencyManagementImportVisitor(managed.get().getBomGav()));
                             } else if (managed.isPresent()) {
                                 TreeVisitor<Xml, ExecutionContext> upgradeManagedDependency = upgradeManagedDependency(ctx, managed.get());
                                 if (upgradeManagedDependency != null) {
@@ -344,7 +345,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return t;
             }
 
+            @RequiredArgsConstructor
             class UpgradeDependencyManagementImportVisitor extends MavenIsoVisitor<ExecutionContext> {
+                private final @Nullable ResolvedGroupArtifactVersion bomBeforeUpgrade;
+
                 @Override
                 public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                     Xml.Tag t = super.visitTag(tag, ctx);
@@ -360,6 +364,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                 doAfterVisit(upgradeImport);
                                 maybeUpdateModel();
                                 doAfterVisit(RemoveRedundantDependencyVersions.versionsManagedByBom(bom.getGroupId(), bom.getArtifactId(), null));
+                            } else if (isUpgraded(imported.get().getBomGav())) {
+                                // The edit to the BOM's version property has already refreshed this visitor's model
+                                doAfterVisit(RemoveRedundantDependencyVersions.versionsManagedByBom(bomBeforeUpgrade.getGroupId(), bomBeforeUpgrade.getArtifactId(), null));
                             }
                         }
                     } catch (MavenDownloadingException e) {
@@ -368,6 +375,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     return t;
                 }
 
+                private boolean isUpgraded(@Nullable ResolvedGroupArtifactVersion bom) {
+                    return bom != null && bomBeforeUpgrade != null &&
+                           bom.getGroupId().equals(bomBeforeUpgrade.getGroupId()) &&
+                           bom.getArtifactId().equals(bomBeforeUpgrade.getArtifactId()) &&
+                           !bom.getVersion().equals(bomBeforeUpgrade.getVersion());
+                }
             }
 
             private void retainImportedBomVersions(ExecutionContext ctx) throws MavenDownloadingException {
