@@ -280,7 +280,7 @@ class ChangeDependencyExtensionTest implements RewriteTest {
     @Test
     void worksWithDependencyDefinedInBuildScript() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "war", "")),
+          spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "pom", "")),
           buildGradle(
             """
               buildscript {
@@ -298,7 +298,7 @@ class ChangeDependencyExtensionTest implements RewriteTest {
                       gradlePluginPortal()
                   }
                   dependencies {
-                      classpath 'org.openrewrite:rewrite-gradle:latest.integration@war'
+                      classpath 'org.openrewrite:rewrite-gradle:latest.integration@pom'
                   }
               }
               """

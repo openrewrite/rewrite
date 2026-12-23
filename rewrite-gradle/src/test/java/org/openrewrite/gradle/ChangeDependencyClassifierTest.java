@@ -476,7 +476,7 @@ class ChangeDependencyClassifierTest implements RewriteTest {
     @Test
     void worksWithDependencyDefinedInBuildScript() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "classified", "")),
+          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "sources", "")),
           buildGradle(
             """
               buildscript {
@@ -494,7 +494,7 @@ class ChangeDependencyClassifierTest implements RewriteTest {
                       gradlePluginPortal()
                   }
                   dependencies {
-                      classpath 'org.openrewrite:rewrite-gradle:latest.release:classified'
+                      classpath 'org.openrewrite:rewrite-gradle:latest.release:sources'
                   }
               }
               """
