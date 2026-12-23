@@ -213,7 +213,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
 
     @Override
     public boolean causesAnotherCycle() {
-        return PythonDependencyEdits.deferredThisCycle();
+        return PythonDependencyEdits.needsAnotherCycle();
     }
 
     @Override

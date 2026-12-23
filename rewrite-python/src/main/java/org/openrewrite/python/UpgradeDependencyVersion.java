@@ -127,7 +127,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<PythonDependencyEdi
 
     @Override
     public boolean causesAnotherCycle() {
-        return PythonDependencyEdits.deferredThisCycle();
+        return PythonDependencyEdits.needsAnotherCycle();
     }
 
     @Override

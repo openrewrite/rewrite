@@ -103,7 +103,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<PythonDep
 
     @Override
     public boolean causesAnotherCycle() {
-        return PythonDependencyEdits.deferredThisCycle();
+        return PythonDependencyEdits.needsAnotherCycle();
     }
 
     @Override

@@ -63,7 +63,7 @@ public class RegenerateLockFiles extends ScanningRecipe<PythonDependencyEdits> {
 
     @Override
     public boolean causesAnotherCycle() {
-        return PythonDependencyEdits.deferredThisCycle();
+        return PythonDependencyEdits.needsAnotherCycle();
     }
 
     @Override

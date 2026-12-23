@@ -239,7 +239,7 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
 
     @Override
     public boolean causesAnotherCycle() {
-        return PythonDependencyEdits.deferredThisCycle();
+        return PythonDependencyEdits.needsAnotherCycle();
     }
 
     @Override

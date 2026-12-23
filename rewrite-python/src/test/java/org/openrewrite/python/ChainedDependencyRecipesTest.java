@@ -46,6 +46,7 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.marker.PythonResolutionResult.PackageManager;
+import org.openrewrite.toml.ChangeValue;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
@@ -129,7 +130,7 @@ class ChainedDependencyRecipesTest implements RewriteTest {
         return after;
     }
 
-    private static SourceFile parsed(Parser.Builder parser, String path, String text) {
+    static SourceFile parsed(Parser.Builder parser, String path, String text) {
         return parser.build().parseInputs(List.of(Parser.Input.fromString(Path.of(path), text)), null,
           new InMemoryExecutionContext()).findFirst().orElseThrow();
     }
@@ -486,6 +487,68 @@ class ChainedDependencyRecipesTest implements RewriteTest {
                   assertThat(row.getPackageName()).isEqualTo("no-such-package");
                   assertThat(row.getKind()).isEqualTo("PM_REJECTS");
               });
+        }
+    }
+
+    /**
+     * The lock is written for the manifest as the dependency recipe leaves it, before the later recipe changes that.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void lockFollowsARecipeThatChangesTheManifestAfterADependencyRecipe(boolean manifestFirst) {
+        for (boolean uv : new boolean[]{true, false}) {
+            List<SourceFile> files = uv ? uvProject() : poetryProject();
+            files = manifestFirst ? files : reversed(files);
+            String six = uv ? "six>=1.16" : "six==1.16.0";
+            String click = uv ? "click>=8.0" : "click==8.1.7";
+            String upgraded = uv ? ">=1.17" : "==1.17.0";
+            Recipe upgrade = new UpgradeDependencyVersion("six", upgraded, null, null);
+            Map<String, String> after = afterRunOf(files, upgrade, new ChangeValue("project.dependencies", "[\"" + click + "\", \"" + six + "\"]"));
+            assertThat(after.getOrDefault("pyproject.toml", six)).contains(six);
+            assertInStep(files, after, six);
+
+            after = afterRunOf(files, upgrade, new ChangeValue("project.dependencies", "[\"six" + upgraded + "\"]"));
+            assertInStep(files, after, "six" + upgraded);
+            assertThat(after.get(files.get(manifestFirst ? 1 : 0).getSourcePath().toString()))
+              .contains("version = \"1.17.0\"").doesNotContain("\"click\"");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void editThatTheLockDoesNotRecordIsMadeOnce(boolean manifestFirst) {
+        List<SourceFile> files = List.of(parsed(PyProjectTomlParser.builder(), "pyproject.toml",
+          UV_PYPROJECT + "\n[build-system]\nrequires = [\"wheel>=0.40\"]\n"), uvProject().get(1));
+        Map<String, String> after = afterRunOf(manifestFirst ? files : reversed(files),
+          new UpgradeDependencyVersion("six", ">=1.17", null, null), new UpgradeDependencyVersion("wheel", ">=0.43", null, null));
+        assertThat(after.get("pyproject.toml")).contains("wheel>=0.43", "six>=1.17");
+        assertInStep(files, after, "six>=1.17");
+    }
+
+    private Map<String, String> afterRunOf(List<SourceFile> inOrder, Recipe... recipes) {
+        InMemoryDataTableStore rows = new InMemoryDataTableStore();
+        DataTableExecutionContextView.view(ctx).setDataTableStore(rows);
+        Map<String, String> after = new HashMap<>();
+        for (Result result : new CompositeRecipe(List.of(recipes)).run(new InMemoryLargeSourceSet(inOrder), ctx).getChangeset().getAllResults()) {
+            after.put(result.getAfter().getSourcePath().toString(), result.getAfter().printAll());
+        }
+        assertThat(rows.getRows(PythonLockRegenerationFailures.class.getName(), null)).isEmpty();
+        return after;
+    }
+
+    /**
+     * What the lock records of the manifest: the requirement for uv, and a hash of all of them for Poetry.
+     */
+    private static void assertInStep(List<SourceFile> files, Map<String, String> after, String requirement) {
+        for (SourceFile file : files) {
+            String path = file.getSourcePath().toString();
+            String text = after.getOrDefault(path, file.printAll());
+            if (path.equals("uv.lock")) {
+                assertThat(text).contains("{ name = \"six\", specifier = \"" + requirement.substring(3) + "\" }");
+            } else if (path.equals("poetry.lock")) {
+                String manifest = after.getOrDefault("pyproject.toml", POETRY_PYPROJECT);
+                assertThat(text).contains("content-hash = \"" + PoetryContentHash.hash(toml(manifest)) + "\"");
+            }
         }
     }
 }
