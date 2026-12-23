@@ -106,7 +106,7 @@ class CSharpParseProjectTest implements RewriteTest {
           csharp(
             """
               using Newtonsoft.Json;
-              
+
               namespace Test
               {
                   public class Program

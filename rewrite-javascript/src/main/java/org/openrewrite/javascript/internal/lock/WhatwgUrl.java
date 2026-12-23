@@ -204,10 +204,6 @@ public final class WhatwgUrl {
         return SPECIAL.containsKey(scheme);
     }
 
-    private boolean includesCredentials() {
-        return !username.isEmpty() || !password.isEmpty();
-    }
-
     private static @Nullable WhatwgUrl basicParse(String rawInput, @Nullable WhatwgUrl base) {
         int start = 0;
         int end = rawInput.length();

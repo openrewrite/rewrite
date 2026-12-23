@@ -509,12 +509,12 @@ class AnnotationTest implements RewriteTest {
         List<SourceFile> sourceFiles = p.parse(
           """
           package a.b;
-          
+
           public class Dummy {
               @Deprecated(since = "1.2", forRemoval = true)
               static void deprecatedWithParams() {
               }
-          
+
               @Deprecated
               static void deprecatedWithoutParams() {
               }
@@ -522,7 +522,7 @@ class AnnotationTest implements RewriteTest {
           """,
           """
           import a.b.Dummy;
-          
+
           class Test {
             public void test() {
               Dummy.deprecatedWithParams();

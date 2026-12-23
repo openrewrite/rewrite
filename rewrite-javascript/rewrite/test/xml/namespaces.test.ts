@@ -16,6 +16,7 @@
 import {ExecutionContext} from "../../src";
 import {
     allNamespaces,
+    getRoot,
     localName,
     namespacePrefix,
     namespaces,
@@ -68,7 +69,7 @@ describe("XML namespaces", () => {
         );
 
         // when
-        const declared = namespaces(document.root!);
+        const declared = namespaces(getRoot(document)!);
 
         // then
         expect([...declared]).toEqual([["", "sap.m"], ["mvc", "sap.ui.core.mvc"]]);

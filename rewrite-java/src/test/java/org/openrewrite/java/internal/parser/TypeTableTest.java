@@ -199,9 +199,9 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String annotationSource = """
               package com.example;
-              
+
               import java.lang.annotation.*;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @interface TestAnnotation {
                   String[] values();
@@ -211,7 +211,7 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String classSource = """
               package com.example;
-              
+
               @TestAnnotation(values = {"text/plain;charset=UTF-8", "application/json"})
               public class AnnotatedClass {
                   @TestAnnotation(values = {"field", "annotation"})
@@ -236,9 +236,9 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String annotationSource = """
               package com.example;
-              
+
               import java.lang.annotation.*;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @interface TestAnnotation {
                   String value();
@@ -248,7 +248,7 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String classSource = """
               package com.example;
-              
+
               @TestAnnotation("line1\\nline2\\ttab\\rcarriage")
               public class ControlCharsClass {}
               """;
@@ -273,21 +273,21 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String enumSource = """
               package com.example;
-              
+
               public enum TestEnum {
                   VALUE1("First"),
                   VALUE2("Second");
-              
+
                   private final String description;
-              
+
                   TestEnum(String description) {
                       this.description = description;
                   }
-              
+
                   public String getDescription() {
                       return description;
                   }
-              
+
                   // Regular constants should still have values
                   public static final String CONSTANT = "test";
                   public static final int NUMBER = 42;
@@ -363,7 +363,7 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String source = """
               package com.example;
-              
+
               public class Constants {
                   public static final int INT_CONST = 42;
                   public static final long LONG_CONST = 123L;
@@ -374,7 +374,7 @@ class TypeTableTest implements RewriteTest {
                   public static final byte BYTE_CONST = 1;
                   public static final short SHORT_CONST = 100;
                   public static final String STRING_CONST = "Hello";
-              
+
                   // Non-constant static final fields should not have values
                   public static final Object OBJECT_CONST = new Object();
                   public static final int[] ARRAY_CONST = {1, 2, 3};
@@ -477,13 +477,13 @@ class TypeTableTest implements RewriteTest {
                   import org.junit.jupiter.api.Assertions;
                   import org.junit.jupiter.api.BeforeEach;
                   import org.junit.jupiter.api.Test;
-                  
+
                   class Test {
-                  
+
                       @BeforeEach
                       void before() {
                       }
-                  
+
                       @Test
                       void foo() {
                           Assertions.assertTrue(true);
@@ -500,9 +500,9 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String annotationSource = """
               package test.validation;
-              
+
               import java.lang.annotation.*;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target(ElementType.FIELD)
               @interface TestValidation {
@@ -569,9 +569,9 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String annotationSource = """
               package test.annotations;
-              
+
               import java.lang.annotation.*;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target({ElementType.TYPE, ElementType.FIELD})
               public @interface ValidationRule {
@@ -606,7 +606,7 @@ class TypeTableTest implements RewriteTest {
               java(
                 """
                   import test.annotations.ValidationRule;
-                  
+
                   @ValidationRule
                   class TestClass {
                       @ValidationRule(message = "custom message")
@@ -702,9 +702,9 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String methodAnnotation = """
               package test.annotations;
-              
+
               import java.lang.annotation.*;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target(ElementType.METHOD)
               public @interface Transactional {
@@ -715,9 +715,9 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String paramAnnotation = """
               package test.annotations;
-              
+
               import java.lang.annotation.*;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target(ElementType.PARAMETER)
               public @interface NotNull {
@@ -728,9 +728,9 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String typeUseAnnotation = """
               package test.annotations;
-              
+
               import java.lang.annotation.*;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target({ElementType.TYPE_USE, ElementType.TYPE_PARAMETER})
               public @interface Nullable {}
@@ -739,9 +739,9 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String anotherTypeUseAnnotation = """
               package test.annotations;
-              
+
               import java.lang.annotation.*;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target(ElementType.TYPE_USE)
               public @interface NonNull {}
@@ -750,17 +750,17 @@ class TypeTableTest implements RewriteTest {
             //language=java
             String libraryClass = """
               package test.library;
-              
+
               import test.annotations.*;
               import java.util.List;
-              
+
               public class AnnotatedLibrary {
                   // Field with type annotation
                   private @Nullable String nullableField;
-              
+
                   // Array field with type annotation
                   private String @NonNull [] nonNullArray;
-              
+
                   // Method with all three annotation types
                   @Transactional(readOnly = true)
                   public @Nullable String processData(
@@ -768,12 +768,12 @@ class TypeTableTest implements RewriteTest {
                       @Nullable List<@NonNull String> items) {
                       return nullableField;
                   }
-              
+
                   // Method with type annotation on generic return type
                   public List<@Nullable String> getNullableStrings() {
                       return null;
                   }
-              
+
                   // Method with complex nested type annotations
                   public void processWildcard(List<? extends @NonNull Number> numbers) {}
               }
@@ -821,28 +821,28 @@ class TypeTableTest implements RewriteTest {
                   import test.annotations.*;
                   import java.util.List;
                   import java.util.ArrayList;
-                  
+
                   class TestClient {
                       void useLibrary() {
                           AnnotatedLibrary lib = new AnnotatedLibrary();
-                  
+
                           // Call method with all three annotation types
                           String result = lib.processData("required", new ArrayList<>());
-                  
+
                           // Call method with type annotations on return type
                           List<String> nullables = lib.getNullableStrings();
-                  
+
                           // Call method with complex type annotations
                           List<Integer> numbers = new ArrayList<>();
                           lib.processWildcard(numbers);
                       }
-                  
+
                       // Use the annotations in our own code to verify they work
                       @Transactional
                       public void transactionalMethod(@NotNull String param) {}
-                  
+
                       private @Nullable String nullableField;
-                  
+
                       public List<@NonNull String> getRequiredStrings() {
                           return new ArrayList<>();
                       }

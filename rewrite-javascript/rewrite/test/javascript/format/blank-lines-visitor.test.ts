@@ -86,8 +86,8 @@ describe('BlankLinesVisitor', () => {
             //language=typescript
             typescript(`
                  class A {
-    
-    
+
+
                    field1 = 1;
                    field2 = 2;
                    m() {
@@ -97,13 +97,13 @@ describe('BlankLinesVisitor', () => {
                 `
                  class A {
                    field1 = 1;
-                 
-                
-                
+
+
+
                    field2 = 2;
-                
-                
-                
+
+
+
                    m() {
                    }
                  }

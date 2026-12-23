@@ -1792,7 +1792,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
                 id 'java'
             }
             repositories { mavenCentral() }
-            
+
             dependencies {
                 implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.18.0'
                 implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.15.3'
