@@ -66,13 +66,13 @@ public class PackageJsonHelper {
     /**
      * A recipe's edits of the manifests and the package-manager files beside them, such as pnpm-workspace.yaml.
      */
-    public interface FileEditor {
+    interface FileEditor {
 
         /**
-         * The text of the file at {@code path}, {@code text} as the recipes before this one in the cycle left it, with
-         * this recipe's edits.
+         * The facts of the package-manager file at {@code path}, {@code facts} as the recipes before this one in the
+         * cycle left them, with this recipe's edits.
          */
-        String edit(ExecutionContext ctx, Path path, String text);
+        ConfigFileFacts edit(ExecutionContext ctx, Path path, ConfigFileFacts facts);
 
         /**
          * The facts of the manifest at {@code path}, {@code facts} as the recipes before this one in the cycle left
@@ -85,6 +85,17 @@ public class PackageJsonHelper {
          * does not hold them yet.
          */
         boolean waits(Path path);
+
+        /**
+         * A count that grows whenever what this editor answers may have changed.
+         */
+        long revision();
+
+        /**
+         * The digest of the lock at {@code path}, or of a file rewritten beside one, that {@code digest} is the digest
+         * of, once this recipe's edits are installed; null while it is not known.
+         */
+        @Nullable String lockAfter(ExecutionContext ctx, Path path, String digest);
     }
 
     private static final String FILE_EDITORS = "org.openrewrite.javascript.packageManagerFileEditors";
@@ -99,7 +110,7 @@ public class PackageJsonHelper {
     /**
      * Add {@code editor} to this cycle's editors of manifests and package-manager files, after those added before it.
      */
-    public static void addFileEditor(ExecutionContext ctx, FileEditor editor) {
+    static void addFileEditor(ExecutionContext ctx, FileEditor editor) {
         List<FileEditor> editors = fileEditors(ctx);
         if (!editors.contains(editor)) {
             editors.add(editor);
@@ -110,8 +121,9 @@ public class PackageJsonHelper {
      * {@code scanned}, the text of the file at {@code path}, as the editors added this cycle before {@code editor}
      * leave it, in the order they were added.
      */
-    public static String editedBefore(ExecutionContext ctx, FileEditor editor, Path path, String scanned) {
-        String text = scanned;
+    static ConfigFileFacts editedBefore(ExecutionContext ctx, FileEditor editor, Path path,
+                                        ConfigFileFacts scanned) {
+        ConfigFileFacts text = scanned;
         for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
             if (earlier == editor) {
                 break;
@@ -125,7 +137,7 @@ public class PackageJsonHelper {
      * {@code scanned}, the facts of the manifest at {@code path}, as the editors added this cycle before {@code editor}
      * leave them, in the order they were added.
      */
-    public static PackageJsonFacts editedBefore(ExecutionContext ctx, FileEditor editor, Path path,
+    static PackageJsonFacts editedBefore(ExecutionContext ctx, FileEditor editor, Path path,
                                                 PackageJsonFacts scanned) {
         PackageJsonFacts facts = scanned;
         for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
@@ -141,7 +153,7 @@ public class PackageJsonHelper {
      * {@code inHand}, the facts of the manifest at {@code path} as visited, with the edits of the editors added this
      * cycle before {@code editor} that left theirs for the next cycle.
      */
-    public static PackageJsonFacts waitingBefore(ExecutionContext ctx, FileEditor editor, Path path,
+    static PackageJsonFacts waitingBefore(ExecutionContext ctx, FileEditor editor, Path path,
                                                  PackageJsonFacts inHand) {
         PackageJsonFacts facts = inHand;
         for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
@@ -159,8 +171,8 @@ public class PackageJsonHelper {
      * {@code inHand}, the text of the package-manager file at {@code path} as visited, with the edits of the editors
      * added this cycle before {@code editor} that left theirs for the next cycle.
      */
-    public static String waitingBefore(ExecutionContext ctx, FileEditor editor, Path path, String inHand) {
-        String text = inHand;
+    static ConfigFileFacts waitingBefore(ExecutionContext ctx, FileEditor editor, Path path, ConfigFileFacts inHand) {
+        ConfigFileFacts text = inHand;
         for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
             if (earlier == editor) {
                 break;
@@ -176,7 +188,7 @@ public class PackageJsonHelper {
      * Whether an editor added this cycle before {@code editor} left its edits of the file at {@code path} for the next
      * cycle.
      */
-    public static boolean waitedBefore(ExecutionContext ctx, FileEditor editor, Path path) {
+    static boolean waitedBefore(ExecutionContext ctx, FileEditor editor, Path path) {
         for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
             if (earlier == editor) {
                 return false;
@@ -188,7 +200,37 @@ public class PackageJsonHelper {
         return false;
     }
 
-    private static List<FileEditor> fileEditors(ExecutionContext ctx) {
+    static long revisionBefore(ExecutionContext ctx, FileEditor editor) {
+        long revision = 0;
+        for (FileEditor earlier : fileEditors(ctx)) {
+            if (earlier == editor) {
+                break;
+            }
+            revision += earlier.revision();
+        }
+        return revision;
+    }
+
+    /**
+     * The digest of the lock at {@code path} as the editors added this cycle before {@code editor} leave it, from
+     * {@code digest}, as scanned or, when {@code visited}, as in hand after the edits they did not hold back; null
+     * while one of them does not know what it leaves.
+     */
+    static @Nullable String lockBefore(ExecutionContext ctx, FileEditor editor, Path path, String digest,
+                                       boolean visited) {
+        String at = digest;
+        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+            if (earlier == editor || at == null) {
+                break;
+            }
+            if (!visited || earlier.waits(path)) {
+                at = earlier.lockAfter(ctx, path, at);
+            }
+        }
+        return at;
+    }
+
+    static List<FileEditor> fileEditors(ExecutionContext ctx) {
         FileEditors editors = ctx.computeMessageIfAbsent(FILE_EDITORS, k -> new FileEditors());
         Object cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
         if (editors.cycle != cycle) {

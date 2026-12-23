@@ -31,7 +31,7 @@ import java.util.*;
  */
 // compared for every regeneration's inputs, so the hash is kept
 @EqualsAndHashCode(cacheStrategy = EqualsAndHashCode.CacheStrategy.LAZY)
-public final class PackageJsonFacts {
+final class PackageJsonFacts {
 
     private static final Set<String> READ = new HashSet<>(Arrays.asList("name", "version", "private", "flat",
             "workspaces", "dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
@@ -67,6 +67,10 @@ public final class PackageJsonFacts {
     private final String end;
     private final boolean bom;
 
+    // asked for by every regeneration that reads the manifest
+    @EqualsAndHashCode.Exclude
+    private transient @Nullable String digest;
+
     private PackageJsonFacts(@Nullable Object value, @Nullable String rejected, String newline, String indent,
                              String end, boolean bom) {
         this.value = value;
@@ -77,7 +81,7 @@ public final class PackageJsonFacts {
         this.bom = bom;
     }
 
-    public static PackageJsonFacts of(SourceFile packageJson) {
+    static PackageJsonFacts of(SourceFile packageJson) {
         String printed = PackageJsonHelper.printed(packageJson);
         boolean bom = !printed.isEmpty() && printed.charAt(0) == '\uFEFF';
         String newline = "";
@@ -150,7 +154,7 @@ public final class PackageJsonFacts {
     /**
      * The facts of {@code edited}, a document an edit made of {@link #toJson()}, in this file's layout.
      */
-    public PackageJsonFacts with(SourceFile edited) {
+    PackageJsonFacts with(SourceFile edited) {
         PackageJsonFacts read = of(edited);
         return new PackageJsonFacts(read.value, read.rejected, newline, indent, end, bom);
     }
@@ -158,15 +162,26 @@ public final class PackageJsonFacts {
     /**
      * Why {@code JSON.parse} rejects the file; null when it parses.
      */
-    public @Nullable String getRejected() {
+    @Nullable String getRejected() {
         return rejected;
+    }
+
+    /**
+     * A digest of {@link #toJson()}.
+     */
+    String digest() {
+        String d = digest;
+        if (d == null) {
+            digest = d = NodeDependencyScan.digest(toJson());
+        }
+        return d;
     }
 
     /**
      * The facts as JSON a port parses to the same values, laid out as npm detects the file's layout. A file
      * {@code JSON.parse} rejects is written as JSON it rejects too.
      */
-    public String toJson() {
+    String toJson() {
         StringBuilder json = new StringBuilder();
         if (bom) {
             json.append('\uFEFF');

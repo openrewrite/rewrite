@@ -39,7 +39,6 @@ dependencies {
 
     testImplementation(project(":rewrite-test"))
     testImplementation("io.moderne:jsonrpc:latest.integration")
-    testImplementation("org.junit-pioneer:junit-pioneer:latest.release")
     testRuntimeOnly(project(":rewrite-java-25"))
     // For `:rewrite-javascript:generateTestClasspath` — bundles org.openrewrite.maven.rpc.JavaRewriteRpc,
     // the main class spawned by JavaRpcTestServer in test/rpc/.

@@ -22,7 +22,6 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
-import org.openrewrite.javascript.internal.lock.EcmaScript;
 import org.openrewrite.javascript.internal.lock.ManifestRules;
 import org.openrewrite.javascript.internal.lock.Rejected;
 import org.openrewrite.javascript.internal.lock.Spec;
@@ -82,6 +81,13 @@ public abstract class NodeCatalogs {
         }
         this.catalogs = read;
         this.rejection = rejected;
+    }
+
+    /**
+     * The file without what an install drops of its {@code settings}, for one whose package manager drops any.
+     */
+    NodeCatalogs pruned(Map<String, @Nullable Object> settings) {
+        return this;
     }
 
     /**
@@ -364,6 +370,24 @@ public abstract class NodeCatalogs {
                     }
                 }
                 retain(manifest, "catalogs", cleaned.get("catalogs"));
+                return true;
+            });
+        }
+
+        /**
+         * The file with each of {@code settings}, those an install leaves otherwise than it read them, as the install
+         * leaves it; null removes one.
+         */
+        @Override
+        NodeCatalogs pruned(Map<String, @Nullable Object> settings) {
+            return written(manifest -> {
+                for (Map.Entry<String, @Nullable Object> setting : settings.entrySet()) {
+                    if (setting.getValue() == null) {
+                        manifest.remove(setting.getKey());
+                    } else {
+                        manifest.put(setting.getKey(), setting.getValue());
+                    }
+                }
                 return true;
             });
         }

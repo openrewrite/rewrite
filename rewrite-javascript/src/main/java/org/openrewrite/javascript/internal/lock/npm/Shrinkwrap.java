@@ -1188,15 +1188,7 @@ public final class Shrinkwrap {
     /**
      * The yarn.lock save writes beside the lock, rebuilt from the tree by {@link #commit()}; null when it writes none.
      */
-    public @Nullable String yarnLockText() {
-        YarnLock written = yarnLockWritten();
-        return written == null ? null : written.toString();
-    }
-
-    /**
-     * That yarn.lock as the value it is printed from.
-     */
-    public @Nullable YarnLock yarnLockWritten() {
+    @Nullable YarnLock yarnLockWritten() {
         return yarnLock == null || yarnLock.getEntries().isEmpty() ? null : yarnLock;
     }
 

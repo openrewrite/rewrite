@@ -89,7 +89,8 @@ class NodeDependencyScanTest {
         NodeDependencyScan.capturePackageManagerFile(acc, parseError(withoutText, ""));
 
         assertThat(acc.paths).containsExactlyInAnyOrder(withText, withoutText);
-        assertThat(acc.packageManagerFiles).containsOnly(entry(withText, "packages:\n  - &a 'packages/*'\n"));
+        assertThat(acc.packageManagerFiles).containsOnly(entry(withText,
+          ConfigFileFacts.of(withText, "packages:\n  - &a 'packages/*'\n")));
     }
 
     private static ParseError parseError(Path path, String text) {

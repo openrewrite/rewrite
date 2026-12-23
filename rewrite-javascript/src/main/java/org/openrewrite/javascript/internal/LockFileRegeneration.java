@@ -279,8 +279,8 @@ public final class LockFileRegeneration {
             this(lockFileContent, failure, files, emptyMap());
         }
 
-        public Result(@Nullable String lockFileContent, @Nullable Failure failure, Map<String, String> files,
-                      Map<String, Object> printed) {
+        Result(@Nullable String lockFileContent, @Nullable Failure failure, Map<String, String> files,
+               Map<String, Object> printed) {
             this.lockFileContent = lockFileContent;
             this.failure = failure;
             this.files = files;
@@ -307,7 +307,7 @@ public final class LockFileRegeneration {
         /**
          * A file written besides the lock, from its text or the value it is printed from; null when none is.
          */
-        public @Nullable String file(String path) {
+        @Nullable String file(String path) {
             String text = files.get(path);
             Object value = text == null ? printed.get(path) : null;
             return text != null ? text : value == null ? null : value.toString();
@@ -398,7 +398,7 @@ public final class LockFileRegeneration {
      * What the package manager reads of {@code text}, a file of this name beside its lock that it rewrites, without
      * the text; null when it needs the text.
      */
-    public @Nullable Object readBeside(String fileName, String text) {
+    @Nullable Object readBeside(String fileName, String text) {
         return port.readBeside(fileName, text);
     }
 

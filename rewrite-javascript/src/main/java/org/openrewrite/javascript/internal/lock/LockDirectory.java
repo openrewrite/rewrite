@@ -303,12 +303,28 @@ public final class LockDirectory {
      * {@code dir}, a directory relative to the lock's, relative to the repository's root.
      */
     public String fromRoot(String dir) {
+        if (isPlain(dir) && isPlain(path)) {
+            return path.isEmpty() ? dir : dir.isEmpty() ? path : path + "/" + dir;
+        }
         return normalize(Paths.get(path.isEmpty() ? "." : path).resolve(dir.isEmpty() ? "." : dir));
     }
 
     // relativePath from dir when it is directly in a directory above dir
     private @Nullable String above(String dir, String relativePath) {
-        String relative = relative(fromRoot(dir), fromRoot(relativePath));
+        String root = fromRoot(dir);
+        String file = fromRoot(relativePath);
+        if (isPlain(root) && isPlain(file)) {
+            String parent = file.substring(0, Math.max(file.lastIndexOf('/'), 0));
+            if (root.equals(parent) || !contains(parent, root)) {
+                return null;
+            }
+            StringBuilder up = new StringBuilder();
+            for (int depth = segments(parent); depth < segments(root); depth++) {
+                up.append("../");
+            }
+            return up.append(file, parent.isEmpty() ? 0 : parent.length() + 1, file.length()).toString();
+        }
+        String relative = relative(root, file);
         return ABOVE.matcher(relative).matches() ? relative : null;
     }
 
@@ -321,7 +337,22 @@ public final class LockDirectory {
         return file.startsWith(root + "/") ? file.substring(root.length() + 1) : null;
     }
 
+    private static int segments(String dir) {
+        return dir.isEmpty() ? 0 : dir.split("/").length;
+    }
+
+    // a path as normalize would leave it, told without the file system's own, as it is asked of every path a host
+    // holds for every manifest
+    private static boolean isPlain(String path) {
+        return !path.startsWith("/") && !path.endsWith("/") && !path.endsWith(".") && path.indexOf('\\') < 0 &&
+               path.indexOf(':') < 0 && !path.contains("./") && !path.contains("//");
+    }
+
     private static String normalize(Path file) {
+        String path = file.toString();
+        if (isPlain(path)) {
+            return path;
+        }
         String normalized = rootRelative(file).toString().replace('\\', '/');
         return ".".equals(normalized) ? "" : normalized;
     }
@@ -346,6 +377,9 @@ public final class LockDirectory {
     }
 
     private static String relative(String root, String file) {
+        if (isPlain(root) && isPlain(file) && contains(root, file)) {
+            return root.isEmpty() ? file : file.equals(root) ? "" : file.substring(root.length() + 1);
+        }
         String relative = Paths.get(root).relativize(Paths.get(file)).toString().replace('\\', '/');
         return ".".equals(relative) ? "" : relative;
     }

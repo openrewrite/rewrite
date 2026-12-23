@@ -22,7 +22,9 @@ import org.openrewrite.DataTable;
 import org.openrewrite.DataTableExecutionContextView;
 import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.Recipe;
 import org.openrewrite.RecipeScheduler;
+import org.openrewrite.Result;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
@@ -41,6 +43,7 @@ import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 import org.openrewrite.json.tree.Json;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.table.SourcesFileResults;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.yaml.YamlParser;
 import org.openrewrite.yaml.tree.Yaml;
@@ -49,9 +52,11 @@ import java.lang.ref.Reference;
 import java.lang.ref.SoftReference;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -90,20 +95,26 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private final @Nullable String resolved;
     private final boolean reconcileNpmPeerDependencies;
     private final Set<Object> inserted = new HashSet<>();
+    // the rows written this cycle and the files changed, which a later cycle does not write again
+    private final Set<List<Object>> reported = new HashSet<>();
     private final Set<Path> failed = new HashSet<>();
-    private final Map<Path, String> yamlFiles = new HashMap<>();
+    // the scanned files a package manager reads catalogs from
+    private final Set<Path> yamlFiles = new HashSet<>();
     private final Map<Path, @Nullable ManagedFile> managed = new HashMap<>();
     private final Map<Path, @Nullable ManagedFile> managedOf = new HashMap<>();
     private final Map<Path, Rejected> rejected = new HashMap<>();
     private final Map<Path, Decision> decisions = new LinkedHashMap<>();
-    private final Map<Path, String> visited = new HashMap<>();
+    private final Map<Path, ConfigFileFacts> visited = new HashMap<>();
     private final Map<Path, NodeDependencyScan.Manifest> visitedManifests = new HashMap<>();
     // a digest of how each visited file was left, which a later decision is compared with
     private final Map<Path, String> left = new LinkedHashMap<>();
     private final Map<Path, Regeneration> regenerations = new HashMap<>();
-    // the lock being visited: the only lock text this recipe holds, and only for its visit
+    // the lock being visited, as the recipes before this one leave it: the only lock text this recipe holds, and only
+    // for its visit
     private @Nullable Path inHandPath;
     private @Nullable String inHand;
+    // the locks a delta was applied to at this visit, by the delta their importers share
+    private final Map<LockDelta, String> applied = new IdentityHashMap<>();
     // the regeneration each importer's lock was written from this cycle, and the importer then, which its manifest is
     // written by while the importer is unchanged
     private final Map<Path, Regeneration> wroteWith = new HashMap<>();
@@ -115,26 +126,33 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private final Map<Path, String> visitedLocks = new HashMap<>();
     // the locks whose regeneration wrote, this cycle, the files beside them that their package manager rewrites
     private final Set<Path> wroteBeside = new HashSet<>();
-    // the locks visited after an edit they install, which this cycle tries without writing, and the manifests left
-    // for the next cycle to write with them
+    // a lock and the files whose edits it installs are written in one cycle or none of them is: the locks held back,
+    // which this cycle tries without writing, those with a file written already, and the manifests held back
     private final Set<Path> awaiting = new HashSet<>();
+    private final Set<Path> writing = new HashSet<>();
     private final Set<Path> waiting = new HashSet<>();
-    // the inputs each waiting manifest waited on
-    private final Map<Path, String> waitedOn = new HashMap<>();
     private final Set<Path> waitingFiles = new HashSet<>();
     private final Map<Path, LockFileRegeneration.Failure> rejectedLocks = new HashMap<>();
     private final Map<Path, LockFileRegeneration.Failure> rejectedEdits = new HashMap<>();
     private final Set<Path> warnedStale = new HashSet<>();
     private final Set<Path> generated = new HashSet<>();
-    private final Map<Path, Map<PackageJsonFacts, PackageJsonFacts>> editedManifests = new HashMap<>();
+    private final Map<Path, Map<PackageJsonFacts, @Nullable PackageJsonFacts>> editedManifests = new HashMap<>();
     private int editedManifestsAt = -1;
     private final List<String> pending = new ArrayList<>();
     private final Map<Path, List<String>> warnedThisCycle = new HashMap<>();
     private @Nullable Decider decider;
     private @Nullable SourceFile visiting;
     private int version;
+    // counts the files found at their visit otherwise than expected and the files held back
+    private int found;
+    // counts the regenerations made, which later recipes read the outcome of
+    private int regenerated;
     private boolean linked;
-    private final Map<Path, Set<Path>> installedByOtherLocks = new HashMap<>();
+    // what each lock's regenerations read, by its Reads or the array of paths several share
+    private final Map<Object, ReadState> readStates = new IdentityHashMap<>();
+    private final Map<Path, Set<Path>> installedToo = new HashMap<>();
+    // the locks scanned after one whose package manager rewrites them, as it parses them, until the edits are decided
+    private final Map<BesideKey, Object> scannedBeside = new HashMap<>();
     private String failedRegenerationWarning = "lock regeneration failed; dependency edits were not made";
 
     public NodeDependencyEdits(Rows rows) {
@@ -182,13 +200,18 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
             @Override
             public void failureAtEndOfRun(ExecutionContext ctx, Path packageJson, LockFileRegeneration.Failure failure) {
-                DataTableExecutionContextView.view(ctx).getDataTableStore().insertRow(failures, ctx,
-                        LockFileRegeneration.failureRow(packageJson, failure, packageName));
+                insertInAnyCycle(ctx, failures, LockFileRegeneration.failureRow(packageJson, failure, packageName));
             }
 
             @Override
             public void declined(ExecutionContext ctx, Path path, String reason) {
                 declines.insertRow(ctx, new NodeDependencyEditsDeclined.Row(path.toString(),
+                        packageName == null ? "" : packageName, reason));
+            }
+
+            @Override
+            public void declinedInAnyCycle(ExecutionContext ctx, Path path, String reason) {
+                insertInAnyCycle(ctx, declines, new NodeDependencyEditsDeclined.Row(path.toString(),
                         packageName == null ? "" : packageName, reason));
             }
 
@@ -204,11 +227,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
      */
     public void scan(SourceFile sf) {
         linked = false;
-        installedByOtherLocks.clear();
+        readStates.clear();
+        installedToo.clear();
         Path p = sf.getSourcePath();
         String basename = String.valueOf(p.getFileName());
         if (sf instanceof Yaml.Documents && readsCatalogsFrom(basename)) {
-            yamlFiles.put(p, print(sf));
+            yamlFiles.add(p);
         }
         if (NodeDependencyScan.capturePackageManagerFile(scan, sf)) {
             return;
@@ -216,6 +240,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (PackageJsonHelper.isLockFile(basename)) {
             if (sf instanceof Json.Document || sf instanceof Yaml.Documents || sf instanceof PlainText) {
                 NodeDependencyScan.captureLock(scan, sf);
+                for (LockFileRegeneration regeneration : besideOf(p).values()) {
+                    String text = print(sf);
+                    Object read = regeneration.readBeside(basename, text);
+                    if (read != null) {
+                        scannedBeside.put(new BesideKey(p, NodeDependencyScan.digest(text)), read);
+                    }
+                }
             }
             return;
         }
@@ -246,6 +277,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (deferrals != null && deferrals.cycle < cycle(ctx)) {
             deferrals.pending.clear();
         }
+        ctx.pollMessage(TRIED);
+        BesideReads reads = ctx.getMessage(BESIDE_READS);
+        if (reads != null) {
+            reads.byFile.values().removeIf(read -> read.cycle < cycle(ctx) - 1);
+        }
         Verdicts verdicts = ctx.getMessage(VERDICTS);
         if (verdicts != null) {
             // a rejection holds no lock and is kept for the run, so a project reading the rejected manifest reads the
@@ -260,6 +296,14 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 decide(ctx, project, null);
             }
         }
+        for (Map.Entry<BesideKey, Object> read : scannedBeside.entrySet()) {
+            for (Path lock : besideOf(read.getKey().getPath()).keySet()) {
+                if (edits(NodeDependencyScan.lockImporters(scan, lock))) {
+                    keepRead(ctx, read.getKey(), read.getValue());
+                }
+            }
+        }
+        scannedBeside.clear();
         rejectFailedEdits(ctx);
         List<SourceFile> created = new ArrayList<>();
         for (ManagedFile file : managed.values()) {
@@ -272,10 +316,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 NodeCatalogs output = output(file, current(ctx, file));
                 if (output != null && !output.print().isEmpty()) {
                     generated.add(file.path);
+                    recordChange(ctx, null, output.getDocument());
                     created.add(output.getDocument());
                 }
             }
         }
+        NodeDependencyScan.decided(scan);
         return created;
     }
 
@@ -320,18 +366,21 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
      * A package-manager file with this cycle's edits, and pnpm's cleanup of the catalogs they leave unused.
      */
     @Override
-    public String edit(ExecutionContext ctx, Path path, String text) {
+    public ConfigFileFacts edit(ExecutionContext ctx, Path path, ConfigFileFacts facts) {
         ManagedFile managedFile = managed.get(path);
         if (managedFile == null || managedFile.bun) {
-            return text;
+            return facts;
         }
-        if (!text.equals(managedFile.editedFrom) || managedFile.editedAt != version) {
-            NodeCatalogs out = output(managedFile, managedFile.replay(managedFile.read(text)));
-            managedFile.editedFrom = text;
+        if (!facts.equals(managedFile.editedFrom) || managedFile.editedAt != version) {
+            NodeCatalogs out = output(managedFile, managedFile.replay(managedFile.read(facts)));
+            managedFile.editedFrom = facts;
             managedFile.editedAt = version;
-            managedFile.edited = out == null ? text : out.print();
+            managedFile.edited = out == null ? facts : ConfigFileFacts.of(path, out.print());
         }
-        return pruned(ctx, managedFile, requireNonNull(managedFile.edited));
+        ConfigFileFacts edited = requireNonNull(managedFile.edited);
+        Map<String, @Nullable Object> pruning = pruning(ctx, managedFile, edited);
+        return pruning == null ? edited :
+                ConfigFileFacts.of(path, managedFile.read(edited).pruned(pruning).print());
     }
 
     /**
@@ -345,6 +394,37 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     @Override
     public boolean waits(Path path) {
         return waiting.contains(path) || waitingFiles.contains(path) || awaiting.contains(path);
+    }
+
+    @Override
+    public long revision() {
+        return (long) version + found + regenerated;
+    }
+
+    /**
+     * The digest of the lock at {@code path}, or of a file its package manager rewrites beside one, with this recipe's
+     * edits installed; null while they are not tried yet.
+     */
+    @Override
+    public @Nullable String lockAfter(ExecutionContext ctx, Path path, String digest) {
+        Path importer = importerOf(ctx, NodeDependencyScan.lockImporters(scan, path));
+        Regeneration r = importer == null ? null : regeneration(ctx, importer);
+        if (r != null && r.needed) {
+            return r.unknown ? null : r.lockDigest == null ? digest : r.lockDigest;
+        }
+        for (Path lock : besideOf(path).keySet()) {
+            Path besideImporter = importerOf(ctx, NodeDependencyScan.lockImporters(scan, lock));
+            Regeneration beside = besideImporter == null ? null : regeneration(ctx, besideImporter);
+            if (beside == null || !beside.needed) {
+                continue;
+            }
+            if (beside.unknown) {
+                return null;
+            }
+            String text = beside.result == null ? null : beside.result.file(String.valueOf(path.getFileName()));
+            return text == null ? digest : NodeDependencyScan.digest(text);
+        }
+        return digest;
     }
 
     /**
@@ -375,9 +455,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                     } else if (scan.lockToPackage.containsKey(p)) {
                         out = visitLock(ctx, sf);
                     } else {
-                        if (scan.packageManagerFiles.containsKey(p)) {
+                        ConfigFileFacts scanned = scan.packageManagerFiles.get(p);
+                        if (scanned != null) {
                             // a regeneration after this visit reads the file as the recipes before this one left it
-                            visited.put(p, print(sf));
+                            ConfigFileFacts at = NodeDependencyScan.packageManagerFile(scan, sf);
+                            found += at.equals(scanned) ? 0 : 1;
+                            visited.put(p, at);
                         }
                         return sf;
                     }
@@ -387,6 +470,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 for (String warning : pending) {
                     out = warn(out, warning);
                 }
+                recordChange(ctx, (SourceFile) tree, out);
                 List<String> added = warningsAdded(sf, out);
                 if (!added.isEmpty()) {
                     warnedThisCycle.put(p, added);
@@ -412,9 +496,10 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
     private SourceFile visitManaged(ExecutionContext ctx, ManagedFile file, SourceFile sf) {
         Path p = sf.getSourcePath();
-        String text = print(sf);
+        ConfigFileFacts at = ConfigFileFacts.of(p, print(sf));
         if (!generated.contains(p)) {
-            visited.put(p, text);
+            found += at.equals(base(ctx, file)) ? 0 : 1;
+            visited.put(p, at);
             for (Path manifest : new ArrayList<>(decisions.keySet())) {
                 if (managedOf(manifest) == file) {
                     decide(ctx, manifest, p);
@@ -424,15 +509,28 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         rejectFailedEdits(ctx);
         if (waitsForLocks(ctx, p)) {
             waitingFiles.add(p);
-            left.put(p, digest(text));
+            left.put(p, digest(at));
             return sf;
         }
         SourceFile out = managedOut(file, sf);
-        String edited = out == sf ? text : print(out);
-        String leftAs = pruned(ctx, file, edited);
-        out = leftAs.equals(edited) ? out : PackageJsonHelper.reparseLock(out, leftAs);
-        left.put(p, digest(leftAs));
-        return leftAs.equals(text) ? sf : out;
+        Map<String, @Nullable Object> pruning = pruning(ctx, file, out == sf ? at : ConfigFileFacts.of(p, print(out)));
+        if (pruning != null) {
+            // what the install that writes the lock drops of the file is dropped from the file in hand
+            out = file.read(out).pruned(pruning).getDocument();
+        }
+        left.put(p, digest(out == sf ? at : ConfigFileFacts.of(p, print(out))));
+        if (out == sf || print(out).equals(print(sf))) {
+            return sf;
+        }
+        for (Path lock : scan.lockToPackage.keySet()) {
+            for (Path importer : NodeDependencyScan.lockImporters(scan, lock)) {
+                if (managedOf(importer) == file && !awaiting.contains(lock)) {
+                    writing.add(lock);
+                    break;
+                }
+            }
+        }
+        return out;
     }
 
     // a package-manager file read as edited by a lock whose regeneration is not tried yet waits for the next cycle with
@@ -442,23 +540,148 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         for (Path lock : new TreeMap<>(scan.lockToPackage).keySet()) {
             Path importer = importerOf(ctx, NodeDependencyScan.lockImporters(scan, lock));
             Regeneration r = importer == null ? null : regeneration(ctx, importer);
-            if (r == null || !r.needed || !r.unknown && !awaiting.contains(lock) || !r.readFiles.contains(file)) {
+            if (r == null || !r.needed || !readsFile(lock, importer, file)) {
                 continue;
             }
-            waits = true;
-            for (Path member : NodeDependencyScan.lockImporters(scan, lock)) {
-                Decision decision = decisions.get(member);
-                if (decision != null && !decision.withdrawn && decision.edits()) {
-                    await(ctx, member, lock);
-                }
+            if (holdsBack(ctx, lock)) {
+                waits = true;
+            } else if (r.unknown && visitedLocks.containsKey(lock) && !readByWritten(file)) {
+                // written from files a recipe before this one changed since: the next cycle writes it again
+                waits = true;
+                holdBack(ctx, lock);
             }
         }
         return waits;
     }
 
+    // whether importer's regeneration of lock reads file, or reads it once an edit creates it
+    private boolean readsFile(Path lock, Path importer, Path file) {
+        ManagedFile catalogs = managedOf(importer);
+        return catalogs != null && catalogs.path.equals(file) ||
+               NodeDependencyScan.reads(scan, importer, lock).contains(file);
+    }
+
+    // whether a manifest written this cycle reads its edit from file, which then cannot wait: the next cycle would find
+    // the manifest edited and leave file as it is
+    private boolean readByWritten(Path file) {
+        ManagedFile managedFile = managed.get(file);
+        for (Decision decision : decisions.values()) {
+            if (!decision.withdrawn && decision.manifestEdit != null && visitedManifests.containsKey(decision.path) &&
+                !waiting.contains(decision.path) && managedOf(decision.path) == managedFile) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // whether lock and every file whose edit it installs are left to the next cycle, which is decided once, before the
+    // first of them is written: they are when one of the edits is not tried yet, or an earlier recipe left the lock
+    private boolean holdsBack(ExecutionContext ctx, Path lock) {
+        if (awaiting.contains(lock) || writing.contains(lock)) {
+            return awaiting.contains(lock);
+        }
+        Set<Path> group = group(lock);
+        boolean holds = false;
+        for (Path member : group) {
+            if (writing.contains(member)) {
+                return false;
+            }
+            holds |= awaiting.contains(member) || !tried(ctx, member);
+        }
+        if (holds) {
+            for (Path member : group) {
+                holdBack(ctx, member);
+            }
+        }
+        return holds;
+    }
+
+    private void holdBack(ExecutionContext ctx, Path lock) {
+        found += awaiting.add(lock) ? 1 : 0;
+        for (Path importer : NodeDependencyScan.lockImporters(scan, lock)) {
+            Decision decision = decisions.get(importer);
+            if (decision != null && !decision.withdrawn && decision.edits()) {
+                await(ctx, importer, lock);
+            }
+        }
+    }
+
+    // whether each edit lock installs is known to install, from the lock in hand or an earlier cycle's verdict
+    private boolean tried(ExecutionContext ctx, Path lock) {
+        List<Path> importers = NodeDependencyScan.lockImporters(scan, lock);
+        if (!edits(importers)) {
+            return true;
+        }
+        if (PackageJsonHelper.waitedBefore(ctx, this, lock) || rewritesVisited(lock)) {
+            return false;
+        }
+        for (Path importer : importers) {
+            Decision decision = decisions.get(importer);
+            if (captured(importer) != null && decision != null && !decision.withdrawn && decision.edits() &&
+                regeneration(ctx, importer).unknown) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // the lock and those that install an edit of it too: a catalog two locks share, or a workspace member with a lock of
+    // its own
+    private Set<Path> group(Path lock) {
+        Set<Path> group = new LinkedHashSet<>();
+        Deque<Path> unfollowed = new ArrayDeque<>(Collections.singleton(lock));
+        while (!unfollowed.isEmpty()) {
+            Path next = unfollowed.poll();
+            if (!group.add(next)) {
+                continue;
+            }
+            unfollowed.addAll(installedTogether(next));
+            Set<ManagedFile> edited = editedFilesOf(next);
+            for (Path other : edited.isEmpty() ? Collections.<Path>emptySet() : scan.lockToPackage.keySet()) {
+                if (!group.contains(other) && !Collections.disjoint(edited, editedFilesOf(other))) {
+                    unfollowed.add(other);
+                }
+            }
+        }
+        return group;
+    }
+
+    // the locks of the edited manifests that lock's install takes too, and those whose install takes an edited manifest
+    // of lock
+    private Set<Path> installedTogether(Path lock) {
+        Set<Path> together = new HashSet<>();
+        for (Decision decision : decisions.values()) {
+            Path own = decision.withdrawn || !decision.edits() ? null :
+                    NodeDependencyScan.lockFor(scan, decision.path);
+            if (own == null) {
+                continue;
+            }
+            Set<Path> others = installedToo.computeIfAbsent(decision.path,
+                    k -> NodeDependencyScan.installedToo(scan, k, own));
+            if (own.equals(lock)) {
+                together.addAll(others);
+            } else if (others.contains(lock)) {
+                together.add(own);
+            }
+        }
+        return together;
+    }
+
+    private Set<ManagedFile> editedFilesOf(Path lock) {
+        Set<ManagedFile> files = new HashSet<>();
+        for (Path importer : NodeDependencyScan.lockImporters(scan, lock)) {
+            ManagedFile file = managedOf(importer);
+            if (file != null && !file.ops.isEmpty()) {
+                files.add(file);
+            }
+        }
+        return files;
+    }
+
     private SourceFile visitManifest(ExecutionContext ctx, SourceFile sf, boolean keepMarkersOfStaleLocks) {
         Path p = sf.getSourcePath();
         NodeDependencyScan.Manifest at = NodeDependencyScan.Manifest.of(sf, resolved);
+        found += at.getFacts().equals(before(ctx, p)) ? 0 : 1;
         visitedManifests.put(p, at);
         decide(ctx, p, p);
         rejectFailedEdits(ctx);
@@ -469,7 +692,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             Regeneration r = wroteIn == cycle(ctx) && wroteWith.containsKey(p) &&
                              wroteFrom.get(p).equals(before(ctx, p)) ? wroteWith.get(p) : regeneration(ctx, p);
             Path lock = NodeDependencyScan.lockFor(scan, p);
-            if (lock != null && r.needed && (r.unknown || awaiting.contains(lock) || waiting.contains(p))) {
+            // an edit decided after its lock was visited has nothing to try it this cycle
+            if (lock != null && r.needed && (holdsBack(ctx, lock) || r.unknown && visitedLocks.containsKey(lock))) {
                 await(ctx, p, lock);
                 left.put(p, digest(at.getFacts()));
                 return sf;
@@ -485,7 +709,10 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             if (lock != null && visitedLocks.containsKey(lock)) {
                 r.resolved = null;
             }
-            forgetVerdict(ctx, p);
+            if (lock != null && out != sf) {
+                writing.add(lock);
+            }
+            made(ctx, p);
             if (r.result != null && !r.result.isSuccess()) {
                 failure(ctx, p, requireNonNull(r.result.getFailure()));
                 out = warn(out, "lock regeneration failed: " + r.result.getErrorMessage());
@@ -520,27 +747,42 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private SourceFile visitLock(ExecutionContext ctx, SourceFile sf) {
         Path p = sf.getSourcePath();
         String text = print(sf);
-        inHandPath = p;
-        inHand = text;
-        visitedLocks.put(p, NodeDependencyScan.digest(text));
+        String digest = NodeDependencyScan.digest(text);
+        found += digest.equals(lockDigest(ctx, p)) ? 0 : 1;
+        visitedLocks.put(p, digest);
         readBeside(ctx, p, text);
+        // an earlier recipe that holds this lock back hands on what it would have written
+        boolean heldBefore = PackageJsonHelper.waitedBefore(ctx, this, p);
+        Tried tried = heldBefore ? ctx.getMessage(TRIED) : null;
+        if (tried != null && !(tried.lock.equals(p) && tried.from.equals(digest))) {
+            tried = null;
+        }
+        inHand = !heldBefore ? text : tried == null ? null : tried.text;
+        inHandPath = inHand == null ? null : p;
         try {
-            // a lock an earlier recipe leaves for the next cycle is left by this one too, so the earlier one's verdict
-            // still holds then
-            // so is one whose package manager rewrites a file visited before it this cycle
-            if (awaiting.contains(p) || PackageJsonHelper.waitedBefore(ctx, this, p) ||
-                rewritesVisited(p) && edits(NodeDependencyScan.lockImporters(scan, p))) {
-                awaiting.add(p);
-                tryAhead(ctx, p);
+            if (holdsBack(ctx, p)) {
+                tryAhead(ctx, p, digest);
                 left.put(p, digest(lockLeft(ctx, p)));
                 return sf;
             }
-            return writeLock(ctx, sf, text);
+            if (heldBefore) {
+                // this recipe has no edit for the lock, which the earlier one writes in the next cycle
+                left.put(p, digest(lockLeft(ctx, p)));
+                return sf;
+            }
+            SourceFile out = writeLock(ctx, sf, text);
+            if (out != sf) {
+                writing.add(p);
+                // the lock beside this one, whose regeneration wrote this file
+                writing.addAll(besideOf(p).keySet());
+            }
+            return out;
         } finally {
             inHandPath = null;
             inHand = null;
             installs.clear();
-            release(p);
+            applied.clear();
+            release(ctx, p);
         }
     }
 
@@ -554,7 +796,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             // the manifests visited before the rejection was known are reported here, those waiting in the next cycle
             for (Map.Entry<Path, LockFileRegeneration.Failure> edit : rejectedEdits.entrySet()) {
                 if (visitedManifests.containsKey(edit.getKey()) && !waiting.contains(edit.getKey())) {
-                    failure(ctx, edit.getKey(), edit.getValue());
+                    failure(ctx, edit.getKey(), writing.contains(p) ? alreadyEdited(edit.getKey(), edit.getValue()) :
+                            edit.getValue());
                 }
             }
             SourceFile out = warn(sf, failedRegenerationWarning + ": " + rejected.getDetail());
@@ -599,59 +842,96 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         return out;
     }
 
-    // a lock visited after an edit it installs, which was left for the next cycle: the regeneration of each edit is
-    // tried from the lock in hand, and its verdict kept for the next cycle, which writes the edit and the lock
-    private void tryAhead(ExecutionContext ctx, Path lock) {
+    // a manifest written by a verdict its lock then does not install, as when a registry changed between the cycles
+    private static LockFileRegeneration.Failure alreadyEdited(Path manifest, LockFileRegeneration.Failure failure) {
+        return new LockFileRegeneration.Failure(LockFileRegeneration.Kind.CANNOT_KNOW, failure.getReason(),
+                failure.getPackageName(), manifest + " was edited before its lock could not be regenerated: " +
+                                          failure.getDetail());
+    }
+
+    // a lock held back: the regeneration of each edit is tried from the lock in hand, and its verdict kept for the next
+    // cycle, which writes the edit and the lock
+    private void tryAhead(ExecutionContext ctx, Path lock, String visitedAs) {
+        if (inHand == null) {
+            return;
+        }
         Verdicts verdicts = ctx.computeMessageIfAbsent(VERDICTS, k -> new Verdicts(ctx));
         List<Path> importers = NodeDependencyScan.lockImporters(scan, lock);
-        // a verdict is read again only for an edit, one that waited, or the importer the lock takes, now or with the
-        // lock out of hand: each other member of a workspace would cost a regeneration that nothing reads; the lock's
-        // own manifest goes first, as the others share its install
-        Set<Path> read = new HashSet<>();
-        read.add(importers.isEmpty() ? null : importers.get(0));
-        read.add(importerOf(ctx, importers));
-        for (int i = importers.size() - 1; i >= 0; i--) {
-            if (captured(importers.get(i)) != null && regeneration(ctx, importers.get(i)).needed) {
-                read.add(importers.get(i));
-                break;
-            }
-        }
+        // a verdict is read again only for an edit or the importer the lock takes: each other member of a workspace
+        // would cost a regeneration that nothing reads; the lock's own manifest goes first, as the others share its
+        // install
+        Set<Path> read = new LinkedHashSet<>();
         for (Path importer : importers) {
             Decision decision = decisions.get(importer);
-            if (captured(importer) == null || !read.contains(importer) && !waitedOn.containsKey(importer) &&
-                                              (decision == null || decision.withdrawn || !decision.edits())) {
+            if (captured(importer) != null && (importer.equals(importers.get(0)) || decision != null &&
+                                                                                    !decision.withdrawn && decision.edits())) {
+                read.add(importer);
+            }
+        }
+        Path takes = importerOf(ctx, importers);
+        if (takes != null) {
+            read.add(takes);
+        }
+        Regeneration failed = null;
+        for (Path importer : read) {
+            Regeneration r = regeneration(ctx, importer);
+            if (!r.needed || r.unknown) {
                 continue;
             }
-            Regeneration r = regeneration(ctx, importer);
-            String waited = waitedOn.get(importer);
-            LockFileRegeneration.Failure rejection = rejectedEdits.get(importer);
-            if (waited != null && !r.needed && rejection != null) {
-                // an edit withdrawn after it waited: the next cycle reports why rather than waiting again
-                verdicts.byInputs.put(importer + "\0" + waited, new Verdict(
-                        LockFileRegeneration.Result.failure(rejection), null, cycle(ctx)));
-            }
-            if (r.needed && !r.unknown) {
-                verdicts.byInputs.put(importer + "\0" + r.inputs, new Verdict(withoutLock(r.result), r.resolved,
-                        cycle(ctx)));
+            verdicts.byInputs.put(new VerdictKey(rows.table(), importer, r.inputs), new Verdict(withoutLock(r.result), r.resolved,
+                    r.delta, r.lockDigest, r.pruning, r.strictInputs, cycle(ctx)));
+            if (r.result != null && !r.result.isSuccess() && failed == null) {
+                failed = r;
             }
         }
         ctx.putMessage(VERDICTS, verdicts);
+        String after = inHand;
+        if (failed != null) {
+            // the next cycle reports the failure; the recipes after this one try the lock without these edits
+            for (Path manifest : cancel(lock)) {
+                waiting.add(manifest);
+            }
+            version++;
+            rebuild();
+            takes = importerOf(ctx, importers);
+        }
+        if (takes != null) {
+            Regeneration r = regeneration(ctx, takes);
+            if (r.unknown) {
+                ctx.pollMessage(TRIED);
+                return;
+            }
+            if (r.result != null && r.result.getLockFileContent() != null) {
+                after = r.result.getLockFileContent();
+            }
+        }
+        ctx.putMessage(TRIED, new Tried(lock, visitedAs, after));
     }
 
     // a file beside a lock its package manager rewrites (npm's yarn.lock), kept as it parses it while an edit that
     // regenerates that lock is pending, since the two are never in hand together
     private void readBeside(ExecutionContext ctx, Path beside, String text) {
         for (Map.Entry<Path, LockFileRegeneration> lock : besideOf(beside).entrySet()) {
-            if (!edits(NodeDependencyScan.lockImporters(scan, lock.getKey()))) {
-                continue;
-            }
-            Object read = lock.getValue().readBeside(String.valueOf(beside.getFileName()), text);
-            if (read != null) {
-                BesideReads reads = ctx.computeMessageIfAbsent(BESIDE_READS, k -> new BesideReads(ctx));
-                reads.byPath.put(beside, new BesideRead(NodeDependencyScan.digest(text), read));
-                ctx.putMessage(BESIDE_READS, reads);
+            if (edits(NodeDependencyScan.lockImporters(scan, lock.getKey()))) {
+                keepRead(ctx, beside, lock.getValue(), text);
             }
         }
+    }
+
+    private static void keepRead(ExecutionContext ctx, Path beside, LockFileRegeneration regeneration, String text) {
+        BesideReads reads = ctx.getMessage(BESIDE_READS);
+        BesideKey key = new BesideKey(beside, NodeDependencyScan.digest(text));
+        BesideRead known = reads == null ? null : reads.byFile.get(key);
+        Object read = known != null ? known.read : regeneration.readBeside(String.valueOf(beside.getFileName()), text);
+        if (read != null) {
+            keepRead(ctx, key, read);
+        }
+    }
+
+    private static void keepRead(ExecutionContext ctx, BesideKey key, Object read) {
+        BesideReads reads = ctx.computeMessageIfAbsent(BESIDE_READS, k -> new BesideReads(ctx));
+        reads.byFile.put(key, new BesideRead(read, cycle(ctx)));
+        ctx.putMessage(BESIDE_READS, reads);
     }
 
     // the locks in beside's directory whose package manager rewrites a file of its name, with their regeneration
@@ -692,27 +972,31 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
     // what the regeneration of lock reads of the files beside it that it rewrites: always their parse, kept at their
     // visit, so that a verdict reads the same whether or not one of them is in hand
-    private NodeDependencyScan.ProjectFiles withBesideReads(ExecutionContext ctx, Path lock,
-                                                           NodeDependencyScan.ProjectFiles files, StringBuilder key) {
-        LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(files.getPackageManager());
+    private Map<Path, Object> besideReads(ExecutionContext ctx, Path lock,
+                                          @Nullable LockFileRegeneration regeneration, StringBuilder key) {
         BesideReads reads = ctx.getMessage(BESIDE_READS);
         if (regeneration == null || reads == null) {
-            return files;
+            return emptyMap();
         }
-        for (Map.Entry<Path, BesideRead> read : new TreeMap<>(reads.byPath).entrySet()) {
-            Path beside = read.getKey();
-            if (Objects.equals(beside.getParent(), lock.getParent()) &&
-                regeneration.writesBesideLock(String.valueOf(beside.getFileName())) &&
-                read.getValue().digest.equals(lockDigest(beside))) {
-                files = files.withRead(beside, read.getValue().read);
-                key.append('\0').append(beside).append('=').append(read.getValue().digest);
+        Map<Path, Object> besideReads = new LinkedHashMap<>();
+        for (LockFileRegeneration other : LockFileRegeneration.ALL) {
+            Path beside = lock.resolveSibling(other.getLockFile());
+            if (beside.equals(lock) || !regeneration.writesBesideLock(other.getLockFile()) ||
+                !scan.locks.containsKey(beside)) {
+                continue;
+            }
+            String digest = lockDigest(ctx, beside);
+            BesideRead read = digest == null ? null : reads.byFile.get(new BesideKey(beside, digest));
+            if (read != null) {
+                besideReads.put(beside, read.read);
+                key.append('\0').append(beside).append('=').append(digest);
             }
         }
-        return files;
+        return besideReads;
     }
 
     // the lock's text is dropped once its visit is over; what it resolves is kept for the manifests not yet visited
-    private void release(Path lock) {
+    private void release(ExecutionContext ctx, Path lock) {
         for (Path importer : NodeDependencyScan.lockImporters(scan, lock)) {
             Regeneration r = regenerations.get(importer);
             if (r != null) {
@@ -720,39 +1004,40 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 if (visitedManifests.containsKey(importer)) {
                     r.resolved = null;
                 }
+                if (!awaiting.contains(lock) && r.result != null && r.result.isSuccess()) {
+                    // written, so the verdict it was written by is read no more
+                    Verdicts verdicts = ctx.getMessage(VERDICTS);
+                    if (verdicts != null) {
+                        verdicts.byInputs.remove(new VerdictKey(rows.table(), importer, r.inputs));
+                    }
+                }
             }
         }
     }
 
     private static LockFileRegeneration.@Nullable Result withoutLock(LockFileRegeneration.@Nullable Result result) {
-        if (result == null || result.getLockFileContent() == null && result.getPrinted().isEmpty()) {
+        if (result == null || result.getLockFileContent() == null && result.getFiles().isEmpty()) {
             return result;
         }
-        // a file held as the value it is printed from keeps only that value
-        Map<String, String> files = new LinkedHashMap<>(result.getFiles());
-        files.keySet().removeAll(result.getPrinted().keySet());
-        return new LockFileRegeneration.Result(null, result.getFailure(), files, result.getPrinted());
+        // a file held as the value it is printed from keeps only that value, and pnpm-workspace.yaml what was pruned
+        return new LockFileRegeneration.Result(null, result.getFailure(), emptyMap(), result.getPrinted());
     }
 
     // leave path's edit to the next cycle, which writes it with its lock once this cycle's visit of the lock tried it;
     // nothing is written or warned this cycle
     private void await(ExecutionContext ctx, Path path, Path lock) {
-        awaiting.add(lock);
-        waiting.add(path);
-        Regeneration waited = regenerations.get(path);
-        if (waited != null) {
-            waitedOn.put(path, waited.inputs);
-        }
-        Deferrals deferrals = ctx.computeMessageIfAbsent(DEFERRED, k -> new Deferrals(ctx));
+        found += (awaiting.add(lock) ? 1 : 0) + (waiting.add(path) ? 1 : 0);
+        Deferrals deferrals = deferrals(ctx);
         String why = lock + " is visited after " + path + ", so the regeneration that installs its edit is tried " +
                      "there and both are written in the next cycle";
-        if (deferrals.cycle == cycle(ctx) && deferrals.pending.containsKey(path)) {
+        Owner owner = owner(path);
+        if (deferrals.cycle == cycle(ctx) && deferrals.pending.containsKey(owner)) {
             return;
         }
         // waiting again on the same inputs means the lock's visit did not try them; on new inputs, an earlier recipe
         // changed what the lock installs after its visit
         Regeneration r = regenerations.get(path);
-        if (!deferrals.awaited.computeIfAbsent(path, k -> new HashSet<>()).add(r == null ? "" : r.inputs)) {
+        if (!deferrals.awaited.computeIfAbsent(owner, k -> new HashSet<>()).add(r == null ? "" : r.inputs)) {
             waiting.remove(path);
             // withdrawn, so that the lock is not written with an edit its manifest is left without
             Decision decision = decisions.get(path);
@@ -765,15 +1050,65 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             return;
         }
         deferrals.cycle = cycle(ctx);
-        deferrals.pending.put(path, new Deferral(rows, new LockFileRegeneration.Failure(
+        deferrals.pending.put(owner, new Deferral(rows, new LockFileRegeneration.Failure(
                 LockFileRegeneration.Kind.CANNOT_KNOW, LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null, why)));
         ctx.putMessage(DEFERRED, deferrals);
     }
 
-    private static void forgetVerdict(ExecutionContext ctx, Path importer) {
-        Verdicts verdicts = ctx.getMessage(VERDICTS);
-        if (verdicts != null) {
-            verdicts.byInputs.keySet().removeIf(key -> key.startsWith(importer + "\0"));
+    // what the run left for later cycles, made with the rows the recipes of this cycle wrote before
+    private static Deferrals deferrals(ExecutionContext ctx) {
+        return ctx.computeMessageIfAbsent(DEFERRED, k -> {
+            Deferrals deferrals = new Deferrals(ctx);
+            for (PackageJsonHelper.FileEditor editor : PackageJsonHelper.fileEditors(ctx)) {
+                deferrals.rows.addAll(((NodeDependencyEdits) editor).reported);
+            }
+            return deferrals;
+        });
+    }
+
+    // whether a row is the first of its kind in the run; the engine writes those of a later cycle itself, as a data
+    // table drops them
+    private boolean firstReport(ExecutionContext ctx, Object... row) {
+        Deferrals deferrals = ctx.getMessage(DEFERRED);
+        return reported.add(Arrays.asList(row)) && (deferrals == null || deferrals.rows.add(Arrays.asList(row)));
+    }
+
+    // whether an edit of path was left to this cycle, whose rows are then its first
+    private boolean waitedFor(ExecutionContext ctx, Path path) {
+        Deferrals deferrals = ctx.getMessage(DEFERRED);
+        return cycle(ctx) > 1 && deferrals != null && deferrals.awaited.containsKey(owner(path));
+    }
+
+    private static <R> void insertInAnyCycle(ExecutionContext ctx, DataTable<R> table, R row) {
+        DataTableExecutionContextView.view(ctx).getDataTableStore().insertRow(table, ctx, row);
+    }
+
+    // SourcesFileResults takes rows of the first cycle only, and an edit held back is made in a later one
+    private void recordChange(ExecutionContext ctx, @Nullable SourceFile before, SourceFile after) {
+        Path path = after.getSourcePath();
+        if (before == after || !firstReport(ctx, owner(path), "changed") || cycle(ctx) == 1 ||
+            ctx.getMessage(DEFERRED) == null || Result.isLocalAndHasNoChanges(before, after)) {
+            return;
+        }
+        Recipe recipe = ctx.getCycleDetails().getCurrentRecipe();
+        if (recipe != null) {
+            // the recipes this one is a part of are not known here
+            insertInAnyCycle(ctx, new SourcesFileResults(Recipe.noop()), new SourcesFileResults.Row(
+                    before == null ? "" : path.toString(), path.toString(), "", recipe.getName(),
+                    recipe.getEstimatedEffortPerOccurrence() == null ? 0L :
+                            recipe.getEstimatedEffortPerOccurrence().getSeconds(), cycle(ctx)));
+        }
+    }
+
+    private Owner owner(Path path) {
+        return new Owner(rows.table(), path);
+    }
+
+    // path's edit is written, so its verdict is read no more and nothing of it is left to report
+    private void made(ExecutionContext ctx, Path path) {
+        Deferrals deferrals = ctx.getMessage(DEFERRED);
+        if (deferrals != null) {
+            deferrals.unmade.remove(owner(path));
         }
     }
 
@@ -818,19 +1153,23 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             Path importer = importerOf(ctx, NodeDependencyScan.lockImporters(scan, lock));
             LockFileRegeneration.Result result = importer == null ? null : regeneration(ctx, importer).result;
             String text = result == null ? null : result.file(String.valueOf(p.getFileName()));
-            if (text != null) {
+            if (result != null && result.isSuccess() && besideOf(p).containsKey(lock)) {
+                // npm leaves the yarn.lock of a tree without packages as it is
                 wroteBeside.add(lock);
+            }
+            if (text != null) {
                 return text;
             }
         }
         return null;
     }
 
-    // a package-manager file as the install that regenerates a lock below it leaves it, where that install read it as
-    // edited: pnpm drops from pnpm-workspace.yaml the entries of packages the lock no longer holds
-    private String pruned(ExecutionContext ctx, ManagedFile file, String edited) {
-        if (!file.rules.mayPruneWorkspaceSettings(edited)) {
-            return edited;
+    // what the install that regenerates a lock below a package-manager file drops from it, where that install read it
+    // as edited: pnpm drops from pnpm-workspace.yaml the entries of packages the lock no longer holds
+    private @Nullable Map<String, @Nullable Object> pruning(ExecutionContext ctx, ManagedFile file,
+                                                            ConfigFileFacts edited) {
+        if (!file.rules.mayPruneWorkspaceSettings(edited.getEntries())) {
+            return null;
         }
         for (Path lock : new TreeMap<>(scan.lockToPackage).keySet()) {
             if (under(file.path.getParent(), lock) == null) {
@@ -838,17 +1177,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             }
             Path importer = importerOf(ctx, NodeDependencyScan.lockImporters(scan, lock));
             Regeneration regeneration = importer == null ? null : regeneration(ctx, importer);
-            if (regeneration == null || regeneration.result == null ||
-                !edited.equals(regeneration.packageManagerFiles.get(file.path))) {
-                continue;
-            }
-            for (Map.Entry<String, String> written : regeneration.result.getFiles().entrySet()) {
-                if (lock.resolveSibling(written.getKey()).normalize().equals(file.path)) {
-                    return written.getValue();
-                }
+            Pruning pruning = regeneration == null ? null : regeneration.pruning;
+            if (pruning != null && pruning.file.equals(file.path) && pruning.from.equals(edited.getDigest())) {
+                return pruning.settings;
             }
         }
-        return edited;
+        return null;
     }
 
     // the importer whose regeneration the lock takes: the first that edits its own manifest, else the last whose
@@ -886,7 +1220,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             return;
         }
         ManagedFile file = managedOf(path);
-        String base = file == null ? null : base(ctx, file);
+        Object base = file == null ? null : base(ctx, file);
         Decision previous = decisions.get(path);
         if (previous != null && (previous.withdrawn ||
                                  previous.facts.equals(facts) && Objects.equals(previous.base, base))) {
@@ -952,7 +1286,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
      */
     private void staleUntilRegenerated(ExecutionContext ctx, Path path, Path lock, String why) {
         pending.add(why);
-        Deferrals deferrals = ctx.computeMessageIfAbsent(DEFERRED, k -> new Deferrals(ctx));
+        Deferrals deferrals = deferrals(ctx);
         deferrals.stale.put(lock, new Stale(new Deferral(rows, new LockFileRegeneration.Failure(
                 LockFileRegeneration.Kind.CANNOT_KNOW, LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null, why)),
                 path, visiting == null ? null : visiting.getSourcePath(), why, cycle(ctx)));
@@ -999,12 +1333,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
      * end asks {@link #deferredThisCycle()} whether to run another.
      */
     private boolean deferToNextCycle(ExecutionContext ctx, Path path, String why) {
-        Deferrals deferrals = ctx.computeMessageIfAbsent(DEFERRED, k -> new Deferrals(ctx));
+        Deferrals deferrals = deferrals(ctx);
         if (!deferrals.ever.add(path)) {
             return false;
         }
         deferrals.cycle = cycle(ctx);
-        deferrals.pending.put(path, new Deferral(rows, new LockFileRegeneration.Failure(
+        deferrals.pending.put(owner(path), new Deferral(rows, new LockFileRegeneration.Failure(
                 LockFileRegeneration.Kind.CANNOT_KNOW, LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null, why)));
         // warned as before in case no cycle follows; the next cycle removes the warning, and those the overturned
         // decision left on the files of path's project visited earlier
@@ -1082,9 +1416,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (deferrals == null) {
             return;
         }
-        for (Map.Entry<Path, Deferral> pending : deferrals.pending.entrySet()) {
-            pending.getValue().rows.failureAtEndOfRun(ctx, pending.getKey(), pending.getValue().failure);
+        ctx.pollMessage(TRIED);
+        Map<Owner, Deferral> left = new LinkedHashMap<>(deferrals.unmade);
+        left.putAll(deferrals.pending);
+        for (Map.Entry<Owner, Deferral> pending : left.entrySet()) {
+            pending.getValue().rows.failureAtEndOfRun(ctx, pending.getKey().getPath(), pending.getValue().failure);
         }
+        deferrals.unmade.clear();
         deferrals.pending.clear();
         for (Stale stale : deferrals.stale.values()) {
             if (!stale.regenerated) {
@@ -1097,8 +1435,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private static final String DEFERRED = "org.openrewrite.javascript.dependencyEditsDeferred";
     private static final String VERDICTS = "org.openrewrite.javascript.lockVerdicts";
     private static final String BESIDE_READS = "org.openrewrite.javascript.besideReads";
+    private static final String TRIED = "org.openrewrite.javascript.lockTriedByEarlierRecipe";
 
-    // by importer and what its regeneration read, the verdicts a lock's visit made on edits the next cycle writes
     // a visit outside a recipe run, as a test harness makes, is in the first cycle
     private static int cycle(ExecutionContext ctx) {
         return ctx.getMessage(ExecutionContext.CURRENT_CYCLE) == null ? 1 : ctx.getCycle();
@@ -1136,7 +1474,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     private static final class BesideReads extends RunState {
-        final Map<Path, BesideRead> byPath = new HashMap<>();
+        final Map<BesideKey, BesideRead> byFile = new HashMap<>();
 
         BesideReads(ExecutionContext ctx) {
             super(ctx);
@@ -1144,13 +1482,21 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     @Value
-    private static class BesideRead {
+    private static class BesideKey {
+        Path path;
         String digest;
-        Object read;
     }
 
+    @Value
+    private static class BesideRead {
+        Object read;
+        int cycle;
+    }
+
+    // by recipe, importer and what its regeneration read, the verdicts a lock's visit made on edits the next cycle
+    // writes
     private static final class Verdicts extends RunState {
-        final Map<String, Verdict> byInputs = new HashMap<>();
+        final Map<VerdictKey, Verdict> byInputs = new HashMap<>();
 
         Verdicts(ExecutionContext ctx) {
             super(ctx);
@@ -1158,23 +1504,51 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     @Value
+    private static class VerdictKey {
+        Object recipe;
+        Path importer;
+        String inputs;
+    }
+
+    @Value
     private static class Verdict {
         LockFileRegeneration.@Nullable Result result;
         PackageJsonHelper.@Nullable Resolved resolved;
+        @Nullable LockDelta delta;
+        @Nullable String lockDigest;
+        @Nullable Pruning pruning;
+        String strictInputs;
         int cycle;
     }
+
+    // a lock held back as the recipe before leaves it, which the next one tries its own edits from in the same visit
+    @Value
+    private static class Tried {
+        Path lock;
+        String from;
+        String text;
+    }
+
+    // a file as one recipe edits it, told by the table of the recipe's rows, which outlives a cycle
+    @Value
+    private static class Owner {
+        Object recipe;
+        Path path;
+    }
+
     private static final String KEEP_MARKERS_OF_STALE_LOCKS = "org.openrewrite.javascript.keepMarkersOfStaleLocks";
 
     private static final class Deferrals extends RunState {
         int cycle;
         final Set<Path> ever = new HashSet<>();
         // the manifests left to wait for their lock's verdict, each with the inputs it waited on
-        final Map<Path, Set<String>> awaited = new HashMap<>();
-        final Set<Path> reported = new HashSet<>();
-        // by the table of the recipe that wrote them
-        final Map<Object, Set<String>> rows = new IdentityHashMap<>();
+        final Map<Owner, Set<String>> awaited = new HashMap<>();
+        // the rows written, once each in a run
+        final Set<List<Object>> rows = new HashSet<>();
         final Map<Path, Set<String>> warned = new HashMap<>();
-        final Map<Path, Deferral> pending = new LinkedHashMap<>();
+        final Map<Owner, Deferral> pending = new LinkedHashMap<>();
+        // the edits undone and not reported yet
+        final Map<Owner, Deferral> unmade = new LinkedHashMap<>();
 
         // by lock, those warned stale
         final Map<Path, Stale> stale = new LinkedHashMap<>();
@@ -1234,7 +1608,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         ManagedFile file = managedOf(decision.path);
         if (file != null) {
             NodeCatalogs output = output(file, current(ctx, file));
-            out.put(file.path, output == null ? base(ctx, file) : output.print());
+            out.put(file.path, output == null ? file.text(base(ctx, file)) : output.print());
         }
         return out;
     }
@@ -1252,8 +1626,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     private static String digest(Object file) {
-        return NodeDependencyScan.digest(file instanceof PackageJsonFacts ? ((PackageJsonFacts) file).toJson() :
-                (String) file);
+        return file instanceof PackageJsonFacts ? ((PackageJsonFacts) file).digest() :
+                file instanceof ConfigFileFacts ? ((ConfigFileFacts) file).getDigest() :
+                        NodeDependencyScan.digest((String) file);
     }
 
     private @Nullable Object leftAs(ExecutionContext ctx, Path path) {
@@ -1264,7 +1639,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (visitedLocks.containsKey(path)) {
             return lockLeft(ctx, path);
         }
-        String at = visited.get(path);
+        ConfigFileFacts at = visited.get(path);
         if (at == null) {
             return null;
         }
@@ -1273,9 +1648,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             return at;
         }
         if (file != null && captured(path) == null) {
-            NodeCatalogs output = output(file, at.equals(base(ctx, file)) ? file.current() :
-                    file.replay(file.read(at)));
-            return pruned(ctx, file, output == null ? at : output.print());
+            return edit(ctx, path, at);
         }
         return null;
     }
@@ -1334,18 +1707,10 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 if (regeneration.inHand) {
                     keepRejection(ctx, requireNonNull(importer), regeneration);
                 }
-                for (Decision decision : decisions.values()) {
-                    if (!decision.edits()) {
-                        continue;
-                    }
-                    ManagedFile file = decision.fileEdits.isEmpty() ? null : managedOf(decision.path);
-                    if (!lock.equals(NodeDependencyScan.lockFor(scan, decision.path)) &&
-                        (file == null || !regeneration.readFiles.contains(file.path))) {
-                        continue;
-                    }
-                    decision.editNothing();
-                    decision.warn(failedRegenerationWarning + ": " + failure.getDetail());
-                    rejectedEdits.put(decision.path, failure);
+                for (Path manifest : cancel(lock)) {
+                    requireNonNull(decisions.get(manifest)).warn(failedRegenerationWarning + ": " + failure.getDetail());
+                    rejectedEdits.put(manifest, failure);
+                    unmade(ctx, manifest, failure);
                     cancelled = true;
                 }
                 if (cancelled) {
@@ -1357,121 +1722,313 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         } while (cancelled);
     }
 
+    // undo the edits lock installs or reads; the manifests that lose one
+    private List<Path> cancel(Path lock) {
+        List<Path> cancelled = new ArrayList<>();
+        for (Decision decision : decisions.values()) {
+            if (!decision.edits()) {
+                continue;
+            }
+            ManagedFile file = decision.fileEdits.isEmpty() ? null : managedOf(decision.path);
+            if (lock.equals(NodeDependencyScan.lockFor(scan, decision.path)) ||
+                file != null && readsFile(lock, NodeDependencyScan.lockImporters(scan, lock).get(0), file.path)) {
+                decision.editNothing();
+                cancelled.add(decision.path);
+            }
+        }
+        return cancelled;
+    }
+
     // a rejection made from the lock in hand, which the next cycle knows before that lock's visit, so that a project
     // reading the rejected manifest waits on what it will then read
-    private static void keepRejection(ExecutionContext ctx, Path importer, Regeneration regeneration) {
+    private void keepRejection(ExecutionContext ctx, Path importer, Regeneration regeneration) {
         Verdicts verdicts = ctx.computeMessageIfAbsent(VERDICTS, k -> new Verdicts(ctx));
-        verdicts.byInputs.put(importer + "\0" + regeneration.inputs, new Verdict(withoutLock(regeneration.result), null,
-                cycle(ctx)));
+        verdicts.byInputs.put(new VerdictKey(rows.table(), importer, regeneration.inputs), new Verdict(
+                withoutLock(regeneration.result), null, null, null, null, regeneration.strictInputs, cycle(ctx)));
         ctx.putMessage(VERDICTS, verdicts);
     }
 
     // importer's regeneration from the revisions before this recipe and this cycle's edits, again when they change
     private Regeneration regeneration(ExecutionContext ctx, Path importer) {
-        NodeDependencyScan.ProjectState ps = requireNonNull(scan.projects.get(importer));
-        PackageJsonFacts pkg = requireNonNull(before(ctx, importer));
-        NodeDependencyScan.ProjectFiles files = NodeDependencyScan.projectFiles(scan, p -> beforeText(ctx, p),
-                importer);
-        Map<Path, String> edited = editedFiles(ctx, importer, files);
         Path lock = NodeDependencyScan.lockFor(scan, importer);
-        StringBuilder lockKey = new StringBuilder();
-        if (lock != null) {
-            lockKey.append(lockDigest(lock));
-            LockFileRegeneration installs = LockFileRegeneration.forPackageManager(files.getPackageManager());
-            if (installs != null && installs.readsOtherLocks()) {
-                // another lock is read only while in hand, so it is known by its digest whether in hand now or not
-                for (Path other : new TreeSet<>(scan.locks.keySet())) {
-                    if (!other.equals(lock) && installs.getLockFile().equals(String.valueOf(other.getFileName()))) {
-                        lockKey.append('\0').append(other).append('\0').append(lockDigest(other));
-                    }
-                }
-            }
-            files = withBesideReads(ctx, lock, files, lockKey);
-        }
-        String inputs = inputs(pkg, editedManifest(importer, pkg), files, edited, lock == null ? null :
-                lockKey.toString(), scan.locks.keySet(), lock == null ? Collections.emptySet() : installedByOtherLocks(lock));
+        boolean lockInHand = lock != null && lock.equals(inHandPath);
         Regeneration last = regenerations.get(importer);
-        // the lock in hand is regenerated from itself, not taken from a verdict an earlier visit made
-        if (last != null && last.inputs.equals(inputs) &&
-            (!last.needed || last.inHand || !requireNonNull(lock).equals(inHandPath))) {
+        long revision = PackageJsonHelper.revisionBefore(ctx, this) + version + found;
+        // every visit asks for every importer's, most of them with nothing changed since the last
+        if (last != null && last.revision == revision && (!last.needed || last.inHand || !lockInHand)) {
             return last;
         }
-        Json.Document before = document(importer, pkg);
-        Json.Document after = before == null ? null : editOf(importer).apply(before);
-        Map<Path, String> changed = PackageJsonHelper.changedFiles(edited, files);
-        boolean needed = after != null && (after != before || !changed.isEmpty()) && lock != null;
-        LockFileRegeneration.Result result = null;
-        PackageJsonHelper.Resolved resolved = null;
-        boolean unknown = false;
-        Path beside = needed && lock.equals(inHandPath) ? unreadBeside(lock, files) : null;
-        if (beside != null && !visitedLocks.containsKey(beside)) {
+        if (lock == null) {
+            return regenerated(importer, new Regeneration("", "", revision, false, false, false));
+        }
+        PackageJsonFacts pkg = requireNonNull(before(ctx, importer));
+        PackageJsonFacts edited = editedManifest(importer, pkg);
+        ManagedFile managedFile = managedOf(importer);
+        ConfigFileFacts catalogs = managedFile == null || managedFile.bun ? null : editedCatalogs(ctx, managedFile);
+        NodeDependencyScan.Reads reads = NodeDependencyScan.reads(scan, importer, lock);
+        ReadState read = readState(ctx, reads, revision);
+        PackageManager pm = NodeDependencyScan.packageManager(scan, importer);
+        LockFileRegeneration installs = LockFileRegeneration.forPackageManager(pm);
+        String digest = lockDigest(ctx, lock);
+        boolean untried = digest == null;
+        // what every importer of the lock reads alike
+        StringBuilder key = new StringBuilder().append(digest);
+        if (installs != null && installs.readsOtherLocks()) {
+            // another lock is read only while in hand, so it is known by its digest whether in hand now or not
+            for (Path other : new TreeSet<>(scan.locks.keySet())) {
+                if (!other.equals(lock) && installs.getLockFile().equals(String.valueOf(other.getFileName()))) {
+                    key.append('\0').append(other).append('\0').append(lockDigest(ctx, other));
+                }
+            }
+        }
+        Map<Path, Object> besideReads = besideReads(ctx, lock, installs, key);
+        key.append('\1').append(catalogs == null ? "" : catalogs.getDigest()).append('\0').append(pm).append('\0')
+                .append(NodeDependencyScan.runsAtLockRoot(scan, importer));
+        String own = "\1" + pkg.digest() + '\0' + edited.digest();
+        String strictInputs = NodeDependencyScan.digest(read.strict + '\1' + key + own);
+        String inputs = NodeDependencyScan.digest(read.loose + '\1' + key + own);
+        if (last != null && last.inputs.equals(inputs) && last.untried == untried &&
+            (!last.needed || last.inHand || !lockInHand)) {
+            last.revision = revision;
+            return last;
+        }
+        if (edited == pkg && catalogs == null && !read.edits(importer) && !refreshes(importer, pkg)) {
+            return regenerated(importer, new Regeneration(inputs, strictInputs, revision, false, false, untried));
+        }
+        Verdict verdict = untried ? null : verdict(ctx, importer, inputs);
+        Path beside = lockInHand ? unreadBeside(lock, installs, besideReads.keySet()) : null;
+        Regeneration r = new Regeneration(inputs, strictInputs, revision, true, untried || !lockInHand &&
+                                                                                 verdict == null, untried);
+        if (r.unknown) {
+            return regenerated(importer, r);
+        }
+        if (verdict != null && (!lockInHand || strictInputs.equals(verdict.strictInputs) &&
+                                               (verdict.delta != null || verdict.result != null &&
+                                                                         !verdict.result.isSuccess()))) {
+            // the same files as the verdict was made from: what it changed of the lock is what a regeneration would
+            take(r, verdict, lockInHand);
+        } else if (beside != null && (!visitedLocks.containsKey(beside) || lockDigest(ctx, beside) == null)) {
             // its visit, later this cycle, keeps what the package manager reads of it for the next
-            unknown = true;
-        } else if (needed && lock.equals(inHandPath)) {
-            result = beside != null ? LockFileRegeneration.Result.failure(new LockFileRegeneration.Failure(
+            r.unknown = true;
+        } else if (beside != null) {
+            r.result = LockFileRegeneration.Result.failure(new LockFileRegeneration.Failure(
                     LockFileRegeneration.Kind.CANNOT_KNOW, LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null,
-                    "the package manager reads " + beside + " beside " + lock + ", which is not in hand at its visit")) :
-                    install(ctx, PackageJsonHelper.refreshMarker(after), files, changed, lockKey.toString());
-            resolved = resolved(after, result, files.getPackageManager());
-        } else if (needed) {
-            Verdict verdict = verdict(ctx, importer, inputs);
-            if (verdict != null) {
-                result = verdict.result;
-                resolved = verdict.resolved;
-            } else {
-                unknown = true;
+                    "the package manager reads " + beside + " beside " + lock + ", which is not in hand at its visit"));
+        } else {
+            regenerate(ctx, r, importer, pkg, besideReads, read.strict + '\1' + key);
+            if (r.result != null && !r.result.isSuccess() && writing.contains(lock) && verdict != null &&
+                verdict.delta != null) {
+                // a manifest is already written by the verdict, whose lock keeps the two in step where, as when a
+                // registry stops answering between the cycles, no other can be made
+                take(r, verdict, true);
             }
         }
-        Set<Path> readFiles = new HashSet<>(files.getManifests().keySet());
-        readFiles.addAll(files.getPackageManagerFiles().keySet());
-        readFiles.addAll(edited.keySet());
-        Map<Path, String> packageManagerFiles = new HashMap<>();
-        for (Map.Entry<Path, String> file : files.getPackageManagerFiles().entrySet()) {
-            if (managed.get(file.getKey()) != null) {
-                packageManagerFiles.put(file.getKey(), file.getValue());
-            }
+        r.inHand = lockInHand && !r.unknown;
+        if (r.result != null) {
+            keepWrittenBeside(ctx, lock, r.result);
         }
-        for (Map.Entry<Path, String> file : edited.entrySet()) {
-            if (managed.get(file.getKey()) != null) {
-                packageManagerFiles.put(file.getKey(), file.getValue());
-            }
+        return regenerated(importer, r);
+    }
+
+    private void take(Regeneration r, Verdict verdict, boolean lockInHand) {
+        r.result = !lockInHand || verdict.delta == null ? verdict.result :
+                withLock(requireNonNull(verdict.result), applied.computeIfAbsent(verdict.delta,
+                        d -> d.applyTo(requireNonNull(inHand))));
+        r.resolved = verdict.resolved;
+        r.lockDigest = verdict.lockDigest;
+        r.pruning = verdict.pruning;
+    }
+
+    // whether the decision regenerates the lock of a manifest it leaves as it is, whose marker records another
+    private boolean refreshes(Path importer, PackageJsonFacts pkg) {
+        Decision decision = decisions.get(importer);
+        if (decision == null || decision.withdrawn || decision.manifestEdit == null) {
+            return false;
         }
-        Regeneration r = new Regeneration(inputs, result, files.getPackageManager(), readFiles, packageManagerFiles,
-                needed, unknown, needed && lock.equals(inHandPath) && !unknown, resolved);
+        Json.Document before = document(importer, pkg);
+        return before != null && editOf(importer).apply(before) != before;
+    }
+
+    private Regeneration regenerated(Path importer, Regeneration r) {
         regenerations.put(importer, r);
+        regenerated++;
         return r;
     }
 
+    // r's result from the lock in hand
+    private void regenerate(ExecutionContext ctx, Regeneration r, Path importer, PackageJsonFacts pkg,
+                            Map<Path, Object> besideReads, String key) {
+        Json.Document before = document(importer, pkg);
+        if (before == null) {
+            return;
+        }
+        SourceFile after = PackageJsonHelper.refreshMarker(editOf(importer).apply(before));
+        NodeDependencyScan.ProjectFiles files = NodeDependencyScan.projectFiles(scan, p -> beforeText(ctx, p),
+                importer);
+        for (Map.Entry<Path, Object> beside : besideReads.entrySet()) {
+            files = files.withRead(beside.getKey(), beside.getValue());
+        }
+        Map<Path, String> changed = PackageJsonHelper.changedFiles(editedFiles(ctx, importer, files), files);
+        r.result = install(ctx, after, files, changed, key);
+        Regeneration same = sharing(r.result);
+        if (same != null) {
+            r.resolved = same.resolved;
+            r.delta = same.delta;
+            r.lockDigest = same.lockDigest;
+            r.pruning = same.pruning;
+            return;
+        }
+        r.resolved = PackageJsonHelper.resolved(after, r.result, files.getPackageManager());
+        if (r.result == null || r.result.getLockFileContent() == null) {
+            return;
+        }
+        r.delta = LockDelta.between(requireNonNull(inHand), r.result.getLockFileContent());
+        r.lockDigest = NodeDependencyScan.digest(r.result.getLockFileContent());
+        ManagedFile file = managedOf(importer);
+        String from = file == null || file.bun ? null : changed.getOrDefault(file.path,
+                files.getPackageManagerFiles().get(file.path));
+        for (Map.Entry<String, String> written : r.result.getFiles().entrySet()) {
+            if (from != null && requireNonNull(inHandPath).resolveSibling(written.getKey()).normalize()
+                    .equals(file.path)) {
+                r.pruning = new Pruning(file.path, NodeDependencyScan.digest(from),
+                        changedSettings(file.rules.workspaceSettings(from),
+                                file.rules.workspaceSettings(written.getValue())));
+            }
+        }
+    }
+
+    // the settings after leaves otherwise than before, null for one it removes
+    private static Map<String, @Nullable Object> changedSettings(@Nullable Map<String, @Nullable Object> before,
+                                                                 @Nullable Map<String, @Nullable Object> after) {
+        Map<String, @Nullable Object> changed = new LinkedHashMap<>();
+        for (Map.Entry<String, @Nullable Object> setting : before == null ?
+                Collections.<String, Object>emptyMap().entrySet() : before.entrySet()) {
+            Object left = after == null ? null : after.get(setting.getKey());
+            if (!Objects.equals(setting.getValue(), left)) {
+                changed.put(setting.getKey(), left);
+            }
+        }
+        return changed;
+    }
+
+    // the digests of what the regenerations of one lock read, each file with this cycle's edit, so an edit that lands
+    // between cycles leaves them as they were
+    private static final class ReadState {
+        final long revision;
+        final String strict;
+        // without the manifests other locks decide, perhaps in a later cycle than this lock's verdict
+        final String loose;
+        final List<Path> edited;
+
+        ReadState(long revision, String strict, String loose, List<Path> edited) {
+            this.revision = revision;
+            this.strict = strict;
+            this.loose = loose;
+            this.edited = edited;
+        }
+
+        // whether a manifest other than importer is edited
+        boolean edits(Path importer) {
+            return edited.size() > 1 || edited.size() == 1 && !edited.get(0).equals(importer);
+        }
+    }
+
+    private ReadState readState(ExecutionContext ctx, NodeDependencyScan.Reads reads, long revision) {
+        ReadState known = readStates.get(reads);
+        if (known != null && known.revision == revision) {
+            return known;
+        }
+        ReadState around = readStates.get(reads.around);
+        if (around == null || around.revision != revision) {
+            List<Path> edited = new ArrayList<>();
+            String digest = manifests(ctx, reads.around, edited);
+            around = new ReadState(revision, digest, digest, edited);
+            readStates.put(reads.around, around);
+        }
+        List<Path> edited = new ArrayList<>(around.edited);
+        StringBuilder in = new StringBuilder(manifests(ctx, reads.own, edited)).append(reads.paths);
+        for (Path file : reads.packageManagerFiles) {
+            ConfigFileFacts facts = beforeFile(ctx, file);
+            in.append('\0').append(file).append('\0').append(facts == null ? null : facts.getDigest());
+        }
+        String loose = NodeDependencyScan.digest(in.toString());
+        ReadState state = new ReadState(revision, loose + around.strict, loose, edited);
+        readStates.put(reads, state);
+        return state;
+    }
+
+    private String manifests(ExecutionContext ctx, Path[] manifests, List<Path> edited) {
+        StringBuilder in = new StringBuilder();
+        for (Path manifest : manifests) {
+            PackageJsonFacts before = before(ctx, manifest);
+            PackageJsonFacts after = before == null ? null : editedManifest(manifest, before);
+            if (after != before) {
+                edited.add(manifest);
+            }
+            in.append(manifest).append('\0').append(after == null ? null : after.digest()).append('\0');
+        }
+        return NodeDependencyScan.digest(in.toString());
+    }
+
+    // the file with this cycle's catalog edits; null when they leave it as it is
+    private @Nullable ConfigFileFacts editedCatalogs(ExecutionContext ctx, ManagedFile file) {
+        ConfigFileFacts base = (ConfigFileFacts) base(ctx, file);
+        if (file.ops.isEmpty() && !anyEdits(file)) {
+            return null;
+        }
+        if (file.catalogsAt != version || !base.equals(file.catalogsFrom)) {
+            NodeCatalogs output = output(file, file.current());
+            ConfigFileFacts edited = output == null ? base : ConfigFileFacts.of(file.path, output.print());
+            file.catalogs = edited.equals(base) ? null : edited;
+            file.catalogsFrom = base;
+            file.catalogsAt = version;
+        }
+        return file.catalogs;
+    }
+
+    private boolean anyEdits(ManagedFile file) {
+        for (Decision decision : decisions.values()) {
+            if (decision.edits() && managedOf(decision.path) == file) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // the regeneration another importer of the lock in hand took the same result from
+    private @Nullable Regeneration sharing(LockFileRegeneration.@Nullable Result result) {
+        for (Regeneration other : result == null ? Collections.<Regeneration>emptySet() : regenerations.values()) {
+            if (other.result == result) {
+                return other;
+            }
+        }
+        return null;
+    }
+
+    private static LockFileRegeneration.Result withLock(LockFileRegeneration.Result result, String lock) {
+        return new LockFileRegeneration.Result(lock, null, result.getFiles(), result.getPrinted());
+    }
+
+    // what the regeneration of lock writes beside it is what a later recipe's reads there
+    private static void keepWrittenBeside(ExecutionContext ctx, @Nullable Path lock, LockFileRegeneration.Result result) {
+        for (String file : lock == null ? Collections.<String>emptySet() : result.getPrinted().keySet()) {
+            for (LockFileRegeneration regeneration : LockFileRegeneration.ALL) {
+                if (regeneration.getLockFile().equals(String.valueOf(lock.getFileName())) &&
+                    regeneration.writesBesideLock(file)) {
+                    keepRead(ctx, lock.resolveSibling(file), regeneration, requireNonNull(result.file(file)));
+                }
+            }
+        }
+    }
+
     // the lock in hand regenerated for an importer; another importer whose package manager reads the same files and
-    // host takes the first's result when, run where it runs from the first's lock, it writes that lock unchanged: a
-    // check that resolves little, since that lock already holds every edit
+    // host takes the first's result when, run where it runs from the first's lock, it writes that lock unchanged
     private LockFileRegeneration.@Nullable Result install(ExecutionContext ctx, SourceFile edited,
                                                          NodeDependencyScan.ProjectFiles files,
-                                                         Map<Path, String> changed, String lock) {
-        Map<Path, String> manifests = new TreeMap<>(files.getManifests());
-        Map<Path, String> others = new TreeMap<>(files.getPackageManagerFiles());
-        for (Map.Entry<Path, String> file : changed.entrySet()) {
-            (manifests.containsKey(file.getKey()) ? manifests : others).put(file.getKey(), file.getValue());
-        }
-        manifests.put(edited.getSourcePath(), PackageJsonHelper.printed(edited));
-        StringBuilder in = new StringBuilder(lock).append('\1');
-        for (Map<Path, String> texts : Arrays.asList(manifests, others)) {
-            for (Map.Entry<Path, String> text : texts.entrySet()) {
-                in.append(text.getKey()).append('\0').append(text.getValue()).append('\0');
-            }
-            in.append('\1');
-        }
-        if (files.getPaths() != null) {
-            Set<Path> paths = new TreeSet<>(files.getPaths());
-            paths.addAll(changed.keySet());
-            for (Path path : paths) {
-                in.append(path).append('\0');
-            }
-        }
+                                                         Map<Path, String> changed, String read) {
         NodeResolutionResult marker = edited.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
         NodeRuntime runtime = edited.getMarkers().findFirst(NodeRuntime.class).orElse(null);
-        in.append('\1').append(files.getPackageManager()).append('\0').append(files.isRunAtLockRoot())
-                .append('\0').append(files.getReads().keySet()).append('\0')
+        StringBuilder in = new StringBuilder(read).append('\1')
                 .append(marker == null ? null : marker.getPackageManager()).append('\0')
                 .append(marker == null ? null : marker.getNpmrcConfigs()).append('\0');
         if (runtime != null) {
@@ -1496,89 +2053,34 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         return result;
     }
 
-    // the lock's packages a manifest's marker is relinked into, parsed once for all the manifests the lock installs
-    private PackageJsonHelper.@Nullable Resolved resolved(Json.Document after,
-                                                          LockFileRegeneration.@Nullable Result result,
-                                                          @Nullable PackageManager installs) {
-        PackageJsonHelper.Resolved resolved = PackageJsonHelper.resolved(PackageJsonHelper.refreshMarker(after),
-                result, installs);
-        if (resolved == null) {
-            return null;
-        }
-        for (Regeneration other : regenerations.values()) {
-            if (other.result == result && other.resolved != null) {
-                return other.resolved;
-            }
-        }
-        return resolved;
-    }
-
     // a lock beside the regenerated one that its package manager reads and rewrites (npm's yarn.lock), which is not in
     // hand while the regenerated one is
-    private @Nullable Path unreadBeside(Path lock, NodeDependencyScan.ProjectFiles files) {
-        LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(files.getPackageManager());
-        if (regeneration == null) {
-            return null;
-        }
-        for (Path other : scan.locks.keySet()) {
-            if (!other.equals(lock) && Objects.equals(other.getParent(), lock.getParent()) &&
-                regeneration.writesBesideLock(String.valueOf(other.getFileName())) &&
-                !files.getPackageManagerFiles().containsKey(other) && !files.getReads().containsKey(other)) {
-                return other;
+    private @Nullable Path unreadBeside(Path lock, @Nullable LockFileRegeneration regeneration, Set<Path> read) {
+        for (LockFileRegeneration other : regeneration == null ? Collections.<LockFileRegeneration>emptyList() :
+                LockFileRegeneration.ALL) {
+            Path beside = lock.resolveSibling(other.getLockFile());
+            if (!beside.equals(lock) && scan.locks.containsKey(beside) &&
+                regeneration.writesBesideLock(other.getLockFile()) && !read.contains(beside)) {
+                return beside;
             }
         }
         return null;
     }
 
-    // the lock as in hand at its visit this cycle, else as scanned
-    private String lockDigest(Path lock) {
+    // the digest of a lock as this recipe is given it: in hand at its visit, else as scanned, with the edits of the
+    // earlier recipes that are still to be written; null while one of those is not tried yet
+    private @Nullable String lockDigest(ExecutionContext ctx, Path lock) {
         String at = visitedLocks.get(lock);
         NodeDependencyScan.LockFacts scanned = scan.locks.get(lock);
-        return at != null ? at : scanned == null ? "" : scanned.getDigest();
+        return PackageJsonHelper.lockBefore(ctx, this, lock, at != null ? at : scanned == null ? "" :
+                scanned.getDigest(), at != null);
     }
 
     // the verdict an earlier cycle's visit of the lock made on importer's edit, from the same inputs
-    private static @Nullable Verdict verdict(ExecutionContext ctx, Path importer, String inputs) {
+    private @Nullable Verdict verdict(ExecutionContext ctx, Path importer, String inputs) {
         Verdicts verdicts = ctx.getMessage(VERDICTS);
-        Verdict verdict = verdicts == null ? null : verdicts.byInputs.get(importer + "\0" + inputs);
+        Verdict verdict = verdicts == null ? null : verdicts.byInputs.get(new VerdictKey(rows.table(), importer, inputs));
         return verdict != null && verdict.cycle < cycle(ctx) ? verdict : null;
-    }
-
-    private Set<Path> installedByOtherLocks(Path lock) {
-        return installedByOtherLocks.computeIfAbsent(lock, k -> NodeDependencyScan.installedByOtherLocks(scan, k));
-    }
-
-    // a digest of what a regeneration reads, which every importer's regeneration is asked for again and again: the
-    // texts written out from facts are new strings each time, so keeping them would copy every manifest per importer
-    // each file is read with this cycle's edit, so an edit that lands between cycles leaves the digest as it was
-    private static String inputs(PackageJsonFacts before, PackageJsonFacts after,
-                                 NodeDependencyScan.ProjectFiles files, Map<Path, String> edited,
-                                 @Nullable String lock, Set<Path> locks, Set<Path> decidedElsewhere) {
-        StringBuilder in = new StringBuilder();
-        in.append(before.toJson()).append('\0').append(after.toJson()).append('\0');
-        Map<Path, String> read = new TreeMap<>();
-        for (Map<Path, String> texts : Arrays.asList(files.getManifests(), files.getPackageManagerFiles())) {
-            for (Map.Entry<Path, String> text : texts.entrySet()) {
-                if (!locks.contains(text.getKey())) {
-                    read.put(text.getKey(), text.getValue());
-                }
-            }
-        }
-        read.putAll(edited);
-        // another lock decides those manifests' edits, perhaps in a later cycle than this lock's verdict
-        read.keySet().removeAll(decidedElsewhere);
-        for (Map.Entry<Path, String> text : read.entrySet()) {
-            in.append(text.getKey()).append('\0').append(text.getValue()).append('\0');
-        }
-        in.append('\1');
-        if (files.getPaths() != null) {
-            for (Path path : new TreeSet<>(files.getPaths())) {
-                in.append(path).append('\0');
-            }
-        }
-        in.append('\1').append(files.getPackageManager()).append('\0').append(files.isRunAtLockRoot()).append('\0')
-                .append(lock == null ? "\2" : lock);
-        return NodeDependencyScan.digest(in.toString());
     }
 
     // the edit this cycle's decision makes of a manifest, with the catalog edits of Bun's root manifest
@@ -1605,12 +2107,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             }
         }
         ManagedFile file = managedOf(packageJson);
-        if (file != null && !file.bun) {
-            NodeCatalogs output = output(file, current(ctx, file));
-            String base = base(ctx, file);
-            if (output != null && !output.print().equals(base)) {
-                edited.put(file.path, output.print());
-            }
+        ConfigFileFacts catalogs = file == null || file.bun ? null : editedCatalogs(ctx, file);
+        if (catalogs != null) {
+            edited.put(file.path, catalogs.getEntries());
         }
         return edited;
     }
@@ -1620,19 +2119,21 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (captured(path) != null) {
             return requireNonNull(before(ctx, path)).toJson();
         }
-        ManagedFile file = managed.get(path);
-        if (file != null) {
-            return base(ctx, file);
-        }
         if (path.equals(inHandPath)) {
             return inHand;
         }
-        String at = visited.get(path);
-        if (at != null) {
-            return at;
+        return ConfigFileFacts.entries(beforeFile(ctx, path));
+    }
+
+    // a package-manager file before this recipe; null when the scan kept none there
+    private @Nullable ConfigFileFacts beforeFile(ExecutionContext ctx, Path path) {
+        ManagedFile file = managed.get(path);
+        if (file != null && !file.bun) {
+            return (ConfigFileFacts) base(ctx, file);
         }
-        String yaml = yamlFiles.get(path);
-        return yaml == null ? null : PackageJsonHelper.editedBefore(ctx, this, path, yaml);
+        ConfigFileFacts at = visited.get(path);
+        ConfigFileFacts scanned = scan.packageManagerFiles.get(path);
+        return at != null ? at : scanned == null ? null : PackageJsonHelper.editedBefore(ctx, this, path, scanned);
     }
 
     // a manifest's facts as this recipe last visited it, else as the recipes before this one leave them
@@ -1663,13 +2164,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
     // a package-manager file's text before this recipe's edits: as visited, else as the recipes before this one leave
     // it
-    private String base(ExecutionContext ctx, ManagedFile file) {
+    private Object base(ExecutionContext ctx, ManagedFile file) {
         if (file.bun) {
-            file.rebase(requireNonNull(before(ctx, file.path)).toJson());
+            file.rebase(requireNonNull(before(ctx, file.path)));
         } else {
-            String at = visited.get(file.path);
+            ConfigFileFacts at = visited.get(file.path);
             file.rebase(at != null ? PackageJsonHelper.waitingBefore(ctx, this, file.path, at) :
-                    PackageJsonHelper.editedBefore(ctx, this, file.path, file.scanned));
+                    PackageJsonHelper.editedBefore(ctx, this, file.path, (ConfigFileFacts) file.scanned));
         }
         return file.base;
     }
@@ -1696,10 +2197,10 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             editedManifests.clear();
             editedManifestsAt = version;
         }
-        Map<PackageJsonFacts, PackageJsonFacts> revisions = editedManifests.computeIfAbsent(path, k -> new HashMap<>());
+        Map<PackageJsonFacts, @Nullable PackageJsonFacts> revisions = editedManifests.computeIfAbsent(path, k -> new HashMap<>());
         PackageJsonFacts known = revisions.get(facts);
-        if (known != null) {
-            return known;
+        if (known != null || revisions.containsKey(facts)) {
+            return known == null ? facts : known;
         }
         Decision decision = decisions.get(path);
         Function<Json.Document, Json.Document> manifestEdit = decision == null || decision.withdrawn ? null :
@@ -1714,7 +2215,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 edited = out == doc ? facts : facts.with(out);
             }
         }
-        revisions.put(facts, edited);
+        // null for one the edits leave, which is then returned as it was given
+        revisions.put(facts, edited == facts ? null : edited);
         return edited;
     }
 
@@ -1723,20 +2225,25 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             return;
         }
         Deferrals deferrals = ctx.getMessage(DEFERRED);
-        // the same row again in a later cycle, from a file visited again, is written once
-        if (deferrals != null && !deferrals.rows.computeIfAbsent(rows.table(), k -> new HashSet<>())
-                .add(packageJson + "\0" + failure.getDetail())) {
+        if (deferrals != null) {
+            deferrals.unmade.remove(owner(packageJson));
+        }
+        if (!firstReport(ctx, owner(packageJson), failure.getDetail())) {
             return;
         }
-        if (cycle(ctx) > 1 && deferrals != null && deferrals.awaited.containsKey(packageJson)) {
-            // first known in this cycle, as its lock's visit tried it silently in the last; a data table keeps rows
-            // of the first cycle only
-            if (deferrals.reported.add(packageJson)) {
-                rows.failureAtEndOfRun(ctx, packageJson, failure);
-            }
-            return;
+        if (deferrals != null && cycle(ctx) > 1) {
+            rows.failureAtEndOfRun(ctx, packageJson, failure);
+        } else {
+            rows.failure(ctx, packageJson, failure);
         }
-        rows.failure(ctx, packageJson, failure);
+    }
+
+    // an edit undone, reported at the end of the run if no visit of its manifest reports it before
+    private void unmade(ExecutionContext ctx, Path packageJson, LockFileRegeneration.Failure failure) {
+        Deferrals deferrals = ctx.getMessage(DEFERRED);
+        if (deferrals != null && !failed.contains(packageJson)) {
+            deferrals.unmade.put(owner(packageJson), new Deferral(rows, failure));
+        }
     }
 
     // pnpm's cleanupUnusedCatalogs, which any install it runs applies, when this cycle edits the workspace; each
@@ -1862,23 +2369,25 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
     private @Nullable ManagedFile managedAt(Path path, PackageManager pm) {
         if (!managed.containsKey(path)) {
-            String yaml = yamlFiles.get(path);
+            ConfigFileFacts yaml = yamlFiles.contains(path) ? scan.packageManagerFiles.get(path) : null;
             NodeDependencyScan.Manifest root = yaml == null ? captured(path) : null;
             Function<String, @Nullable SourceFile> parse = root != null ? root::parse :
                     text -> PackageJsonHelper.parseYaml(path, text);
-            String scanned = yaml != null ? yaml : root == null ? null : root.getFacts().toJson();
-            SourceFile document = scanned == null ? null : parse.apply(scanned);
-            String rootManifest = rootBeside(path);
-            NodeCatalogs catalogs = document == null ? null : NodeCatalogs.read(pm, document, rootManifest);
-            managed.put(path, catalogs == null ? null : new ManagedFile(catalogs, parse, rootManifest, false));
+            SourceFile document = yaml != null ? parse.apply(yaml.getEntries()) :
+                    root == null ? null : root.parse(root.getFacts());
+            PackageJsonFacts rootManifest = rootBeside(path);
+            NodeCatalogs catalogs = document == null ? null : NodeCatalogs.read(pm, document,
+                    rootManifest == null ? null : rootManifest.toJson());
+            managed.put(path, catalogs == null ? null : new ManagedFile(catalogs, yaml != null ? yaml :
+                    requireNonNull(root).getFacts(), parse, rootManifest, false));
         }
         return managed.get(path);
     }
 
     // the package.json beside a package-manager file, as scanned, which names the release that writes the file
-    private @Nullable String rootBeside(Path file) {
+    private @Nullable PackageJsonFacts rootBeside(Path file) {
         NodeDependencyScan.Manifest root = captured(file.resolveSibling("package.json"));
-        return root == null ? null : root.getFacts().toJson();
+        return root == null ? null : root.getFacts();
     }
 
     // a file beside the manifest the host does not hold, which the decision's edits create
@@ -1888,11 +2397,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (file == null && !scan.paths.contains(path)) {
             SourceFile empty = YamlParser.builder().build().parse(ctx, "").findFirst().orElse(null);
             ManifestRules rules = writes(name);
-            String rootManifest = rootBeside(path);
-            NodeCatalogs catalogs = empty == null || rules == null ? null :
-                    NodeCatalogs.read(rules, empty.withSourcePath(path), rootManifest);
+            PackageJsonFacts rootManifest = rootBeside(path);
+            NodeCatalogs catalogs = empty == null || rules == null ? null : NodeCatalogs.read(rules,
+                    empty.withSourcePath(path), rootManifest == null ? null : rootManifest.toJson());
             if (catalogs != null) {
-                file = new ManagedFile(catalogs, text -> PackageJsonHelper.parseYaml(path, text), rootManifest, true);
+                file = new ManagedFile(catalogs, ConfigFileFacts.of(path, catalogs.print()),
+                        text -> PackageJsonHelper.parseYaml(path, text), rootManifest, true);
                 managed.put(path, file);
                 managedOf.clear();
                 rejected.clear();
@@ -1947,7 +2457,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             Path candidate = dir == null ? Paths.get(name) : dir.resolve(name);
             NodeDependencyScan.Manifest manifest = captured(candidate);
             if (manifest != null ? rules.catalogsAt(manifest.getFacts().toJson()) != null :
-                    yamlFiles.containsKey(candidate) || managed.get(candidate) != null) {
+                    yamlFiles.contains(candidate) || managed.get(candidate) != null) {
                 return candidate;
             }
             if (dir == null) {
@@ -2018,6 +2528,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         void declined(ExecutionContext ctx, Path path, String reason);
 
         /**
+         * A declined edit first decided after the first cycle.
+         */
+        default void declinedInAnyCycle(ExecutionContext ctx, Path path, String reason) {
+            declined(ctx, path, reason);
+        }
+
+        /**
          * What the rows are written to, which outlives a cycle.
          */
         default Object table() {
@@ -2038,10 +2555,10 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         // the manifest decided from, while the decision is made
         private Json.@Nullable Document manifest;
 
-        // the manifest's facts and its package-manager file's text decided from, and what was kept of the manifest's
+        // the manifest's and its package-manager file's facts decided from, and what was kept of the manifest's
         // markers
         private final PackageJsonFacts facts;
-        private final @Nullable String base;
+        private final @Nullable Object base;
         private final NodeDependencyScan.Manifest revision;
 
         private @Nullable Function<Json.Document, Json.Document> manifestEdit;
@@ -2052,7 +2569,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         private boolean withdrawn;
 
         private Decision(NodeDependencyEdits acc, Path path, Json.@Nullable Document manifest,
-                         PackageJsonFacts facts, @Nullable String base, NodeDependencyScan.Manifest revision) {
+                         PackageJsonFacts facts, @Nullable Object base, NodeDependencyScan.Manifest revision) {
             this.acc = acc;
             this.path = path;
             this.manifest = manifest;
@@ -2218,7 +2735,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
          */
         public void decline(ExecutionContext ctx, String reason) {
             if (acc.inserted.add(Collections.singletonList(path + "\n" + reason))) {
-                acc.rows.declined(ctx, path, reason);
+                if (acc.firstReport(ctx, acc.owner(path), "declined", reason)) {
+                    if (acc.waitedFor(ctx, path)) {
+                        acc.rows.declinedInAnyCycle(ctx, path, reason);
+                    } else {
+                        acc.rows.declined(ctx, path, reason);
+                    }
+                }
             }
         }
 
@@ -2240,8 +2763,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
          * Write {@code row} once a cycle.
          */
         public <R> void insertRow(DataTable<R> table, ExecutionContext ctx, R row) {
-            if (acc.inserted.add(row)) {
-                table.insertRow(ctx, row);
+            if (acc.inserted.add(row) && acc.firstReport(ctx, table, row)) {
+                if (acc.waitedFor(ctx, path)) {
+                    insertInAnyCycle(ctx, table, row);
+                } else {
+                    table.insertRow(ctx, row);
+                }
             }
         }
 
@@ -2269,54 +2796,61 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         }
     }
 
-    // what a regeneration read, and its result
+    // digests of what a regeneration read, and its result
     private static final class Regeneration {
         final String inputs;
+        // with the manifests other locks decide too
+        final String strictInputs;
+        // the revision of the recipe's state it was last found to stand for
+        long revision;
         // without the lock's text once its visit is over
         LockFileRegeneration.@Nullable Result result;
-        final Set<Path> readFiles;
 
         // whether the edits make the lock change; and, when they do, whether no verdict on them is in hand yet
         final boolean needed;
-        final boolean unknown;
+        boolean unknown;
+        // whether an earlier recipe's edits of the lock are not tried yet
+        final boolean untried;
         // whether it was made from the lock in hand
-        final boolean inHand;
+        boolean inHand;
         PackageJsonHelper.@Nullable Resolved resolved;
+        @Nullable LockDelta delta;
+        @Nullable String lockDigest;
+        @Nullable Pruning pruning;
 
-        // the package-manager files it read, as edited
-        final Map<Path, String> packageManagerFiles;
-
-        // the package manager that installs the manifest where its marker names another; null for the marker's
-        final @Nullable PackageManager installs;
-
-        Regeneration(String inputs, LockFileRegeneration.@Nullable Result result,
-                     @Nullable PackageManager installs, Set<Path> readFiles,
-                     Map<Path, String> packageManagerFiles, boolean needed, boolean unknown, boolean inHand,
-                     PackageJsonHelper.@Nullable Resolved resolved) {
+        Regeneration(String inputs, String strictInputs, long revision, boolean needed, boolean unknown,
+                     boolean untried) {
             this.inputs = inputs;
+            this.strictInputs = strictInputs;
+            this.revision = revision;
             this.needed = needed;
             this.unknown = unknown;
-            this.inHand = inHand;
-            this.resolved = resolved;
-            this.result = result;
-            this.installs = installs;
-            this.readFiles = readFiles;
-            this.packageManagerFiles = packageManagerFiles;
+            this.untried = untried;
         }
+    }
+
+    // what an install drops of a package-manager file it read with the digest: the settings it leaves otherwise, null
+    // for one it removes
+    @Value
+    private static class Pruning {
+        Path file;
+        String from;
+        Map<String, @Nullable Object> settings;
     }
 
     // a package-manager file the decisions edit (pnpm-workspace.yaml, .yarnrc.yml, or Bun's root manifest), as
     // scanned or created, its revision before this recipe, and the edits decided on it in decision order; the
-    // catalogs of a revision hold its tree, so they are kept only while memory allows and read again from its text
+    // catalogs of a revision hold its tree, so they are kept only while memory allows and read again from its facts
     private static final class ManagedFile {
         final Path path;
-        final String scanned;
+        // ConfigFileFacts, or the PackageJsonFacts of Bun's root manifest
+        final Object scanned;
         final boolean created;
         final boolean bun;
         final ManifestRules rules;
-        final @Nullable String rootManifest;
+        final @Nullable PackageJsonFacts rootManifest;
         final List<UnaryOperator<NodeCatalogs>> ops = new ArrayList<>();
-        String base;
+        Object base;
         int applied;
 
         // a revision's text parsed as the host parsed the file
@@ -2327,17 +2861,26 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Reference<@Nullable NodeCatalogs> current;
 
         @Nullable
-        String editedFrom;
+        ConfigFileFacts editedFrom;
 
         int editedAt = -1;
 
         @Nullable
-        String edited;
+        ConfigFileFacts edited;
 
-        ManagedFile(NodeCatalogs catalogs, Function<String, @Nullable SourceFile> parse,
-                    @Nullable String rootManifest, boolean created) {
+        // the file with this cycle's edits, as a regeneration reads it, by the revision and version it was made of
+        int catalogsAt = -1;
+
+        @Nullable
+        ConfigFileFacts catalogsFrom;
+
+        @Nullable
+        ConfigFileFacts catalogs;
+
+        ManagedFile(NodeCatalogs catalogs, Object scanned, Function<String, @Nullable SourceFile> parse,
+                    @Nullable PackageJsonFacts rootManifest, boolean created) {
             this.path = catalogs.getPath();
-            this.scanned = catalogs.print();
+            this.scanned = scanned;
             this.created = created;
             this.bun = catalogs instanceof NodeCatalogs.Bun;
             this.rules = catalogs.getRules();
@@ -2353,11 +2896,16 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         NodeCatalogs scanned() {
             NodeCatalogs catalogs = scannedCatalogs.get();
             if (catalogs == null) {
-                catalogs = requireNonNull(NodeCatalogs.read(rules, requireNonNull(parse.apply(scanned)),
-                        rootManifest));
+                catalogs = requireNonNull(NodeCatalogs.read(rules, requireNonNull(parse.apply(text(scanned))),
+                        rootManifest == null ? null : rootManifest.toJson()));
                 scannedCatalogs = new SoftReference<>(catalogs);
             }
             return catalogs;
+        }
+
+        String text(Object revision) {
+            return revision instanceof PackageJsonFacts ? ((PackageJsonFacts) revision).toJson() :
+                    ((ConfigFileFacts) revision).getEntries();
         }
 
         // a revision another recipe may have read as plain text
@@ -2367,7 +2915,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                     PackageJsonHelper.reparseLock(catalogs.getDocument(), PackageJsonHelper.printed(revision)));
         }
 
-        NodeCatalogs read(String revision) {
+        NodeCatalogs read(Object revision) {
             NodeCatalogs at = revision.equals(base) ? baseCatalogs.get() : null;
             if (at != null) {
                 return at;
@@ -2376,7 +2924,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             if (revision.equals(scanned)) {
                 return catalogs;
             }
-            SourceFile document = parse.apply(revision);
+            SourceFile document = parse.apply(text(revision));
             return catalogs.reread(document == null ? catalogs.getDocument() : document);
         }
 
@@ -2405,7 +2953,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             return at;
         }
 
-        void rebase(String before) {
+        void rebase(Object before) {
             if (!before.equals(base)) {
                 base = before;
                 baseCatalogs = new SoftReference<>(null);
