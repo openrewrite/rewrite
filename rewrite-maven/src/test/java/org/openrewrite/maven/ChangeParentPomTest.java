@@ -336,6 +336,61 @@ class ChangeParentPomTest implements RewriteTest {
         );
     }
 
+    @CsvSource({
+      "../pom.xml,2.6.7", // the missing tag means ../pom.xml, so the root changes
+      "../*,2.6.7",
+      "'',2.5.0" // only <relativePath/> matches, so the root stays
+    })
+    @ParameterizedTest
+    void missingRelativePathOfAParentWithModules(String oldRelativePath, String expectedVersion) {
+        String root = """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+            <packaging>pom</packaging>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>%s</version>
+            </parent>
+            <modules>
+              <module>module1</module>
+            </modules>
+          </project>
+          """;
+        String before = root.formatted("2.5.0");
+        String after = root.formatted(expectedVersion);
+        rewriteRun(
+          spec -> spec.recipe(new ChangeParentPom("org.springframework.boot", null, "spring-boot-starter-parent", null,
+            "2.6.7", oldRelativePath, null, null, false, null)),
+          mavenProject("parent",
+            before.equals(after) ? pomXml(before) : pomXml(before, after),
+            mavenProject("module1",
+              pomXml(
+                """
+                  <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent>
+                      <groupId>org.sample</groupId>
+                      <artifactId>sample</artifactId>
+                      <version>1.0.0</version>
+                    </parent>
+                    <artifactId>module1</artifactId>
+                  </project>
+                  """,
+                spec -> spec.afterRecipe(doc -> {
+                    MavenResolutionResult parent = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getParent();
+                    assertThat(requireNonNull(requireNonNull(parent).getPom().getRequested().getParent()).getVersion())
+                      .isEqualTo(expectedVersion);
+                })
+              )
+            )
+          )
+        );
+    }
+
     @RepeatedTest(10)
     void multiModuleRelativePath() {
         var recipe = new ChangeParentPom(

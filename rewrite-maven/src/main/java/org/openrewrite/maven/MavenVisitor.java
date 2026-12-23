@@ -23,6 +23,7 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.trait.MavenDependency;
 import org.openrewrite.maven.trait.MavenManagedDependency;
+import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.XPathMatcher;
@@ -254,7 +255,11 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
                 }
                 if (isProperty(oldValue)) {
                     MavenResolutionResult resolutionResult = getResolutionResult();
-                    String propertyName = oldValue.substring(2, oldValue.length() - 1);
+                    String propertyName = MavenProperty.propertyName(oldValue);
+                    if (propertyName == null) {
+                        // More than one reference, or text around one, so no single property holds the value
+                        return tag;
+                    }
                     ResolvedPom pom = resolutionResult.getPom();
                     if (pom.getRequested().getProperties().containsKey(propertyName)) {
                         // The current REQUESTED pom already has a property, let's change the value of the property in the current file

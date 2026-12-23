@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.trait.MavenDependency;
+import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
@@ -281,6 +282,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
             private final boolean dedupeEnabled = !effectiveNewGroupId.equals(oldGroupId) || !effectiveNewArtifactId.equals(oldArtifactId);
             private final MavenDependency.Matcher oldDeclarations = new MavenDependency.Matcher()
                     .groupId(oldGroupId).artifactId(oldArtifactId).pluginDependencies().annotationProcessorPaths();
+            private final MavenProperty.Matcher properties = new MavenProperty.Matcher().matchProfiles(false);
             private final MavenDependency.Matcher newDependencies = new MavenDependency.Matcher()
                     .groupId(effectiveNewGroupId).artifactId(effectiveNewArtifactId);
             private List<ResolvedDependency> existingNewDirectDependencies = new ArrayList<>();
@@ -349,18 +351,19 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
 
                 // Update version properties in parent POMs based on scanner results
-                if (isPropertyTag()) {
+                Optional<MavenProperty> property = properties.get(getCursor());
+                if (property.isPresent()) {
                     Path pomSourcePath = getResolutionResult().getPom().getRequested().getSourcePath();
                     for (PomProperty prop : acc.pomProperties) {
-                        if (!prop.getPomFilePath().equals(pomSourcePath) || !prop.getPropertyName().equals(tag.getName())) {
+                        if (!prop.getPomFilePath().equals(pomSourcePath) ||
+                            !prop.getPropertyName().equals(property.get().getName())) {
                             continue;
                         }
-                        Optional<String> value = tag.getValue();
-                        if (!value.isPresent() || !value.get().equals(prop.getNewValue())) {
-                            doAfterVisit(new ChangeTagValueVisitor<>(tag, prop.getNewValue()));
+                        Xml.Tag changed = property.get().withValue(prop.getNewValue()).getTree();
+                        if (changed != tag) {
                             maybeUpdateModel();
                         }
-                        break;
+                        return changed;
                     }
                     return t;
                 }
@@ -386,7 +389,6 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 }
                 Optional<MavenDependency> matched = old.isPresent() ? old :
                         isSurvivingNewDependencyTag ? existingNew : Optional.empty();
-                boolean deferUpdate = false;
                 if (matched.isPresent()) {
                     // The scope may have just changed, so the declaration wraps the current tag
                     MavenDependency declaration = new MavenDependency(new Cursor(getCursor().getParentOrThrow(), t),
@@ -429,9 +431,6 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                             } else if (configuredToOverrideManagedVersion || (!newDependencyManaged && !(oldDependencyDefinedManaged && configuredToChangeManagedDependency))) {
                                 // If the version is not present, add the version if we are explicitly overriding a managed version or if no managed version exists.
                                 t = declaration.withDeclaredVersion(resolvedNewVersion).getTree();
-                            } else if (!newDependencyManaged) {
-                                // We leave it up to the managed dependency update to call `maybeUpdateModel()` instead to avoid interim dependency resolution failure
-                                deferUpdate = true;
                             }
                         } catch (MavenDownloadingException e) {
                             if (isGlobPattern()) {
@@ -441,7 +440,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                         }
                     }
 
-                    if (t != tag && !deferUpdate) {
+                    if (t != tag) {
                         maybeUpdateModel();
                     }
                 }

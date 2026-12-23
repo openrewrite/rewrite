@@ -106,7 +106,7 @@ public class MavenDependency implements Trait<Xml.Tag> {
      * Like {@code GradleDependency.getVersionVariable()}.
      */
     public @Nullable String getVersionProperty() {
-        return DependencyTags.propertyName(getDeclaredVersion());
+        return MavenProperty.propertyName(getDeclaredVersion());
     }
 
     /**
