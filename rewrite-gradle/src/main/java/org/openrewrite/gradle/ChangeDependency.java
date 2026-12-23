@@ -27,8 +27,10 @@ import org.openrewrite.gradle.search.FindGradleProject;
 import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
+import org.openrewrite.gradle.trait.SpringDependencyManagementPluginEntry;
 import org.openrewrite.gradle.trait.VersionCatalog;
 import org.openrewrite.groovy.tree.G;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaVisitor;
@@ -49,6 +51,7 @@ import org.openrewrite.semver.DependencyMatcher;
 import org.openrewrite.semver.Semver;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.Objects.requireNonNull;
@@ -327,6 +330,17 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
             final Set<String> configurationsWithSurvivorUpgrade = new HashSet<>();
 
+            /**
+             * The version written on each renamed dependency whose new coordinates nothing manages, by the configuration
+             * that declares it, or null where the rename was declined.
+             */
+            final Map<String, @Nullable String> unmanagedRenames = new HashMap<>();
+
+            /**
+             * Whether the build's own Spring dependency management entry for the old coordinates moves with them.
+             */
+            boolean managementEntryMoves;
+
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return sourceFile instanceof G.CompilationUnit || sourceFile instanceof K.CompilationUnit;
@@ -342,6 +356,9 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                         return sourceFile;
                     }
                     gradleProject = maybeGp.get();
+                    unmanagedRenames.clear();
+                    managementEntryMoves = (changeManagedDependency == null || changeManagedDependency) &&
+                                           hasManagementEntry(sourceFile, ctx);
 
                     sourceFile = (JavaSourceFile) super.visit(sourceFile, ctx);
                     if (sourceFile != null && sourceFile != tree) {
@@ -355,6 +372,25 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     return super.visit(sourceFile, ctx);
                 }
                 return super.visit(tree, ctx);
+            }
+
+            private boolean hasManagementEntry(JavaSourceFile sourceFile, ExecutionContext ctx) {
+                if (gradleProject.getSpringDependencyManagementPlugin() == null) {
+                    return false;
+                }
+                SpringDependencyManagementPluginEntry.Matcher entries = new SpringDependencyManagementPluginEntry.Matcher()
+                        .groupId(oldGroupId).artifactId(oldArtifactId);
+                AtomicBoolean found = new AtomicBoolean();
+                new JavaIsoVisitor<ExecutionContext>() {
+                    @Override
+                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                        if (!"mavenBom".equals(method.getSimpleName()) && entries.get(getCursor()).isPresent()) {
+                            found.set(true);
+                        }
+                        return super.visitMethodInvocation(method, ctx);
+                    }
+                }.visit(sourceFile, ctx);
+                return found.get();
             }
 
             private JavaSourceFile maybeRemoveDuplicateTargetDependency(JavaSourceFile sourceFile, ExecutionContext ctx) {
@@ -535,7 +571,10 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     }
                 } else if (varName == null) {
                     String declaredVersion = dep.getDeclaredVersion();
-                    if (!StringUtils.isBlank(newVersion) && (!StringUtils.isBlank(declaredVersion) || Boolean.TRUE.equals(overrideManagedVersion))) {
+                    boolean unmanaged = !StringUtils.isBlank(newVersion) && StringUtils.isBlank(declaredVersion) &&
+                                        !Boolean.TRUE.equals(overrideManagedVersion) && !resolvesWithoutVersion(dep, ctx);
+                    if (!StringUtils.isBlank(newVersion) && (!StringUtils.isBlank(declaredVersion) ||
+                            Boolean.TRUE.equals(overrideManagedVersion) || unmanaged)) {
                         String resolvedVersion;
                         try {
                             resolvedVersion = versionSelector(dep.getCursor())
@@ -546,6 +585,13 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                         } catch (MavenDownloadingException e) {
                             return e.warn(m);
                         }
+                        if (unmanaged) {
+                            unmanagedRenames.put(dep.getConfigurationName(), resolvedVersion);
+                            if (resolvedVersion == null) {
+                                // Without a version of its own the new dependency would not resolve
+                                return m;
+                            }
+                        }
                         if (resolvedVersion != null && !resolvedVersion.equals(declaredVersion)) {
                             updated = updated.withDeclaredVersion(resolvedVersion);
                         }
@@ -553,6 +599,57 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 }
 
                 return updated.getTree();
+            }
+
+            /**
+             * Whether the new coordinates resolve with no version of their own, as when a platform or the Spring
+             * dependency management plugin manages them, or the build's Spring entry for the old ones moves with them.
+             * When nothing resolves the configuration, they count as managed.
+             */
+            private boolean resolvesWithoutVersion(GradleDependency dep, ExecutionContext ctx) {
+                GradleDependencyConfiguration declared = gradleProject.getConfiguration(dep.getConfigurationName());
+                if (managementEntryMoves || declared == null) {
+                    return true;
+                }
+                List<String> resolvable = new ArrayList<>();
+                for (GradleDependencyConfiguration c : ListUtils.concat(gradleProject.configurationsExtendingFrom(declared, true), declared)) {
+                    if (c.isCanBeResolved()) {
+                        resolvable.add(c.getName());
+                    }
+                }
+                if (resolvable.isEmpty()) {
+                    return true;
+                }
+                String groupId = !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId();
+                String artifactId = !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId();
+                // Each configuration that extends the declaring one requests the dependency too
+                GradleProject renamed = gradleProject.mapConfiguration(declared.getName(), c -> c.mapDependencies(requested ->
+                                depMatcher.matches(requested.getGroupId(), requested.getArtifactId()) ?
+                                        requested.withGav(new GroupArtifactVersion(groupId, artifactId, null)) : requested,
+                        gradleProject.getMavenRepositories(), ctx), ctx);
+                for (String name : resolvable) {
+                    GradleDependencyConfiguration c = renamed.getConfiguration(name);
+                    if (c != null && c.findResolvedDependency(groupId, artifactId) != null) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            /**
+             * The configuration that declares a dependency this one requests, through extending it, and whose rename
+             * found the new coordinates unmanaged.
+             */
+            private @Nullable String unmanagedRenameDeclaredIn(GradleDependencyConfiguration configuration) {
+                if (unmanagedRenames.containsKey(configuration.getName())) {
+                    return configuration.getName();
+                }
+                for (GradleDependencyConfiguration parent : configuration.allExtendsFrom()) {
+                    if (unmanagedRenames.containsKey(parent.getName())) {
+                        return parent.getName();
+                    }
+                }
+                return null;
             }
 
             private GradleProject updateGradleModel(GradleProject gp, ExecutionContext ctx) {
@@ -572,6 +669,12 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                             return requested;
                         }
 
+                        String unmanagedIn = matchesOld && StringUtils.isBlank(requested.getVersion()) ?
+                                unmanagedRenameDeclaredIn(configuration) : null;
+                        if (unmanagedIn != null && unmanagedRenames.get(unmanagedIn) == null) {
+                            // The rename was declined
+                            return requested;
+                        }
                         GroupArtifactVersion gav = requested.getGav();
                         if (matchesOld) {
                             if (newGroupId != null) {
@@ -581,7 +684,9 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                                 gav = gav.withArtifactId(newArtifactId);
                             }
                         }
-                        if (!StringUtils.isBlank(newVersion) &&
+                        if (unmanagedIn != null) {
+                            gav = gav.withVersion(unmanagedRenames.get(unmanagedIn));
+                        } else if (!StringUtils.isBlank(newVersion) &&
                                 (!StringUtils.isBlank(gav.getVersion()) || Boolean.TRUE.equals(overrideManagedVersion))) {
                             try {
                                 String resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
