@@ -43,8 +43,8 @@ import static java.util.Objects.requireNonNull;
  * The dependency recipes' one engine: it edits each manifest in hand and regenerates its lock from the lock in hand,
  * as one change. Between files it keeps {@link ManifestFacts}, never a file's text or tree.
  * <p>
- * A lock visited before its manifest (poetry.lock, pdm.lock) is regenerated at its visit, and the manifest is edited
- * only if that succeeded. A manifest visited before its lock (uv, Pipenv) is left alone until the lock's visit has
+ * A lock visited before its manifest is regenerated at its visit, and the manifest is edited
+ * only if that succeeded. A manifest visited before its lock is left alone until the lock's visit has
  * tried the edit; the next cycle then writes both.
  */
 public final class PythonDependencyEdits {
@@ -326,6 +326,17 @@ public final class PythonDependencyEdits {
         final Set<Path> unchecked = new HashSet<>();
 
         /**
+         * Manifests whose lock this cycle wrote before visiting them, and whether they have been visited since. The visit
+         * of any later file checks whether another recipe may have changed them.
+         */
+        final Map<Path, Boolean> toCheck = new HashMap<>();
+
+        /**
+         * The last file of the cycle, once everything is scanned.
+         */
+        @Nullable Path lastScanned;
+
+        /**
          * What each manifest declared at the start of the cycle.
          */
         final Map<Path, ManifestFacts> scanned = new HashMap<>();
@@ -376,6 +387,7 @@ public final class PythonDependencyEdits {
      */
     public void scan(Cursor cursor, ExecutionContext ctx) {
         SourceFile sf = cursor.getValue();
+        inCycle(ctx).lastScanned = sf.getSourcePath();
         Deferrals deferrals = ctx.getMessage(DEFERRED);
         if (deferrals != null && deferrals.cycle < ctx.getCycle()) {
             // each is decided again from this cycle's files
@@ -555,6 +567,7 @@ public final class PythonDependencyEdits {
                 SourceFile sf = (SourceFile) tree;
                 InCycle inCycle = inCycle(ctx);
                 inCycle.dependencyRecipes.add(ctx.getCycleDetails().getCurrentRecipe());
+                checkVisited(sf.getSourcePath(), ctx);
                 if (inCycle.tried != null && !inCycle.tried.lock.equals(sf.getSourcePath())) {
                     inCycle.tried = null;
                 }
@@ -847,11 +860,45 @@ public final class PythonDependencyEdits {
         InCycle inCycle = inCycle(ctx);
         inCycle.locked.put(manifest, now);
         inCycle.relocked.put(manifest, rows);
-        if (requireNonNull(projects.get(manifest)).visited != null && !othersMadeChanges(ctx)) {
-            // every recipe has visited the manifest in this cycle, and it stays as it now is
-            inCycle.scanned.put(manifest, now);
+        if (requireNonNull(projects.get(manifest)).visited != null) {
+            check(manifest, ctx);
+        } else if (ctx.getCycleDetails().getCurrentRecipe() == recipe && !manifest.equals(inCycle.lastScanned)) {
+            inCycle.toCheck.put(manifest, false);
         } else {
+            // a precondition around this recipe can keep it from the later files, or there are none
             inCycle.unchecked.add(manifest);
+        }
+    }
+
+    private static void checkVisited(Path visiting, ExecutionContext ctx) {
+        InCycle inCycle = inCycle(ctx);
+        if (inCycle.toCheck.isEmpty()) {
+            return;
+        }
+        for (Path manifest : new ArrayList<>(inCycle.toCheck.keySet())) {
+            if (manifest.equals(visiting)) {
+                inCycle.toCheck.put(manifest, true);
+            } else if (inCycle.toCheck.get(manifest)) {
+                inCycle.toCheck.remove(manifest);
+                check(manifest, ctx);
+                if (inCycle.unchecked.contains(manifest)) {
+                    // counts as this recipe's change, so that needsAnotherCycle() is asked
+                    ctx.putMessage(CYCLE, inCycle);
+                }
+            }
+        }
+    }
+
+    /**
+     * Once every recipe has visited a manifest in this cycle, it stays as its lock was written for, unless a recipe
+     * outside this engine changed it.
+     */
+    private static void check(Path manifest, ExecutionContext ctx) {
+        InCycle inCycle = inCycle(ctx);
+        if (othersMadeChanges(ctx)) {
+            inCycle.unchecked.add(manifest);
+        } else {
+            inCycle.scanned.put(manifest, requireNonNull(inCycle.locked.get(manifest)));
         }
     }
 
@@ -990,6 +1037,7 @@ public final class PythonDependencyEdits {
             inCycle.cycle = ctx.getCycle();
             inCycle.manifests.clear();
             inCycle.unchecked.clear();
+            inCycle.toCheck.clear();
             inCycle.repeating.clear();
             inCycle.scanned.clear();
             inCycle.dependencyRecipes.clear();

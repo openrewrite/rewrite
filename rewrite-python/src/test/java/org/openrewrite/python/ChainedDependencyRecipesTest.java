@@ -573,12 +573,24 @@ class ChainedDependencyRecipesTest implements RewriteTest {
         assertThat(after.get("uv.lock")).contains("{ name = \"tomli\", specifier = \">=2.0\" }").doesNotContain("\"click\"");
     }
 
-    @Test
-    void lockWrittenAfterItsManifestNeedsNoCycleToCheckIt() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void noCycleIsSpentToCheckAManifestThatNoOtherRecipeChanged(boolean manifestFirst) {
+        List<SourceFile> files = new ArrayList<>(manifestFirst ? uvProject() : reversed(uvProject()));
+        files.add(parsed(PythonParser.builder(), "app.py", "import six\n"));
+        Recipe upgrade = new UpgradeDependencyVersion("six", ">=1.17", null, null);
+        Recipe emptyModules = RewriteTest.toRecipe(() -> new PythonIsoVisitor<>() {
+            @Override
+            public Py.CompilationUnit visitCompilationUnit(Py.CompilationUnit cu, ExecutionContext ctx) {
+                return cu.withStatements(List.of());
+            }
+        });
         CycleCounter counter = new CycleCounter();
-        Map<String, String> after = afterRunOf(uvProject(), 10, new UpgradeDependencyVersion("six", ">=1.17", null, null), counter);
-        assertInStep(uvProject(), after, "six>=1.17");
-        assertThat(counter.cycles).isEqualTo(2);
+        assertInStep(files, afterRunOf(files, upgrade, emptyModules, counter), "six>=1.17");
+        assertThat(counter.cycles).isEqualTo(manifestFirst ? 2 : 1);
+
+        // and one that a later recipe did change is still followed, whatever is visited next
+        assertInStep(files, afterRunOf(files, upgrade, new ChangeValue("project.dependencies", "[\"click>=8.0\", \"six>=1.16\"]")), "six>=1.16");
     }
 
     @ParameterizedTest
