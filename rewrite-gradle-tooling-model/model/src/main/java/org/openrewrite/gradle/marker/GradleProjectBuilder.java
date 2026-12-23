@@ -406,7 +406,8 @@ public final class GradleProjectBuilder {
                                 .build());
                     }
                 });
-                inheritor.resolve();
+                // The rules run while Gradle resolves the graph, so its files, which are downloads, aren't needed
+                inheritor.getIncoming().getResolutionResult().getRoot();
             } catch (Exception e) {
                 // this is more of a nice-to-have than an essential
             }

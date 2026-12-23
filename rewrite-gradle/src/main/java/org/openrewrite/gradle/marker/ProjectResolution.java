@@ -22,56 +22,79 @@ import org.openrewrite.gradle.internal.GradleResolution;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 import static java.util.Collections.singletonMap;
 
 /**
- * Resolves every configuration of an edited project at once with Gradle's resolver, the first time one of them is read.
- * The configurations of the project that {@link GradleProject#mapConfigurations} marked for re-resolution share one.
+ * Resolves every configuration of an edited project, or of its build script, at once with Gradle's resolver, the first
+ * time one of them is read. The configurations a marker update marks for re-resolution share one.
  */
 final class ProjectResolution {
-    private final GradleProject project;
-    private final ExecutionContext ctx;
+    private final String description;
+    private final Function<GradleResolution, Map<String, GradleDependencyConfiguration>> resolve;
     private @Nullable Map<String, GradleDependencyConfiguration> resolved;
-    private @Nullable RuntimeException failure;
-
-    ProjectResolution(GradleProject project, ExecutionContext ctx) {
-        this.project = project;
-        this.ctx = ctx;
-    }
 
     /**
-     * @return the configuration as Gradle resolves it, or null when the bundled resolver is missing or failed, in which
-     * case the caller resolves it the old way.
+     * Why resolution failed, so that each configuration read after the first fails the same way without resolving again.
      */
-    synchronized @Nullable GradleDependencyConfiguration configuration(String name) {
-        GradleResolution resolution = GradleResolution.bundled();
-        if (resolution == null || failure != null) {
-            return null;
-        }
+    private @Nullable Throwable failure;
+
+    private ProjectResolution(String description, Function<GradleResolution, Map<String, GradleDependencyConfiguration>> resolve) {
+        this.description = description;
+        this.resolve = resolve;
+    }
+
+    static ProjectResolution of(GradleProject project, ExecutionContext ctx) {
+        // A marker built without a path, as in tests, is the root project
+        String path = project.getPath().isEmpty() ? ":" : project.getPath();
+        return new ProjectResolution("project " + path, resolution -> {
+            GradleProject requested = project.withPath(path).withNameToConfiguration(requestedSide(project.getNameToConfiguration()));
+            return resolution.resolve(requested, singletonMap(requested.getPath(), requested), ctx);
+        });
+    }
+
+    static ProjectResolution ofBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
+        return new ProjectResolution("a build script", resolution -> resolution.resolveBuildscript(
+                buildscript.withNameToConfiguration(requestedSide(buildscript.getNameToConfiguration())), ctx));
+    }
+
+    synchronized GradleDependencyConfiguration configuration(String name) {
         if (resolved == null) {
-            try {
-                GradleProject requested = requestedSide(project);
-                resolved = resolution.resolve(requested, singletonMap(requested.getPath(), requested), ctx);
-            } catch (RuntimeException | LinkageError e) {
-                failure = e instanceof RuntimeException ? (RuntimeException) e : new IllegalStateException(e);
-                ctx.getOnError().accept(new IllegalStateException("Gradle could not resolve the dependencies of project " +
-                                                                  project.getPath() + ", so they were resolved as Maven would", e));
-                return null;
+            GradleResolution resolution = GradleResolution.bundled();
+            if (resolution == null) {
+                throw new IllegalStateException("rewrite-gradle was built without the bundled Gradle resolver, which resolves " +
+                                                "edited Gradle projects again");
+            }
+            if (failure == null) {
+                try {
+                    resolved = resolve.apply(resolution);
+                } catch (RuntimeException | LinkageError e) {
+                    failure = e;
+                }
+            }
+            if (failure != null) {
+                throw new IllegalStateException("Gradle could not resolve the dependencies of " + description, failure);
             }
         }
-        return resolved.get(name);
+        GradleDependencyConfiguration configuration = resolved.get(name);
+        if (configuration == null) {
+            throw new IllegalStateException("Gradle did not resolve configuration " + name + " of " + description);
+        }
+        return configuration;
     }
 
     /**
-     * A copy of the project whose configurations are not marked for re-resolution, so that reading what they declare
-     * does not start a resolution.
+     * Copies of the configurations that are not marked for re-resolution, so that reading what they declare does not
+     * start a resolution.
      */
-    private static GradleProject requestedSide(GradleProject project) {
-        Map<String, GradleDependencyConfiguration> configurations = new LinkedHashMap<>();
-        for (GradleDependencyConfiguration c : project.getNameToConfiguration().values()) {
-            configurations.put(c.getName(), c.withRequested(new ArrayList<>(c.getRequested())));
+    private static Map<String, GradleDependencyConfiguration> requestedSide(Map<String, GradleDependencyConfiguration> configurations) {
+        Map<String, GradleDependencyConfiguration> copies = new LinkedHashMap<>();
+        for (GradleDependencyConfiguration c : configurations.values()) {
+            copies.put(c.getName(), c.withRequested(new ArrayList<>(c.getRequested())));
         }
-        return project.withNameToConfiguration(configurations);
+        // The copies still extend the originals; point them at each other
+        Map<String, GradleDependencyConfiguration> untouched = new LinkedHashMap<>();
+        return GradleDependencyConfiguration.updateExtendsFrom(copies, untouched);
     }
 }

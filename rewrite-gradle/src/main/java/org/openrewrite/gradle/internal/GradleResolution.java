@@ -17,6 +17,7 @@ package org.openrewrite.gradle.internal;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.gradle.marker.GradleBuildscript;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 
@@ -43,6 +44,13 @@ public interface GradleResolution {
      * @return the resolved configurations by name.
      */
     Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build, ExecutionContext ctx);
+
+    /**
+     * Resolves the configurations of a build script's classpath, which resolve against the script's repositories.
+     *
+     * @return the resolved configurations by name.
+     */
+    Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx);
 
     final class Holder {
         private static final @Nullable GradleResolution INSTANCE = load();

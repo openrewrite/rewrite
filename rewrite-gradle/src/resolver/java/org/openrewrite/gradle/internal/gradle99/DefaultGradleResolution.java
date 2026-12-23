@@ -15,11 +15,14 @@
  */
 package org.openrewrite.gradle.internal.gradle99;
 
+import org.gradle.api.InvalidUserCodeException;
 import org.gradle.api.Named;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ExternalDependency;
 import org.gradle.api.artifacts.ModuleDependency;
+import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.artifacts.dsl.RepositoryHandler;
 import org.gradle.api.attributes.Attribute;
 import org.gradle.api.attributes.AttributeContainer;
 import org.gradle.api.attributes.Bundling;
@@ -28,6 +31,8 @@ import org.gradle.api.attributes.DocsType;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.attributes.java.TargetJvmEnvironment;
+import org.gradle.api.attributes.plugin.GradlePluginApiVersion;
+import org.gradle.api.initialization.dsl.ScriptHandler;
 import org.gradle.api.internal.project.ProjectInternal;
 import org.gradle.api.internal.project.ProjectStateInternal;
 import org.gradle.api.plugins.JvmEcosystemPlugin;
@@ -35,12 +40,14 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.gradle.attributes.RichVersion;
 import org.openrewrite.gradle.internal.GradleResolution;
+import org.openrewrite.gradle.marker.GradleBuildscript;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleDependencyConstraint;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleProjectBuilder;
 import org.openrewrite.gradle.marker.SpringDependencyManagementPlugin;
 import org.openrewrite.maven.MavenExecutionContextView;
+import org.openrewrite.maven.cache.MavenPomCache;
 import org.openrewrite.maven.internal.MavenRepositoryRequests;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
@@ -49,6 +56,7 @@ import org.openrewrite.maven.tree.MavenRepository;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -69,67 +77,126 @@ public final class DefaultGradleResolution implements GradleResolution {
         NAMED_ATTRIBUTES.put(Bundling.BUNDLING_ATTRIBUTE.getName(), Bundling.class);
         NAMED_ATTRIBUTES.put(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE.getName(), TargetJvmEnvironment.class);
         NAMED_ATTRIBUTES.put(DocsType.DOCS_TYPE_ATTRIBUTE.getName(), DocsType.class);
+        NAMED_ATTRIBUTES.put(GradlePluginApiVersion.GRADLE_PLUGIN_API_VERSION_ATTRIBUTE.getName(), GradlePluginApiVersion.class);
     }
 
     private final Path workDir;
-    private final File gradleUserHome;
+    private final List<UserHome> userHomes = new ArrayList<>();
 
     public DefaultGradleResolution() {
         try {
             workDir = Files.createTempDirectory("rewrite-gradle-resolution");
-            gradleUserHome = Files.createDirectories(workDir.resolve("gradle-user-home")).toFile();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> delete(workDir.toFile())));
+    }
+
+    /**
+     * A Gradle user home, whose caches of what repositories returned last as long as the run's POM cache. Runs that
+     * share a POM cache share Gradle's caches, and others don't see them.
+     */
+    private static final class UserHome extends WeakReference<MavenPomCache> {
+        final File dir;
+
+        UserHome(MavenPomCache cache, File dir) {
+            super(cache);
+            this.dir = dir;
+        }
+    }
+
+    private File userHome(MavenPomCache cache) throws IOException {
+        File found = null;
+        for (Iterator<UserHome> i = userHomes.iterator(); i.hasNext(); ) {
+            UserHome home = i.next();
+            MavenPomCache c = home.get();
+            if (c == cache) {
+                found = home.dir;
+            } else if (c == null) {
+                delete(home.dir);
+                i.remove();
+            }
+        }
+        if (found == null) {
+            found = Files.createTempDirectory(workDir, "gradle-user-home").toFile();
+            userHomes.add(new UserHome(cache, found));
+        }
+        return found;
     }
 
     @Override
     public synchronized Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build,
                                                                           ExecutionContext ctx) {
+        Map<String, GradleProject> markers = new TreeMap<>(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder()));
+        markers.putAll(build);
+        markers.put(project.getPath(), project);
+        for (GradleDependencyConfiguration c : project.getConfigurations()) {
+            for (Dependency d : c.getRequested()) {
+                String path = d.getAttributes().get(PROJECT_DEPENDENCY);
+                if (path != null && !markers.containsKey(path)) {
+                    markers.put(path, standIn(path, d));
+                }
+            }
+        }
+        GradleProject root = markers.get(":");
+        return inBuild(ctx, root == null ? "root" : root.getName(), (resolution, buildDir) -> {
+            Map<String, Project> projects = new HashMap<>();
+            projects.put(":", resolution.getRootProject());
+            for (GradleProject marker : markers.values()) {
+                projectAt(marker.getPath(), resolution, projects, buildDir);
+            }
+            Map<String, String> rejected = new HashMap<>();
+            for (GradleProject marker : markers.values()) {
+                configure(projects.get(marker.getPath()), marker, marker == project, projects, rejected);
+            }
+            markConfigured(projects.values());
+            Project resolving = projects.get(project.getPath());
+            if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
+                printFailures(resolving.getConfigurations());
+            }
+            return withRejections(GradleProjectBuilder.dependencyConfigurations(resolving.getConfigurations()), rejected);
+        });
+    }
+
+    @Override
+    public synchronized Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
+        return inBuild(ctx, "buildscript", (resolution, buildDir) -> {
+            ProjectInternal p = resolution.getRootProject();
+            ScriptHandler script = p.getBuildscript();
+            repositories(script.getRepositories(), buildscript.getMavenRepositories());
+            Map<String, String> rejected = new HashMap<>();
+            for (GradleDependencyConfiguration c : buildscript.getConfigurations()) {
+                if (c.isCanBeResolved()) {
+                    Configuration conf = script.getConfigurations().findByName(c.getName());
+                    declare(p, script.getDependencies(), conf == null ? script.getConfigurations().create(c.getName()) : conf,
+                            c, true, Collections.emptyMap(), rejected);
+                }
+            }
+            markConfigured(Collections.singletonList(p));
+            if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
+                printFailures(script.getConfigurations());
+            }
+            return withRejections(GradleProjectBuilder.dependencyConfigurations(script.getConfigurations()), rejected);
+        });
+    }
+
+    private interface BuildAction {
+        Map<String, GradleDependencyConfiguration> apply(ResolutionBuild resolution, Path buildDir);
+    }
+
+    /**
+     * Runs an action in a new build, with requests sent through the run's {@code HttpSender}.
+     */
+    private Map<String, GradleDependencyConfiguration> inBuild(ExecutionContext ctx, String rootProjectName, BuildAction action) {
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         RewriteResourceConnectorFactory.use(new MavenRepositoryRequests(HttpSenderExecutionContextView.view(ctx).getHttpSender(),
                 mctx, mctx.getSettings()));
         Path buildDir = null;
         try {
+            File gradleUserHome = userHome(mctx.getPomCache());
             buildDir = Files.createTempDirectory(workDir, "build");
-            Map<String, GradleProject> markers = new TreeMap<>(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder()));
-            markers.putAll(build);
-            markers.put(project.getPath(), project);
-            for (GradleDependencyConfiguration c : project.getConfigurations()) {
-                for (Dependency d : c.getRequested()) {
-                    String path = d.getAttributes().get(PROJECT_DEPENDENCY);
-                    if (path != null && !markers.containsKey(path)) {
-                        markers.put(path, standIn(path, d));
-                    }
-                }
-            }
-            GradleProject root = markers.get(":");
-            try (ResolutionBuild resolution = new ResolutionBuild(root == null ? "root" : root.getName(), buildDir.toFile(), gradleUserHome)) {
-                Map<String, Project> projects = new HashMap<>();
-                projects.put(":", resolution.getRootProject());
-                for (GradleProject marker : markers.values()) {
-                    projectAt(marker.getPath(), resolution, projects, buildDir);
-                }
-                for (GradleProject marker : markers.values()) {
-                    configure(projects.get(marker.getPath()), marker, marker == project, projects);
-                }
-                // There is nothing left to configure, so resolving a project dependency must not run Gradle's evaluation of
-                // the project, which applies default plugins by id
-                for (Project p : projects.values()) {
-                    ProjectStateInternal state = ((ProjectInternal) p).getState();
-                    if (state.isUnconfigured()) {
-                        state.toBeforeEvaluate();
-                        state.toEvaluate();
-                        state.toAfterEvaluate();
-                        state.configured();
-                    }
-                }
-                Project resolving = projects.get(project.getPath());
-                Map<String, GradleDependencyConfiguration> resolved = GradleProjectBuilder.dependencyConfigurations(resolving.getConfigurations());
-                if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
-                    printFailures(resolving);
-                }
-                return resolved;
+            try (ResolutionBuild resolution = new ResolutionBuild(rootProjectName, buildDir.toFile(), gradleUserHome)) {
+                return action.apply(resolution, buildDir);
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -139,6 +206,36 @@ public final class DefaultGradleResolution implements GradleResolution {
                 delete(buildDir.toFile());
             }
         }
+    }
+
+    /**
+     * There is nothing left to configure, so resolving a project dependency must not run Gradle's evaluation of the
+     * project, which applies default plugins by id.
+     */
+    private static void markConfigured(Collection<Project> projects) {
+        for (Project p : projects) {
+            ProjectStateInternal state = ((ProjectInternal) p).getState();
+            if (state.isUnconfigured()) {
+                state.toBeforeEvaluate();
+                state.toEvaluate();
+                state.toAfterEvaluate();
+                state.configured();
+            }
+        }
+    }
+
+    /**
+     * A configuration with a declaration Gradle rejects, as Gradle would fail the build for it, records the failure.
+     */
+    private static Map<String, GradleDependencyConfiguration> withRejections(Map<String, GradleDependencyConfiguration> resolved,
+                                                                             Map<String, String> rejected) {
+        for (Map.Entry<String, String> rejection : rejected.entrySet()) {
+            GradleDependencyConfiguration c = resolved.get(rejection.getKey());
+            if (c != null && c.getExceptionType() == null) {
+                resolved.put(rejection.getKey(), c.withExceptionType(InvalidUserCodeException.class.getName()).withMessage(rejection.getValue()));
+            }
+        }
+        return resolved;
     }
 
     /**
@@ -191,7 +288,8 @@ public final class DefaultGradleResolution implements GradleResolution {
      * Gives a project the repositories and configurations of its marker. The project being resolved gets its resolvable
      * configurations; the others get the configurations other projects consume.
      */
-    private static void configure(Project p, GradleProject marker, boolean resolving, Map<String, Project> projects) {
+    private static void configure(Project p, GradleProject marker, boolean resolving, Map<String, Project> projects,
+                                  Map<String, String> rejected) {
         // The JVM ecosystem's attribute rules, such as which Java versions a consumer accepts
         p.getPluginManager().apply(JvmEcosystemPlugin.class);
         if (marker.getGroup() != null) {
@@ -200,8 +298,26 @@ public final class DefaultGradleResolution implements GradleResolution {
         if (marker.getVersion() != null) {
             p.setVersion(marker.getVersion());
         }
-        for (MavenRepository r : marker.getMavenRepositories()) {
-            p.getRepositories().maven(m -> {
+        repositories(p.getRepositories(), marker.getMavenRepositories());
+        for (GradleDependencyConfiguration c : marker.getConfigurations()) {
+            boolean resolvable = resolving && c.isCanBeResolved();
+            boolean consumable = !resolving && c.isCanBeConsumed() && !c.isCanBeResolved();
+            if (!resolvable && !consumable) {
+                continue;
+            }
+            Configuration conf = p.getConfigurations().create(c.getName());
+            conf.setCanBeResolved(resolvable);
+            conf.setCanBeConsumed(consumable);
+            declare(p, p.getDependencies(), conf, c, resolvable, projects, rejected);
+            if (resolvable && marker.getSpringDependencyManagementPlugin() != null) {
+                springDependencyManagement(conf, c, marker.getSpringDependencyManagementPlugin(), projects);
+            }
+        }
+    }
+
+    private static void repositories(RepositoryHandler handler, List<MavenRepository> repositories) {
+        for (MavenRepository r : repositories) {
+            handler.maven(m -> {
                 m.setUrl(r.getUri());
                 if (r.getId() != null) {
                     m.setName(r.getId());
@@ -217,50 +333,45 @@ public final class DefaultGradleResolution implements GradleResolution {
                 }
             });
         }
-        for (GradleDependencyConfiguration c : marker.getConfigurations()) {
-            boolean resolvable = resolving && c.isCanBeResolved();
-            boolean consumable = !resolving && c.isCanBeConsumed() && !c.isCanBeResolved();
-            if (!resolvable && !consumable) {
-                continue;
+    }
+
+    /**
+     * Gives a configuration what its marker declares: attributes, exclusions and dependencies, and, when it resolves,
+     * constraints.
+     */
+    private static void declare(Project p, DependencyHandler dependencies, Configuration conf, GradleDependencyConfiguration c,
+                                boolean resolvable, Map<String, Project> projects, Map<String, String> rejected) {
+        conf.setTransitive(c.isTransitive());
+        attributes(p, conf.getAttributes(), c.getAttributes());
+        for (GroupArtifact exclusion : c.getAllExclusions()) {
+            conf.exclude(excludeRule(exclusion));
+        }
+        for (Dependency d : c.getRequested()) {
+            try {
+                org.gradle.api.artifacts.Dependency dependency = dependency(dependencies, d, projects);
+                if (dependency != null) {
+                    conf.getDependencies().add(dependency);
+                }
+            } catch (InvalidUserCodeException e) {
+                // Gradle rejects some declarations a recipe can write, such as a platform with a classifier
+                rejected.putIfAbsent(c.getName(), e.getMessage());
             }
-            Configuration conf = p.getConfigurations().create(c.getName());
-            conf.setCanBeResolved(resolvable);
-            conf.setCanBeConsumed(consumable);
-            conf.setTransitive(c.isTransitive());
-            attributes(p, conf.getAttributes(), c.getAttributes());
-            for (GroupArtifact exclusion : c.getAllExclusions()) {
-                conf.exclude(excludeRule(exclusion));
-            }
-            for (Dependency d : c.getRequested()) {
-                try {
-                    org.gradle.api.artifacts.Dependency dependency = dependency(p, d, projects);
-                    if (dependency != null) {
-                        conf.getDependencies().add(dependency);
+        }
+        if (resolvable) {
+            for (GradleDependencyConstraint k : c.getAllConstraints()) {
+                conf.getDependencyConstraints().add(dependencies.getConstraints().create(k.getGroupId() + ":" + k.getArtifactId(), dc -> dc.version(v -> {
+                    if (k.getStrictVersion() != null) {
+                        v.strictly(k.getStrictVersion());
+                    } else if (k.getRequiredVersion() != null) {
+                        v.require(k.getRequiredVersion());
                     }
-                } catch (RuntimeException e) {
-                    // Gradle rejects some declarations a recipe can write, such as a platform with a classifier. As in a
-                    // build, the rest of the configuration still resolves.
-                }
-            }
-            if (resolvable) {
-                for (GradleDependencyConstraint k : c.getAllConstraints()) {
-                    conf.getDependencyConstraints().add(p.getDependencies().getConstraints().create(k.getGroupId() + ":" + k.getArtifactId(), dc -> dc.version(v -> {
-                        if (k.getStrictVersion() != null) {
-                            v.strictly(k.getStrictVersion());
-                        } else if (k.getRequiredVersion() != null) {
-                            v.require(k.getRequiredVersion());
-                        }
-                        if (k.getPreferredVersion() != null) {
-                            v.prefer(k.getPreferredVersion());
-                        }
-                        if (!k.getRejectedVersions().isEmpty()) {
-                            v.reject(k.getRejectedVersions().toArray(new String[0]));
-                        }
-                    })));
-                }
-                if (marker.getSpringDependencyManagementPlugin() != null) {
-                    springDependencyManagement(conf, c, marker.getSpringDependencyManagementPlugin(), projects);
-                }
+                    if (k.getPreferredVersion() != null) {
+                        v.prefer(k.getPreferredVersion());
+                    }
+                    if (!k.getRejectedVersions().isEmpty()) {
+                        v.reject(k.getRejectedVersions().toArray(new String[0]));
+                    }
+                })));
             }
         }
     }
@@ -327,18 +438,19 @@ public final class DefaultGradleResolution implements GradleResolution {
         }
     }
 
-    private static org.gradle.api.artifacts.@org.jspecify.annotations.Nullable Dependency dependency(Project p, Dependency d, Map<String, Project> projects) {
+    private static org.gradle.api.artifacts.@org.jspecify.annotations.Nullable Dependency dependency(DependencyHandler dependencies, Dependency d,
+                                                                                                     Map<String, Project> projects) {
         String projectPath = d.getAttributes().get(PROJECT_DEPENDENCY);
         if (projectPath != null) {
             Project target = projects.get(projectPath);
-            return target == null ? null : p.getDependencies().create(target);
+            return target == null ? null : dependencies.create(target);
         }
         String notation = d.getGroupId() + ":" + d.getArtifactId() + (d.getVersion() == null ? "" : ":" + d.getVersion()) +
                           (d.getClassifier() == null ? "" : (d.getVersion() == null ? "::" : ":") + d.getClassifier());
         String category = d.getAttributes().get(Category.CATEGORY_ATTRIBUTE.getName());
-        org.gradle.api.artifacts.Dependency dependency = Category.REGULAR_PLATFORM.equals(category) ? p.getDependencies().platform(notation) :
-                Category.ENFORCED_PLATFORM.equals(category) ? p.getDependencies().enforcedPlatform(notation) :
-                        p.getDependencies().create(notation);
+        org.gradle.api.artifacts.Dependency dependency = Category.REGULAR_PLATFORM.equals(category) ? dependencies.platform(notation) :
+                Category.ENFORCED_PLATFORM.equals(category) ? dependencies.enforcedPlatform(notation) :
+                        dependencies.create(notation);
         if (dependency instanceof ModuleDependency) {
             for (GroupArtifact exclusion : d.getExclusions()) {
                 ((ModuleDependency) dependency).exclude(excludeRule(exclusion));
@@ -380,8 +492,8 @@ public final class DefaultGradleResolution implements GradleResolution {
     /**
      * The causes of each failure to resolve, which the markers reduce to a message.
      */
-    private static void printFailures(Project project) {
-        for (Configuration c : project.getConfigurations()) {
+    private static void printFailures(Iterable<Configuration> configurations) {
+        for (Configuration c : configurations) {
             if (!c.isCanBeResolved() || c.getName().endsWith("Inheritor")) {
                 continue;
             }

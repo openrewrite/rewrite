@@ -90,7 +90,8 @@ final class ResolutionBuild implements AutoCloseable {
     private final ProjectInternal rootProject;
 
     /**
-     * @param gradleUserHome Gradle's caches of downloaded metadata. Every build in a JVM must use the same one.
+     * @param gradleUserHome Gradle's caches of downloaded metadata. Gradle stops an idle user home's services when a build
+     *                       uses another.
      */
     ResolutionBuild(String rootProjectName, File projectDir, File gradleUserHome) {
         StartParameterInternal startParameter = new StartParameterInternal();
