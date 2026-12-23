@@ -149,7 +149,7 @@ public class InlineMethodCalls extends Recipe {
                         arguments.subList(arguments.size() - spreadVarargs, arguments.size()))) {
                     return null;
                 }
-                removeAndAddImports(methodCall, importsSet, staticImportsSet);
+                removeAndAddImports(methodCall, applied, importsSet, staticImportsSet);
                 J formatted = keepPassedThroughFormatting(
                         methodCall,
                         splicedOnce(templateString, parameters),
@@ -356,8 +356,9 @@ public class InlineMethodCalls extends Recipe {
                 return clazz instanceof J.Identifier ? ((J.Identifier) clazz).getType() : null;
             }
 
-            private void removeAndAddImports(MethodCall method, Set<String> templateImports, Set<String> templateStaticImports) {
+            private void removeAndAddImports(MethodCall method, J applied, Set<String> templateImports, Set<String> templateStaticImports) {
                 Set<String> originalImports = findOriginalImports(method);
+                Set<String> untypedNames = findUntypedNames(applied);
 
                 // Remove regular and static imports that are no longer needed
                 for (String originalImport : originalImports) {
@@ -370,7 +371,8 @@ public class InlineMethodCalls extends Recipe {
                 // Add new regular imports needed by the template
                 for (String importStr : templateImports) {
                     if (!originalImports.contains(importStr)) {
-                        maybeAddImport(importStr);
+                        String simpleName = importStr.substring(importStr.lastIndexOf('.') + 1);
+                        maybeAddImport(importStr, !untypedNames.contains(simpleName));
                     }
                 }
 
@@ -385,6 +387,20 @@ public class InlineMethodCalls extends Recipe {
                         }
                     }
                 }
+            }
+
+            /// An incomplete template classpath can leave a type name unattributed, in which case its import would
+            /// look unused.
+            private Set<String> findUntypedNames(J applied) {
+                return new JavaVisitor<Set<String>>() {
+                    @Override
+                    public J visitIdentifier(J.Identifier identifier, Set<String> names) {
+                        if (TypeUtils.asFullyQualified(identifier.getType()) == null && identifier.getFieldType() == null) {
+                            names.add(identifier.getSimpleName());
+                        }
+                        return super.visitIdentifier(identifier, names);
+                    }
+                }.reduce(applied, new HashSet<>());
             }
 
             private Set<String> findOriginalImports(MethodCall method) {

@@ -16,12 +16,22 @@
 package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.java.internal.parser.TypeTable;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
+import javax.tools.ToolProvider;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -988,6 +998,102 @@ class InlineMethodCallsTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void importOfArgumentLeftUntypedByIncompleteClasspath(@TempDir Path tempDir) throws Exception {
+        String element = """
+          package com.other;
+
+          public class Element {
+          }
+          """;
+        String service = """
+          package com.lib;
+
+          import com.other.Element;
+
+          import java.util.Collections;
+          import java.util.List;
+
+          public class Service {
+              public Service(String name, List<Element> elements) {
+              }
+
+              @Deprecated
+              public Service(String name) {
+                  this(name, Collections.emptyList());
+              }
+          }
+          """;
+        Path resources = typeTableWithoutElement(tempDir, element, service);
+        JavaParserExecutionContextView ctx = JavaParserExecutionContextView.view(new InMemoryExecutionContext());
+        ctx.setParserClasspathDownloadTarget(tempDir.resolve("extracted").toFile());
+
+        ClassLoader original = Thread.currentThread().getContextClassLoader();
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{resources.toUri().toURL()}, original)) {
+            Thread.currentThread().setContextClassLoader(loader);
+            rewriteRun(
+              spec -> spec.recipe(new InlineMethodCalls(
+                  "com.lib.Service <constructor>(java.lang.String)",
+                  "this(name, List.of())",
+                  Set.of("com.lib.Service", "java.util.List"),
+                  null,
+                  Set.of("inline-incomplete-service-")))
+                .executionContext(ctx)
+                // `List.of()` stays untyped, as the template can not resolve `com.other.Element`
+                .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none()).build()),
+              java(element),
+              java(service),
+              java(
+                """
+                  import com.lib.Service;
+
+                  class Usage {
+                      Object usage() {
+                          return new Service("x");
+                      }
+                  }
+                  """,
+                """
+                  import com.lib.Service;
+
+                  import java.util.List;
+
+                  class Usage {
+                      Object usage() {
+                          return new Service("x", List.of());
+                      }
+                  }
+                  """
+              )
+            );
+        } finally {
+            Thread.currentThread().setContextClassLoader(original);
+        }
+    }
+
+    private static Path typeTableWithoutElement(Path tempDir, String element, String service) throws Exception {
+        Path elementSource = Files.writeString(tempDir.resolve("Element.java"), element);
+        Path serviceSource = Files.writeString(tempDir.resolve("Service.java"), service);
+        Path classes = Files.createDirectories(tempDir.resolve("classes"));
+        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null,
+          "-d", classes.toString(), elementSource.toString(), serviceSource.toString())).isZero();
+
+        Path jar = tempDir.resolve("service.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new JarEntry("com/lib/Service.class"));
+            out.write(Files.readAllBytes(classes.resolve("com/lib/Service.class")));
+            out.closeEntry();
+        }
+
+        Path resources = tempDir.resolve("resources");
+        Path table = resources.resolve(TypeTable.DEFAULT_RESOURCE_PATH);
+        Files.createDirectories(table.getParent());
+        try (TypeTable.Writer writer = TypeTable.newWriter(Files.newOutputStream(table))) {
+            writer.jar("com.lib", "inline-incomplete-service", "1.0").write(jar);
+        }
+        return resources;
     }
 
     @Test
