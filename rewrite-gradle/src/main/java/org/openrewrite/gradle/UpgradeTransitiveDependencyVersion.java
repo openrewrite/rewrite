@@ -1107,15 +1107,22 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
             } else if (arg instanceof G.GString || arg instanceof K.StringTemplate) {
                 List<J> strings = arg instanceof G.GString ? ((G.GString) arg).getStrings() : ((K.StringTemplate) arg).getStrings();
                 for (J j : strings) {
-                    if (j instanceof J.Literal && ((J.Literal) j).getValue() != null && ((J.Literal) j).getValue().toString().startsWith(ga)) {
+                    if (j instanceof J.Literal && ((J.Literal) j).getValue() != null && isNotationOf(((J.Literal) j).getValue().toString(), ga)) {
                         return true;
                     }
                 }
                 return false;
             }  else if (arg instanceof J.Literal && ((J.Literal) arg).getValue() != null) {
-                return ((J.Literal) arg).getValue().toString().startsWith(ga);
+                return isNotationOf(((J.Literal) arg).getValue().toString(), ga);
             }
             return false;
+        }
+
+        /**
+         * Whether a notation names these coordinates, as {@code org.ow2.asm:asm-tree:9.6} doesn't name {@code org.ow2.asm:asm}.
+         */
+        private boolean isNotationOf(String notation, String ga) {
+            return notation.equals(ga) || notation.startsWith(ga + ":");
         }
     }
 

@@ -1925,6 +1925,43 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void constraintOnArtifactSharingAPrefixDoesNotStandInForIt() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("org.ow2.asm", "asm", "9.6", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  constraints {
+                      implementation('org.ow2.asm:asm-tree:9.6')
+                  }
+
+                  implementation 'net.minidev:accessors-smart:2.4.9'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  constraints {
+                      implementation('org.ow2.asm:asm:9.6')
+                      implementation('org.ow2.asm:asm-tree:9.6')
+                  }
+
+                  implementation 'net.minidev:accessors-smart:2.4.9'
+              }
+              """
+          )
+        );
+    }
 
     /**
      * This test verifies that the recipe correctly prevents downgrading transitive dependencies.
