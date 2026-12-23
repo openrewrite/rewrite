@@ -153,7 +153,7 @@ public sealed class ResolvedUpgradePlan
 
     /// <summary>
     /// Gives <paramref name="document"/> the final edits credited to <paramref name="recipe"/>, its final marker, and a
-    /// warning on what conflicts in its end state.
+    /// warning, with a search result that prints it, on what conflicts in its end state.
     /// </summary>
     internal Document Apply(Document document, Recipe recipe)
     {
@@ -177,7 +177,8 @@ public sealed class ResolvedUpgradePlan
             tag ??= document.Root;
             if (tag.Markers.MarkerList.OfType<Markup.Warn>().Any(w => w.Message == message))
                 continue;
-            var marked = tag.WithMarkers(tag.Markers.Add(new Markup.Warn(Tree.RandomId(), message, null)));
+            var marked = tag.WithMarkers(tag.Markers.Add(new Markup.Warn(Tree.RandomId(), message, null))
+                .Add(new SearchResult(Tree.RandomId(), message)));
             document = ReferenceEquals(tag, document.Root)
                 ? document.WithRoot(marked)
                 : (Document)new ReplaceTag(tag.Id, marked).Visit(document, 0)!;

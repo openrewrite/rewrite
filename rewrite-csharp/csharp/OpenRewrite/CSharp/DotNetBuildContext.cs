@@ -67,6 +67,8 @@ public class DotNetBuildContext
     /// </summary>
     private readonly Dictionary<string, string> _diskFiles = new();
 
+    private readonly Dictionary<string, string> _texts = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly object _lock = new();
 
     /// <summary>
@@ -121,6 +123,18 @@ public class DotNetBuildContext
         lock (_lock)
         {
             _diskFiles[relativePath] = content;
+        }
+    }
+
+    /// <summary>
+    /// Captures a plain-text file of the LST, which a project file can read while MSBuild evaluates it. It is written
+    /// below the build files, so a build file of the same path wins.
+    /// </summary>
+    public void Capture(PlainText text)
+    {
+        lock (_lock)
+        {
+            _texts[text.SourcePath] = text.Print();
         }
     }
 
@@ -220,10 +234,12 @@ public class DotNetBuildContext
     {
         Dictionary<string, Document> lstFiles;
         Dictionary<string, string> diskFiles;
+        Dictionary<string, string> texts;
         lock (_lock)
         {
             lstFiles = new Dictionary<string, Document>(Documents);
             diskFiles = new Dictionary<string, string>(_diskFiles);
+            texts = new Dictionary<string, string>(_texts);
         }
 
         // Collect all paths that have LST versions (they take precedence)
@@ -271,6 +287,23 @@ public class DotNetBuildContext
             }
             if (written.Add(destination))
                 pending.Add((destination, WithoutSdkPin(globalJson), null));
+        }
+
+        foreach (var (relativePath, text) in texts)
+        {
+            if (exclude != null && string.Equals(relativePath, exclude, StringComparison.OrdinalIgnoreCase))
+                continue;
+            string destination;
+            try
+            {
+                destination = ResolveDestination(root, relativePath);
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+            if (written.Add(destination))
+                pending.Add((destination, text, null));
         }
 
         foreach (var (destination, content, document) in pending)

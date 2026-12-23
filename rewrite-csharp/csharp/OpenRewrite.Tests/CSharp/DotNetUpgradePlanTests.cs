@@ -57,6 +57,25 @@ public class DotNetUpgradePlanTests
         Assert.DoesNotContain("Diagnostics", app);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AProjectThatReadsAPlainTextFileOfTheLstIsEvaluatedWithIt(bool captured)
+    {
+        var ctx = new ExecutionContext();
+        if (captured)
+            DotNetBuildContext.GetOrCreate(ctx).Capture(new PlainText(Guid.NewGuid(), Markers.Empty, "App/version.txt", "UTF-8", false,
+                null, null, "1.2.3\n", []));
+        var results = Run([new Retarget("net9.0", "net10.0")], ctx,
+            ("App/App.csproj", Project("net9.0").Replace("</TargetFramework>",
+                "</TargetFramework>\n    <VersionPrefix>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/version.txt').Trim())</VersionPrefix>")));
+
+        if (captured)
+            Assert.Contains("<TargetFramework>net10.0</TargetFramework>", results["App/App.csproj"].Text);
+        else
+            Assert.Empty(results);
+    }
+
     [Fact]
     public void AReferenceBelowTheGraphsVersionIsRaised()
     {
@@ -86,6 +105,7 @@ public class DotNetUpgradePlanTests
         Assert.Matches(@"Include=""Microsoft.EntityFrameworkCore.Relational"" Version=""10\.0\.\d+""", data.Text);
         Assert.Contains(data.Warnings, w => w.Element == "Project" && w.Message.Contains("NU1608"));
         Assert.Contains(data.Warnings, w => w.Message.Contains("NU1608") && w.Message.Contains("Pomelo.EntityFrameworkCore.MySql"));
+        Assert.Matches(@"<!--~~\(NU1608.*Pomelo\.EntityFrameworkCore\.MySql.*\)~~>--><Project", data.Text);
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", results["App/App.csproj"].Text);
         Assert.Contains(Rows(ctx), r => r.Project == "Data/Data.csproj" && r.Result == "Upgraded with conflicts" && r.Reason.Contains("NU1608"));
     }
@@ -117,6 +137,7 @@ public class DotNetUpgradePlanTests
         Assert.Contains(@"Include=""Microsoft.AspNetCore.OpenApi"" Version=""10.0.0""", api.Text);
         Assert.Contains(api.Warnings, w => w.Element == "PackageReference Microsoft.AspNetCore.OpenApi" &&
                                            w.Message.Contains("has no compile assemblies for net8.0"));
+        Assert.Matches(@"<!--~~\(.*has no compile assemblies for net8\.0.*\)~~>--><PackageReference Include=""Microsoft\.AspNetCore\.OpenApi""", api.Text);
         Assert.Contains(Rows(ctx), r => r.Project == "Api/Api.csproj" && r.Result == "Upgraded with conflicts");
     }
 
