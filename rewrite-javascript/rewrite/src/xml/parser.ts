@@ -21,14 +21,15 @@ import {Xml} from "./tree";
 import {PlainText} from "../text/tree";
 
 /**
- * Markup outside a document's single root element, mirroring `XmlParserVisitor.ContentOutsideRootException`.
+ * Markup outside a document's single root element, or in HTML that closes no open element, mirroring
+ * `XmlParserVisitor.ContentOutsideRootException`.
  */
 class ContentOutsideRootError extends Error {
     override name = "ContentOutsideRootException";
 }
 
 const ACCEPTED_FILE_EXTENSIONS = new Set([
-    "xml", "wsdl", "xhtml", "xsd", "xsl", "xslt", "xmi", "tld", "jxb", "xjb", "jsp", "jspx", "tag", "tagx",
+    "xml", "wsdl", "xhtml", "xsd", "xsl", "xslt", "xmi", "tld", "jxb", "xjb", "jspx", "tagx",
     "mapxmi", "tblxmi", "dbxmi", "schxmi",
     "det", "pjb", "qjb", "sjb", "prt", "srt", "psc", "ssc", "tbd", "tfm", "dqs", "stp", "dcn", "pst",
     "csproj", "vbproj", "fsproj", "props", "targets", "slnx",
@@ -36,15 +37,50 @@ const ACCEPTED_FILE_EXTENSIONS = new Set([
     "jrxml"
 ]);
 
+const HTML_FILE_EXTENSIONS = new Set(["html", "htm", "jsp", "jspf", "tag"]);
+
 const HTML_VOID_ELEMENTS = new Set([
     "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link",
     "meta", "param", "source", "track", "wbr"
 ]);
 
+const HTML_RAW_TEXT_ELEMENTS = new Set(["script", "style"]);
+/**
+ * Elements whose content is text like that of {@link HTML_RAW_TEXT_ELEMENTS}, except for character references.
+ */
+const HTML_ESCAPABLE_RAW_TEXT_ELEMENTS = new Set(["textarea", "title"]);
+
+/**
+ * The elements whose end tag HTML lets an author leave off, each with the start tags that imply it. The end tag of
+ * an enclosing element and the end of the file imply it too.
+ */
+const HTML_OPTIONAL_END_TAGS = new Map<string, Set<string>>(Object.entries({
+    html: [],
+    head: ["body"],
+    body: [],
+    p: ["address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset", "figcaption", "figure",
+        "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "main", "menu", "nav", "ol",
+        "p", "pre", "section", "table", "ul"],
+    li: ["li"],
+    dt: ["dt", "dd"],
+    dd: ["dt", "dd"],
+    tr: ["tr", "tbody", "thead", "tfoot"],
+    td: ["td", "th", "tr", "tbody", "thead", "tfoot"],
+    th: ["td", "th", "tr", "tbody", "thead", "tfoot"],
+    thead: ["tbody", "tfoot"],
+    tbody: ["tbody", "tfoot"],
+    tfoot: ["tbody"],
+    option: ["option", "optgroup"],
+    optgroup: ["optgroup"],
+    colgroup: ["caption", "colgroup", "thead", "tbody", "tfoot", "tr", "td", "th"],
+    caption: ["caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th"]
+}).map(([name, impliedBy]) => [name, new Set(impliedBy)]));
+
 /**
  * Parses XML into an {@link Xml.Document} that prints back byte for byte. The tree has the shape
  * `org.openrewrite.xml.XmlParser` gives the same source, down to which element each run of whitespace
- * is the prefix of, so that a recipe sees the same tree whichever side parsed the file.
+ * is the prefix of, so that a recipe sees the same tree whichever side parsed the file. HTML and JSP files are
+ * read with the leniency of `org.openrewrite.xml.internal.HtmlXmlLexer`.
  */
 export class XmlParser extends Parser {
 
@@ -52,6 +88,9 @@ export class XmlParser extends Parser {
      * Whether `org.openrewrite.xml.XmlParser` takes the file at this path.
      */
     static accept(sourcePath: string): boolean {
+        if (isHtml(sourcePath)) {
+            return true;
+        }
         const fileName = sourcePath.substring(Math.max(sourcePath.lastIndexOf("/"), sourcePath.lastIndexOf("\\")) + 1);
         const dot = fileName.lastIndexOf(".");
         if (0 < dot && dot < fileName.length - 1 &&
@@ -70,17 +109,18 @@ export class XmlParser extends Parser {
             try {
                 const text = parserInputRead(input);
                 const bom = text.startsWith("\uFEFF");
+                const source = bom ? text.substring(1) : text;
                 const document: Xml.Document = {
-                    ...new XmlParserReader(bom ? text.substring(1) : text, isHtmlLike(sourcePath)).parse(),
+                    ...(isHtml(sourcePath) ? new HtmlParserReader(source) : new XmlParserReader(source)).parse(),
                     sourcePath,
                     charsetName: "UTF-8",
                     charsetBomMarked: bom
                 };
                 yield await this.requirePrintEqualsInput(document, input, text);
             } catch (e: any) {
-                if (e instanceof ContentOutsideRootError && isHtmlLike(sourcePath)) {
-                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as
-                    // text, marked so that it is still reported as not parsed as markup
+                if (e instanceof ContentOutsideRootError && isHtml(sourcePath)) {
+                    // An HTML page with markup that closes no open element stays editable as text, marked so that it
+                    // is still reported as not parsed as markup
                     const plainText: PlainText = {
                         kind: PlainText.Kind.PlainText,
                         id: randomId(),
@@ -104,9 +144,9 @@ export class XmlParser extends Parser {
     }
 }
 
-function isHtmlLike(sourcePath: string): boolean {
-    const p = sourcePath.toLowerCase();
-    return p.endsWith(".jsp") || p.endsWith(".tag") || p.endsWith(".html") || p.endsWith(".htm");
+function isHtml(sourcePath: string): boolean {
+    const dot = sourcePath.lastIndexOf(".");
+    return 0 < dot && HTML_FILE_EXTENSIONS.has(sourcePath.substring(dot + 1).toLowerCase());
 }
 
 const NAME_START_CHAR = ":A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF" +
@@ -130,6 +170,29 @@ const PARAMETER_ENTITY_REFERENCE_PATTERN = new RegExp(`%${NAME};`, "uy");
 const TEXT_END = /[<&]/g;
 
 /**
+ * What makes a `<` in an HTML page's content the start of markup rather than text.
+ */
+const HTML_MARKUP_START = /<(?:[a-zA-Z%]|\/[a-zA-Z]|\?[\p{L}_:]|!--|!\[CDATA\[|![dD][oO][cC][tT][yY][pP][eE])/uy;
+/**
+ * What makes an `&` in an HTML page's content the start of a reference rather than text. Looser than
+ * {@link REFERENCE_PATTERN}, as it is in the Java lexer: an `&` that only this pattern matches is text on its own.
+ */
+const HTML_REFERENCE_START = /&(?:#[0-9]+|#x[0-9a-fA-F]+|[_:a-zA-Z\u00C0-\uFFFD][-_.:a-zA-Z0-9\u00B7\u00C0-\uFFFD]*);/uy;
+const HTML_REFERENCE_MAX_LENGTH = 82;
+const HTML_ATTRIBUTE_NAME = /[^ \t\n\r\f<>/=%?"'][^ \t\n\r\f>/="']*/y;
+const HTML_UNQUOTED_VALUE = /[^ \t\n\r\f<>="'][^ \t\n\r\f>]*/y;
+const NO_TOKEN = `[^>/=%?"'${NAME_START_CHAR}]*`;
+/**
+ * What may follow the name in an end tag: the Java parser recovers from characters that begin no token, and from a
+ * single name or delimiter, so that `</div foo>` keeps ` foo` as whitespace.
+ */
+const HTML_END_TAG_REST = new RegExp(`${NO_TOKEN}(?:(?:${NAME}|[/=](?!>))${NO_TOKEN})?`, "uy");
+/**
+ * Top-level markup that, without its end, closes no open element.
+ */
+const HTML_DELIMITED = [["<!--", "-->"], ["<![CDATA[", "]]>"], ["<%--", "--%>"], ["<%", "%>"]];
+
+/**
  * `java.lang.Character.isWhitespace(char)`, by which the Java parser splits the whitespace off character data.
  */
 function isJavaWhitespace(c: number): boolean {
@@ -139,26 +202,15 @@ function isJavaWhitespace(c: number): boolean {
 }
 
 class XmlParserReader {
-    private cursor = 0;
+    protected readonly contentAfterRoot: string = "Content after the root element";
+    protected cursor = 0;
 
-    constructor(private readonly source: string, private readonly htmlMode: boolean) {
+    constructor(protected readonly source: string) {
     }
 
     parse(): Omit<Xml.Document, "sourcePath"> {
         const prefix = this.markupWhitespace();
         const prolog = this.parseProlog();
-        if (this.htmlMode) {
-            const roots = this.parseHtmlRoots();
-            return {
-                kind: Xml.Kind.Document,
-                id: randomId(),
-                prefix,
-                markers: emptyMarkers,
-                prolog,
-                roots,
-                eof: this.source.substring(this.cursor)
-            };
-        }
         const beforeRoot = this.cursor;
         const rootPrefix = this.markupWhitespace();
         let root: Xml.Tag | undefined;
@@ -181,11 +233,22 @@ class XmlParserReader {
         };
     }
 
-    private parseProlog(): Xml.Prolog {
+    protected parseProlog(): Xml.Prolog {
         const xmlDecl = this.startsWithXmlDecl() ? this.parseXmlDecl() : undefined;
+        return {
+            kind: Xml.Kind.Prolog,
+            id: randomId(),
+            prefix: "",
+            markers: emptyMarkers,
+            xmlDecl,
+            misc: this.parseMisc(),
+            jspDirectives: []
+        };
+    }
 
+    protected parseMisc(): Xml.Misc[] {
         const misc: Xml.Misc[] = [];
-        while (!this.htmlMode) {
+        while (true) {
             const start = this.cursor;
             const prefix = this.markupWhitespace();
             if (this.startsWith("<!--")) {
@@ -200,50 +263,9 @@ class XmlParserReader {
                 misc.push(this.parseDelimited(prefix, Xml.Kind.JspDeclaration, "<%!", "%>"));
             } else {
                 this.cursor = start;
-                break;
+                return misc;
             }
         }
-
-        return {
-            kind: Xml.Kind.Prolog,
-            id: randomId(),
-            prefix: "",
-            markers: emptyMarkers,
-            xmlDecl,
-            misc,
-            jspDirectives: []
-        };
-    }
-
-    /**
-     * As in the Java parser, everything after an HTML or JSP page's XML declaration is a root, up to the whitespace
-     * that ends the page. Unlike it, this reads a single element, so a page with text or several elements at the
-     * top level is reported as content outside the root.
-     */
-    private parseHtmlRoots(): Xml.Content[] {
-        const roots: Xml.Content[] = [];
-        let hasElement = false;
-        while (true) {
-            const start = this.cursor;
-            const prefix = this.markupWhitespace();
-            if (this.startsWith("<!--")) {
-                roots.push(this.parseComment(prefix));
-            } else if (this.startsWithDocTypeDecl()) {
-                roots.push(this.parseDocTypeDecl(prefix));
-            } else if (this.startsWith("<?") && !this.startsWithXmlDecl()) {
-                roots.push(this.parseProcessingInstruction(prefix));
-            } else if (this.startsWithJsp()) {
-                roots.push(this.parseJsp(prefix));
-            } else if (!hasElement && this.startsWithTag()) {
-                roots.push(this.parseTag(prefix));
-                hasElement = true;
-            } else {
-                this.cursor = start;
-                break;
-            }
-        }
-        this.requireNothingAfterRoot();
-        return roots;
     }
 
     private parseXmlDecl(): Xml.XmlDecl {
@@ -281,7 +303,7 @@ class XmlParserReader {
         };
     }
 
-    private parseTag(prefix: string): Xml.Tag {
+    protected parseTag(prefix: string): Xml.Tag {
         const start = this.cursor;
         this.cursor += "<".length;
         const name = this.name();
@@ -292,10 +314,6 @@ class XmlParserReader {
             return this.tag(prefix, emptyMarkers, name, attributes, undefined, undefined, before);
         }
         this.expect(">");
-        if (this.htmlMode && HTML_VOID_ELEMENTS.has(name.toLowerCase())) {
-            return this.tag(prefix, markers({kind: Xml.MarkersKind.HtmlVoidElement, id: randomId()}),
-                name, attributes, undefined, undefined, before);
-        }
 
         const content: Xml.Content[] = [];
         while (true) {
@@ -323,13 +341,13 @@ class XmlParserReader {
         }
     }
 
-    private parseClosing(prefix: string, openName: string): Xml.TagClosing {
+    protected parseClosing(prefix: string, openName: string): Xml.TagClosing {
         const start = this.cursor;
         this.cursor += "</".length;
         const name = this.name();
         const before = this.tagWhitespace();
         this.expect(">");
-        if (!this.htmlMode && name !== openName) {
+        if (name !== openName) {
             throw this.error(`Mismatched closing tag </${name}> for <${openName}>`, start);
         }
         return {
@@ -342,8 +360,8 @@ class XmlParserReader {
         };
     }
 
-    private tag(prefix: string, tagMarkers: Markers, name: string, attributes: Xml.Attribute[],
-                content: Xml.Content[] | undefined, closing: Xml.TagClosing | undefined, before: string): Xml.Tag {
+    protected tag(prefix: string, tagMarkers: Markers, name: string, attributes: Xml.Attribute[],
+                  content: Xml.Content[] | undefined, closing: Xml.TagClosing | undefined, before: string): Xml.Tag {
         return {
             kind: Xml.Kind.Tag,
             id: randomId(),
@@ -357,7 +375,7 @@ class XmlParserReader {
         };
     }
 
-    private parseContent(prefix: string): Xml.Content {
+    protected parseContent(prefix: string): Xml.Content {
         if (this.startsWith("<!--")) {
             return this.parseComment(prefix);
         } else if (this.startsWith("<![CDATA[")) {
@@ -386,15 +404,7 @@ class XmlParserReader {
                 throw this.error("Expected an entity or character reference");
             }
             this.cursor += reference[0].length;
-            return {
-                kind: Xml.Kind.CharData,
-                id: randomId(),
-                prefix,
-                markers: emptyMarkers,
-                cdata: false,
-                text: reference[0],
-                afterText: ""
-            };
+            return this.charData(reference[0], prefix);
         }
         throw this.error("Unexpected markup");
     }
@@ -462,47 +472,54 @@ class XmlParserReader {
         }
     }
 
-    private parseAttribute(prefix: string): Xml.Attribute {
-        const key: Xml.Ident = {
-            kind: Xml.Kind.Ident,
-            id: randomId(),
-            prefix: "",
-            markers: emptyMarkers,
-            name: this.name()
-        };
+    protected parseAttribute(prefix: string): Xml.Attribute {
+        const key = this.ident("", this.name());
         const beforeEquals = this.tagWhitespace();
         this.expect("=");
-        const valuePrefix = this.tagWhitespace();
+        return this.attribute(prefix, key, beforeEquals, this.parseAttributeValue(key.name));
+    }
+
+    protected parseAttributeValue(name: string): Xml.AttributeValue {
+        const prefix = this.tagWhitespace();
         const valueStart = this.cursor;
         const quote = this.source[this.cursor];
         if (quote !== '"' && quote !== "'") {
-            throw this.error(`Expected a quoted value for attribute ${key.name}`);
+            throw this.error(`Expected a quoted value for attribute ${name}`);
         }
         const end = this.source.indexOf(quote, this.cursor + 1);
         const value = end < 0 ? "" : this.source.substring(this.cursor + 1, end);
         if (end < 0 || value.includes("<")) {
-            throw this.error(`Malformed value of attribute ${key.name}`, valueStart);
+            throw this.error(`Malformed value of attribute ${name}`, valueStart);
         }
         this.cursor = end + 1;
+        return this.attributeValue(prefix, quote === '"' ? "Double" : "Single", value);
+    }
+
+    protected attribute(prefix: string, key: Xml.Ident, beforeEquals: string, value: Xml.AttributeValue,
+                        attributeMarkers: Markers = emptyMarkers): Xml.Attribute {
         return {
             kind: Xml.Kind.Attribute,
             id: randomId(),
             prefix,
-            markers: emptyMarkers,
+            markers: attributeMarkers,
             key,
             beforeEquals,
-            value: {
-                kind: Xml.Kind.AttributeValue,
-                id: randomId(),
-                prefix: valuePrefix,
-                markers: emptyMarkers,
-                quote: quote === '"' ? "Double" : "Single",
-                value
-            }
+            value
         };
     }
 
-    private parseDocTypeDecl(prefix: string): Xml.DocTypeDecl {
+    protected attributeValue(prefix: string, quote: Xml.AttributeValue["quote"], value: string): Xml.AttributeValue {
+        return {
+            kind: Xml.Kind.AttributeValue,
+            id: randomId(),
+            prefix,
+            markers: emptyMarkers,
+            quote,
+            value
+        };
+    }
+
+    protected parseDocTypeDecl(prefix: string): Xml.DocTypeDecl {
         this.cursor += "<!".length;
         const documentDeclaration = this.source.substring(this.cursor, this.cursor + "DOCTYPE".length);
         this.cursor += documentDeclaration.length;
@@ -637,7 +654,7 @@ class XmlParserReader {
         }
     }
 
-    private charData(text: string, prefix: string): Xml.CharData {
+    protected charData(text: string, prefix: string): Xml.CharData {
         let start = 0;
         while (start < text.length && isJavaWhitespace(text.charCodeAt(start))) {
             start++;
@@ -657,7 +674,7 @@ class XmlParserReader {
         };
     }
 
-    private ident(prefix: string, name: string): Xml.Ident {
+    protected ident(prefix: string, name: string): Xml.Ident {
         return {
             kind: Xml.Kind.Ident,
             id: randomId(),
@@ -667,7 +684,7 @@ class XmlParserReader {
         };
     }
 
-    private name(): string {
+    protected name(): string {
         NAME_PATTERN.lastIndex = this.cursor;
         const match = NAME_PATTERN.exec(this.source);
         if (!match) {
@@ -690,7 +707,7 @@ class XmlParserReader {
         return NAME_START_PATTERN.test(this.source);
     }
 
-    private startsWithXmlDecl(): boolean {
+    protected startsWithXmlDecl(): boolean {
         if (!this.startsWith("<?xml")) {
             return false;
         }
@@ -698,19 +715,19 @@ class XmlParserReader {
         return !NAME_CHAR_PATTERN.test(this.source);
     }
 
-    private startsWithDocTypeDecl(): boolean {
+    protected startsWithDocTypeDecl(): boolean {
         return this.startsWith("<!") &&
             this.source.substring(this.cursor + 2, this.cursor + 2 + "DOCTYPE".length).toUpperCase() === "DOCTYPE";
     }
 
-    private tagWhitespace(): string {
+    protected tagWhitespace(): string {
         TAG_WHITESPACE.lastIndex = this.cursor;
         const whitespace = TAG_WHITESPACE.exec(this.source)![0];
         this.cursor += whitespace.length;
         return whitespace;
     }
 
-    private markupWhitespace(): string {
+    protected markupWhitespace(): string {
         const start = this.cursor;
         while (this.cursor < this.source.length && " \t\n\r\f".includes(this.source[this.cursor])) {
             this.cursor++;
@@ -718,11 +735,11 @@ class XmlParserReader {
         return this.source.substring(start, this.cursor);
     }
 
-    private startsWith(s: string): boolean {
+    protected startsWith(s: string): boolean {
         return this.source.startsWith(s, this.cursor);
     }
 
-    private expect(s: string): void {
+    protected expect(s: string): void {
         if (!this.startsWith(s)) {
             throw this.error(`Expected '${s}'`);
         }
@@ -759,10 +776,10 @@ class XmlParserReader {
     }
 
     /**
-     * What follows the root element is kept as `eof`, which a recipe never sees, so only what may follow a
+     * What follows the last root is kept as `eof`, which a recipe never sees, so only what may follow a
      * document's root is accepted there: whitespace, comments, processing instructions and JSP blocks.
      */
-    private requireNothingAfterRoot(): void {
+    protected requireNothingAfterRoot(): void {
         let i = this.cursor;
         while (i < this.source.length) {
             let end = -1;
@@ -778,17 +795,379 @@ class XmlParserReader {
                 }
             }
             if (end < 0) {
-                throw new ContentOutsideRootError(this.error("Content after the root element", i).message);
+                throw new ContentOutsideRootError(this.error(this.contentAfterRoot, i).message);
             }
             i = end;
         }
     }
 
-    private error(message: string, at: number = this.cursor): Error {
+    protected error(message: string, at: number = this.cursor): Error {
         const before = this.source.substring(0, at);
         const line = before.split("\n").length;
         const column = at - before.lastIndexOf("\n");
         return new Error(`${message} at line ${line}, column ${column}`);
+    }
+}
+
+/**
+ * Reads the parts of HTML that XML does not allow, mirroring `org.openrewrite.xml.internal.HtmlXmlLexer` and the
+ * `HTML` and `RAW_TEXT` modes of the XML grammar.
+ */
+class HtmlParserReader extends XmlParserReader {
+    protected override readonly contentAfterRoot = "Markup that closes no open element";
+
+    private readonly openElements: string[] = [];
+    /**
+     * Whether an end tag named no element it could end, after which no further end tag is taken to be left off.
+     */
+    private misnested = false;
+    /**
+     * Mismatched tags are fine as long as every element gets an end tag, so the first mismatch is reported only as
+     * the likely cause of an element left without one.
+     */
+    private mismatchedTag?: Error;
+    /**
+     * Where the whitespace ends that an element whose end tag was left off leaves to what follows it.
+     */
+    private leftoverWhitespaceEnd = 0;
+
+    override parse(): Omit<Xml.Document, "sourcePath"> {
+        const prefix = this.whitespaceBeforeMarkup();
+        const prolog = this.parseProlog();
+        const roots = this.parseRoots();
+        this.requireNothingAfterRoot();
+        return {
+            kind: Xml.Kind.Document,
+            id: randomId(),
+            prefix,
+            markers: emptyMarkers,
+            prolog,
+            roots,
+            eof: this.source.substring(this.cursor)
+        };
+    }
+
+    protected override parseMisc(): Xml.Misc[] {
+        return [];
+    }
+
+    /**
+     * Everything after the XML declaration is a root, up to the whitespace that ends the page or to markup that
+     * closes no open element.
+     */
+    private parseRoots(): Xml.Content[] {
+        const roots: Xml.Content[] = [];
+        while (true) {
+            const start = this.cursor;
+            const prefix = this.whitespaceBeforeMarkup();
+            if (this.startsWithText()) {
+                roots.push(this.parseText(prefix));
+            } else if (this.cursor === this.source.length || this.startsWith("</") || this.startsWithXmlDecl() ||
+                this.startsWithUnterminated()) {
+                this.cursor = start;
+                return roots;
+            } else {
+                roots.push(this.startsWithDocTypeDecl() ? this.parseDocTypeDecl(prefix) : this.parseContent(prefix));
+            }
+        }
+    }
+
+    protected override parseTag(prefix: string): Xml.Tag {
+        const start = this.cursor;
+        this.cursor += "<".length;
+        const name = this.name();
+        const {attributes, before} = this.parseStartTagAttributes();
+        if (this.startsWith("/>")) {
+            this.cursor += "/>".length;
+            return this.tag(prefix, emptyMarkers, name, attributes, undefined, undefined, before);
+        }
+        this.expect(">");
+
+        const lowerName = name.toLowerCase();
+        if (!HTML_VOID_ELEMENTS.has(lowerName)) {
+            this.openElements.push(lowerName);
+        } else if (!this.isEndTagNext(lowerName)) {
+            return this.tag(prefix, markers({kind: Xml.MarkersKind.HtmlVoidElement, id: randomId()}),
+                name, attributes, undefined, undefined, before);
+        }
+
+        const content = this.parseRawText(lowerName);
+        while (true) {
+            const contentEnd = this.cursor;
+            const itemPrefix = this.whitespaceBeforeMarkup();
+            if (this.startsWithText()) {
+                content.push(this.parseText(itemPrefix));
+            } else if (this.isEndTagLeftOff()) {
+                this.openElements.pop();
+                this.leftoverWhitespaceEnd = this.cursor;
+                this.cursor = contentEnd - this.removeTrailingWhitespace(content);
+                return this.tag(prefix, markers({kind: Xml.MarkersKind.HtmlImpliedClose, id: randomId()}),
+                    name, attributes, content, undefined, before);
+            } else if (this.cursor === this.source.length) {
+                throw this.mismatchedTag ?? this.error(`Unclosed element <${name}>`, start);
+            } else if (this.startsWith("</")) {
+                const closing = this.parseClosing(itemPrefix, name);
+                return this.tag(prefix, emptyMarkers, name, attributes, content, closing, before);
+            } else {
+                content.push(this.parseContent(itemPrefix));
+            }
+        }
+    }
+
+    /**
+     * An end tag ends the innermost element, whatever it names.
+     */
+    protected override parseClosing(prefix: string, openName: string): Xml.TagClosing {
+        const start = this.cursor;
+        this.cursor += "</".length;
+        const name = this.name();
+        const beforeTagDelimiterPrefix = this.match(HTML_END_TAG_REST) ?? "";
+        this.expect(">");
+
+        const lowerName = name.toLowerCase();
+        if (lowerName !== openName.toLowerCase()) {
+            this.mismatchedTag ??= this.error(`Mismatched closing tag </${name}> for <${openName}>`, start);
+        }
+        if (this.openElements.length > 0 && this.openElements.pop() !== lowerName) {
+            this.misnested = true;
+        }
+        return {
+            kind: Xml.Kind.TagClosing,
+            id: randomId(),
+            prefix,
+            markers: emptyMarkers,
+            name,
+            beforeTagDelimiterPrefix
+        };
+    }
+
+    protected override parseContent(prefix: string): Xml.Content {
+        return this.startsWith("&") ? this.parseReference(prefix) : super.parseContent(prefix);
+    }
+
+    private parseReference(prefix: string): Xml.CharData {
+        return this.charData(this.match(REFERENCE_PATTERN) ?? this.source[this.cursor++], prefix);
+    }
+
+    /**
+     * Whether what comes next implies the end tag of the innermost open element. A start or end tag may end an
+     * element further out, but only when every element inside that one may have its end tag left off too: an `<li>`
+     * ends an `<li>` holding an open `<p>`, but not one holding a `<ul>`.
+     */
+    private isEndTagLeftOff(): boolean {
+        const innermost = this.openElements[this.openElements.length - 1];
+        if (this.misnested || !HTML_OPTIONAL_END_TAGS.has(innermost)) {
+            return false;
+        } else if (this.cursor === this.source.length) {
+            return true;
+        }
+        const isEndTag = this.startsWith("</");
+        NAME_PATTERN.lastIndex = this.cursor + (isEndTag ? "</" : "<").length;
+        const name = NAME_PATTERN.exec(this.source)?.[0].toLowerCase();
+        if (!name || isEndTag && name === innermost) {
+            return false;
+        }
+        for (let i = this.openElements.length - 1; i >= 0; i--) {
+            const element = this.openElements[i];
+            const impliedBy = HTML_OPTIONAL_END_TAGS.get(element);
+            if (isEndTag ? element === name : impliedBy?.has(name)) {
+                return true;
+            } else if (!impliedBy) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Leaves the whitespace at the end of an element whose end tag was left off to be the prefix of whatever follows
+     * the element, as it is when the end tag is there.
+     */
+    private removeTrailingWhitespace(content: Xml.Content[]): number {
+        const last = content[content.length - 1];
+        if (last?.kind !== Xml.Kind.CharData || last.cdata) {
+            return 0;
+        }
+        content.pop();
+        if (last.text === "") {
+            return last.prefix.length + last.afterText.length;
+        }
+        content.push({...last, afterText: ""});
+        return last.afterText.length;
+    }
+
+    /**
+     * The content of an element such as `<script>`, which is text up to the element's own end tag, whatever it holds.
+     */
+    private parseRawText(lowerName: string): Xml.Content[] {
+        const escapable = HTML_ESCAPABLE_RAW_TEXT_ELEMENTS.has(lowerName);
+        if (!escapable && !HTML_RAW_TEXT_ELEMENTS.has(lowerName)) {
+            return [];
+        }
+        const endTag = new RegExp(`</${lowerName}(?=[>/ \\t\\n\\r\\f]|$)`, "gi");
+        endTag.lastIndex = this.cursor;
+        const end = endTag.exec(this.source)?.index ?? this.source.length;
+
+        const content: Xml.Content[] = [];
+        let textStart = this.cursor;
+        const endText = () => {
+            if (textStart < this.cursor) {
+                content.push(this.charData(this.source.substring(textStart, this.cursor), ""));
+            }
+        };
+        while (escapable) {
+            const ampersand = this.source.indexOf("&", this.cursor);
+            if (ampersand < 0 || ampersand >= end) {
+                break;
+            }
+            this.cursor = ampersand;
+            if (this.isReferenceStart(ampersand)) {
+                endText();
+                content.push(this.parseReference(""));
+                textStart = this.cursor;
+            } else {
+                this.cursor++;
+            }
+        }
+        this.cursor = end;
+        endText();
+        return content;
+    }
+
+    private isEndTagNext(lowerName: string): boolean {
+        const start = this.cursor;
+        this.whitespaceBeforeMarkup();
+        const isEndTag = this.startsWith("</");
+        this.cursor += "</".length;
+        const name = isEndTag ? this.match(NAME_PATTERN) : undefined;
+        this.cursor = start;
+        return name?.toLowerCase() === lowerName;
+    }
+
+    /**
+     * Text up to the next `<` or `&`, starting with one when it begins no markup.
+     */
+    private parseText(prefix: string): Xml.CharData {
+        const start = this.cursor;
+        this.markupWhitespace();
+        if (this.isStray(this.cursor)) {
+            this.cursor++;
+        }
+        this.cursor = this.textEnd();
+        return this.charData(this.source.substring(start, this.cursor), prefix);
+    }
+
+    private startsWithText(): boolean {
+        const c = this.source[this.cursor];
+        return c !== undefined && (c !== "<" && c !== "&" || this.isStray(this.cursor));
+    }
+
+    /**
+     * Whitespace before text is part of that text, so only a run of it up to markup or the end of the file is taken.
+     * The lexer skips a byte order mark between markup, such as concatenating files leaves, just the same.
+     */
+    private whitespaceBeforeMarkup(): string {
+        const start = this.cursor;
+        if (start < this.leftoverWhitespaceEnd) {
+            this.cursor = this.leftoverWhitespaceEnd;
+            return this.source.substring(start, this.cursor);
+        }
+        if (this.source[start] === "\uFEFF" && /^[<&]?$/.test(this.source.charAt(start + 1))) {
+            this.cursor++;
+            return "\uFEFF";
+        }
+        const whitespace = this.markupWhitespace();
+        if (this.startsWithText()) {
+            this.cursor = start;
+            return "";
+        }
+        return whitespace;
+    }
+
+    private textEnd(): number {
+        TEXT_END.lastIndex = this.cursor;
+        return TEXT_END.exec(this.source)?.index ?? this.source.length;
+    }
+
+    /**
+     * Whether there is a `<` or `&` here that begins no markup, which HTML reads as text.
+     */
+    private isStray(at: number): boolean {
+        if (this.source[at] === "<") {
+            HTML_MARKUP_START.lastIndex = at;
+            return !HTML_MARKUP_START.test(this.source);
+        }
+        return this.source[at] === "&" && !this.isReferenceStart(at);
+    }
+
+    private isReferenceStart(at: number): boolean {
+        HTML_REFERENCE_START.lastIndex = at;
+        const reference = HTML_REFERENCE_START.exec(this.source);
+        return reference !== null && reference[0].length <= HTML_REFERENCE_MAX_LENGTH;
+    }
+
+    private startsWithUnterminated(): boolean {
+        const delimiters = HTML_DELIMITED.find(([open]) => this.startsWith(open));
+        return delimiters !== undefined && this.source.indexOf(delimiters[1], this.cursor + delimiters[0].length) < 0;
+    }
+
+    private parseStartTagAttributes(): { attributes: Xml.Attribute[], before: string } {
+        const attributes: Xml.Attribute[] = [];
+        while (true) {
+            const prefix = this.tagWhitespace();
+            const name = this.match(HTML_ATTRIBUTE_NAME);
+            if (name === undefined) {
+                return {attributes, before: prefix};
+            }
+            attributes.push(this.parseAttributeNamed(name, prefix, () => this.parseStartTagAttributeValue(name)));
+        }
+    }
+
+    protected override parseAttribute(prefix: string): Xml.Attribute {
+        const name = this.name();
+        return this.parseAttributeNamed(name, prefix, () => this.parseAttributeValue(name));
+    }
+
+    private parseAttributeNamed(name: string, prefix: string, parseValue: () => Xml.AttributeValue): Xml.Attribute {
+        const key = this.ident("", name);
+        const nameEnd = this.cursor;
+        const beforeEquals = this.tagWhitespace();
+        if (this.startsWith("=")) {
+            this.cursor += "=".length;
+            return this.attribute(prefix, key, beforeEquals, parseValue());
+        }
+        this.cursor = nameEnd;
+        return this.attribute(prefix, key, "", this.attributeValue("", "Double", "true"),
+            markers({kind: Xml.MarkersKind.ImplicitTrue, id: randomId()}));
+    }
+
+    private parseStartTagAttributeValue(name: string): Xml.AttributeValue {
+        const prefix = this.tagWhitespace();
+        const quote = this.source[this.cursor];
+        if (quote === '"' || quote === "'") {
+            const start = this.cursor + 1;
+            const end = this.source.indexOf(quote, start);
+            if (end < 0) {
+                throw this.error(`Malformed value of attribute ${name}`);
+            }
+            this.cursor = end + 1;
+            return this.attributeValue(prefix, quote === '"' ? "Double" : "Single", this.source.substring(start, end));
+        }
+        const value = this.match(HTML_UNQUOTED_VALUE);
+        if (value === undefined) {
+            throw this.error(`Expected a value for attribute ${name}`);
+        }
+        return this.attributeValue(prefix, "None", value);
+    }
+
+    /**
+     * What a sticky pattern matches here, which is moved past.
+     */
+    private match(pattern: RegExp): string | undefined {
+        pattern.lastIndex = this.cursor;
+        const match = pattern.exec(this.source)?.[0];
+        this.cursor += match?.length ?? 0;
+        return match;
     }
 }
 

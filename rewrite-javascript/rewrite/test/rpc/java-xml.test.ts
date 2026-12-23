@@ -17,6 +17,7 @@ import {describeJavaRpc, testJavaRpc} from "../../src/test/java-rpc.mjs";
 import {RecipeSpec} from "../../src/test";
 import {prepareJavaRecipe} from "../../src/rpc";
 import {ExecutionContext} from "../../src/execution";
+import {ParseErrorKind} from "../../src/parse-error";
 import {TreePrinters} from "../../src/print";
 import {getRoot, isTag, withAttributeValue, xml, Xml, XmlParser, XmlVisitor} from "../../src/xml";
 
@@ -80,6 +81,44 @@ const samples: { [name: string]: { text: string, sourcePath?: string } } = {
 };
 
 /**
+ * HTML both parsers read as an `Xml.Document`, all of which strict XML rejects or reads differently.
+ */
+const htmlSamples: { [name: string]: string } = {
+    "Angular bindings": `<my-c [in]="a" (out)="b()" [(ngModel)]="m" *ngIf="a < b && c" #ref [@slide]="s" @click="x" :p='y'>\n  {{ a }}\n</my-c>\n`,
+    "attributes without a value or quotes": `<input  disabled   name=q value = a/b?c=d&e readonly/><input checked\n>\n<a b='x'c="y" d=e"f>g</a>`,
+    "several top-level elements": `\n<!-- c -->\n<p>a</p>\n\n<p>b</p> text\n<br>\n`,
+    "text only": `  {{ title }}\n`,
+    "an empty template": ``,
+    "a template of whitespace": ` \n `,
+    "control flow blocks": `@if (a < b) {\n  <p>x</p>\n} @else {\n  y\n}\n@for (i of is; track i.id) { <li>{{ i }}</li> }\n@let z = a && b;\n`,
+    "ICU expressions": `{n, plural, =0 {none} =1 {<b>one</b>} other {many}}`,
+    "stray delimiters": `<p>x <- y, 1 <2 & more &amp; &copy 1 </3 <!foo> <é &×; <? z</p>\n < x`,
+    "raw text": `<script>\n  if (a<b && c) x = "</p>&amp;<%= y %>";\n</script><style>a > b</style><script></script><script>\n</script>`,
+    "title and textarea": `<title>a <b> &lt; c & d &×; e</title><textarea>  </textarea>`,
+    "a page without optional end tags": `<!doctype html>\n<html lang=en>\n<head>\n  <title>t</title>\n<body>\n<p>a\n<p>b \n<div>c</div>\n<ul>\n  <li>d\n  <li><p>e\n</ul>\n`,
+    "a table without optional end tags": `<table><caption>R<colgroup><col><thead><tr><th>a<tbody>\n<tr><td>1<td>2\n<tr><td>3\n</table>`,
+    "other lists without optional end tags": `<dl><dt>t<dd>d<dt>u<dd>e</dl><select><optgroup><option>a<option selected>b<optgroup></select>`,
+    "a nested list": `<UL><li>a<ul><LI>b</ul><li>c</UL>`,
+    "void elements": `<p>a<br>b<br/>c<br></br>d<IMG src=x></p>`,
+    "misnested tags": `<div><b><i>x</b></i></div>`,
+    "supplementary characters": `<p 👋=👋>👋 <b>👋</b>\n<p>👋\n`,
+    "JSP elements": `<%@ page session %>\n<% if (x) { %><a href="<%= y %>"><% } %>z</a>\n<%-- c --%>`,
+};
+
+/**
+ * HTML neither parser reads as an `Xml.Document`, by what they give for it instead.
+ */
+const unparseableHtml: [string, string][] = [
+    ["org.openrewrite.text.PlainText", `<p>a</p></div>`],
+    ["org.openrewrite.text.PlainText", `<html><body><a href=x /></a></body></html>`],
+    ["org.openrewrite.text.PlainText", `<p>a</p><!-- unterminated`],
+    [ParseErrorKind, `<div>`],
+    [ParseErrorKind, `<div><span></div>`],
+    [ParseErrorKind, `<a b= >x</a>`],
+    [ParseErrorKind, `<a <% x %>>y</a>`],
+];
+
+/**
  * A tree without what differs between two parses of the same source: ids, and absent values that one side
  * holds as `undefined` and the other as `null`.
  */
@@ -104,7 +143,14 @@ function syntax(document: Xml.Document): any {
 
 describeJavaRpc("XML across the Java RPC boundary", () => {
 
-    for (const [name, {text, sourcePath = "file.xml"}] of Object.entries(samples)) {
+    const allSamples = [
+        ...Object.entries(samples),
+        ...Object.entries(htmlSamples).flatMap(([name, text]) => [
+            [`${name} in HTML`, {text, sourcePath: "a.component.html"}],
+            [`${name} in a JSP fragment`, {text, sourcePath: "a.jspf"}]
+        ] as [string, { text: string, sourcePath: string }][])
+    ];
+    for (const [name, {text, sourcePath = "file.xml"}] of allSamples) {
         testJavaRpc(`Java and TypeScript parse ${name} into the same tree`, async ({javaRpc}) => {
             // when
             const [fromJava] = await javaRpc.rpc.parse([{text, sourcePath}], Xml.Kind.Document);
@@ -117,6 +163,18 @@ describeJavaRpc("XML across the Java RPC boundary", () => {
             expect((fromTypeScript as Xml.Document).charsetBomMarked).toEqual((fromJava as Xml.Document).charsetBomMarked);
             expect(await TreePrinters.print(fromJava)).toEqual(text);
             expect(await javaRpc.rpc.print(fromTypeScript)).toEqual(text);
+        });
+    }
+
+    for (const [kind, text] of unparseableHtml) {
+        testJavaRpc(`neither Java nor TypeScript parses ${text} as markup`, async ({javaRpc}) => {
+            // when
+            const [fromJava] = await javaRpc.rpc.parse([{text, sourcePath: "a.html"}], Xml.Kind.Document);
+            const fromTypeScript = await new XmlParser().parseOne({text, sourcePath: "a.html"});
+
+            // then
+            expect(fromJava.kind).toEqual(kind);
+            expect(fromTypeScript.kind).toEqual(kind);
         });
     }
 
