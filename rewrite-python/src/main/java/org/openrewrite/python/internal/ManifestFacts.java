@@ -38,6 +38,15 @@ class ManifestFacts {
     private static final List<String> PROJECT_KEYS =
             Arrays.asList("name", "version", "requires-python", "dependencies", "optional-dependencies");
     private static final List<String> TOOLS = Arrays.asList("uv", "poetry", "pdm");
+    // what a lock follows, by package manager: Poetry and PDM hash these, and uv records them or resolves by them
+    private static final List<String> POETRY_LOCKED =
+            Arrays.asList("dependencies", "source", "extras", "dev-dependencies", "group");
+    private static final List<String> PDM_LOCKED = Arrays.asList("source", "dev-dependencies", "resolution");
+    private static final List<String> UV_LOCKED = Arrays.asList("package", "dev-dependencies", "sources", "workspace",
+            "constraint-dependencies", "override-dependencies", "exclude-dependencies", "build-constraint-dependencies",
+            "environments", "required-environments", "conflicts", "dependency-metadata", "index", "index-url",
+            "extra-index-url", "find-links", "no-index", "no-sources", "index-strategy", "resolution", "prerelease",
+            "fork-strategy", "exclude-newer", "exclude-newer-package");
     private static final Set<String> ARRAYS_OF_TABLES =
             new HashSet<>(Arrays.asList("source", "tool.uv.index", "tool.poetry.source", "tool.pdm.source"));
     private static final Set<String> TABLES_OF_ENTRIES =
@@ -60,6 +69,42 @@ class ManifestFacts {
     ManifestFacts withPackageManager(PackageManager packageManager) {
         LockFileRegeneration regeneration = requireNonNull(LockFileRegeneration.forPackageManager(packageManager));
         return new ManifestFacts(path, packageManager, values, regeneration.inputs(requireNonNull(toDocument())));
+    }
+
+    /**
+     * The values that the package manager's lock follows. An edit of any other leaves the lock as it is.
+     */
+    Map<String, ManifestValue> lockedValues() {
+        if (packageManager == PackageManager.Pipenv) {
+            return values;
+        }
+        boolean uv = packageManager == PackageManager.Uv;
+        Map<String, ManifestValue> locked = new HashMap<>();
+        for (Map.Entry<String, ManifestValue> value : entriesOf(values.get("project")).entrySet()) {
+            // of these only uv.lock records a name and a version
+            if (uv || !"name".equals(value.getKey()) && !"version".equals(value.getKey())) {
+                locked.put("project." + value.getKey(), value.getValue());
+            }
+        }
+        if (values.containsKey("dependency-groups")) {
+            locked.put("dependency-groups", values.get("dependency-groups"));
+        }
+        if (uv && values.containsKey("build-system")) {
+            // uv.lock tells only whether the project is built
+            locked.put("build-system", ManifestValue.of(true));
+        }
+        String tool = uv ? "uv" : packageManager == PackageManager.Poetry ? "poetry" : "pdm";
+        List<String> keys = uv ? UV_LOCKED : packageManager == PackageManager.Poetry ? POETRY_LOCKED : PDM_LOCKED;
+        for (Map.Entry<String, ManifestValue> value : entriesOf(entriesOf(values.get("tool")).get(tool)).entrySet()) {
+            if (keys.contains(value.getKey())) {
+                locked.put("tool." + value.getKey(), value.getValue());
+            }
+        }
+        return locked;
+    }
+
+    private static Map<String, ManifestValue> entriesOf(@Nullable ManifestValue table) {
+        return table instanceof ManifestValue.Table ? ((ManifestValue.Table) table).getEntries() : Collections.emptyMap();
     }
 
     private static Map<String, ManifestValue> pyproject(Toml.Document manifest) {

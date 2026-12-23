@@ -230,6 +230,9 @@ class RegenerateLockFilesTest {
             [tool.pdm.dev-dependencies]
             dev = ["click>=8.0"]
             app = { path = "app" }
+
+            [tool.pdm.scripts]
+            test = "pytest"
             """),
           ChainedDependencyRecipesTest.parsed(TomlParser.builder(), "pdm.lock", """
             [metadata]
@@ -241,6 +244,12 @@ class RegenerateLockFilesTest {
         files = lockFirst ? ChainedDependencyRecipesTest.reversed(files) : files;
         assertThat(run(files, new RegenerateLockFiles())).isEmpty();
         assertThat(failures()).isEmpty();
+
+        // pdm.lock records neither
+        assertThat(run(files, rewriting("pyproject.toml", s -> s.replace("0.1.0", "0.1.1").replace("\"pytest\"", "\"pytest -q\"")),
+          new RegenerateLockFiles())).containsOnlyKeys("pyproject.toml");
+        assertThat(failures()).isEmpty();
+
         run(files, rewriting("pyproject.toml", s -> s.replace("dev = [\"click>=8.0\"]\n", "")), new RegenerateLockFiles());
         assertThat(failures()).singleElement().satisfies(row -> assertThat(row.getSourcePath()).isEqualTo("pyproject.toml"));
     }
