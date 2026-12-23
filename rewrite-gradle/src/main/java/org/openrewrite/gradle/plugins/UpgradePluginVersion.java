@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.*;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
+import org.openrewrite.gradle.internal.PluginClasspath;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
@@ -322,7 +323,18 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                         tree = tree.withMarkers(tree.getMarkers().setByType(gradleProject));
                     }
                 }
-                return super.visit(tree, ctx);
+                J visited = super.visit(tree, ctx);
+                if (tree instanceof SourceFile && visited != tree && visited != null) {
+                    // The build script's classpath requests the plugins whose versions this file now names
+                    GradleProject gradleProject = visited.getMarkers().findFirst(GradleProject.class).orElse(null);
+                    if (gradleProject != null) {
+                        GradleProject upgraded = PluginClasspath.upgrade(gradleProject, acc.pluginIdToNewVersion, ctx);
+                        if (upgraded != gradleProject) {
+                            visited = visited.withMarkers(visited.getMarkers().setByType(upgraded));
+                        }
+                    }
+                }
+                return visited;
             }
 
             @Override
