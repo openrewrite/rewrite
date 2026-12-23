@@ -25,6 +25,7 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.SearchResult;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -149,6 +150,7 @@ public class InlineMethodCalls extends Recipe {
                         arguments.subList(arguments.size() - spreadVarargs, arguments.size()))) {
                     return null;
                 }
+                applied = attributeFromOriginal(methodCall, applied, arguments, importsSet, staticImportsSet, ctx);
                 removeAndAddImports(methodCall, applied, importsSet, staticImportsSet);
                 J formatted = keepPassedThroughFormatting(
                         methodCall,
@@ -311,6 +313,136 @@ public class InlineMethodCalls extends Recipe {
                     return -1;
                 }
                 return Math.max(arguments.size() - last, -1);
+            }
+
+            /// The template can not attribute a call when types in its signature are missing from the template's classpath.
+            /// The class declaring the original call usually declares the replacement as well, with its full signature.
+            private J attributeFromOriginal(MethodCall original, J applied, List<Expression> passedThrough,
+                                            Set<String> importsSet, Set<String> staticImportsSet, ExecutionContext ctx) {
+                if (!(applied instanceof MethodCall) || ((MethodCall) applied).getMethodType() != null ||
+                        !isSiblingCall(original, applied)) {
+                    return applied;
+                }
+                Set<UUID> passedThroughIds = new HashSet<>();
+                for (Expression argument : passedThrough) {
+                    passedThroughIds.add(argument.getId());
+                }
+                MethodCall call = (MethodCall) applied;
+                List<Expression> arguments = ListUtils.map(call.getArguments(), argument ->
+                        isUntyped(argument) && !containsAny(argument, passedThroughIds) ?
+                                attributeAlone(original, argument, importsSet, staticImportsSet, ctx) : argument);
+                JavaType.Method sibling = findSibling(requireNonNull(original.getMethodType()), call, arguments);
+                if (sibling != null) {
+                    arguments = ListUtils.map(arguments, (i, argument) -> argument == call.getArguments().get(i) ?
+                            argument : inferFromTarget(argument, sibling.getParameterTypes().get(i)));
+                }
+                if (applied instanceof J.NewClass) {
+                    J.NewClass newClass = ((J.NewClass) applied).withArguments(arguments);
+                    return sibling == null ? newClass : newClass.withConstructorType(sibling);
+                }
+                J.MethodInvocation invocation = ((J.MethodInvocation) applied).withArguments(arguments);
+                return sibling == null ? invocation :
+                        invocation.withMethodType(sibling).withName(invocation.getName().withType(sibling));
+            }
+
+            private boolean isSiblingCall(MethodCall original, J applied) {
+                if (applied instanceof J.NewClass) {
+                    return isConstructorToConstructor(original);
+                }
+                if (!(original instanceof J.MethodInvocation) || !(applied instanceof J.MethodInvocation)) {
+                    return false;
+                }
+                Expression originalSelect = ((J.MethodInvocation) original).getSelect();
+                Expression select = ((J.MethodInvocation) applied).getSelect();
+                return originalSelect == null ? select == null :
+                        select != null && select.getId().equals(originalSelect.getId());
+            }
+
+            private boolean isUntyped(Expression expression) {
+                return !(expression instanceof J.Empty) &&
+                        (expression.getType() == null || expression.getType() instanceof JavaType.Unknown);
+            }
+
+            private boolean containsAny(J tree, Set<UUID> ids) {
+                return new JavaVisitor<AtomicBoolean>() {
+                    @Override
+                    public J preVisit(J tree, AtomicBoolean found) {
+                        if (ids.contains(tree.getId())) {
+                            found.set(true);
+                            stopAfterPreVisit();
+                        }
+                        return tree;
+                    }
+                }.reduce(tree, new AtomicBoolean()).get();
+            }
+
+            private Expression attributeAlone(MethodCall original, Expression argument, Set<String> importsSet,
+                                              Set<String> staticImportsSet, ExecutionContext ctx) {
+                J alone = applyJavaTemplate(argument.printTrimmed(getCursor()), new Object[0], original, getCursor(),
+                        importsSet, staticImportsSet, ctx);
+                return alone instanceof Expression && !isUntyped((Expression) alone) ?
+                        alone.withPrefix(argument.getPrefix()) : argument;
+            }
+
+            /// Type arguments are invariant, so a call returning the parameter's own generic type infers its type arguments.
+            private Expression inferFromTarget(Expression argument, JavaType parameterType) {
+                if (!(argument instanceof J.MethodInvocation) || !hasOnlyConcreteTypeArguments(parameterType) ||
+                        !TypeUtils.isOfClassType(argument.getType(),
+                                ((JavaType.Parameterized) parameterType).getFullyQualifiedName())) {
+                    return argument;
+                }
+                J.MethodInvocation invocation = (J.MethodInvocation) argument;
+                JavaType.Method inferred = requireNonNull(invocation.getMethodType()).withReturnType(parameterType);
+                return invocation.withMethodType(inferred).withName(invocation.getName().withType(inferred));
+            }
+
+            private boolean hasOnlyConcreteTypeArguments(JavaType type) {
+                return type instanceof JavaType.Parameterized && ((JavaType.Parameterized) type).getTypeParameters().stream()
+                        .allMatch(t -> t instanceof JavaType.Class || hasOnlyConcreteTypeArguments(t));
+            }
+
+            private JavaType.@Nullable Method findSibling(JavaType.Method original, MethodCall call,
+                                                          List<Expression> arguments) {
+                String name = call instanceof J.NewClass ? "<constructor>" :
+                        ((J.MethodInvocation) call).getSimpleName();
+                List<Expression> actual = withoutEmpty(arguments);
+                JavaType.Method sibling = null;
+                for (JavaType.Method candidate : original.getDeclaringType().getMethods()) {
+                    if (name.equals(candidate.getName()) && accepts(candidate, actual)) {
+                        if (sibling != null) {
+                            return null;
+                        }
+                        sibling = candidate;
+                    }
+                }
+                return sibling == null ? null : sibling.withDeclaringType(original.getDeclaringType());
+            }
+
+            private boolean accepts(JavaType.Method candidate, List<Expression> arguments) {
+                List<JavaType> parameterTypes = candidate.getParameterTypes();
+                if (candidate.hasFlags(Flag.Varargs) || parameterTypes.size() != arguments.size()) {
+                    return false;
+                }
+                for (int i = 0; i < arguments.size(); i++) {
+                    if (!accepts(parameterTypes.get(i), arguments.get(i))) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            /// Compares erased types, as an argument attributed on its own lacks the type arguments its target implies.
+            private boolean accepts(JavaType parameterType, Expression argument) {
+                if (isUntyped(argument)) {
+                    return true;
+                }
+                JavaType argumentType = argument.getType();
+                if (argumentType == JavaType.Primitive.Null) {
+                    return !(parameterType instanceof JavaType.Primitive);
+                }
+                JavaType.FullyQualified erased = TypeUtils.asFullyQualified(parameterType);
+                return TypeUtils.isAssignableTo(parameterType, argumentType) ||
+                        erased != null && TypeUtils.isAssignableTo(erased.getFullyQualifiedName(), argumentType);
             }
 
             /// The template can not attribute the class it constructs without a classpath that holds it, which

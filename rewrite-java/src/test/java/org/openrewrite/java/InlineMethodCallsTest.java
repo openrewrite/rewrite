@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.java.internal.parser.TypeTable;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
@@ -670,9 +671,7 @@ class InlineMethodCallsTest implements RewriteTest {
               "this(a, null)",
               null,
               null,
-              null))
-            // Without `classpathFromResources` holding `com.lib.Old`, the template can not attribute the new call
-            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.builder().constructorInvocations(false).build()).build()),
+              null)),
           java(
             """
               package com.lib;
@@ -1001,7 +1000,7 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
-    void importOfArgumentLeftUntypedByIncompleteClasspath(@TempDir Path tempDir) throws Exception {
+    void constructorKeepsTypesWithIncompleteClasspath(@TempDir Path tempDir) throws Exception {
         String element = """
           package com.other;
 
@@ -1040,9 +1039,7 @@ class InlineMethodCallsTest implements RewriteTest {
                   Set.of("com.lib.Service", "java.util.List"),
                   null,
                   Set.of("inline-incomplete-service-")))
-                .executionContext(ctx)
-                // `List.of()` stays untyped, as the template can not resolve `com.other.Element`
-                .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none()).build()),
+                .executionContext(ctx),
               java(element),
               java(service),
               java(
@@ -1094,6 +1091,123 @@ class InlineMethodCallsTest implements RewriteTest {
             writer.jar("com.lib", "inline-incomplete-service", "1.0").write(jar);
         }
         return resources;
+    }
+
+    @Test
+    void callMatchingSeveralOverloadsStaysUntyped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "com.lib.Old <constructor>(java.lang.String)",
+              "this(a, null)",
+              null,
+              null,
+              null))
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.builder().constructorInvocations(false).build()).build()),
+          java(
+            """
+              package com.lib;
+
+              public class Old {
+                  public Old(String a, String b) {
+                  }
+
+                  public Old(String a, Integer b) {
+                  }
+
+                  @Deprecated
+                  public Old(String a) {
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              import com.lib.Old;
+
+              class Usage {
+                  Object usage() {
+                      return new Old("x");
+                  }
+              }
+              """,
+            """
+              import com.lib.Old;
+
+              class Usage {
+                  Object usage() {
+                      return new Old("x", null);
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
+                @Override
+                public J.NewClass visitNewClass(J.NewClass newClass, Integer p) {
+                    assertThat(newClass.getConstructorType()).isNull();
+                    return newClass;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
+    void importOfTypeMissingFromClasspath() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "com.lib.Old <constructor>(java.lang.String)",
+              "this(a, Kind.NONE)",
+              Set.of("com.lib.kind.Kind"),
+              null,
+              null))
+            // Without `classpathFromResources` holding `com.lib.kind.Kind`, the template can not attribute it
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none()).build()),
+          java(
+            """
+              package com.lib.kind;
+
+              public enum Kind {
+                  NONE
+              }
+              """
+          ),
+          java(
+            """
+              package com.lib;
+
+              import com.lib.kind.Kind;
+
+              public class Old {
+                  public Old(String a, Kind b) {
+                  }
+
+                  @Deprecated
+                  public Old(String a) {
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              import com.lib.Old;
+
+              class Usage {
+                  Object usage() {
+                      return new Old("x");
+                  }
+              }
+              """,
+            """
+              import com.lib.Old;
+              import com.lib.kind.Kind;
+
+              class Usage {
+                  Object usage() {
+                      return new Old("x", Kind.NONE);
+                  }
+              }
+              """
+          )
+        );
     }
 
     @Test
