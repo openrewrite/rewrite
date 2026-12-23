@@ -585,6 +585,35 @@ class PipenvLockEngineTest {
           .contains("\"sha256\": \"f17d9150f2bbc1ea763d085bfed1c9c5b392cccbc1c8bda4d4fac6820643b6a1\"");
     }
 
+    /**
+     * Pipenv 2026.2.2 rejects one of the two hashes and 2026.4.0 the other, and nothing in this lock says which wrote it.
+     */
+    @Test
+    void addingTheFirstNameNotInNormalizedFormIsRefused() {
+        stubRequestsBaseline();
+        String original = """
+          [[source]]
+          url = "https://pypi.org/simple"
+          verify_ssl = true
+          name = "pypi"
+
+          [packages]
+          requests = ">=2.31.0"
+
+          [requires]
+          python_version = "3.11"
+          """;
+        String edited = original.replace("requests = \">=2.31.0\"", "Requests = \">=2.31.0\"");
+        Result result = PipenvLockEngine.regenerate(edited, original, recording(baseLock(), original), ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("before 2026.4");
+
+        // the way back needs no such choice, since both hash a normalized name alike
+        assertThat(PipenvLockEngine.regenerate(original, edited, recording(baseLock(), edited), ctx).getLockFileContent())
+          .isEqualTo(recording(baseLock(), original));
+    }
+
     @Test
     void staleLockVersionInUntouchedPackageIsLeftAsIs() {
         stubRequestsBaseline();

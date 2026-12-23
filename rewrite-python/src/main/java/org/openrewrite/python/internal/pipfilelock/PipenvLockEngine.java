@@ -334,7 +334,13 @@ public final class PipenvLockEngine {
                 notes.add("MINIMAL_CHANGE: pinned " + String.join(", ", resolved) + " at the newest versions their " +
                         "requirements accept and left every other entry as it was, where pipenv would re-resolve them");
             }
-            rebuildMeta(pipfileCategories.keySet());
+            PipfileLockHash.HashVariant variant = hashVariant();
+            if (variant == null) {
+                return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null,
+                        "The Pipfile has a package name that is not in its normalized form, which Pipenv hashes as written " +
+                                "before 2026.4 and normalized since, and Pipfile.lock does not show which wrote it"));
+            }
+            rebuildMeta(pipfileCategories.keySet(), variant);
             String content = PipfileLockWriter.write(lock, newline);
             return Result.success(content, notes.isEmpty() ? null : String.join("; ", notes));
         }
@@ -1613,11 +1619,9 @@ public final class PipenvLockEngine {
             return files != null ? files : emptyList();
         }
 
-        private void rebuildMeta(Set<String> pipfileCategories) {
+        private void rebuildMeta(Set<String> pipfileCategories, PipfileLockHash.HashVariant variant) {
             List<Map<String, Object>> pipfileSources = readPipfileSources(pipfile);
-            String hash = PipfileLockHash.hash(pipfile,
-                    pipfileSources.isEmpty() ? lockMetaSources : null,
-                    hashVariant());
+            String hash = PipfileLockHash.hash(pipfile, pipfileSources.isEmpty() ? lockMetaSources : null, variant);
 
             Map<String, Object> hashMap = new LinkedHashMap<>();
             hashMap.put("sha256", hash);
@@ -1646,10 +1650,19 @@ public final class PipenvLockEngine {
             }
         }
 
-        // the recorded hash tells which pipenv wrote the lock, and legacy wins when it matches neither
-        private PipfileLockHash.HashVariant hashVariant() {
-            PipfileLockHash.HashVariant variant = recordedVariant();
-            return variant == null ? PipfileLockHash.HashVariant.LEGACY : variant;
+        /**
+         * The variant the lock's own pipenv writes, or null when the lock fits either and they differ after the edit.
+         */
+        private PipfileLockHash.@Nullable HashVariant hashVariant() {
+            if (hashesAlike(pipfile)) {
+                return PipfileLockHash.HashVariant.CANONICAL;
+            }
+            return originalPipfile == null || hashesAlike(originalPipfile) ? null : recordedVariant();
+        }
+
+        private static boolean hashesAlike(PipfileProjection pipfile) {
+            return PipfileLockHash.hash(pipfile, null, PipfileLockHash.HashVariant.LEGACY)
+                    .equals(PipfileLockHash.hash(pipfile, null, PipfileLockHash.HashVariant.CANONICAL));
         }
 
         private @Nullable String recordedHash() {
