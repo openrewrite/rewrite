@@ -606,7 +606,7 @@ class ChangeTypeTest implements RewriteTest {
           kotlin(
             """
               import a.b.Original
-              
+
               class A {
               }
               """,

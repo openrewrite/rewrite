@@ -2286,7 +2286,7 @@ class ChangePackageTest implements RewriteTest {
             .parser(JavaParser.fromJavaVersion().dependsOn(
                 """
                   package com.before;
-                  
+
                   public class A { }
                   """
               )
@@ -2295,16 +2295,16 @@ class ChangePackageTest implements RewriteTest {
             //language=java
             """
               package app;
-              
+
               import com.before.A;
-              
+
               class X extends A { }
               """,
             """
               package app;
-              
+
               import com.after.A;
-              
+
               class X extends A { }
               """,
             spec -> spec.afterRecipe(cu ->

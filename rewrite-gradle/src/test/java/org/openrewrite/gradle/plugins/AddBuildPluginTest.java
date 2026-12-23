@@ -267,7 +267,7 @@ class AddBuildPluginTest implements RewriteTest {
                       mavenCentral()
                   }
               }
-              
+
               val myProperty = "test"
               """,
             """
@@ -276,11 +276,11 @@ class AddBuildPluginTest implements RewriteTest {
                       mavenCentral()
                   }
               }
-              
+
               plugins {
                   id("com.jfrog.bintray") version "1.0"
               }
-              
+
               val myProperty = "test"
               """
           )
