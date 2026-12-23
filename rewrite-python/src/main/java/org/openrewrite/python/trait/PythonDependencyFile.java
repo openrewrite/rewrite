@@ -47,6 +47,20 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
     }
 
     /**
+     * Why {@link #withAddedDependencies} leaves the file as it is.
+     */
+    default String whyNotAdded(@Nullable String scope, @Nullable String groupName) {
+        return "it declares no " + (scope == null ? "project.dependencies" : scope) + (groupName == null ? "" : "." + groupName) + " to add to";
+    }
+
+    /**
+     * Whether a dependency added in the default scope goes to {@code [tool.poetry.dependencies]}.
+     */
+    default boolean addsToPoetryTable() {
+        return false;
+    }
+
+    /**
      * Upgrade version constraints for dependencies in the specified scope.
      *
      * @param upgrades  package name → new version

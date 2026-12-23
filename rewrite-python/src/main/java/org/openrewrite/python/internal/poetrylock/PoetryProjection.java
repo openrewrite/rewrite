@@ -23,6 +23,7 @@ import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.toml.tree.Toml;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 import static org.openrewrite.python.internal.ManifestValue.*;
 
@@ -155,6 +156,32 @@ public class PoetryProjection {
         Map<String, ManifestValue> locked = new LinkedHashMap<>(poetryDependencies);
         locked.keySet().removeIf(name -> !declared.contains(Pep508Requirement.canonicalize(name)));
         return locked;
+    }
+
+    /**
+     * This without the entries of Poetry's tables that {@code left} picks. One that says more about a package of
+     * {@code [project]} stays.
+     */
+    PoetryProjection withoutEntries(Predicate<ManifestValue> left) {
+        Map<String, Group> keptGroups = null;
+        if (groups != null) {
+            keptGroups = new LinkedHashMap<>();
+            for (Map.Entry<String, Group> group : groups.entrySet()) {
+                keptGroups.put(group.getKey(), new Group(without(group.getValue().getDependencies(), left), group.getValue().getSettings()));
+            }
+        }
+        return new PoetryProjection(requiresPython, dependencies, optionalDependencies, dynamicDependencies, dependencyGroups,
+                lockedPoetryDependencies() == poetryDependencies ? without(poetryDependencies, left) : poetryDependencies,
+                sources, extras, without(devDependencies, left), keptGroups);
+    }
+
+    private static @Nullable Map<String, ManifestValue> without(@Nullable Map<String, ManifestValue> table, Predicate<ManifestValue> left) {
+        if (table == null) {
+            return null;
+        }
+        Map<String, ManifestValue> kept = new LinkedHashMap<>(table);
+        kept.values().removeIf(left);
+        return kept;
     }
 
     private static void addNames(List<ManifestValue> requirements, Set<String> names) {

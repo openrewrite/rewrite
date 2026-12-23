@@ -23,7 +23,6 @@ import org.openrewrite.python.internal.PyProjectHelper;
 import org.openrewrite.python.internal.PyprojectData;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.marker.PythonResolutionResult.ResolvedDependency;
-import org.openrewrite.python.internal.pep440.PythonVersionSpecifierSet;
 import org.openrewrite.python.internal.poetrylock.PoetryConstraint;
 import org.openrewrite.toml.marker.ArrayTable;
 import org.openrewrite.toml.tree.Toml;
@@ -145,9 +144,12 @@ public class PythonDependency implements Trait<Toml> {
      * A table entry with no version to replace, such as a git source, is left alone.
      */
     public PythonDependency withDeclaredVersion(String version) {
+        if (isPoetry()) {
+            return withVersions(declared -> inStyleOf(declared, poetryConstraint(version)));
+        }
         String constraint = PyProjectHelper.normalizeVersionConstraint(version);
         if (!(getTree() instanceof Toml.Literal)) {
-            return withVersions(declared -> isPoetry() ? inStyleOf(declared, constraint) : constraint);
+            return withVersions(declared -> constraint);
         }
         return withRequirement(withPep508Version(requirement(), getDeclaredName(), constraint));
     }
@@ -157,11 +159,11 @@ public class PythonDependency implements Trait<Toml> {
      */
     PythonDependency upgradeDeclaredVersion(String version) {
         if (isPoetry()) {
-            PythonVersionSpecifierSet target = PythonVersionSpecifierSet.parse(PyProjectHelper.normalizeVersionConstraint(version));
+            PoetryConstraint target = PoetryConstraint.parse(poetryConstraint(version));
             return withVersions(declared -> {
                 PoetryConstraint current = PoetryConstraint.parse(declared);
                 return current != null && target != null && current.startsAtOrAbove(target) ? declared :
-                        inStyleOf(declared, PyProjectHelper.normalizeVersionConstraint(version));
+                        inStyleOf(declared, poetryConstraint(version));
             });
         }
         String declared = getDeclaredVersion();
@@ -182,12 +184,21 @@ public class PythonDependency implements Trait<Toml> {
     }
 
     /**
-     * {@code constraint}, with a lower bound written as the range that {@code declared} is.
+     * The constraint a recipe asks for, which in Poetry can also be a caret, a wildcard or a union.
+     */
+    static String poetryConstraint(String version) {
+        String trimmed = version.trim();
+        return trimmed.startsWith("^") || trimmed.indexOf('*') >= 0 || trimmed.indexOf('|') >= 0 ? trimmed :
+                PyProjectHelper.normalizeVersionConstraint(trimmed);
+    }
+
+    /**
+     * {@code constraint}, with a lower bound that is all of it written as the range that {@code declared} is.
      */
     static String inStyleOf(String declared, String constraint) {
         java.util.regex.Matcher bound = PythonDependencyFile.SINGLE_CLAUSE.matcher(constraint);
         java.util.regex.Matcher style = POETRY_RANGE.matcher(declared);
-        return bound.matches() && ">=".equals(bound.group(1)) && style.lookingAt() ? style.group(1) + bound.group(2) : constraint;
+        return bound.matches() && ">=".equals(bound.group(1)) && bound.group(2).indexOf(',') < 0 && style.lookingAt() ? style.group(1) + bound.group(2) : constraint;
     }
 
     private String requirement() {
@@ -212,6 +223,13 @@ public class PythonDependency implements Trait<Toml> {
             return "\"" + value + "\"";
         }
         return value.indexOf('\'') < 0 ? "'" + value + "'" : "\"" + value.replace("\"", "\\\"") + "\"";
+    }
+
+    /**
+     * {@link #quote(String)}, with single quotes where {@code source} has them.
+     */
+    static String quoteLike(String source, String value) {
+        return source.startsWith("'") && value.indexOf('\'') < 0 ? "'" + value + "'" : quote(value);
     }
 
     /**
@@ -320,20 +338,20 @@ public class PythonDependency implements Trait<Toml> {
     private PythonDependency withVersions(UnaryOperator<String> constraint) {
         Toml tree = getTree();
         Toml changed = tree instanceof Toml.KeyValue ?
-                ((Toml.KeyValue) tree).withValue(withVersions(((Toml.KeyValue) tree).getValue(), constraint)) :
-                withVersions(tree, constraint);
+                ((Toml.KeyValue) tree).withValue(withVersions(((Toml.KeyValue) tree).getValue(), constraint, isPoetry())) :
+                withVersions(tree, constraint, isPoetry());
         return changed == tree ? this : withTree(changed);
     }
 
-    private static Toml withVersions(Toml value, UnaryOperator<String> constraint) {
+    private static Toml withVersions(Toml value, UnaryOperator<String> constraint, boolean keepQuotes) {
         if (value instanceof Toml.Array) {
             Toml.Array array = (Toml.Array) value;
-            return array.withValues(ListUtils.map(array.getValues(), element -> withVersions(element, constraint)));
+            return array.withValues(ListUtils.map(array.getValues(), element -> withVersions(element, constraint, keepQuotes)));
         }
         if (value instanceof Toml.Table) {
             Toml.Table table = (Toml.Table) value;
             return table.withValues(ListUtils.map(table.getValues(), inner -> isVersion(inner) ?
-                    ((Toml.KeyValue) inner).withValue(withVersions(((Toml.KeyValue) inner).getValue(), constraint)) : inner));
+                    ((Toml.KeyValue) inner).withValue(withVersions(((Toml.KeyValue) inner).getValue(), constraint, keepQuotes)) : inner));
         }
         if (!(value instanceof Toml.Literal) || !(((Toml.Literal) value).getValue() instanceof String)) {
             return value;
@@ -341,7 +359,8 @@ public class PythonDependency implements Trait<Toml> {
         Toml.Literal literal = (Toml.Literal) value;
         String declared = (String) literal.getValue();
         String changed = constraint.apply(declared);
-        return changed.equals(declared) ? value : literal.withSource(quote(changed)).withValue(changed);
+        return changed.equals(declared) ? value :
+                literal.withSource(keepQuotes ? quoteLike(literal.getSource(), changed) : quote(changed)).withValue(changed);
     }
 
     private static boolean isVersion(Toml entry) {

@@ -56,6 +56,24 @@ class PoetryTables {
                isEmpty(project.get("dependencies")) && !names(POETRY_DEPENDENCIES, null).isEmpty();
     }
 
+    /**
+     * Whether a dependency added in {@code scope} goes to one of these tables.
+     */
+    boolean takeAdditions(@Nullable String scope) {
+        return scope == null ? holdMainDependencies() : scope.startsWith("tool.poetry.");
+    }
+
+    /**
+     * Whether the document has the table that {@code scope} names, in any form that TOML allows.
+     */
+    boolean hasTable(@Nullable String scope, @Nullable String groupName) {
+        List<String> path = PyprojectData.splitKey(scope == null ? POETRY_DEPENDENCIES : scope);
+        String[] parent = path.subList(0, path.size() - 1).toArray(new String[0]);
+        Map<String, Object> pyproject = PyprojectData.toNestedMap(doc);
+        return POETRY_GROUP.equals(scope) ? table(pyproject, "tool", "poetry", "group", groupName).get("dependencies") instanceof Map :
+                table(pyproject, parent).get(path.get(path.size() - 1)) instanceof Map;
+    }
+
     private static boolean isEmpty(@Nullable Object declarations) {
         return declarations == null || declarations instanceof Collection && ((Collection<?>) declarations).isEmpty() ||
                declarations instanceof Map && ((Map<?, ?>) declarations).isEmpty();

@@ -21,7 +21,10 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.DataTableExecutionContextView;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.InMemoryDataTableStore;
+import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.Result;
 import org.openrewrite.SourceFile;
 import org.openrewrite.config.CompositeRecipe;
@@ -30,6 +33,7 @@ import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.marker.PythonResolutionResult;
+import org.openrewrite.python.table.PythonLockRegenerationFailures;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.toml.ChangeValue;
@@ -141,6 +145,54 @@ class UpgradeDependencyVersionPoetryLockTest implements RewriteTest {
           .run(new InMemoryLargeSourceSet(manifestFirst ? files : reversed(files)), ctx, 3).getChangeset().getAllResults();
         assertThat(results).extracting(result -> result.getAfter().printAll()).containsExactlyInAnyOrder(
           read("/lockedits/" + fixture + "/after.toml"), read("/lockedits/" + fixture + "/after.lock"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', quoteCharacter = '`', value = {
+      "[project]\\nname = \"app\"\\nversion = \"1\"\\ndependencies = [\"requests>=2\"]\\n\\n[tool.poetry]\\npackage-mode = false ; true",
+      "[project]\\nname = \"app\"\\nversion = \"1\"\\ndependencies = [\"requests>=2\"]\\n\\n[tool.poetry]\\npackage-mode = false ; false",
+      "[tool.poetry.dependencies]\\npython = \"^3.10\"\\nrequests = \"^2\" ; true",
+      "[tool.poetry.dependencies]\\npython = \"^3.10\"\\nrequests = \"^2\" ; false"
+    })
+    void transitivePinReportsALockThatIsNotRead(String pyproject, boolean manifestFirst) {
+        List<SourceFile> files = List.of(
+          parsed(PyProjectTomlParser.builder(), "pyproject.toml", pyproject.replace("\\n", "\n") + "\n"),
+          parsed(TomlParser.builder(), "poetry.lock", """
+            [[package]]
+            name = "certifi"
+            version = "2023.7.22"
+            description = "Mozilla's CA Bundle."
+            category = "main"
+            optional = false
+            python-versions = ">=3.6"
+
+            [metadata]
+            lock-version = "1.1"
+            python-versions = "^3.10"
+            content-hash = "0"
+
+            [metadata.files]
+            certifi = []
+            """));
+        InMemoryDataTableStore tables = new InMemoryDataTableStore();
+        DataTableExecutionContextView.view(ctx).setDataTableStore(tables);
+        List<Result> results = new UpgradeTransitiveDependencyVersion("certifi", ">=2024.7.4")
+          .run(new InMemoryLargeSourceSet(manifestFirst ? files : reversed(files)), ctx, 3).getChangeset().getAllResults();
+        assertThat(results).allSatisfy(result -> assertThat(result.getAfter().printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.SANITIZED)))
+          .isEqualTo(result.getBefore().printAll()));
+        assertThat(tables.getRows(PythonLockRegenerationFailures.class.getName(), null)).singleElement()
+          .satisfies(row -> assertThat(((PythonLockRegenerationFailures.Row) row).getDetail()).contains("lock-version: 1.1"));
+    }
+
+    @Test
+    void transitivePinInAProjectTableNeedsNoLock() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.7.4")),
+          pyproject(
+            "[project]\nname = \"app\"\nversion = \"1\"\ndependencies = [\"requests>=2\"]\n\n[tool.poetry]\npackage-mode = false\n",
+            "[project]\nname = \"app\"\nversion = \"1\"\ndependencies = [\"requests>=2\", \"certifi>=2024.7.4\"]\n\n[tool.poetry]\npackage-mode = false\n"
+          )
+        );
     }
 
     private static String resource(String name) {

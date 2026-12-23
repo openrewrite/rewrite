@@ -21,6 +21,7 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonPackageIndex;
 import org.openrewrite.python.internal.GroupedDeclarations;
@@ -41,6 +42,9 @@ import org.openrewrite.python.internal.metadata.SdistMetadataReader;
 import org.openrewrite.python.internal.pep440.PythonVersion;
 import org.openrewrite.python.internal.pep440.PythonVersionSpecifierSet;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
+import org.openrewrite.python.internal.uvlock.markers.MarkerInterner;
+import org.openrewrite.python.internal.uvlock.markers.MarkerParser;
+import org.openrewrite.python.internal.uvlock.markers.MarkerTree;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
@@ -48,10 +52,12 @@ import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
 import static java.util.Objects.requireNonNull;
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singleton;
+import static java.util.Collections.singletonList;
 
 /**
  * Regenerates poetry.lock natively from an edited pyproject.toml. It makes the edits whose result follows
@@ -61,6 +67,7 @@ import static java.util.Collections.singleton;
 public final class PoetryLockEngine {
 
     private static final List<String> PLAIN_KEYS = Arrays.asList("version", "allow-prereleases");
+    private static final String EMPTY_MARKER = "<empty>";
     private static final Pattern GENERATED_BY = Pattern.compile("Poetry (\\S+)");
 
     private PoetryLockEngine() {
@@ -167,14 +174,26 @@ public final class PoetryLockEngine {
         PoetryConstraint constraint;
 
         /**
+         * The constraints that are not read here, as written, so that an edit of one still counts as a change.
+         */
+        List<String> unread;
+
+        /**
          * Whether they name versions and nothing else, such as an extra, a marker or a URL.
          */
         boolean plain;
 
         boolean allowsPrereleases;
 
+        static DirectDependency of(ManifestValue version, boolean plain, boolean allowsPrereleases) {
+            PoetryConstraint constraint = version.asString() == null ? null : PoetryConstraint.parse(version.asString());
+            return new DirectDependency(constraint, constraint == null ? singletonList(String.valueOf(version.toJava())) : emptyList(),
+                    plain, allowsPrereleases);
+        }
+
         DirectDependency and(DirectDependency other) {
             return new DirectDependency(constraint == null || other.constraint == null ? null : constraint.and(other.constraint),
+                    ListUtils.concatAll(unread, other.unread),
                     plain && other.plain, allowsPrereleases || other.allowsPrereleases);
         }
     }
@@ -203,6 +222,12 @@ public final class PoetryLockEngine {
         private final List<PythonPackageIndex> indexes;
         private final SupportedPythons pythons;
 
+        /**
+         * The manifests without the entries that Poetry locks nothing for, though it hashes them.
+         */
+        private final PoetryProjection applying;
+        private final @Nullable PoetryProjection originalApplying;
+
         private List<PoetryLockPackage> packages;
 
         Run(PoetryProjection pyproject, @Nullable PoetryProjection originalPyproject, PoetryLock lock, ExecutionContext ctx) {
@@ -211,6 +236,8 @@ public final class PoetryLockEngine {
             this.unread = lock.isFromPoetry1() && originalPyproject != null && !pyproject.equals(originalPyproject) &&
                           this.pyproject.equals(this.originalPyproject);
             this.lock = lock;
+            this.applying = this.pyproject.withoutEntries(this::neverApplies);
+            this.originalApplying = this.originalPyproject == null ? null : this.originalPyproject.withoutEntries(this::neverApplies);
             this.http = HttpSenderExecutionContextView.view(ctx).getHttpSender();
             this.simpleClient = new SimpleIndexClient(http);
             this.flatClient = new FlatIndexClient(http);
@@ -253,18 +280,18 @@ public final class PoetryLockEngine {
             }
 
             LockedGraph graph = graph();
-            GroupedDeclarations declarations = GroupedDeclarations.poetry(pyproject);
+            GroupedDeclarations declarations = GroupedDeclarations.poetry(applying);
             if (!declarations.getUndeclaredIncludes().isEmpty()) {
                 throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
                         "poetry refuses pyproject.toml: " + declarations.getUndeclaredIncludes().values().iterator().next());
             }
-            if (originalPyproject != null) {
-                regroup(graph, GroupedDeclarations.poetry(originalPyproject), declarations);
+            if (originalApplying != null) {
+                regroup(graph, GroupedDeclarations.poetry(originalApplying), declarations);
             }
 
-            Map<String, DirectDependency> declared = collectDirectDeps(pyproject);
+            Map<String, DirectDependency> declared = collectDirectDeps(applying);
             Map<String, DirectDependency> originalDeclared =
-                    originalPyproject == null ? null : collectDirectDeps(originalPyproject);
+                    originalApplying == null ? null : collectDirectDeps(originalApplying);
             Set<String> changedPackages = changedNames(originalDeclared, declared);
 
             Map<String, Integer> byName = new HashMap<>();
@@ -312,6 +339,12 @@ public final class PoetryLockEngine {
             }
             for (PoetryLockPackage pkg : added) {
                 insert(pkg);
+            }
+            if (originalPyproject != null && !lock.isFromPoetry1() &&
+                !emptyGroups(pyproject, packages).equals(emptyGroups(originalPyproject, lock.getPackages()))) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
+                        "The edit changes a declaration for none of the project's Pythons, whose group poetry records " +
+                                "only where the locked version satisfies it; that requires resolution");
             }
 
             PoetryLock updated = lock.withPackages(packages).withRootExtras(rootExtras()).withContentHash(newHash);
@@ -411,7 +444,7 @@ public final class PoetryLockEngine {
             for (PoetryLockPackage pkg : packages) {
                 entries.merge(Pep508Requirement.canonicalize(pkg.getName()), 1, Integer::sum);
             }
-            Set<String> declared = collectDirectDeps(pyproject).keySet();
+            Set<String> declared = collectDirectDeps(applying).keySet();
             for (String name : affected) {
                 if (now.containsKey(name) && !was.containsKey(name) && !entries.containsKey(name) && !declared.contains(name)) {
                     throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
@@ -689,7 +722,7 @@ public final class PoetryLockEngine {
             if (!lock.isFromPoetry1()) {
                 return pkg.getMarker() != null || pkg.getGroupMarkers() != null;
             }
-            LockedGraph.Reach reach = graph().reach(GroupedDeclarations.poetry(pyproject)).get(Pep508Requirement.canonicalize(pkg.getName()));
+            LockedGraph.Reach reach = graph().reach(GroupedDeclarations.poetry(applying)).get(Pep508Requirement.canonicalize(pkg.getName()));
             return reach != null && !reach.getGroups().stream().allMatch(reach::isAlways);
         }
 
@@ -974,7 +1007,7 @@ public final class PoetryLockEngine {
                 if (req != null) {
                     deps.merge(req.getCanonicalName(), new DirectDependency(
                             req.getSpecifiers() == null ? PoetryConstraint.ANY : PoetryConstraint.of(req.getSpecifiers()),
-                            req.getUrl() == null && req.getExtras().isEmpty(), false), DirectDependency::and);
+                            emptyList(), req.getUrl() == null && req.getExtras().isEmpty(), false), DirectDependency::and);
                 }
             }
         }
@@ -990,22 +1023,88 @@ public final class PoetryLockEngine {
             }
         }
 
+        /**
+         * Whether an entry is for none of the Pythons the project supports. Poetry then locks nothing for it.
+         */
+        private boolean neverApplies(ManifestValue value) {
+            if (!(value instanceof ManifestValue.Table)) {
+                return false;
+            }
+            MarkerInterner interner = new MarkerInterner();
+            MarkerTree project = pythonMarker(interner, lock.getPythonVersions());
+            ManifestValue.Table table = (ManifestValue.Table) value;
+            ManifestValue python = table.get("python");
+            ManifestValue markers = table.get("markers");
+            return python != null && project.isDisjoint(pythonMarker(interner, python.asString())) ||
+                   markers != null && project.isDisjoint(marker(interner, markers.asString()));
+        }
+
+        /**
+         * The groups that poetry records under the marker {@code <empty>}, each with its package: those of an entry that
+         * never applies, where the locked version satisfies it and nothing else brings the package into the group.
+         */
+        private Set<List<String>> emptyGroups(PoetryProjection pyproject, List<PoetryLockPackage> packages) {
+            Map<String, Map<String, ManifestValue>> tables = new LinkedHashMap<>();
+            tables.put("main", pyproject.lockedPoetryDependencies());
+            if (pyproject.getDevDependencies() != null) {
+                tables.put("dev", pyproject.getDevDependencies());
+            }
+            if (pyproject.getGroups() != null) {
+                pyproject.getGroups().forEach((group, table) -> {
+                    if (table.getDependencies() != null) {
+                        tables.put(group, table.getDependencies());
+                    }
+                });
+            }
+            Set<List<String>> empty = new HashSet<>();
+            tables.forEach((group, table) -> table.forEach((name, value) -> {
+                if (!neverApplies(value)) {
+                    return;
+                }
+                PoetryConstraint constraint = poetryDependency(value).getConstraint();
+                for (PoetryLockPackage pkg : packages) {
+                    PythonVersion version = PythonVersion.parse(pkg.getVersion());
+                    if (Pep508Requirement.canonicalize(pkg.getName()).equals(Pep508Requirement.canonicalize(name)) &&
+                        !isReached(pkg, Pep508Requirement.canonicalize(group)) &&
+                        (constraint == null || version == null || constraint.contains(version))) {
+                        empty.add(Arrays.asList(group, pkg.getName(), constraint == null ? String.valueOf(value.toJava()) : ""));
+                    }
+                }
+            }));
+            return empty;
+        }
+
+        private static boolean isReached(PoetryLockPackage pkg, String group) {
+            return LockedGraph.canonical(requireNonNull(pkg.getGroups())).contains(group) && !EMPTY_MARKER.equals(pkg.getMarker()) &&
+                   (pkg.getGroupMarkers() == null || !EMPTY_MARKER.equals(pkg.getGroupMarkers().get(group)));
+        }
+
+        private static MarkerTree pythonMarker(MarkerInterner interner, @Nullable String versions) {
+            PoetryConstraint constraint = versions == null ? null : PoetryConstraint.parse(versions);
+            return marker(interner, constraint == null ? null : constraint.toPythonMarker());
+        }
+
+        private static MarkerTree marker(MarkerInterner interner, @Nullable String marker) {
+            try {
+                return marker == null ? MarkerTree.trueIn(interner) : MarkerTree.parse(interner, marker);
+            } catch (MarkerParser.MarkerSyntaxException e) {
+                return MarkerTree.trueIn(interner);
+            }
+        }
+
         private static DirectDependency poetryDependency(ManifestValue value) {
             if (value instanceof ManifestValue.Table) {
                 ManifestValue.Table table = (ManifestValue.Table) value;
                 ManifestValue version = table.get("version");
                 ManifestValue prereleases = table.get("allow-prereleases");
-                return new DirectDependency(version == null ? PoetryConstraint.ANY : constraint(version),
-                        PLAIN_KEYS.containsAll(table.getEntries().keySet()),
-                        prereleases != null && Boolean.TRUE.equals(prereleases.toJava()));
+                boolean plain = PLAIN_KEYS.containsAll(table.getEntries().keySet());
+                boolean allowsPrereleases = prereleases != null && Boolean.TRUE.equals(prereleases.toJava());
+                return version == null ? new DirectDependency(PoetryConstraint.ANY, emptyList(), plain, allowsPrereleases) :
+                        DirectDependency.of(version, plain, allowsPrereleases);
             }
             // a declaration for each Python or platform is one of its own, and an edit of any is refused as reshaping it
-            return value instanceof ManifestValue.Array ? new DirectDependency(PoetryConstraint.ANY, false, false) :
-                    new DirectDependency(constraint(value), true, false);
-        }
-
-        private static @Nullable PoetryConstraint constraint(ManifestValue version) {
-            return version.asString() == null ? null : PoetryConstraint.parse(version.asString());
+            return value instanceof ManifestValue.Array ? new DirectDependency(PoetryConstraint.ANY, emptyList(), false, false) :
+                    DirectDependency.of(value, true, false);
         }
     }
 

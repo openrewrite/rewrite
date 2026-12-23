@@ -15,6 +15,7 @@
  */
 package org.openrewrite.python.internal;
 
+import lombok.Getter;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
@@ -98,12 +99,19 @@ public final class PythonDependencyEdits {
 
     public static final class Decision {
         private final PythonDependencyFile manifest;
+
+        /**
+         * Whether the lock of the manifest's package manager is beside it.
+         */
+        @Getter
+        private final boolean locked;
         private @Nullable UnaryOperator<PythonDependencyFile> edit;
         private @Nullable String declined;
         private @Nullable String unchanged;
 
-        private Decision(PythonDependencyFile manifest) {
+        private Decision(PythonDependencyFile manifest, boolean locked) {
             this.manifest = manifest;
+            this.locked = locked;
         }
 
         /**
@@ -456,7 +464,7 @@ public final class PythonDependencyEdits {
             project.changedSinceLocked = !sameInputs(lockedFor(ctx, path, scanned), scanned);
             file = fileOf(refreshed(file.getTree())).orElse(file);
         }
-        Edit edit = edit(decide(file), scanned);
+        Edit edit = edit(decide(file, project.locks.containsKey(lockName(scanned.getPackageManager()))), scanned);
         if (edit != null && inCycle.made.contains(key)) {
             inCycle.undone.add(key);
         }
@@ -535,8 +543,8 @@ public final class PythonDependencyEdits {
                 requireNonNull(LockFileRegeneration.forPackageManager(packageManager)));
     }
 
-    private Decision decide(PythonDependencyFile manifest) {
-        Decision decision = new Decision(manifest);
+    private Decision decide(PythonDependencyFile manifest, boolean locked) {
+        Decision decision = new Decision(manifest, locked);
         requireNonNull(decider).decide(decision);
         return decision;
     }
@@ -608,7 +616,7 @@ public final class PythonDependencyEdits {
         Project project = projects.get(path);
         settlePackageManager(project);
         if (project != null && project.ambiguous) {
-            if (decide(file).edited() != null && ctx.getCycle() <= 1) {
+            if (decide(file, true).edited() != null && ctx.getCycle() <= 1) {
                 rows.declined(ctx, path, whyAmbiguous(project));
             }
             return sf;
@@ -623,7 +631,7 @@ public final class PythonDependencyEdits {
         String lock = lockName(packageManager);
         Boolean lockFirst = project == null || lock == null ? null : project.locks.get(lock);
         if (lockFirst == null || project.facts == null) {
-            Decision decision = decide(file);
+            Decision decision = decide(file, false);
             SourceFile edited = decision.edited();
             declined(ctx, path, decision);
             return edited == null ? sf : PyProjectHelper.refreshMarker(edited);
@@ -659,7 +667,7 @@ public final class PythonDependencyEdits {
             }
         }
 
-        Decision decision = decide(file);
+        Decision decision = decide(file, true);
         project.edit = edit(decision, at);
         declined(ctx, path, decision);
         if (project.edit != null) {
@@ -962,7 +970,7 @@ public final class PythonDependencyEdits {
         SourceFile manifest = PyProjectHelper.withResolvedDependencies(document.withMarkers(document.getMarkers()
                         .add(marker.withPackageManager(before.getPackageManager()))),
                 PyProjectHelper.parseResolvedDependencies(before.getPackageManager(), lockContent));
-        return fileOf(manifest).map(file -> edit(decide(file), before)).orElse(null);
+        return fileOf(manifest).map(file -> edit(decide(file, true), before)).orElse(null);
     }
 
     private Optional<PythonDependencyFile> fileOf(SourceFile manifest) {

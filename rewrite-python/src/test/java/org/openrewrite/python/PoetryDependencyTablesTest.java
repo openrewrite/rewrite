@@ -18,6 +18,7 @@ package org.openrewrite.python;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.Recipe;
 import org.openrewrite.python.table.PythonDependencyEditsDeclined;
 import org.openrewrite.test.RewriteTest;
@@ -345,5 +346,70 @@ class PoetryDependencyTablesTest implements RewriteTest {
               pyproject(PROJECT + table.replace("\\n", "\n") + "\n")
             );
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"^1.0, ^1.0", "~1.0, ~1.0", "1.*, 1.*", "*, *", "^1.0 || ^2.0, ^1.0 || ^2.0"})
+    void constraintInPoetrysOwnSyntaxIsWrittenAsAsked(String asked, String written) {
+        String before = "[tool.poetry.dependencies]\nrequests = \"^2.28\"\n";
+        edits(new AddDependency("httpx", asked, null, null, null), before, before + "httpx = \"" + written + "\"\n");
+        edits(new ChangeDependency("requests", "httpx", asked), before, "[tool.poetry.dependencies]\nhttpx = \"" + written + "\"\n");
+    }
+
+    @Test
+    void upgradeReadsPoetrysOwnSyntax() {
+        edits(upgrade("^2.31"), "[tool.poetry.dependencies]\nrequests = \"^2.28\"\n", "[tool.poetry.dependencies]\nrequests = \"^2.31\"\n");
+        leaves(upgrade("^2.31"), "[tool.poetry.dependencies]\nrequests = \"^2.32\"\n");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {">=2.31,<3", ">=2.31, <3"})
+    void boundedRangeIsWrittenAsAsked(String asked) {
+        for (String declared : new String[]{"^2.28", "~2.28"}) {
+            edits(upgrade(asked),
+              "[tool.poetry.dependencies]\nrequests = \"" + declared + "\"\n",
+              "[tool.poetry.dependencies]\nrequests = \"" + asked + "\"\n");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"^0.52b1, ^0.55b0", "~0.52b1, ~0.55b0", "^0.60b0, ^0.60b0"})
+    void upgradeOfAPrerelease(String before, String after) {
+        String table = "[tool.poetry.dependencies]\nconventions = \"%s\"\n";
+        Recipe recipe = new UpgradeDependencyVersion("conventions", "0.55b0", null, null);
+        if (before.equals(after)) {
+            leaves(recipe, table.formatted(before));
+        } else {
+            edits(recipe, table.formatted(before), table.formatted(after));
+        }
+    }
+
+    @Test
+    void singleQuotesAreKept() {
+        String before = """
+          [tool.poetry.dependencies]
+          requests = '^2.28'
+          click = { version = '^8', optional = true }
+
+          [tool.poetry.extras]
+          cli = ['click']
+          """;
+        edits(upgrade("2.31"), before, before.replace("2.28", "2.31"));
+        edits(new ChangeDependency("click", "typer", "0.12"), before, before.replace("click", "typer").replace("^8", "^0.12"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', quoteCharacter = '`', nullValues = "null", value = {
+      "[tool.poetry.dependencies.requests]\\nversion = \"^2.28\" ; null ; null ; it writes [tool.poetry.dependencies] with a table for each package",
+      "[tool.poetry.group.dev.dependencies.requests]\\nversion = \"^2.28\" ; tool.poetry.group ; dev ; it writes [tool.poetry.group.dev.dependencies] with a table for each package",
+      "[tool.poetry.dependencies]\\nrequests = \"^2.28\" ; tool.poetry.group ; dev ; it declares no tool.poetry.group.dev to add to"
+    })
+    void addThatFindsNoTableSaysWhy(String table, String scope, String group, String reason) {
+        rewriteRun(
+          spec -> spec.recipe(new AddDependency("httpx", "0.28", scope, group, null))
+            .dataTable(PythonDependencyEditsDeclined.Row.class, rows ->
+              assertThat(rows).singleElement().satisfies(row -> assertThat(row.getReason()).startsWith(reason))),
+          pyproject(PROJECT + table.replace("\\n", "\n") + "\n")
+        );
     }
 }

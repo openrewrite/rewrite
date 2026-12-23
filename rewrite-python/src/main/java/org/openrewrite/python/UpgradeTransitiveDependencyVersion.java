@@ -89,13 +89,22 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<PythonDep
     private void decide(PythonDependencyEdits.Decision decision) {
         PythonResolutionResult marker = decision.getManifest().getMarker();
         if (marker.findDependency(packageName) == null &&
-            // Poetry has no table for such pins, so the package becomes a dependency, which it must be needed for
-            (marker.getPackageManager() != PythonResolutionResult.PackageManager.Uv &&
-             marker.getPackageManager() != PythonResolutionResult.PackageManager.Poetry ||
-             marker.getResolvedDependency(packageName) != null)) {
+            (marker.getResolvedDependency(packageName) != null || !needsResolved(decision))) {
             decision.editManifest(m -> m.withPinnedTransitiveDependencies(
                     singletonMap(PythonResolutionResult.normalizeName(packageName), version), null, null));
         }
+    }
+
+    /**
+     * Whether the package is left alone unless the lock holds it.
+     */
+    private static boolean needsResolved(PythonDependencyEdits.Decision decision) {
+        PythonResolutionResult marker = decision.getManifest().getMarker();
+        // Poetry has no table for such pins, so the package becomes a dependency, which it must be needed for. A lock that
+        // resolves nothing can't be read, and regenerating it says why.
+        return marker.getPackageManager() == PythonResolutionResult.PackageManager.Uv ||
+               decision.getManifest().addsToPoetryTable() &&
+               !(decision.isLocked() && marker.getResolvedDependencies().isEmpty());
     }
 
     @Override

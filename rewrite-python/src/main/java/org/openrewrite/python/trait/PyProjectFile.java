@@ -57,6 +57,20 @@ public class PyProjectFile implements PythonDependencyFile {
     }
 
     @Override
+    public String whyNotAdded(@Nullable String scope, @Nullable String groupName) {
+        PoetryTables poetry = new PoetryTables((Toml.Document) getTree());
+        String table = (scope == null ? POETRY_DEPENDENCIES : scope) + (groupName == null ? "" : "." + groupName + ".dependencies");
+        return poetry.takeAdditions(scope) && poetry.hasTable(scope, groupName) ?
+                "it writes [" + table + "] with a table for each package, dotted keys or an inline table, which is not added to" :
+                PythonDependencyFile.super.whyNotAdded(scope, groupName);
+    }
+
+    @Override
+    public boolean addsToPoetryTable() {
+        return new PoetryTables((Toml.Document) getTree()).holdMainDependencies();
+    }
+
+    @Override
     public PyProjectFile withUpgradedVersions(Map<String, String> upgrades, @Nullable String scope, @Nullable String groupName) {
         Toml.Document doc = (Toml.Document) getTree();
         Toml.Document result = (Toml.Document) new PythonDependency.Matcher().scope(scope).groupName(groupName)
@@ -83,13 +97,13 @@ public class PyProjectFile implements PythonDependencyFile {
         Toml.Document original = doc;
         for (Map.Entry<String, String> entry : additions.entrySet()) {
             if (!declares(entry.getKey(), scope, groupName)) {
-                String constraint = PyProjectHelper.normalizeVersionConstraint(entry.getValue());
                 PoetryTables poetry = new PoetryTables(doc);
-                if (scope == null ? poetry.holdMainDependencies() : scope.startsWith("tool.poetry.")) {
-                    doc = poetry.add(entry.getKey(), constraint, scope == null ? POETRY_DEPENDENCIES : scope, groupName, caret);
+                if (poetry.takeAdditions(scope)) {
+                    doc = poetry.add(entry.getKey(), PythonDependency.poetryConstraint(entry.getValue()),
+                            scope == null ? POETRY_DEPENDENCIES : scope, groupName, caret);
                     continue;
                 }
-                String pep508 = entry.getKey() + constraint;
+                String pep508 = entry.getKey() + PyProjectHelper.normalizeVersionConstraint(entry.getValue());
                 doc = addDependencyToArray(doc, pep508, scope, groupName);
             }
         }
@@ -202,7 +216,7 @@ public class PyProjectFile implements PythonDependencyFile {
                 @Override
                 public Toml.Literal visitLiteral(Toml.Literal literal, Integer p) {
                     return isExtraOf(leftMain, getCursor()) ?
-                            literal.withSource(PythonDependency.quote(newPackageName)).withValue(newPackageName) : literal;
+                            literal.withSource(PythonDependency.quoteLike(literal.getSource(), newPackageName)).withValue(newPackageName) : literal;
                 }
             }.visitNonNull(result, 0, cursor.getParentOrThrow());
         }

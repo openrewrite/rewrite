@@ -201,8 +201,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
             decision.getManifest().whyNotEdited(packageName, scope, groupName) == null) {
             decision.editManifest(
                     m -> m.withAddedDependencies(singletonMap(packageName, version != null ? version : ""), scope, groupName),
-                    "it declares no " + (scope == null ? "project.dependencies" : scope) +
-                    (groupName == null ? "" : "." + groupName) + " to add to");
+                    decision.getManifest().whyNotAdded(scope, groupName));
         }
     }
 
