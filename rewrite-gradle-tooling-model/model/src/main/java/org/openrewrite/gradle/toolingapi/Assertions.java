@@ -17,6 +17,7 @@ package org.openrewrite.gradle.toolingapi;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.RecipeRun;
 import org.openrewrite.Result;
 import org.openrewrite.SourceFile;
@@ -192,6 +193,14 @@ public class Assertions {
         return joined;
     }
 
+    /**
+     * The file as a recipe run writes it, without the markers that only show in a test's text.
+     */
+    private static byte[] written(SourceFile sourceFile) {
+        return sourceFile.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.SANITIZED))
+                .getBytes(sourceFile.getCharset() == null ? StandardCharsets.UTF_8 : sourceFile.getCharset());
+    }
+
     private static boolean isBuildFile(Path path) {
         return path.endsWith("build.gradle") || path.endsWith("build.gradle.kts");
     }
@@ -254,35 +263,35 @@ public class Assertions {
                     if (k.getSourcePath().toString().endsWith(".gradle.kts")) {
                         Path kotlinGradle = tempDirectory.resolve(k.getSourcePath());
                         Files.createDirectories(kotlinGradle.getParent());
-                        Files.write(kotlinGradle, k.printAllAsBytes());
+                        Files.write(kotlinGradle, written(k));
                     }
                 } else if (sourceFile instanceof G.CompilationUnit) {
                     G.CompilationUnit g = (G.CompilationUnit) sourceFile;
                     if (g.getSourcePath().toString().endsWith(".gradle")) {
                         Path groovyGradle = tempDirectory.resolve(g.getSourcePath());
                         Files.createDirectories(groovyGradle.getParent());
-                        Files.write(groovyGradle, g.printAllAsBytes());
+                        Files.write(groovyGradle, written(g));
                     }
                 } else if (sourceFile instanceof Properties.File) {
                     Properties.File f = (Properties.File) sourceFile;
                     if (f.getSourcePath().endsWith("gradle.properties")) {
                         Path gradleProperties = tempDirectory.resolve(f.getSourcePath());
                         Files.createDirectories(gradleProperties.getParent());
-                        Files.write(gradleProperties, f.printAllAsBytes());
+                        Files.write(gradleProperties, written(f));
                     }
                 } else if (sourceFile instanceof Toml.Document) {
                     Toml.Document d = (Toml.Document) sourceFile;
                     if (d.getSourcePath().startsWith("gradle/") && d.getSourcePath().toString().endsWith(".versions.toml")) {
                         Path versionCatalog = tempDirectory.resolve(d.getSourcePath());
                         Files.createDirectories(versionCatalog.getParent());
-                        Files.write(versionCatalog, d.printAllAsBytes());
+                        Files.write(versionCatalog, written(d));
                     }
                 } else if (sourceFile instanceof PlainText) {
                     PlainText plainText = (PlainText) sourceFile;
                     if (plainText.getSourcePath().endsWith("gradle.lockfile") || plainText.getSourcePath().endsWith("buildscript-gradle.lockfile")) {
                         Path lockfile = tempDirectory.resolve(plainText.getSourcePath());
                         Files.createDirectories(lockfile.getParent());
-                        Files.write(lockfile, plainText.printAllAsBytes());
+                        Files.write(lockfile, written(plainText));
                     }
                 }
             }
