@@ -23,6 +23,7 @@ import org.openrewrite.*;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.trait.MavenManagedDependency;
 import org.openrewrite.maven.tree.*;
+import org.openrewrite.maven.utilities.RequestedVersion;
 import org.openrewrite.semver.ExactVersion;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
@@ -212,7 +213,10 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                             }
                         }
                         for (Xml.Tag entry : entries) {
-                            if (entry != kept && replacesKept(version(pom, entry), version(pom, kept))) {
+                            String keptVersion = version(pom, kept);
+                            // With no new version, an entry without a version of its own is kept as it is
+                            if (entry != kept && (newVersion != null || keptVersion != null) &&
+                                replacesKept(version(pom, entry), keptVersion)) {
                                 kept = entry;
                             }
                         }
@@ -228,7 +232,8 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
 
             private @Nullable String version(ResolvedPom pom, Xml.Tag entry) {
                 String changedVersion = changedVersions.get(entry.getId());
-                return changedVersion != null || renamed.contains(entry.getId()) ? changedVersion :
+                // With no new version, a renamed entry keeps the version it had
+                return changedVersion != null || (newVersion != null && renamed.contains(entry.getId())) ? changedVersion :
                         pom.getValue(entry.getChildValue("version").orElse(null));
             }
 
@@ -239,6 +244,13 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 if (maybeManaged.isPresent()) {
                     MavenManagedDependency managed = maybeManaged.get();
                     if (newVersion != null && isImplicitlyDefinedVersionProperty(managed.getDeclaredVersion())) {
+                        return t;
+                    }
+
+                    if (managesNewCoordinatesAlready(t)) {
+                        // The entry already at the new coordinates stays as it is, with its version or property
+                        doAfterVisit(new RemoveContentVisitor<>(t, true, true));
+                        maybeUpdateModel();
                         return t;
                     }
 
@@ -280,6 +292,39 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                     }
                 }
                 return t;
+            }
+
+            /**
+             * Whether the same dependencyManagement block already manages the new coordinates, with the same type and
+             * classifier, at a version that satisfies the new version, if there is one.
+             */
+            private boolean managesNewCoordinatesAlready(Xml.Tag oldEntry) {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                if (!(parent instanceof Xml.Tag)) {
+                    return false;
+                }
+                ResolvedPom pom = getResolutionResult().getPom();
+                GroupArtifactClassifierType oldKey = managementKey(pom, oldEntry);
+                GroupArtifactClassifierType newKey = new GroupArtifactClassifierType(
+                        newGroupId != null ? newGroupId : oldKey.getGroupId(),
+                        newArtifactId != null ? newArtifactId : oldKey.getArtifactId(),
+                        oldKey.getClassifier(), oldKey.getType());
+                if (newKey.equals(oldKey)) {
+                    return false;
+                }
+                for (Xml.Tag sibling : ((Xml.Tag) parent).getChildren("dependency")) {
+                    if (sibling != oldEntry && managementKey(pom, sibling).equals(newKey) &&
+                        Objects.equals(pom.getValue(sibling.getChildValue("scope").orElse(null)),
+                                pom.getValue(oldEntry.getChildValue("scope").orElse(null)))) {
+                        String siblingVersion = pom.getValue(sibling.getChildValue("version").orElse(null));
+                        // With no new version, the entry is kept only when it manages at least the version the old
+                        // entry did, so nothing using the old coordinates is downgraded
+                        return newVersion == null ?
+                                RequestedVersion.isAtLeast(siblingVersion, pom.getValue(oldEntry.getChildValue("version").orElse(null))) :
+                                RequestedVersion.keepsExisting(siblingVersion, newVersion, versionPattern);
+                    }
+                }
+                return false;
             }
 
             private GroupArtifactClassifierType managementKey(ResolvedPom pom, Xml.Tag dependency) {
@@ -347,7 +392,8 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 Set<String> relevantProperties = requestedPom.getDependencyManagement().stream()
                         .filter(md -> isProperty(md.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(md.getGroupId()), groupId) &&
-                                matchesGlob(resolvedPom.getValue(md.getArtifactId()), artifactId))
+                                matchesGlob(resolvedPom.getValue(md.getArtifactId()), artifactId) &&
+                                isDefinedInProject(result, md.getVersion(), false))
                         .map(ManagedDependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, true);
@@ -388,5 +434,28 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
             }
         };
+    }
+
+    /**
+     * Whether a version is exactly one property placeholder, like {@code ${jackson.version}}, whose property is defined
+     * in the {@code <properties>} of this POM, or with {@code inParents} also of a parent in the same project, where it
+     * can be changed. One defined only in a profile or a parent outside the project is not, and neither is a version
+     * made of several placeholders or of a placeholder and text, so the dependency takes the new version itself.
+     */
+    static boolean isDefinedInProject(MavenResolutionResult result, @Nullable String version, boolean inParents) {
+        List<String> placeholders = ResolvedPom.placeholderHelper.getPlaceholders(version);
+        if (placeholders.size() != 1 || !("${" + placeholders.get(0) + "}").equals(version)) {
+            return false;
+        }
+        String propertyName = placeholders.get(0);
+        for (MavenResolutionResult current = result; current != null; current = current.getParent()) {
+            if (current.getPom().getRequested().getProperties().containsKey(propertyName)) {
+                return true;
+            }
+            if (!inParents || !current.parentPomIsProjectPom()) {
+                return false;
+            }
+        }
+        return false;
     }
 }
