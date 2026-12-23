@@ -18,13 +18,22 @@ package org.openrewrite.python;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.Result;
+import org.openrewrite.SourceFile;
+import org.openrewrite.config.CompositeRecipe;
+import org.openrewrite.internal.InMemoryLargeSourceSet;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.toml.ChangeValue;
+import org.openrewrite.toml.TomlParser;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -34,10 +43,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.python.Assertions.poetryLock;
 import static org.openrewrite.python.Assertions.pyproject;
+import static org.openrewrite.python.ChainedDependencyRecipesTest.parsed;
+import static org.openrewrite.python.ChainedDependencyRecipesTest.reversed;
 
 /**
  * End-to-end recipe test of native poetry.lock regeneration against recorded pypi.org responses
@@ -98,8 +110,45 @@ class UpgradeDependencyVersionPoetryLockTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"poetry-1.8", "poetry-1.4"})
+    void poetry1LockFollowsAnUpgradeOfItsTables(String fixture) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("six", ">=1.17.0", null, null))
+            .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build())
+            .executionContext(ctx),
+          pyproject(
+            read("/lockedits/" + fixture + "/before.toml"),
+            read("/lockedits/" + fixture + "/after.toml").replace("\"^1.17.0\"", "\">=1.17.0\"")
+          ),
+          poetryLock(
+            read("/lockedits/" + fixture + "/before.lock"),
+            s -> s.noTrim().after(actual -> read("/lockedits/" + fixture + "/after.lock")
+              .replaceAll("content-hash = .*", Matcher.quoteReplacement(actual.lines().filter(l -> l.startsWith("content-hash")).findFirst().orElseThrow())))
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({"poetry-1.8, true", "poetry-1.8, false", "poetry-1.4, true", "poetry-1.4, false"})
+    void regenerateFollowsADirectEditOfAPoetryTable(String fixture, boolean manifestFirst) {
+        List<SourceFile> files = List.of(
+          parsed(PyProjectTomlParser.builder(), "pyproject.toml", read("/lockedits/" + fixture + "/before.toml")),
+          parsed(TomlParser.builder(), "poetry.lock", read("/lockedits/" + fixture + "/before.lock")));
+        List<Result> results = new CompositeRecipe(List.of(
+          new ChangeValue("tool.poetry.dependencies.six", "\"^1.17.0\""),
+          new RegenerateLockFiles()))
+          .run(new InMemoryLargeSourceSet(manifestFirst ? files : reversed(files)), ctx, 3).getChangeset().getAllResults();
+        assertThat(results).extracting(result -> result.getAfter().printAll()).containsExactlyInAnyOrder(
+          read("/lockedits/" + fixture + "/after.toml"), read("/lockedits/" + fixture + "/after.lock"));
+    }
+
     private static String resource(String name) {
-        try (InputStream is = UpgradeDependencyVersionPoetryLockTest.class.getResourceAsStream("/lock/poetry/" + name)) {
+        return read("/lock/poetry/" + name);
+    }
+
+    private static String read(String name) {
+        try (InputStream is = UpgradeDependencyVersionPoetryLockTest.class.getResourceAsStream(name)) {
             assertThat(is).as(name).isNotNull();
             return new String(is.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {

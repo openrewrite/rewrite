@@ -179,7 +179,9 @@ public class PyProjectHelper {
                 // a manifest with no [tool.uv] doesn't name uv, which the parser knew from the uv.lock beside it
                 newMarker = newMarker.withPackageManager(existing.getPackageManager());
             }
-            return depsFile.withMarkers(depsFile.getMarkers().setByType(newMarker.withId(existing.getId())));
+            newMarker = newMarker.withId(existing.getId());
+            // the marker holds nothing of Poetry's own tables, so an edit of those can leave it as it was
+            return newMarker.equals(existing) ? depsFile : depsFile.withMarkers(depsFile.getMarkers().setByType(newMarker));
         }
         return depsFile;
     }

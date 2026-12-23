@@ -23,28 +23,45 @@ import org.openrewrite.python.internal.PyProjectHelper;
 import org.openrewrite.python.internal.PyprojectData;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.marker.PythonResolutionResult.ResolvedDependency;
+import org.openrewrite.python.internal.pep440.PythonVersionSpecifierSet;
+import org.openrewrite.python.internal.poetrylock.PoetryConstraint;
+import org.openrewrite.toml.marker.ArrayTable;
 import org.openrewrite.toml.tree.Toml;
 import org.openrewrite.trait.SimpleTraitMatcher;
 import org.openrewrite.trait.Trait;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
+
+import static java.util.Collections.emptyList;
+import static java.util.Collections.singletonList;
+import static java.util.Objects.requireNonNull;
 
 /**
  * One dependency that a pyproject.toml or Pipfile declares: a PEP 508 requirement in one of pyproject.toml's
- * dependency arrays, or a package's entry in a Pipfile table or {@code [tool.pdm.overrides]}.
+ * dependency arrays, or a package's entry in one of Poetry's dependency tables, a Pipfile table or
+ * {@code [tool.pdm.overrides]}. Poetry can also give a package a table of its own.
  * Shaped like {@code GradleDependency} and {@code MavenDependency}.
  */
 @Value
 public class PythonDependency implements Trait<Toml> {
     private static final String PDM_OVERRIDES = "tool.pdm.overrides";
+    static final String POETRY_DEPENDENCIES = "tool.poetry.dependencies";
+    static final String POETRY_GROUP = "tool.poetry.group";
+    private static final List<String> DIRECT_REFERENCES = Arrays.asList("git", "path", "file", "url");
+    private static final Pattern BARE_KEY = Pattern.compile("[A-Za-z0-9_-]+");
+    private static final Pattern POETRY_RANGE = Pattern.compile("\\s*(\\^|~(?!=))");
+    private static final String POETRY_DEV_DEPENDENCIES = "tool.poetry.dev-dependencies";
 
     Cursor cursor;
 
     /**
-     * Where the declaration is, as a TOML path such as {@code project.dependencies}, {@code dependency-groups} or
-     * {@code dev-packages}. A named group is in {@link #getGroupName()}, not here.
+     * Where the declaration is, as a TOML path such as {@code project.dependencies}, {@code dependency-groups},
+     * {@code tool.poetry.group} or {@code dev-packages}. A named group is in {@link #getGroupName()}, not here.
      */
     String scope;
 
@@ -69,11 +86,12 @@ public class PythonDependency implements Trait<Toml> {
     }
 
     /**
-     * The version constraint as the manifest writes it, or null when it has none.
+     * The version constraint as the manifest writes it, or null when it has none, or in Poetry one for each Python or
+     * platform.
      */
     public @Nullable String getDeclaredVersion() {
-        if (getTree() instanceof Toml.KeyValue) {
-            Toml.Literal version = versionLiteral((Toml.KeyValue) getTree());
+        if (!(getTree() instanceof Toml.Literal)) {
+            Toml.Literal version = versionLiteral(getTree());
             return version == null ? null : (String) version.getValue();
         }
         String constraint = Pep508Parts.of(requirement()).constraint.trim();
@@ -107,7 +125,14 @@ public class PythonDependency implements Trait<Toml> {
             Toml.KeyValue kv = (Toml.KeyValue) getTree();
             Toml.Identifier key = (Toml.Identifier) kv.getKey();
             return name.equals(key.getName()) ? this :
-                    withTree(kv.withKey(key.withName(name).withSource(name)));
+                    withTree(kv.withKey(key.withName(name).withSource(key(name))));
+        }
+        if (getTree() instanceof Toml.Table) {
+            Toml.Table table = (Toml.Table) getTree();
+            Toml.Identifier header = requireNonNull(table.getName());
+            String parent = POETRY_GROUP.equals(scope) ? scope + "." + key(requireNonNull(groupName)) + ".dependencies." : scope + ".";
+            return name.equals(nameOf(table)) ? this :
+                    withTree(table.withName(header.withName(parent + name).withSource(parent + key(name))));
         }
         Pep508Parts parts = Pep508Parts.of(requirement());
         return withRequirement(name + parts.extras + parts.constraint.trim() +
@@ -116,15 +141,13 @@ public class PythonDependency implements Trait<Toml> {
 
     /**
      * Writes the version constraint, keeping the declaration's extras and marker. A bare version means {@code >=}.
-     * A Pipfile entry with no version to replace, such as a git source, is left alone.
+     * Where Poetry's {@code ^} or {@code ~} declares the version now, a lower bound is written with it too.
+     * A table entry with no version to replace, such as a git source, is left alone.
      */
     public PythonDependency withDeclaredVersion(String version) {
         String constraint = PyProjectHelper.normalizeVersionConstraint(version);
-        if (getTree() instanceof Toml.KeyValue) {
-            Toml.KeyValue kv = (Toml.KeyValue) getTree();
-            Toml.Literal literal = versionLiteral(kv);
-            return literal == null || constraint.equals(literal.getValue()) ? this :
-                    withTree(withVersionLiteral(kv, literal.withSource(quote(constraint)).withValue(constraint)));
+        if (!(getTree() instanceof Toml.Literal)) {
+            return withVersions(declared -> isPoetry() ? inStyleOf(declared, constraint) : constraint);
         }
         return withRequirement(withPep508Version(requirement(), getDeclaredName(), constraint));
     }
@@ -133,8 +156,38 @@ public class PythonDependency implements Trait<Toml> {
      * Raises the version constraint, or returns this when it already starts at or above {@code version}.
      */
     PythonDependency upgradeDeclaredVersion(String version) {
+        if (isPoetry()) {
+            PythonVersionSpecifierSet target = PythonVersionSpecifierSet.parse(PyProjectHelper.normalizeVersionConstraint(version));
+            return withVersions(declared -> {
+                PoetryConstraint current = PoetryConstraint.parse(declared);
+                return current != null && target != null && current.startsAtOrAbove(target) ? declared :
+                        inStyleOf(declared, PyProjectHelper.normalizeVersionConstraint(version));
+            });
+        }
         String declared = getDeclaredVersion();
         return declared != null && PyProjectHelper.startsAtOrAbove(declared, version) ? this : withDeclaredVersion(version);
+    }
+
+    boolean isPoetry() {
+        return scope.startsWith("tool.poetry.");
+    }
+
+    /**
+     * Whether Poetry gets the package from a repository, a file or a URL, which names that package and no other.
+     */
+    boolean isDirectReference() {
+        return isPoetry() && tablesOf(getTree()).stream().flatMap(table -> table.getValues().stream())
+                .anyMatch(value -> value instanceof Toml.KeyValue &&
+                                   DIRECT_REFERENCES.contains(PyProjectHelper.extractKeyName((Toml.KeyValue) value)));
+    }
+
+    /**
+     * {@code constraint}, with a lower bound written as the range that {@code declared} is.
+     */
+    static String inStyleOf(String declared, String constraint) {
+        java.util.regex.Matcher bound = PythonDependencyFile.SINGLE_CLAUSE.matcher(constraint);
+        java.util.regex.Matcher style = POETRY_RANGE.matcher(declared);
+        return bound.matches() && ">=".equals(bound.group(1)) && style.lookingAt() ? style.group(1) + bound.group(2) : constraint;
     }
 
     private String requirement() {
@@ -159,6 +212,13 @@ public class PythonDependency implements Trait<Toml> {
             return "\"" + value + "\"";
         }
         return value.indexOf('\'') < 0 ? "'" + value + "'" : "\"" + value.replace("\"", "\\\"") + "\"";
+    }
+
+    /**
+     * A TOML key, quoted where it can't be bare.
+     */
+    static String key(String name) {
+        return BARE_KEY.matcher(name).matches() ? name : quote(name);
     }
 
     static int constraintStart(String spec, String packageName) {
@@ -213,20 +273,25 @@ public class PythonDependency implements Trait<Toml> {
         if (tree instanceof Toml.KeyValue) {
             return PyProjectHelper.extractKeyName((Toml.KeyValue) tree);
         }
+        if (tree instanceof Toml.Table) {
+            List<String> path = tablePath((Toml.Table) tree);
+            return path.isEmpty() ? null : path.get(path.size() - 1);
+        }
         Object value = tree instanceof Toml.Literal ? ((Toml.Literal) tree).getValue() : null;
         return value instanceof String ? PyProjectHelper.extractPackageName((String) value) : null;
     }
 
     /**
-     * The entry's constraint: its value, or its inline table's {@code version}.
+     * The entry's constraint: its value, or its table's {@code version}.
      */
-    private static Toml.@Nullable Literal versionLiteral(Toml.KeyValue kv) {
-        if (kv.getValue() instanceof Toml.Literal) {
-            Toml.Literal literal = (Toml.Literal) kv.getValue();
+    private static Toml.@Nullable Literal versionLiteral(Toml tree) {
+        Toml value = tree instanceof Toml.KeyValue ? ((Toml.KeyValue) tree).getValue() : tree;
+        if (value instanceof Toml.Literal) {
+            Toml.Literal literal = (Toml.Literal) value;
             return literal.getValue() instanceof String ? literal : null;
         }
-        if (kv.getValue() instanceof Toml.Table) {
-            for (Toml inner : ((Toml.Table) kv.getValue()).getValues()) {
+        if (value instanceof Toml.Table) {
+            for (Toml inner : ((Toml.Table) value).getValues()) {
                 if (isVersion(inner)) {
                     return (Toml.Literal) ((Toml.KeyValue) inner).getValue();
                 }
@@ -235,13 +300,48 @@ public class PythonDependency implements Trait<Toml> {
         return null;
     }
 
-    private static Toml.KeyValue withVersionLiteral(Toml.KeyValue kv, Toml.Literal version) {
-        if (kv.getValue() instanceof Toml.Literal) {
-            return kv.withValue(version);
+    /**
+     * The tables that say more than a version: the entry's own, or one for each Python or platform.
+     */
+    private static List<Toml.Table> tablesOf(Toml tree) {
+        Toml value = tree instanceof Toml.KeyValue ? ((Toml.KeyValue) tree).getValue() : tree;
+        List<Toml.Table> tables = new ArrayList<>();
+        for (Toml element : value instanceof Toml.Array ? ((Toml.Array) value).getValues() : singletonList(value)) {
+            if (element instanceof Toml.Table) {
+                tables.add((Toml.Table) element);
+            }
         }
-        Toml.Table table = (Toml.Table) kv.getValue();
-        return kv.withValue(table.withValues(ListUtils.map(table.getValues(), inner ->
-                isVersion(inner) ? ((Toml.KeyValue) inner).withValue(version) : inner)));
+        return tables;
+    }
+
+    /**
+     * Writes each constraint the entry declares, which Poetry can have one of for each Python or platform.
+     */
+    private PythonDependency withVersions(UnaryOperator<String> constraint) {
+        Toml tree = getTree();
+        Toml changed = tree instanceof Toml.KeyValue ?
+                ((Toml.KeyValue) tree).withValue(withVersions(((Toml.KeyValue) tree).getValue(), constraint)) :
+                withVersions(tree, constraint);
+        return changed == tree ? this : withTree(changed);
+    }
+
+    private static Toml withVersions(Toml value, UnaryOperator<String> constraint) {
+        if (value instanceof Toml.Array) {
+            Toml.Array array = (Toml.Array) value;
+            return array.withValues(ListUtils.map(array.getValues(), element -> withVersions(element, constraint)));
+        }
+        if (value instanceof Toml.Table) {
+            Toml.Table table = (Toml.Table) value;
+            return table.withValues(ListUtils.map(table.getValues(), inner -> isVersion(inner) ?
+                    ((Toml.KeyValue) inner).withValue(withVersions(((Toml.KeyValue) inner).getValue(), constraint)) : inner));
+        }
+        if (!(value instanceof Toml.Literal) || !(((Toml.Literal) value).getValue() instanceof String)) {
+            return value;
+        }
+        Toml.Literal literal = (Toml.Literal) value;
+        String declared = (String) literal.getValue();
+        String changed = constraint.apply(declared);
+        return changed.equals(declared) ? value : literal.withSource(quote(changed)).withValue(changed);
     }
 
     private static boolean isVersion(Toml entry) {
@@ -251,6 +351,10 @@ public class PythonDependency implements Trait<Toml> {
         Toml.KeyValue kv = (Toml.KeyValue) entry;
         return "version".equals(PyProjectHelper.extractKeyName(kv)) &&
                ((Toml.Literal) kv.getValue()).getValue() instanceof String;
+    }
+
+    private static List<String> tablePath(Toml.Table table) {
+        return table.getName() == null ? emptyList() : PyprojectData.splitKey(table.getName().getSource());
     }
 
     /**
@@ -313,7 +417,7 @@ public class PythonDependency implements Trait<Toml> {
         @Override
         protected @Nullable PythonDependency test(Cursor cursor) {
             Object value = cursor.getValue();
-            if (!(value instanceof Toml.Literal || value instanceof Toml.KeyValue)) {
+            if (!(value instanceof Toml.Literal || value instanceof Toml.KeyValue || value instanceof Toml.Table)) {
                 return null;
             }
             String name = nameOf((Toml) value);
@@ -325,8 +429,8 @@ public class PythonDependency implements Trait<Toml> {
             if (doc == null) {
                 return null;
             }
-            PythonDependency dependency = value instanceof Toml.Literal ?
-                    inArray(cursor, doc, name) : inTable(cursor, doc, name);
+            PythonDependency dependency = value instanceof Toml.Literal ? inArray(cursor, doc, name) :
+                    value instanceof Toml.Table ? ofOwnTable(cursor, doc, name) : inTable(cursor, doc, name);
             return dependency == null || scope != null && !(scope.equals(dependency.scope) &&
                     (groupName == null ? dependency.groupName == null : groupName.equals(dependency.groupName))) ?
                     null : dependency;
@@ -341,19 +445,7 @@ public class PythonDependency implements Trait<Toml> {
                 !(cursor.getParentTreeCursor().getValue() instanceof Toml.Array)) {
                 return null;
             }
-            List<String> path = new ArrayList<>();
-            for (Iterator<Object> it = cursor.getPath(); it.hasNext(); ) {
-                Object tree = it.next();
-                if (tree instanceof Toml.KeyValue) {
-                    String key = PyProjectHelper.extractKeyName((Toml.KeyValue) tree);
-                    if (key == null) {
-                        return null;
-                    }
-                    path.addAll(0, PyprojectData.splitKey(key));
-                } else if (tree instanceof Toml.Table && ((Toml.Table) tree).getName() != null) {
-                    path.addAll(0, PyprojectData.splitKey(((Toml.Table) tree).getName().getName()));
-                }
-            }
+            List<String> path = path(cursor);
             if (path.isEmpty()) {
                 return null;
             }
@@ -366,16 +458,69 @@ public class PythonDependency implements Trait<Toml> {
                     declared(cursor, doc, name, String.join(".", path), null) : null;
         }
 
+        /**
+         * The keys that lead to a value, or none where one of them can't be read.
+         */
+        static List<String> path(Cursor cursor) {
+            List<String> path = new ArrayList<>();
+            for (Iterator<Object> it = cursor.getPath(); it.hasNext(); ) {
+                Object tree = it.next();
+                if (tree instanceof Toml.KeyValue) {
+                    String key = PyProjectHelper.extractKeyName((Toml.KeyValue) tree);
+                    if (key == null) {
+                        return emptyList();
+                    }
+                    path.addAll(0, PyprojectData.splitKey(key));
+                } else if (tree instanceof Toml.Table && ((Toml.Table) tree).getName() != null) {
+                    path.addAll(0, PyprojectData.splitKey(((Toml.Table) tree).getName().getName()));
+                }
+            }
+            return path;
+        }
+
         private @Nullable PythonDependency inTable(Cursor cursor, Toml.Document doc, String name) {
             Object parent = cursor.getParentTreeCursor().getValue();
             if (!(parent instanceof Toml.Table) || ((Toml.Table) parent).getName() == null) {
                 return null;
+            }
+            if (doc.getSourcePath().endsWith("pyproject.toml") && !"python".equals(name) && !isDotted((Toml.KeyValue) cursor.getValue())) {
+                PythonDependency poetry = inPoetryTable(cursor, doc, name, tablePath((Toml.Table) parent));
+                if (poetry != null) {
+                    return poetry;
+                }
             }
             String table = ((Toml.Table) parent).getName().getName();
             boolean declares = doc.getSourcePath().endsWith("Pipfile") ?
                     "packages".equals(table) || "dev-packages".equals(table) || table.equals(scope) :
                     PDM_OVERRIDES.equals(table) && PDM_OVERRIDES.equals(scope);
             return declares ? declared(cursor, doc, name, table, null) : null;
+        }
+
+        /**
+         * {@code foo.version = "1"} is one of several entries that declare foo between them.
+         */
+        private static boolean isDotted(Toml.KeyValue kv) {
+            return PyprojectData.splitKey(((Toml.Identifier) kv.getKey()).getSource()).size() > 1;
+        }
+
+        /**
+         * {@code [tool.poetry.dependencies.foo]}.
+         */
+        private static @Nullable PythonDependency ofOwnTable(Cursor cursor, Toml.Document doc, String name) {
+            Toml.Table table = cursor.getValue();
+            List<String> path = tablePath(table);
+            return !doc.getSourcePath().endsWith("pyproject.toml") || path.isEmpty() || "python".equals(name) ||
+                   table.getMarkers().findFirst(ArrayTable.class).isPresent() ? null :
+                    inPoetryTable(cursor, doc, name, path.subList(0, path.size() - 1));
+        }
+
+        private static @Nullable PythonDependency inPoetryTable(Cursor cursor, Toml.Document doc, String name, List<String> path) {
+            String table = String.join(".", path);
+            if (POETRY_DEPENDENCIES.equals(table) || POETRY_DEV_DEPENDENCIES.equals(table)) {
+                return declared(cursor, doc, name, table, null);
+            }
+            return path.size() == 5 && "dependencies".equals(path.get(4)) && POETRY_GROUP.equals(String.join(".", path.subList(0, 3))) ?
+                    declared(cursor, doc, name, POETRY_GROUP, path.get(3)) : null;
         }
 
         private static PythonDependency declared(Cursor cursor, Toml.Document doc, String name, String scope,

@@ -23,6 +23,6 @@ class PoetryConstraintTest {
 
     @Test
     void wildcardIsNoConstraintForTheLockEngine() {
-        assertThat(PoetryConstraint.toSpecifierSet("2.*")).isNull();
+        assertThat(PoetryConstraint.toPep440("*")).isNull();
     }
 }

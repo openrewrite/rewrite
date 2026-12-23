@@ -30,6 +30,23 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
     PythonResolutionResult getMarker();
 
     /**
+     * Whether the file declares {@code packageName} where a {@code with...} method given the same scope edits it.
+     *
+     * @param scope     the scope to look in, or {@code null} for all of them
+     * @param groupName required for a scope that has groups
+     */
+    default boolean declares(String packageName, @Nullable String scope, @Nullable String groupName) {
+        return PyProjectHelper.findDependencyInScope(getMarker(), packageName, scope, groupName) != null;
+    }
+
+    /**
+     * Why the file's declaration of {@code packageName} can't be edited, or {@code null} when it can or there is none.
+     */
+    default @Nullable String whyNotEdited(String packageName, @Nullable String scope, @Nullable String groupName) {
+        return null;
+    }
+
+    /**
      * Upgrade version constraints for dependencies in the specified scope.
      *
      * @param upgrades  package name → new version
@@ -44,9 +61,10 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
      * @param additions package name → version constraint (e.g. {@code "2.0"} or {@code ">=2.0"})
      * @param scope     the TOML scope (e.g. {@code "project.optional-dependencies"},
      *                  {@code "dependency-groups"}), or {@code null} for the default
-     *                  ({@code [project].dependencies})
-     * @param groupName required when scope is {@code "project.optional-dependencies"}
-     *                  or {@code "dependency-groups"}, otherwise {@code null}
+     *                  ({@code [project].dependencies}, or {@code [tool.poetry.dependencies]} where Poetry
+     *                  takes the main dependencies from there)
+     * @param groupName required when scope is {@code "project.optional-dependencies"},
+     *                  {@code "dependency-groups"} or {@code "tool.poetry.group"}, otherwise {@code null}
      */
     PythonDependencyFile withAddedDependencies(Map<String, String> additions, @Nullable String scope, @Nullable String groupName);
 

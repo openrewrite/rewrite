@@ -60,7 +60,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<PythonDependencyEdi
     String scope;
 
     @Option(displayName = "Group name",
-            description = "The group name, required when scope is `project.optional-dependencies` or `dependency-groups`.",
+            description = "The group name, required when scope is `project.optional-dependencies`, `dependency-groups` or `tool.poetry.group`.",
             example = "dev",
             required = false)
     @Nullable
@@ -69,7 +69,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<PythonDependencyEdi
     @Override
     public Validated<Object> validate() {
         Validated<Object> v = super.validate();
-        if ("project.optional-dependencies".equals(scope) || "dependency-groups".equals(scope)) {
+        if ("project.optional-dependencies".equals(scope) || "dependency-groups".equals(scope) || "tool.poetry.group".equals(scope)) {
             v = v.and(Validated.required("groupName", groupName));
         }
         return v.and(Validated.test("newVersion",
@@ -114,9 +114,15 @@ public class UpgradeDependencyVersion extends ScanningRecipe<PythonDependencyEdi
     private void decide(PythonDependencyEdits.Decision decision) {
         PythonResolutionResult.Dependency dep = PyProjectHelper.findDependencyInScope(
                 decision.getManifest().getMarker(), packageName, scope, groupName);
-        if (dep != null && !PyProjectHelper.normalizeVersionConstraint(newVersion).equals(dep.getVersionConstraint())) {
+        // the marker leaves Poetry's own tables out
+        boolean inPoetryTable = decision.getManifest().declares(packageName, dep == null ? scope : "tool.poetry.dependencies",
+                dep == null ? groupName : null);
+        if (inPoetryTable ||
+            dep != null && !PyProjectHelper.normalizeVersionConstraint(newVersion).equals(dep.getVersionConstraint())) {
             decision.editManifest(m -> m.withUpgradedVersions(
                     singletonMap(PythonResolutionResult.normalizeName(packageName), newVersion), scope, groupName));
+        } else {
+            decision.decline(decision.getManifest().whyNotEdited(packageName, scope, groupName));
         }
     }
 

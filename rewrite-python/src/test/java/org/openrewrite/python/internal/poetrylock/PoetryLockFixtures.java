@@ -45,7 +45,18 @@ final class PoetryLockFixtures {
     }
 
     static String resource(String name) {
-        try (InputStream is = PoetryLockFixtures.class.getResourceAsStream("/lock/poetry/" + name)) {
+        return read("/lock/poetry/" + name);
+    }
+
+    /**
+     * @param name a file under {@code lockedits/}, which the Poetry release its directory names wrote
+     */
+    static String lockEdit(String name) {
+        return read("/lockedits/" + name);
+    }
+
+    private static String read(String name) {
+        try (InputStream is = PoetryLockFixtures.class.getResourceAsStream(name)) {
             assertThat(is).as(name).isNotNull();
             return new String(is.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {

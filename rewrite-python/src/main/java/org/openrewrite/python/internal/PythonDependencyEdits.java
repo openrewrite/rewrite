@@ -129,7 +129,10 @@ public final class PythonDependencyEdits {
             this.unchanged = declined;
         }
 
-        public void decline(String reason) {
+        /**
+         * @param reason why the manifest is left as it is, or null when there is nothing to say
+         */
+        public void decline(@Nullable String reason) {
             this.declined = reason;
         }
 

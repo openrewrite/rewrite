@@ -56,9 +56,14 @@ public final class PoetryLockWriter {
         b.append("\nname = ").append(string(pkg.getName()));
         b.append("\nversion = ").append(string(pkg.getVersion()));
         b.append("\ndescription = ").append(string(pkg.getDescription()));
+        if (pkg.getCategory() != null) {
+            b.append("\ncategory = ").append(string(pkg.getCategory()));
+        }
         b.append("\noptional = ").append(pkg.isOptional());
         b.append("\npython-versions = ").append(string(pkg.getPythonVersions()));
-        b.append("\ngroups = ").append(inlineStringArray(pkg.getGroups()));
+        if (pkg.getGroups() != null) {
+            b.append("\ngroups = ").append(inlineStringArray(pkg.getGroups()));
+        }
         if (pkg.getMarker() != null) {
             b.append("\nmarkers = ").append(string(pkg.getMarker()));
         }

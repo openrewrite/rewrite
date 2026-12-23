@@ -17,11 +17,13 @@ package org.openrewrite.python.internal.poetrylock;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Arrays;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.python.internal.poetrylock.PoetryLockFixtures.lockEdit;
 import static org.openrewrite.python.internal.poetrylock.PoetryLockFixtures.resource;
 
 class PoetryLockRoundTripTest {
@@ -34,6 +36,13 @@ class PoetryLockRoundTripTest {
     @MethodSource("locks")
     void readWriteByteIdentical(String fixture) {
         String lock = resource(fixture);
+        assertThat(PoetryLockWriter.write(PoetryLockReader.parse(lock))).isEqualTo(lock);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"poetry-1.8/after.lock", "poetry-1.4/after.lock"})
+    void poetry1LockReadWriteByteIdentical(String fixture) {
+        String lock = lockEdit(fixture);
         assertThat(PoetryLockWriter.write(PoetryLockReader.parse(lock))).isEqualTo(lock);
     }
 }

@@ -89,7 +89,9 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<PythonDep
     private void decide(PythonDependencyEdits.Decision decision) {
         PythonResolutionResult marker = decision.getManifest().getMarker();
         if (marker.findDependency(packageName) == null &&
-            (marker.getPackageManager() != PythonResolutionResult.PackageManager.Uv ||
+            // Poetry has no table for such pins, so the package becomes a dependency, which it must be needed for
+            (marker.getPackageManager() != PythonResolutionResult.PackageManager.Uv &&
+             marker.getPackageManager() != PythonResolutionResult.PackageManager.Poetry ||
              marker.getResolvedDependency(packageName) != null)) {
             decision.editManifest(m -> m.withPinnedTransitiveDependencies(
                     singletonMap(PythonResolutionResult.normalizeName(packageName), version), null, null));
