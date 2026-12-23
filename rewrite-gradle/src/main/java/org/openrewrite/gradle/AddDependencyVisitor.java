@@ -89,8 +89,9 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
             if (gdc.findRequestedDependency(groupId, artifactId) != null) {
                 return sourceFile;
             }
-            if (!gdc.isCanBeDeclared()) {
-                // As Gradle would fail the build
+            // As Gradle would fail the build. A marker older than the flag has it on no configuration.
+            if (!gdc.isCanBeDeclared() &&
+                gradleProject.getConfigurations().stream().anyMatch(GradleDependencyConfiguration::isCanBeDeclared)) {
                 return Markup.warn(sourceFile, new IllegalStateException(
                         "Dependencies can not be declared against the `" + configuration + "` configuration."));
             }

@@ -102,9 +102,9 @@ class ChangePluginTest implements RewriteTest {
     }
 
     @Test
-    void defaultsToLatestRelease() {
+    void upgradesToLatestRelease() {
         rewriteRun(
-          spec -> spec.recipe(new ChangePlugin("org.openrewrite.rewrite", "io.moderne.rewrite", null)),
+          spec -> spec.recipe(new ChangePlugin("org.openrewrite.rewrite", "io.moderne.rewrite", "latest.release")),
           buildGradle(
             """
               plugins {
