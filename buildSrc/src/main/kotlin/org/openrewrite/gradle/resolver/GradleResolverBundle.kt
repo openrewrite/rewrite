@@ -46,6 +46,19 @@ abstract class GradleResolverBundle : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val keepList: RegularFileProperty
 
+    /**
+     * What [GradleResolverCoverage] wrote: the classes that ran code, and the methods to stub. Without it, every kept class
+     * is bundled whole.
+     */
+    @get:Optional
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val coverage: RegularFileProperty
+
+    /** Whether each of the distribution's methods records that it ran, for [GradleResolverCoverage]. Only with [wholeJars]. */
+    @get:Input
+    abstract val recordMethods: Property<Boolean>
+
     @get:Input
     abstract val wholeJars: Property<Boolean>
 
@@ -172,6 +185,42 @@ abstract class GradleResolverBundle : DefaultTask() {
         if (replacements.isNotEmpty()) logger.lifecycle("Replaced ${replacements.size} Gradle classes: $replacements")
         // Every reference to a distribution class is relocated, bundled or not. A class the keep list misses then fails
         // to load under its relocated name, rather than loading a host's copy of Gradle's class.
+        if (wholeJars.get() && recordMethods.get()) {
+            distributionClasses.replaceAll { name, bytes -> ClassPruner.recordingEntries(name, bytes, "${prefix}MethodRecorder") }
+        } else {
+            ownClassBytes.remove("${prefix}MethodRecorder")
+        }
+        // Methods that never ran become stubs, and the classes nothing that remains reaches are left out
+        val coverageFile = coverage.orNull?.asFile
+        if (!wholeJars.get() && coverageFile != null && coverageFile.isFile) {
+            val ran = HashSet<String>()
+            val stubs = HashMap<String, MutableSet<String>>()
+            coverageFile.forEachLine { line ->
+                if (line.startsWith("ran ")) {
+                    ran += line.removePrefix("ran ")
+                } else if (line.startsWith("stub ")) {
+                    val parts = line.removePrefix("stub ").split(' ')
+                    stubs.getOrPut(parts[0]) { HashSet() } += parts.drop(1)
+                }
+            }
+            val stubbed = ClassPruner.stub(distributionClasses, stubs, "${prefix}StubbedMethod")
+            val serviceImplementations = services.values.flatten().map { it.substringBefore('#').trim().replace('.', '/') }
+            val roots = ran + ownClassBytes.keys + renamedBytes.keys + replacements + serviceImplementations
+            val reached = ClassPruner.reachable(stubbed + ownClassBytes + renamedBytes, roots)
+            val before = distributionClasses.size
+            distributionClasses.clear()
+            val bundledName = { name: String -> name !in sources || name in reached }
+            stubbed.forEach { (name, bytes) -> if (name in reached) distributionClasses[name] = ClassPruner.trimmed(bytes, bundledName) }
+            logger.lifecycle("Stubbed ${stubs.values.sumOf { it.size }} methods that never ran, which left ${distributionClasses.size} of " +
+                    "$before Gradle classes reachable")
+            val referenced = ClassPruner.referencedResources(distributionClasses.values + ownClassBytes.values + renamedBytes.values,
+                distributionClasses.keys, resources.keys)
+            val unreferenced = resources.keys - referenced
+            logger.lifecycle("Left out ${unreferenced.size} resources no remaining class names " +
+                    "(${unreferenced.sumOf { resources.getValue(it).size } / 1024} KB)")
+            resources.keys.retainAll(referenced)
+        }
+
         val relocator = ClassRelocator(prefix, replaced.get(), sources.keys, distributionResources, renames)
         // Replacing org/gradle/ puts Gradle's classes beside the other libraries', so two must not get one name
         val owners = HashMap<String, String>()
@@ -214,6 +263,13 @@ abstract class GradleResolverBundle : DefaultTask() {
                 }
             }
             for (notice in notices.files.sortedBy { it.name }) put("META-INF/rewrite/gradle-resolver/${notice.name}", notice.readBytes())
+            // Groovy's index of its default methods names the classes that hold them, most of which are left out. Groovy
+            // gets an empty index instead of none, which it reports with a stack trace. Resolution calls none of them.
+            if ("org/codehaus/groovy/reflection/GeneratedMetaMethod\$DgmMethodRecord" in distributionClasses) {
+                put(prefix + "META-INF/dgminfo", java.io.ByteArrayOutputStream().also { bytes ->
+                    java.io.DataOutputStream(bytes).use { it.writeUTF(""); it.writeInt(0) }
+                }.toByteArray())
+            }
         }
         logger.lifecycle("Bundled ${distributionClasses.size} Gradle classes, ${ownClassBytes.size + renamedBytes.size} of rewrite's and " +
                 "${resources.size} resources in ${out.name} (${out.length() / 1024} KB)")

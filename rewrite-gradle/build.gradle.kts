@@ -479,6 +479,35 @@ dependencies {
 // to run on Java 8. Its own classes, in src/resolver, compile against the distribution.
 val gradleResolverVersion = "9.9.4"
 val gradleResolverPrefix = "org/openrewrite/gradle/internal/gradle99/"
+// Gradle's methods that never ran in the checks and tests are stubbed, except in the packages whose paths depend on what
+// a build declares or a repository returns: a build these runs didn't cover may reach any of their code. What is left
+// runs only because of ResolutionBuild and DefaultGradleResolution, whose calls are the same for every build.
+val gradleResolverStubbable = listOf("org/gradle/")
+val gradleResolverWhole = listOf(
+    // The dependency graph: declarations, notations, resolution strategies, the graph builder, conflict resolution,
+    // excludes, version selection, metadata parsing and caching, repositories and results
+    "org/gradle/api/internal/artifacts/",
+    "org/gradle/api/internal/notations/",
+    "org/gradle/internal/typeconversion/",
+    "org/gradle/internal/component/",
+    "org/gradle/internal/resolve/",
+    "org/gradle/api/internal/attributes/",
+    "org/gradle/api/attributes/",
+    "org/gradle/api/internal/capabilities/",
+    "org/gradle/api/internal/project/",
+    "org/gradle/internal/model/",
+    "org/gradle/internal/serialize/",
+    "org/gradle/internal/hash/",
+    "org/gradle/util/",
+    // Requests and their failures
+    "org/gradle/internal/resource/",
+    "org/gradle/internal/exceptions/",
+    "org/gradle/internal/logging/",
+    "org/gradle/internal/operations/",
+    "org/gradle/internal/deprecation/",
+    "org/gradle/api/problems/",
+    "org/gradle/internal/problems/",
+)
 val gradleResolverDistribution = configurations.detachedConfiguration(
     dependencies.create("gradle-distribution:gradle:$gradleResolverVersion@zip")
 )
@@ -510,7 +539,9 @@ tasks.named<JavaCompile>(resolver.compileJavaTaskName) {
 val gradleResolverBundle = tasks.register<org.openrewrite.gradle.resolver.GradleResolverBundle>("gradleResolverBundle") {
     gradleJars.from(gradleResolverDistributionJars)
     keepList.set(layout.projectDirectory.file("src/resolver/gradle-classes.txt"))
+    layout.projectDirectory.file("src/resolver/gradle-methods.txt").takeIf { it.asFile.isFile }?.let { coverage.set(it) }
     wholeJars.set(providers.gradleProperty("gradleResolverWholeJars").map { it.toBoolean() }.orElse(false))
+    recordMethods.set(providers.gradleProperty("gradleResolverCoverage").map { true }.orElse(false))
     // Gradle's http transport, which RewriteResourceConnectorFactory replaces. Apache's HTTP client stays, since
     // Gradle's retry logic checks errors against its exception types.
     excluded.add("org/gradle/internal/resource/transport/http/")
@@ -538,11 +569,24 @@ providers.gradleProperty("gradleResolverTrace").orNull?.let { trace ->
     // One trace file per test JVM
     tasks.named<Test>("test") { jvmArgs("-Xlog:class+load=info:file=$trace-tests-%p.log") }
 }
+// Where the methods a recording bundle's runs enter are logged, for recordGradleResolverCoverage
+providers.gradleProperty("gradleResolverCoverage").orNull?.let { coverage ->
+    tasks.named<Test>("test") { systemProperty("rewrite.gradle.resolver.methodLog", "$coverage/tests") }
+}
+// Where stubs that are called log themselves, for recordGradleResolverCoverage to keep them whole
+providers.gradleProperty("gradleResolverStubLog").orNull?.let { log ->
+    tasks.named<Test>("test") { systemProperty("rewrite.gradle.resolver.stubLog", "$log/tests.stubs") }
+}
 
-// Rewrites src/resolver/gradle-classes.txt from traces of the checks below, run on a bundle of whole jars:
+// Records which of Gradle's classes the bundle keeps (src/resolver/gradle-classes.txt) and which of their methods it
+// stubs (src/resolver/gradle-methods.txt). Run the checks below and the tests on a recording bundle of whole jars, then
+// write the lists:
 //   ./gradlew :rewrite-gradle:checkGradleResolutionJava8 :rewrite-gradle:checkGradleResolutionJava21 :rewrite-gradle:test \
-//       -PgradleResolverWholeJars=true -PgradleResolverTrace=/tmp/resolver
-//   ./gradlew :rewrite-gradle:recordGradleResolverClasses -PgradleResolverTrace=/tmp/resolver
+//       -PgradleResolverWholeJars=true -PgradleResolverTrace=/tmp/resolver/trace -PgradleResolverCoverage=/tmp/resolver
+//   ./gradlew :rewrite-gradle:recordGradleResolverClasses :rewrite-gradle:recordGradleResolverCoverage \
+//       -PgradleResolverTrace=/tmp/resolver/trace -PgradleResolverCoverage=/tmp/resolver
+// Then run the same on the stubbed bundle with -PgradleResolverStubLog=/tmp/stubs. If a stub was called, write the lists
+// again with -PgradleResolverStubLog=/tmp/stubs added, which keeps those methods whole.
 tasks.register<org.openrewrite.gradle.resolver.GradleResolverKeepList>("recordGradleResolverClasses") {
     description = "Writes the keep list of the bundled Gradle resolver from traces of its checks."
     traces.from(providers.gradleProperty("gradleResolverTrace").map { trace ->
@@ -552,6 +596,18 @@ tasks.register<org.openrewrite.gradle.resolver.GradleResolverKeepList>("recordGr
     replaced.set("org/gradle/")
     gradleJars.from(gradleResolverDistributionJars)
     keepList.set(layout.projectDirectory.file("src/resolver/gradle-classes.txt"))
+}
+
+tasks.register<org.openrewrite.gradle.resolver.GradleResolverCoverage>("recordGradleResolverCoverage") {
+    description = "Writes which of the bundled Gradle resolver's methods its checks and tests ran."
+    mustRunAfter("recordGradleResolverClasses")
+    providers.gradleProperty("gradleResolverCoverage").orNull?.let { dir -> methodLogs.from(fileTree(dir) { include("*.methods") }) }
+    providers.gradleProperty("gradleResolverStubLog").orNull?.let { dir -> stubLogs.from(fileTree(dir) { include("*.stubs") }) }
+    stubbable.addAll(gradleResolverStubbable)
+    whole.addAll(gradleResolverWhole)
+    keepList.set(layout.projectDirectory.file("src/resolver/gradle-classes.txt"))
+    gradleJars.from(gradleResolverDistributionJars)
+    methods.set(layout.projectDirectory.file("src/resolver/gradle-methods.txt"))
 }
 
 // Replays the fixtures in src/resolverCheck/resources with the bundled resolver, on the oldest and newest Java it runs on
@@ -573,6 +629,8 @@ for (javaVersion in listOf(8, 21)) {
         args(layout.projectDirectory.dir("src/resolverCheck/resources/gradle-resolution").asFile.path)
         javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(javaVersion)) })
         if (providers.gradleProperty("gradleResolverDebug").isPresent) systemProperty("rewrite.gradle.resolution.debug", "true")
+        providers.gradleProperty("gradleResolverCoverage").orNull?.let { systemProperty("rewrite.gradle.resolver.methodLog", "$it/check-java$javaVersion") }
+        providers.gradleProperty("gradleResolverStubLog").orNull?.let { systemProperty("rewrite.gradle.resolver.stubLog", "$it/check-java$javaVersion.stubs") }
         providers.gradleProperty("gradleResolverTrace").orNull?.let { trace ->
             jvmArgs(if (javaVersion == 8) "-verbose:class" else "-Xlog:class+load=info:file=$trace-java$javaVersion.log")
             if (javaVersion == 8) standardOutput = File("$trace-java$javaVersion.log").outputStream()
