@@ -52,42 +52,42 @@ public partial class XMLParser : XMLParserBase {
 	protected static DFA[] decisionToDFA;
 	protected static PredictionContextCache sharedContextCache = new PredictionContextCache();
 	public const int
-		WS=1, COMMENT=2, CDATA=3, ParamEntityRef=4, EntityRef=5, CharRef=6, SEA_WS=7, 
-		UTF_ENCODING_BOM=8, QUESTION_MARK=9, SPECIAL_OPEN_XML=10, OPEN=11, SPECIAL_OPEN=12, 
-		DTD_OPEN=13, JSP_COMMENT=14, JSP_DECLARATION=15, JSP_EXPRESSION=16, JSP_SCRIPTLET=17, 
-		TEXT=18, DTD_CLOSE=19, DTD_SUBSET_OPEN=20, DTD_S=21, DOCTYPE=22, DTD_SUBSET_CLOSE=23, 
-		MARKUP_OPEN=24, DTS_SUBSET_S=25, MARK_UP_CLOSE=26, MARKUP_S=27, MARKUP_STRING=28, 
-		MARKUP_TEXT=29, MARKUP_SUBSET=30, PI_S=31, PI_TEXT=32, CLOSE=33, SPECIAL_CLOSE=34, 
-		SLASH_CLOSE=35, S=36, DIRECTIVE_OPEN=37, DIRECTIVE_CLOSE=38, SLASH=39, 
+		WS=1, COMMENT=2, CDATA=3, ParamEntityRef=4, EntityRef=5, CharRef=6, SEA_WS=7,
+		UTF_ENCODING_BOM=8, QUESTION_MARK=9, SPECIAL_OPEN_XML=10, OPEN=11, SPECIAL_OPEN=12,
+		DTD_OPEN=13, JSP_COMMENT=14, JSP_DECLARATION=15, JSP_EXPRESSION=16, JSP_SCRIPTLET=17,
+		TEXT=18, DTD_CLOSE=19, DTD_SUBSET_OPEN=20, DTD_S=21, DOCTYPE=22, DTD_SUBSET_CLOSE=23,
+		MARKUP_OPEN=24, DTS_SUBSET_S=25, MARK_UP_CLOSE=26, MARKUP_S=27, MARKUP_STRING=28,
+		MARKUP_TEXT=29, MARKUP_SUBSET=30, PI_S=31, PI_TEXT=32, CLOSE=33, SPECIAL_CLOSE=34,
+		SLASH_CLOSE=35, S=36, DIRECTIVE_OPEN=37, DIRECTIVE_CLOSE=38, SLASH=39,
 		EQUALS=40, STRING=41, Name=42;
 	public const int
-		RULE_document = 0, RULE_prolog = 1, RULE_xmldecl = 2, RULE_misc = 3, RULE_doctypedecl = 4, 
-		RULE_intsubset = 5, RULE_markupdecl = 6, RULE_declSep = 7, RULE_externalid = 8, 
-		RULE_processinginstruction = 9, RULE_content = 10, RULE_element = 11, 
-		RULE_voidClose = 12, RULE_jspdirective = 13, RULE_jspscriptlet = 14, RULE_jspexpression = 15, 
-		RULE_jspdeclaration = 16, RULE_jspcomment = 17, RULE_reference = 18, RULE_attribute = 19, 
+		RULE_document = 0, RULE_prolog = 1, RULE_xmldecl = 2, RULE_misc = 3, RULE_doctypedecl = 4,
+		RULE_intsubset = 5, RULE_markupdecl = 6, RULE_declSep = 7, RULE_externalid = 8,
+		RULE_processinginstruction = 9, RULE_content = 10, RULE_element = 11,
+		RULE_voidClose = 12, RULE_jspdirective = 13, RULE_jspscriptlet = 14, RULE_jspexpression = 15,
+		RULE_jspdeclaration = 16, RULE_jspcomment = 17, RULE_reference = 18, RULE_attribute = 19,
 		RULE_chardata = 20;
 	public static readonly string[] ruleNames = {
-		"document", "prolog", "xmldecl", "misc", "doctypedecl", "intsubset", "markupdecl", 
-		"declSep", "externalid", "processinginstruction", "content", "element", 
-		"voidClose", "jspdirective", "jspscriptlet", "jspexpression", "jspdeclaration", 
+		"document", "prolog", "xmldecl", "misc", "doctypedecl", "intsubset", "markupdecl",
+		"declSep", "externalid", "processinginstruction", "content", "element",
+		"voidClose", "jspdirective", "jspscriptlet", "jspexpression", "jspdeclaration",
 		"jspcomment", "reference", "attribute", "chardata"
 	};
 
 	private static readonly string[] _LiteralNames = {
-		null, null, null, null, null, null, null, null, null, "'?'", null, "'<'", 
-		null, null, null, null, null, null, null, null, null, null, null, null, 
-		null, null, null, null, null, null, null, null, null, null, null, "'/>'", 
+		null, null, null, null, null, null, null, null, null, "'?'", null, "'<'",
+		null, null, null, null, null, null, null, null, null, null, null, null,
+		null, null, null, null, null, null, null, null, null, null, null, "'/>'",
 		null, "'%@'", "'%'", "'/'", "'='"
 	};
 	private static readonly string[] _SymbolicNames = {
-		null, "WS", "COMMENT", "CDATA", "ParamEntityRef", "EntityRef", "CharRef", 
-		"SEA_WS", "UTF_ENCODING_BOM", "QUESTION_MARK", "SPECIAL_OPEN_XML", "OPEN", 
-		"SPECIAL_OPEN", "DTD_OPEN", "JSP_COMMENT", "JSP_DECLARATION", "JSP_EXPRESSION", 
-		"JSP_SCRIPTLET", "TEXT", "DTD_CLOSE", "DTD_SUBSET_OPEN", "DTD_S", "DOCTYPE", 
-		"DTD_SUBSET_CLOSE", "MARKUP_OPEN", "DTS_SUBSET_S", "MARK_UP_CLOSE", "MARKUP_S", 
-		"MARKUP_STRING", "MARKUP_TEXT", "MARKUP_SUBSET", "PI_S", "PI_TEXT", "CLOSE", 
-		"SPECIAL_CLOSE", "SLASH_CLOSE", "S", "DIRECTIVE_OPEN", "DIRECTIVE_CLOSE", 
+		null, "WS", "COMMENT", "CDATA", "ParamEntityRef", "EntityRef", "CharRef",
+		"SEA_WS", "UTF_ENCODING_BOM", "QUESTION_MARK", "SPECIAL_OPEN_XML", "OPEN",
+		"SPECIAL_OPEN", "DTD_OPEN", "JSP_COMMENT", "JSP_DECLARATION", "JSP_EXPRESSION",
+		"JSP_SCRIPTLET", "TEXT", "DTD_CLOSE", "DTD_SUBSET_OPEN", "DTD_S", "DOCTYPE",
+		"DTD_SUBSET_CLOSE", "MARKUP_OPEN", "DTS_SUBSET_S", "MARK_UP_CLOSE", "MARKUP_S",
+		"MARKUP_STRING", "MARKUP_TEXT", "MARKUP_SUBSET", "PI_S", "PI_TEXT", "CLOSE",
+		"SPECIAL_CLOSE", "SLASH_CLOSE", "S", "DIRECTIVE_OPEN", "DIRECTIVE_CLOSE",
 		"SLASH", "EQUALS", "STRING", "Name"
 	};
 	public static readonly IVocabulary DefaultVocabulary = new Vocabulary(_LiteralNames, _SymbolicNames);
@@ -278,7 +278,7 @@ public partial class XMLParser : XMLParserBase {
 					State = 58;
 					jspdirective();
 					}
-					} 
+					}
 				}
 				State = 63;
 				ErrorHandler.Sync(this);
@@ -722,7 +722,7 @@ public partial class XMLParser : XMLParserBase {
 						    Consume();
 						}
 						}
-						} 
+						}
 					}
 					State = 111;
 					ErrorHandler.Sync(this);
@@ -1227,7 +1227,7 @@ public partial class XMLParser : XMLParserBase {
 							State = 168;
 							content();
 							}
-							} 
+							}
 						}
 						State = 173;
 						ErrorHandler.Sync(this);

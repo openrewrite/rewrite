@@ -524,7 +524,7 @@ class MergeYamlTest implements RewriteTest {
               ---
               doc2: second
               ...
-              
+
               ---
               doc3: third
               ...
@@ -538,7 +538,7 @@ class MergeYamlTest implements RewriteTest {
               doc2: second
               newKey: newValue
               ...
-              
+
               ---
               doc3: third
               newKey: newValue

@@ -67,7 +67,7 @@ class BreakContinueTest implements RewriteTest {
             scala(
                 """
                 import scala.util.control.Breaks._
-                
+
                 def findInArray(): Unit = {
                   val arr = Array(1, 2, 3, 4, 5)
                   breakable {
@@ -88,11 +88,11 @@ class BreakContinueTest implements RewriteTest {
             scala(
                 """
                 import scala.util.control.Breaks._
-                
+
                 def nestedLoops(): Unit = {
                   val outer = new Breaks
                   val inner = new Breaks
-                  
+
                   outer.breakable {
                     for (i <- 1 to 5) {
                       inner.breakable {
@@ -118,7 +118,7 @@ class BreakContinueTest implements RewriteTest {
                 def test(): Unit = {
                   break
                 }
-                
+
                 def break: Unit = println("Not a break statement")
                 """
             )

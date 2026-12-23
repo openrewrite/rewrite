@@ -317,14 +317,14 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public interface A {
                 int count(Sheep flock);
             }
             """,
             """
             package foo;
-            
+
             public interface A {
                 int count(Sheep flock, Wolf wolf);
             }
@@ -333,7 +333,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Sheep {
                 public int size() {
                     return 0;
@@ -344,7 +344,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Wolf {
             }
             """
@@ -352,7 +352,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Sleep implements A {
                 @Override
                 public int count(Sheep flock) {
@@ -362,7 +362,7 @@ class AddMethodParameterTest implements RewriteTest {
             """,
             """
             package foo;
-            
+
             public class Sleep implements A {
                 @Override
                 public int count(Sheep flock, Wolf wolf) {
@@ -374,7 +374,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Awake implements A {
                 @Override
                 public int count(Sheep flock) {
@@ -384,7 +384,7 @@ class AddMethodParameterTest implements RewriteTest {
             """,
             """
             package foo;
-            
+
             public class Awake implements A {
                 @Override
                 public int count(Sheep flock, Wolf wolf) {

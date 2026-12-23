@@ -103,11 +103,11 @@ class RemoveDevelocityTest implements RewriteTest {
               plugins {
                   id 'com.gradle.develocity' version '3.17'
               }
-              
+
               develocity {
                   server = 'https://ge.example.com'
               }
-              
+
               buildCache {
                   local {
                       enabled = true
@@ -119,8 +119,8 @@ class RemoveDevelocityTest implements RewriteTest {
               }
               """,
             """
-              
-              
+
+
               buildCache {
                   local {
                       enabled = true
@@ -141,11 +141,11 @@ class RemoveDevelocityTest implements RewriteTest {
               plugins {
                   id 'com.gradle.develocity' version '3.17'
               }
-              
+
               develocity {
                   server = 'https://ge.example.com'
               }
-              
+
               buildCache {
                   remote(develocity.buildCache) {
                       enabled = true
@@ -165,14 +165,14 @@ class RemoveDevelocityTest implements RewriteTest {
               plugins {
                   id 'com.gradle.enterprise' version '3.16.2'
               }
-              
+
               gradleEnterprise {
                   server = 'https://ge.example.com'
                   buildScan {
                       publishAlways()
                   }
               }
-              
+
               buildCache {
                   local {
                       enabled = true
@@ -184,8 +184,8 @@ class RemoveDevelocityTest implements RewriteTest {
               }
               """,
             """
-              
-              
+
+
               buildCache {
                   local {
                       enabled = true
@@ -201,7 +201,7 @@ class RemoveDevelocityTest implements RewriteTest {
     void noChangesWhenNoRemoteCache() {
         rewriteRun(
           settingsGradle(
-            """                
+            """
               buildCache {
                   local {
                       enabled = true
@@ -220,11 +220,11 @@ class RemoveDevelocityTest implements RewriteTest {
               plugins {
                   id 'com.gradle.develocity' version '3.17'
               }
-              
+
               develocity {
                   server = 'https://ge.example.com'
               }
-              
+
               buildCache {
                   remote(HttpBuildCache) {
                       url = 'https://cache.example.com'
@@ -253,7 +253,7 @@ class RemoveDevelocityTest implements RewriteTest {
               plugins {
                   id 'com.gradle.develocity' version '3.17'
               }
-              
+
               develocity {
                   server = 'https://ge.example.com'
                   buildScan {
@@ -276,13 +276,13 @@ class RemoveDevelocityTest implements RewriteTest {
                   id 'com.gradle.develocity' version '3.17'
                   id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
               }
-              
+
               rootProject.name = 'my-project'
-              
+
               develocity {
                   server = 'https://ge.example.com'
               }
-              
+
               buildCache {
                   local {
                       enabled = true
@@ -296,9 +296,9 @@ class RemoveDevelocityTest implements RewriteTest {
               plugins {
                   id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
               }
-              
+
               rootProject.name = 'my-project'
-              
+
               buildCache {
                   local {
                       enabled = true

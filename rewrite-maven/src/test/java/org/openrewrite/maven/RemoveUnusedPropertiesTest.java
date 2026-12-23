@@ -942,11 +942,11 @@ class RemoveUnusedPropertiesTest implements RewriteTest {
               <version>1.0.0</version>
               <name>test-application</name>
               <packaging>jar</packaging>
-            
+
               <properties>
                 <junk>junk</junk>
               </properties>
-            
+
               <build>
                 <resources>
                   <resource>
@@ -965,7 +965,7 @@ class RemoveUnusedPropertiesTest implements RewriteTest {
               <version>1.0.0</version>
               <name>test-application</name>
               <packaging>jar</packaging>
-            
+
               <build>
                 <resources>
                   <resource>

@@ -2996,7 +2996,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List<?>}
@@ -3014,7 +3014,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List<? extends Number>}
@@ -3032,7 +3032,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List<? super Integer>}
@@ -3051,7 +3051,7 @@ class JavadocTest implements RewriteTest {
                 """
                   import java.util.Map;
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link Map<String, List<? extends Number>>}
@@ -3069,13 +3069,13 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link #process(List)}
                        */
                       void method() {}
-                      
+
                       void process(List<?> items) {}
                   }
                   """
@@ -3089,7 +3089,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List< ? >}

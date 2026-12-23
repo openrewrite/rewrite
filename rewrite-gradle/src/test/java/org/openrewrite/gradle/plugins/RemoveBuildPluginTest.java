@@ -196,7 +196,7 @@ class RemoveBuildPluginTest implements RewriteTest {
                       id("com.jfrog.bintray") version "1.0"
                   }
               }
-              
+
               rootProject.name = "example"
               """
           )
@@ -219,7 +219,7 @@ class RemoveBuildPluginTest implements RewriteTest {
                       classpath("org.openrewrite:plugin:6.1.6")
                   }
               }
-              
+
               apply(plugin = "org.openrewrite.rewrite")
               """,
             """
@@ -270,14 +270,14 @@ class RemoveBuildPluginTest implements RewriteTest {
                   id("com.gradle.develocity") version "3.17"
                   id("org.springframework.boot") version "3.2.0"
               }
-              
+
               apply(plugin = "java")
               """,
             """
               plugins {
                   id("org.springframework.boot") version "3.2.0"
               }
-              
+
               apply(plugin = "java")
               """
           )
