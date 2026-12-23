@@ -199,9 +199,10 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
     private void decide(PythonDependencyEdits.Decision decision) {
         if (PyProjectHelper.findDependencyInScope(
                 decision.getManifest().getMarker(), packageName, scope, groupName) == null) {
+            String why = decision.getManifest().whyNotDeclared(packageName, null, scope);
             decision.editManifest(version != null ? version : "",
                     (m, constraint) -> m.withAddedDependencies(singletonMap(packageName, constraint), scope, groupName),
-                    "it declares no " + (scope == null ? "project.dependencies" : scope) +
+                    why != null ? why : "it declares no " + (scope == null ? "project.dependencies" : scope) +
                     (groupName == null ? "" : "." + groupName) + " to add to");
         }
     }

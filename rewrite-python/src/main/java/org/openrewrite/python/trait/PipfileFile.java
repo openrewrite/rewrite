@@ -13,6 +13,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.python.internal.PyProjectHelper;
+import org.openrewrite.python.internal.PyprojectData;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.toml.TomlIsoVisitor;
 import org.openrewrite.toml.tree.Space;
@@ -60,7 +61,7 @@ public class PipfileFile implements PythonDependencyFile {
         Toml.Document original = doc;
         for (Map.Entry<String, String> entry : additions.entrySet()) {
             String normalizedName = PythonResolutionResult.normalizeName(entry.getKey());
-            if (!hasDependencyInTable(doc, tableName, normalizedName)) {
+            if (!hasDependencyInTable(doc, tableName, normalizedName) && !isDeclaredWithSubkeys(doc, tableName, entry.getKey())) {
                 doc = addToTable(doc, tableName, entry.getKey(), entry.getValue());
             }
         }
@@ -97,15 +98,30 @@ public class PipfileFile implements PythonDependencyFile {
 
     @Override
     public PipfileFile withChangedDependency(String oldPackageName, String newPackageName, @Nullable String newVersion, @Nullable String scope, @Nullable String groupName) {
-        if (newVersion != null && PyProjectHelper.normalizeVersionConstraint(newVersion) == null) {
+        if (newVersion != null && PyProjectHelper.normalizeVersionConstraint(newVersion) == null ||
+            whyNotDeclared(newPackageName, oldPackageName, scope) != null) {
             return this;
         }
         Toml.Document doc = (Toml.Document) getTree();
-        Toml.Document result = (Toml.Document) new PythonDependency.Matcher().scope(tableScope(scope)).packageName(oldPackageName)
+        PythonDependency.Matcher oldDeclaration = new PythonDependency.Matcher().scope(tableScope(scope)).packageName(oldPackageName);
+        PythonDependency.Matcher newDeclaration = new PythonDependency.Matcher().scope(tableScope(scope)).packageName(newPackageName);
+        Toml.Document merged = (Toml.Document) new TomlIsoVisitor<Integer>() {
+            @Override
+            public Toml.Table visitTable(Toml.Table table, Integer p) {
+                Toml.Table t = super.visitTable(table, p);
+                // a table can't hold the new name twice
+                return !isDeclaredBeside(t, getCursor(), oldDeclaration, newDeclaration) ? t : t.withValues(map(t.getValues(), value -> {
+                    PythonDependency existing = newDeclaration.get(value, getCursor()).orElse(null);
+                    return existing != null ? existing.raisedTo(newVersion).getTree() :
+                            oldDeclaration.get(value, getCursor()).isPresent() ? null : value;
+                }));
+            }
+        }.visitNonNull(doc, 0, cursor.getParentOrThrow());
+        Toml.Document result = (Toml.Document) oldDeclaration
                 .<Integer>asVisitor(dependency -> {
                     PythonDependency changed = dependency.withDeclaredName(newPackageName);
                     return (newVersion == null ? changed : changed.withDeclaredVersion(newVersion)).getTree();
-                }).visitNonNull(doc, 0, cursor.getParentOrThrow());
+                }).visitNonNull(merged, 0, cursor.getParentOrThrow());
         if (result != doc) {
             return new PipfileFile(new Cursor(cursor.getParentOrThrow(), result), marker);
         }
@@ -150,6 +166,78 @@ public class PipfileFile implements PythonDependencyFile {
      */
     private static @Nullable String tableScope(@Nullable String scope) {
         return scope == null ? null : resolveTableName(scope);
+    }
+
+    private static boolean isDeclaredBeside(Toml.Table table, Cursor cursor, PythonDependency.Matcher oldDeclaration,
+                                            PythonDependency.Matcher newDeclaration) {
+        boolean both = false;
+        for (Toml value : table.getValues()) {
+            both |= newDeclaration.get(value, cursor).isPresent();
+        }
+        return both && table.getValues().stream().anyMatch(value ->
+                oldDeclaration.get(value, cursor).isPresent() && !newDeclaration.get(value, cursor).isPresent());
+    }
+
+    @Override
+    public @Nullable String whyNotDeclared(String packageName, @Nullable String insteadOf, @Nullable String scope) {
+        Toml.Document doc = (Toml.Document) getTree();
+        PythonDependency.Matcher declaration = new PythonDependency.Matcher();
+        for (Toml value : doc.getValues()) {
+            if (!(value instanceof Toml.Table) || ((Toml.Table) value).getName() == null) {
+                continue;
+            }
+            Toml.Table table = (Toml.Table) value;
+            String name = table.getName().getName();
+            if (insteadOf == null || scope != null ? !name.equals(resolveTableName(scope)) :
+                    !"packages".equals(name) && !"dev-packages".equals(name)) {
+                continue;
+            }
+            PythonDependency existing = null;
+            PythonDependency replaced = null;
+            for (Toml entry : table.getValues()) {
+                PythonDependency dependency = declaration.scope(name).get(entry, new Cursor(cursor, table)).orElse(null);
+                if (dependency != null && dependency.matches(packageName)) {
+                    existing = dependency;
+                } else if (dependency != null && insteadOf != null && dependency.matches(insteadOf)) {
+                    replaced = dependency;
+                }
+            }
+            if ((insteadOf == null || replaced != null) && isDeclaredWithSubkeys(doc, name, packageName)) {
+                return "it declares " + packageName + " with dotted keys or a table of its own, which is not edited";
+            }
+            if (existing != null && replaced != null && !existing.covers(replaced)) {
+                return "it already declares " + packageName + ", for fewer environments or extras than " + insteadOf +
+                       ", and [" + name + "] can't hold it twice";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether {@code [packages.httpx]} or {@code httpx.version} under {@code [packages]} declares the package.
+     */
+    private static boolean isDeclaredWithSubkeys(Toml.Document doc, String tableName, String packageName) {
+        String normalizedName = PythonResolutionResult.normalizeName(packageName);
+        for (Toml value : doc.getValues()) {
+            if (!(value instanceof Toml.Table) || ((Toml.Table) value).getName() == null) {
+                continue;
+            }
+            Toml.Table table = (Toml.Table) value;
+            List<String> header = PyprojectData.splitKey(table.getName().getSource());
+            if (header.size() > 1 && tableName.equals(header.get(0)) &&
+                PythonResolutionResult.normalizeName(header.get(1)).equals(normalizedName)) {
+                return true;
+            }
+            for (Toml entry : tableName.equals(table.getName().getName()) ? table.getValues() : Collections.<Toml>emptyList()) {
+                if (entry instanceof Toml.KeyValue && ((Toml.KeyValue) entry).getKey() instanceof Toml.Identifier) {
+                    List<String> key = PyprojectData.splitKey(((Toml.Identifier) ((Toml.KeyValue) entry).getKey()).getSource());
+                    if (key.size() > 1 && PythonResolutionResult.normalizeName(key.get(0)).equals(normalizedName)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean hasDependencyInTable(Toml.Document doc, String tableName, String normalizedName) {

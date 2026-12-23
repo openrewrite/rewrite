@@ -178,11 +178,20 @@ public class RequirementsFile implements PythonDependencyFile {
         String[] lines = pt.getText().split("\n", -1);
         boolean changed = false;
         String normalizedOld = PythonResolutionResult.normalizeName(oldPackageName);
+        String normalizedNew = PythonResolutionResult.normalizeName(newPackageName);
+        Set<Integer> dropped = new HashSet<>();
 
         for (int i = 0; i < lines.length; i++) {
             String trimmed = lines[i].trim();
             String pkg = PyProjectHelper.extractPackageName(trimmed);
             if (pkg != null && PythonResolutionResult.normalizeName(pkg).equals(normalizedOld)) {
+                int existing = normalizedOld.equals(normalizedNew) ? -1 : coveringLine(lines, i, normalizedNew);
+                if (existing >= 0) {
+                    lines[existing] = newVersion == null || newConstraint.isEmpty() ? lines[existing] : raise(lines[existing], newVersion);
+                    dropped.add(i);
+                    changed = true;
+                    continue;
+                }
                 // Preserve leading whitespace
                 int leadingWs = 0;
                 while (leadingWs < lines[i].length() && Character.isWhitespace(lines[i].charAt(leadingWs))) {
@@ -201,10 +210,48 @@ public class RequirementsFile implements PythonDependencyFile {
         }
 
         if (changed) {
-            PlainText newPt = pt.withText(String.join("\n", lines));
+            StringJoiner kept = new StringJoiner("\n");
+            for (int i = 0; i < lines.length; i++) {
+                if (!dropped.contains(i)) {
+                    kept.add(lines[i]);
+                }
+            }
+            PlainText newPt = pt.withText(kept.toString());
             return new RequirementsFile(new Cursor(cursor.getParentOrThrow(), newPt), marker);
         }
         return this;
+    }
+
+    private static final Pattern COMMENT = Pattern.compile("\\s+#.*$");
+
+    /**
+     * The line that declares {@code normalizedName} and covers the requirement of line {@code i}, or -1. One that goes
+     * on over more lines or pins hashes is left as it is.
+     */
+    private static int coveringLine(String[] lines, int i, String normalizedName) {
+        if (hasOptions(lines[i])) {
+            return -1;
+        }
+        PythonDependency.Conditions replaced = PythonDependency.Conditions.of(COMMENT.matcher(lines[i]).replaceFirst("").trim());
+        for (int j = 0; j < lines.length; j++) {
+            String requirement = COMMENT.matcher(lines[j]).replaceFirst("").trim();
+            String name = PyProjectHelper.extractPackageName(requirement);
+            if (name != null && PythonResolutionResult.normalizeName(name).equals(normalizedName) && !hasOptions(lines[j]) &&
+                PythonDependency.Conditions.of(requirement).cover(replaced)) {
+                return j;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean hasOptions(String line) {
+        return line.trim().endsWith("\\") || line.contains(" --");
+    }
+
+    private static String raise(String line, String version) {
+        String requirement = COMMENT.matcher(line).replaceFirst("").trim();
+        int start = line.indexOf(requirement);
+        return line.substring(0, start) + PythonDependency.raise(requirement, version) + line.substring(start + requirement.length());
     }
 
     @Override

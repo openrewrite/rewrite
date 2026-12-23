@@ -30,6 +30,16 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
     PythonResolutionResult getMarker();
 
     /**
+     * Why the file can't declare {@code packageName}, or {@code null} when it can.
+     *
+     * @param insteadOf the package whose declaration it would replace, or {@code null} for an addition
+     * @param scope     the scope to declare it in, or {@code null} for every one that declares {@code insteadOf}
+     */
+    default @Nullable String whyNotDeclared(String packageName, @Nullable String insteadOf, @Nullable String scope) {
+        return null;
+    }
+
+    /**
      * Upgrade version constraints for dependencies in the specified scope.
      *
      * @param upgrades  package name → new version
@@ -72,7 +82,8 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
     PythonDependencyFile withRemovedDependencies(Set<String> packageNames, @Nullable String scope, @Nullable String groupName);
 
     /**
-     * Change a dependency to a different package.
+     * Change a dependency to a different package. Where the new one is already declared beside it, that declaration
+     * stays, raised to {@code newVersion} when it starts lower, and the old one goes.
      *
      * @param oldPackageName the current package name
      * @param newPackageName the new package name

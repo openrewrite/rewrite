@@ -92,7 +92,8 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<PythonDep
             (marker.getPackageManager() != PythonResolutionResult.PackageManager.Uv ||
              marker.getResolvedDependency(packageName) != null)) {
             decision.editManifest(version, (m, constraint) -> m.withPinnedTransitiveDependencies(
-                    singletonMap(PythonResolutionResult.normalizeName(packageName), constraint), null, null), null);
+                    singletonMap(PythonResolutionResult.normalizeName(packageName), constraint), null, null),
+                    decision.getManifest().whyNotDeclared(packageName, null, null));
         }
     }
 
