@@ -515,23 +515,24 @@ class UpgradePluginVersionTest implements RewriteTest {
     @Test
     void defaultsToLatestRelease() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", null, null)),
+          // A plugin whose newest release resolves from the plugin portal alone, as real Gradle builds the result
+          spec -> spec.recipe(new UpgradePluginVersion("org.gradle.test-retry", null, null)),
           buildGradle(
             """
               plugins {
-                  id 'org.openrewrite.rewrite' version '5.34.0'
+                  id 'org.gradle.test-retry' version '1.0.0'
               }
               """,
             spec -> spec.after(after -> {
-                Matcher versionMatcher = Pattern.compile("id 'org\\.openrewrite\\.rewrite' version '(.*?)'").matcher(after);
+                Matcher versionMatcher = Pattern.compile("id 'org\\.gradle\\.test-retry' version '(.*?)'").matcher(after);
                 assertThat(versionMatcher.find()).isTrue();
                 String version = versionMatcher.group(1);
-                VersionComparator versionComparator = requireNonNull(Semver.validate("[6.1.16,)", null).getValue());
-                assertThat(versionComparator.compare(null, "6.1.16", version)).isLessThanOrEqualTo(0);
+                VersionComparator versionComparator = requireNonNull(Semver.validate("[1.6.6,)", null).getValue());
+                assertThat(versionComparator.compare(null, "1.6.6", version)).isLessThanOrEqualTo(0);
 
                 return """
                   plugins {
-                      id 'org.openrewrite.rewrite' version '%s'
+                      id 'org.gradle.test-retry' version '%s'
                   }
                   """.formatted(version);
             })
