@@ -125,7 +125,10 @@ class DirectiveTest implements RewriteTest {
       "\n# comment\n",
       "\n\n# comment\n\n",
       "\r\n\r\n# comment\r\n",
-      "\n  \n  # indented comment\n"
+      "\n  \n  # indented comment\n",
+      "\n# {C App}\n",
+      "\n# {{ .Values.owner }}\n",
+      "\n{{ include \"header\" . }}\n"
     })
     void textBetweenDirectiveAndDocumentStart(String between) {
         rewriteRun(

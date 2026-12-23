@@ -673,6 +673,12 @@ public class YamlParser implements org.openrewrite.Parser {
                 }
 
                 @Override
+                public Yaml.Directive visitDirective(Yaml.Directive directive, Integer p) {
+                    Yaml.Directive d = super.visitDirective(directive, p);
+                    return d.withSuffix(restoreUuidPlaceholders(d.getSuffix()));
+                }
+
+                @Override
                 public Yaml.Document.End visitDocumentEnd(Yaml.Document.End end, Integer integer) {
                     return end.withPrefix(restoreUuidPlaceholders(end.getPrefix()));
                 }
