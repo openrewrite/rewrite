@@ -145,6 +145,17 @@ public class Assertions {
         };
     }
 
+    /**
+     * Leaves {@link #matchesRealGradle()} out of a test whose edited build real Gradle can't build by design, such as
+     * one that writes a version that doesn't exist. Register it with {@code beforeRecipe}, after {@link #withToolingApi}.
+     *
+     * @param reason why Gradle can't build the edited build.
+     */
+    @SuppressWarnings("unused")
+    public static UncheckedConsumer<List<SourceFile>> unbuildableByRealGradle(String reason) {
+        return sourceFiles -> BUILT.remove();
+    }
+
     private static void compare(String where, Map<String, GradleDependencyConfiguration> ours,
                                 Map<String, GradleDependencyConfiguration> gradle, StringBuilder diff) {
         for (GradleDependencyConfiguration configuration : gradle.values()) {

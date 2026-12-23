@@ -286,6 +286,18 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     /**
+     * Whether the Kotlin Gradle plugin set up the project, as its configurations carry Kotlin's platform attribute.
+     */
+    private static boolean appliesKotlin(GradleProject marker) {
+        for (GradleDependencyConfiguration c : marker.getConfigurations()) {
+            if (c.getAttributes().containsKey(KotlinAttributeRules.PLATFORM_TYPE)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Gives a project the repositories and configurations of its marker. The project being resolved gets its resolvable
      * configurations; the others get the configurations other projects consume.
      */
@@ -293,6 +305,9 @@ public final class DefaultGradleResolution implements GradleResolution {
                                   Map<String, String> rejected) {
         // The JVM ecosystem's attribute rules, such as which Java versions a consumer accepts
         p.getPluginManager().apply(JvmEcosystemPlugin.class);
+        if (appliesKotlin(marker)) {
+            KotlinAttributeRules.apply(p.getDependencies().getAttributesSchema());
+        }
         if (marker.getGroup() != null) {
             p.setGroup(marker.getGroup());
         }
