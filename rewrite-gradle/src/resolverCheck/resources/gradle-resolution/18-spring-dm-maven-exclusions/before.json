@@ -1,0 +1,3970 @@
+{
+  ":" : {
+    "@ref" : 1,
+    "id" : "5941e967-3618-4a38-8c51-bc6c7936f4e6",
+    "group" : "",
+    "name" : "sample",
+    "version" : "unspecified",
+    "path" : ":",
+    "plugins" : [ {
+      "fullyQualifiedClassName" : "org.openrewrite.gradle.toolingapi.ToolingApiOpenRewriteModelPlugin"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.HelpTasksPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.SoftwareReportingTasksPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.buildinit.plugins.BuildInitPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.buildinit.plugins.WrapperPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.language.base.plugins.LifecycleBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.BasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmEcosystemPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.ReportingBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmToolchainsPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.testing.base.plugins.TestSuiteBasePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JvmTestSuitePlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "org.gradle.api.plugins.JavaLibraryPlugin_Decorated"
+    }, {
+      "fullyQualifiedClassName" : "io.spring.gradle.dependencymanagement.DependencyManagementPlugin",
+      "id" : "io.spring.dependency-management"
+    } ],
+    "mavenRepositories" : [ {
+      "@ref" : 2,
+      "id" : "MavenRepo",
+      "uri" : "https://repo.maven.apache.org/maven2/",
+      "releases" : "true",
+      "snapshots" : "true",
+      "knownToExist" : false
+    } ],
+    "nameToConfiguration" : {
+      "annotationProcessor" : {
+        "name" : "annotationProcessor",
+        "description" : "Annotation processors and their dependencies for source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        },
+        "exclusions" : [ ]
+      },
+      "api" : {
+        "name" : "api",
+        "description" : "API dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { },
+        "exclusions" : [ ]
+      },
+      "apiElements" : {
+        "name" : "apiElements",
+        "description" : "API elements for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "api",
+          "description" : "API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        }, {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-api"
+        },
+        "exclusions" : [ ]
+      },
+      "archives" : {
+        "name" : "archives",
+        "description" : "Configuration for archive artifacts.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { },
+        "exclusions" : [ ]
+      },
+      "compileClasspath" : {
+        "name" : "compileClasspath",
+        "description" : "Compile classpath for source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "compileOnly",
+          "description" : "Compile-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "compileOnlyApi",
+            "description" : "Compile-only API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        }, {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ {
+            "gav" : {
+              "@ref" : 3,
+              "groupId" : "org.springframework",
+              "artifactId" : "spring-jcl",
+              "version" : "5.3.0"
+            },
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : {
+              "@ref" : 4,
+              "groupId" : "org.apache.httpcomponents",
+              "artifactId" : "httpclient",
+              "version" : "4.5.12"
+            },
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : {
+              "@ref" : 5,
+              "groupId" : "org.springframework.boot",
+              "artifactId" : "spring-boot-starter-web",
+              "version" : "3.1.0"
+            },
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "compileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 4,
+          "type" : "jar",
+          "scope" : "compileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "compileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 6,
+          "gav" : {
+            "@ref" : 7,
+            "groupId" : "org.springframework",
+            "artifactId" : "spring-jcl",
+            "version" : "5.3.0"
+          },
+          "requested" : {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "compileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 8,
+          "gav" : {
+            "@ref" : 9,
+            "groupId" : "org.apache.httpcomponents",
+            "artifactId" : "httpclient",
+            "version" : "4.5.12"
+          },
+          "requested" : {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "compileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 10,
+            "gav" : {
+              "@ref" : 11,
+              "groupId" : "org.apache.httpcomponents",
+              "artifactId" : "httpcore",
+              "version" : "4.4.13"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 12,
+                "groupId" : "org.apache.httpcomponents",
+                "artifactId" : "httpcore",
+                "version" : "4.4.13"
+              },
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 13,
+            "gav" : {
+              "@ref" : 14,
+              "groupId" : "commons-logging",
+              "artifactId" : "commons-logging",
+              "version" : "1.2"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 15,
+                "groupId" : "commons-logging",
+                "artifactId" : "commons-logging",
+                "version" : "1.2"
+              },
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 16,
+            "gav" : {
+              "@ref" : 17,
+              "groupId" : "commons-codec",
+              "artifactId" : "commons-codec",
+              "version" : "1.11"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 18,
+                "groupId" : "commons-codec",
+                "artifactId" : "commons-codec",
+                "version" : "1.11"
+              },
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 19,
+          "gav" : {
+            "@ref" : 20,
+            "groupId" : "org.springframework.boot",
+            "artifactId" : "spring-boot-starter-web",
+            "version" : "3.1.0"
+          },
+          "requested" : {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "compileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 21,
+            "gav" : {
+              "@ref" : 22,
+              "groupId" : "org.springframework.boot",
+              "artifactId" : "spring-boot-starter",
+              "version" : "3.1.0"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 23,
+                "groupId" : "org.springframework.boot",
+                "artifactId" : "spring-boot-starter",
+                "version" : "3.1.0"
+              },
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 24,
+              "gav" : {
+                "@ref" : 25,
+                "groupId" : "org.springframework.boot",
+                "artifactId" : "spring-boot",
+                "version" : "3.1.0"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 26,
+                  "groupId" : "org.springframework.boot",
+                  "artifactId" : "spring-boot",
+                  "version" : "3.1.0"
+                },
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 27,
+                "gav" : {
+                  "@ref" : 28,
+                  "groupId" : "org.springframework",
+                  "artifactId" : "spring-core",
+                  "version" : "6.0.9"
+                },
+                "requested" : {
+                  "gav" : {
+                    "@ref" : 29,
+                    "groupId" : "org.springframework",
+                    "artifactId" : "spring-core",
+                    "version" : "6.0.9"
+                  },
+                  "type" : "jar",
+                  "scope" : "apiElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ 6 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 30,
+                "gav" : {
+                  "@ref" : 31,
+                  "groupId" : "org.springframework",
+                  "artifactId" : "spring-context",
+                  "version" : "6.0.9"
+                },
+                "requested" : {
+                  "gav" : {
+                    "@ref" : 32,
+                    "groupId" : "org.springframework",
+                    "artifactId" : "spring-context",
+                    "version" : "6.0.9"
+                  },
+                  "type" : "jar",
+                  "scope" : "apiElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 33,
+                  "gav" : {
+                    "@ref" : 34,
+                    "groupId" : "org.springframework",
+                    "artifactId" : "spring-aop",
+                    "version" : "6.0.9"
+                  },
+                  "requested" : {
+                    "gav" : {
+                      "@ref" : 35,
+                      "groupId" : "org.springframework",
+                      "artifactId" : "spring-aop",
+                      "version" : "6.0.9"
+                    },
+                    "type" : "jar",
+                    "scope" : "apiElements",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ {
+                    "@ref" : 36,
+                    "gav" : {
+                      "@ref" : 37,
+                      "groupId" : "org.springframework",
+                      "artifactId" : "spring-beans",
+                      "version" : "6.0.9"
+                    },
+                    "requested" : {
+                      "gav" : {
+                        "@ref" : 38,
+                        "groupId" : "org.springframework",
+                        "artifactId" : "spring-beans",
+                        "version" : "6.0.9"
+                      },
+                      "type" : "jar",
+                      "scope" : "apiElements",
+                      "exclusions" : [ ],
+                      "attributes" : { }
+                    },
+                    "dependencies" : [ 27 ],
+                    "licenses" : [ ],
+                    "type" : "jar",
+                    "depth" : 5
+                  }, 27 ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 36, 27, {
+                  "@ref" : 39,
+                  "gav" : {
+                    "@ref" : 40,
+                    "groupId" : "org.springframework",
+                    "artifactId" : "spring-expression",
+                    "version" : "6.0.9"
+                  },
+                  "requested" : {
+                    "gav" : {
+                      "@ref" : 41,
+                      "groupId" : "org.springframework",
+                      "artifactId" : "spring-expression",
+                      "version" : "6.0.9"
+                    },
+                    "type" : "jar",
+                    "scope" : "apiElements",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ 27 ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 42,
+              "gav" : {
+                "@ref" : 43,
+                "groupId" : "org.springframework.boot",
+                "artifactId" : "spring-boot-autoconfigure",
+                "version" : "3.1.0"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 44,
+                  "groupId" : "org.springframework.boot",
+                  "artifactId" : "spring-boot-autoconfigure",
+                  "version" : "3.1.0"
+                },
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 24 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 45,
+              "gav" : {
+                "@ref" : 46,
+                "groupId" : "org.springframework.boot",
+                "artifactId" : "spring-boot-starter-logging",
+                "version" : "3.1.0"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 47,
+                  "groupId" : "org.springframework.boot",
+                  "artifactId" : "spring-boot-starter-logging",
+                  "version" : "3.1.0"
+                },
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 48,
+                "gav" : {
+                  "@ref" : 49,
+                  "groupId" : "ch.qos.logback",
+                  "artifactId" : "logback-classic",
+                  "version" : "1.4.7"
+                },
+                "requested" : {
+                  "gav" : {
+                    "@ref" : 50,
+                    "groupId" : "ch.qos.logback",
+                    "artifactId" : "logback-classic",
+                    "version" : "1.4.7"
+                  },
+                  "type" : "jar",
+                  "scope" : "compile",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 51,
+                  "gav" : {
+                    "@ref" : 52,
+                    "groupId" : "ch.qos.logback",
+                    "artifactId" : "logback-core",
+                    "version" : "1.4.7"
+                  },
+                  "requested" : {
+                    "gav" : {
+                      "@ref" : 53,
+                      "groupId" : "ch.qos.logback",
+                      "artifactId" : "logback-core",
+                      "version" : "1.4.7"
+                    },
+                    "type" : "jar",
+                    "scope" : "compile",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, {
+                  "@ref" : 54,
+                  "gav" : {
+                    "@ref" : 55,
+                    "groupId" : "org.slf4j",
+                    "artifactId" : "slf4j-api",
+                    "version" : "2.0.7"
+                  },
+                  "requested" : {
+                    "gav" : {
+                      "@ref" : 56,
+                      "groupId" : "org.slf4j",
+                      "artifactId" : "slf4j-api",
+                      "version" : "2.0.7"
+                    },
+                    "type" : "jar",
+                    "scope" : "compile",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 57,
+                "gav" : {
+                  "@ref" : 58,
+                  "groupId" : "org.apache.logging.log4j",
+                  "artifactId" : "log4j-to-slf4j",
+                  "version" : "2.20.0"
+                },
+                "requested" : {
+                  "gav" : {
+                    "@ref" : 59,
+                    "groupId" : "org.apache.logging.log4j",
+                    "artifactId" : "log4j-to-slf4j",
+                    "version" : "2.20.0"
+                  },
+                  "type" : "jar",
+                  "scope" : "compile",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 60,
+                  "gav" : {
+                    "@ref" : 61,
+                    "groupId" : "org.apache.logging.log4j",
+                    "artifactId" : "log4j-api",
+                    "version" : "2.20.0"
+                  },
+                  "requested" : {
+                    "gav" : {
+                      "@ref" : 62,
+                      "groupId" : "org.apache.logging.log4j",
+                      "artifactId" : "log4j-api",
+                      "version" : "2.20.0"
+                    },
+                    "type" : "jar",
+                    "scope" : "compile",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 54 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 63,
+                "gav" : {
+                  "@ref" : 64,
+                  "groupId" : "org.slf4j",
+                  "artifactId" : "jul-to-slf4j",
+                  "version" : "2.0.7"
+                },
+                "requested" : {
+                  "gav" : {
+                    "@ref" : 65,
+                    "groupId" : "org.slf4j",
+                    "artifactId" : "jul-to-slf4j",
+                    "version" : "2.0.7"
+                  },
+                  "type" : "jar",
+                  "scope" : "compile",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ 54 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 66,
+              "gav" : {
+                "@ref" : 67,
+                "groupId" : "jakarta.annotation",
+                "artifactId" : "jakarta.annotation-api",
+                "version" : "2.1.1"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 68,
+                  "groupId" : "jakarta.annotation",
+                  "artifactId" : "jakarta.annotation-api",
+                  "version" : "2.1.1"
+                },
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, 27, {
+              "@ref" : 69,
+              "gav" : {
+                "@ref" : 70,
+                "groupId" : "org.yaml",
+                "artifactId" : "snakeyaml",
+                "version" : "1.33"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 71,
+                  "groupId" : "org.yaml",
+                  "artifactId" : "snakeyaml",
+                  "version" : "1.33"
+                },
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 72,
+            "gav" : {
+              "@ref" : 73,
+              "groupId" : "org.springframework.boot",
+              "artifactId" : "spring-boot-starter-json",
+              "version" : "3.1.0"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 74,
+                "groupId" : "org.springframework.boot",
+                "artifactId" : "spring-boot-starter-json",
+                "version" : "3.1.0"
+              },
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 21, {
+              "@ref" : 75,
+              "gav" : {
+                "@ref" : 76,
+                "groupId" : "org.springframework",
+                "artifactId" : "spring-web",
+                "version" : "6.0.9"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 77,
+                  "groupId" : "org.springframework",
+                  "artifactId" : "spring-web",
+                  "version" : "6.0.9"
+                },
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 36, 27, {
+                "@ref" : 78,
+                "gav" : {
+                  "@ref" : 79,
+                  "groupId" : "io.micrometer",
+                  "artifactId" : "micrometer-observation",
+                  "version" : "1.10.7"
+                },
+                "requested" : {
+                  "gav" : {
+                    "@ref" : 80,
+                    "groupId" : "io.micrometer",
+                    "artifactId" : "micrometer-observation",
+                    "version" : "1.10.7"
+                  },
+                  "type" : "jar",
+                  "scope" : "compile",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 81,
+                  "gav" : {
+                    "@ref" : 82,
+                    "groupId" : "io.micrometer",
+                    "artifactId" : "micrometer-commons",
+                    "version" : "1.10.7"
+                  },
+                  "requested" : {
+                    "gav" : {
+                      "@ref" : 83,
+                      "groupId" : "io.micrometer",
+                      "artifactId" : "micrometer-commons",
+                      "version" : "1.10.7"
+                    },
+                    "type" : "jar",
+                    "scope" : "compile",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 84,
+              "gav" : {
+                "@ref" : 85,
+                "groupId" : "com.fasterxml.jackson.core",
+                "artifactId" : "jackson-databind",
+                "version" : "2.15.0"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 86,
+                  "groupId" : "com.fasterxml.jackson.core",
+                  "artifactId" : "jackson-databind",
+                  "version" : "2.15.0"
+                },
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 87,
+                "gav" : {
+                  "@ref" : 88,
+                  "groupId" : "com.fasterxml.jackson.core",
+                  "artifactId" : "jackson-annotations",
+                  "version" : "2.15.0"
+                },
+                "requested" : {
+                  "gav" : {
+                    "@ref" : 89,
+                    "groupId" : "com.fasterxml.jackson.core",
+                    "artifactId" : "jackson-annotations",
+                    "version" : "2.15.0"
+                  },
+                  "type" : "jar",
+                  "scope" : "apiElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 90,
+                  "gav" : {
+                    "@ref" : 91,
+                    "groupId" : "com.fasterxml.jackson",
+                    "artifactId" : "jackson-bom",
+                    "version" : "2.15.0"
+                  },
+                  "requested" : {
+                    "gav" : {
+                      "@ref" : 92,
+                      "groupId" : "com.fasterxml.jackson",
+                      "artifactId" : "jackson-bom",
+                      "version" : "2.15.0"
+                    },
+                    "type" : "pom",
+                    "scope" : "platform-compile",
+                    "exclusions" : [ ],
+                    "attributes" : {
+                      "org.gradle.category" : "platform"
+                    }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "pom",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 93,
+                "gav" : {
+                  "@ref" : 94,
+                  "groupId" : "com.fasterxml.jackson.core",
+                  "artifactId" : "jackson-core",
+                  "version" : "2.15.0"
+                },
+                "requested" : {
+                  "gav" : {
+                    "@ref" : 95,
+                    "groupId" : "com.fasterxml.jackson.core",
+                    "artifactId" : "jackson-core",
+                    "version" : "2.15.0"
+                  },
+                  "type" : "jar",
+                  "scope" : "apiElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 96,
+                  "gav" : {
+                    "@ref" : 97,
+                    "groupId" : "ch.randelshofer",
+                    "artifactId" : "fastdoubleparser",
+                    "version" : "0.8.0"
+                  },
+                  "requested" : {
+                    "gav" : {
+                      "@ref" : 98,
+                      "groupId" : "ch.randelshofer",
+                      "artifactId" : "fastdoubleparser",
+                      "version" : "0.8.0"
+                    },
+                    "type" : "jar",
+                    "scope" : "compile",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 90 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, 90 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 99,
+              "gav" : {
+                "@ref" : 100,
+                "groupId" : "com.fasterxml.jackson.datatype",
+                "artifactId" : "jackson-datatype-jdk8",
+                "version" : "2.15.0"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 101,
+                  "groupId" : "com.fasterxml.jackson.datatype",
+                  "artifactId" : "jackson-datatype-jdk8",
+                  "version" : "2.15.0"
+                },
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 93, 84, 90 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 102,
+              "gav" : {
+                "@ref" : 103,
+                "groupId" : "com.fasterxml.jackson.datatype",
+                "artifactId" : "jackson-datatype-jsr310",
+                "version" : "2.15.0"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 104,
+                  "groupId" : "com.fasterxml.jackson.datatype",
+                  "artifactId" : "jackson-datatype-jsr310",
+                  "version" : "2.15.0"
+                },
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 87, 93, 84, 90 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 105,
+              "gav" : {
+                "@ref" : 106,
+                "groupId" : "com.fasterxml.jackson.module",
+                "artifactId" : "jackson-module-parameter-names",
+                "version" : "2.15.0"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 107,
+                  "groupId" : "com.fasterxml.jackson.module",
+                  "artifactId" : "jackson-module-parameter-names",
+                  "version" : "2.15.0"
+                },
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 93, 84, 90 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 108,
+            "gav" : {
+              "@ref" : 109,
+              "groupId" : "org.springframework.boot",
+              "artifactId" : "spring-boot-starter-tomcat",
+              "version" : "3.1.0"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 110,
+                "groupId" : "org.springframework.boot",
+                "artifactId" : "spring-boot-starter-tomcat",
+                "version" : "3.1.0"
+              },
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 66, {
+              "@ref" : 111,
+              "gav" : {
+                "@ref" : 112,
+                "groupId" : "org.apache.tomcat.embed",
+                "artifactId" : "tomcat-embed-core",
+                "version" : "10.1.8"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 113,
+                  "groupId" : "org.apache.tomcat.embed",
+                  "artifactId" : "tomcat-embed-core",
+                  "version" : "10.1.8"
+                },
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 114,
+              "gav" : {
+                "@ref" : 115,
+                "groupId" : "org.apache.tomcat.embed",
+                "artifactId" : "tomcat-embed-el",
+                "version" : "10.1.8"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 116,
+                  "groupId" : "org.apache.tomcat.embed",
+                  "artifactId" : "tomcat-embed-el",
+                  "version" : "10.1.8"
+                },
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 117,
+              "gav" : {
+                "@ref" : 118,
+                "groupId" : "org.apache.tomcat.embed",
+                "artifactId" : "tomcat-embed-websocket",
+                "version" : "10.1.8"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 119,
+                  "groupId" : "org.apache.tomcat.embed",
+                  "artifactId" : "tomcat-embed-websocket",
+                  "version" : "10.1.8"
+                },
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 111 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, 75, {
+            "@ref" : 120,
+            "gav" : {
+              "@ref" : 121,
+              "groupId" : "org.springframework",
+              "artifactId" : "spring-webmvc",
+              "version" : "6.0.9"
+            },
+            "requested" : {
+              "gav" : {
+                "@ref" : 122,
+                "groupId" : "org.springframework",
+                "artifactId" : "spring-webmvc",
+                "version" : "6.0.9"
+              },
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 33, 36, 30, 27, 39, 75 ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ {
+          "groupId" : "org.springframework",
+          "artifactId" : "spring-jcl",
+          "strictVersion" : "5.3.0",
+          "rejectedVersions" : [ ]
+        } ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "classes",
+          "org.gradle.usage" : "java-api"
+        },
+        "exclusions" : [ ]
+      },
+      "compileOnly" : {
+        "name" : "compileOnly",
+        "description" : "Compile-only dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { },
+        "exclusions" : [ ]
+      },
+      "compileOnlyApi" : {
+        "name" : "compileOnlyApi",
+        "description" : "Compile-only API dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { },
+        "exclusions" : [ ]
+      },
+      "default" : {
+        "name" : "default",
+        "description" : "Configuration for default artifacts.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "runtimeElements",
+          "description" : "Runtime elements for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : true,
+          "isCanBeDeclared" : false,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { },
+              "exclusions" : [ ]
+            } ],
+            "requested" : [ {
+              "gav" : 3,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            }, {
+              "gav" : 4,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            }, {
+              "gav" : 5,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          }, {
+            "name" : "runtimeOnly",
+            "description" : "Runtime-only dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "runtimeElements",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "runtimeElements",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "runtimeElements",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : {
+            "org.gradle.category" : "library",
+            "org.gradle.dependency.bundling" : "external",
+            "org.gradle.jvm.version" : "21",
+            "org.gradle.libraryelements" : "jar",
+            "org.gradle.usage" : "java-runtime"
+          },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "default",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 4,
+          "type" : "jar",
+          "scope" : "default",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "default",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { },
+        "exclusions" : [ ]
+      },
+      "implementation" : {
+        "name" : "implementation",
+        "description" : "Implementation dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "api",
+          "description" : "API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "implementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 4,
+          "type" : "jar",
+          "scope" : "implementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "implementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { },
+        "exclusions" : [ ]
+      },
+      "mainSourceElements" : {
+        "name" : "mainSourceElements",
+        "description" : "List of source directories contained in the Main SourceSet.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "mainSourceElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 4,
+          "type" : "jar",
+          "scope" : "mainSourceElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "mainSourceElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "verification",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.verificationtype" : "main-sources"
+        },
+        "exclusions" : [ ]
+      },
+      "runtimeClasspath" : {
+        "name" : "runtimeClasspath",
+        "description" : "Runtime classpath of source set 'main'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        }, {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "runtimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 4,
+          "type" : "jar",
+          "scope" : "runtimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "runtimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 123,
+          "gav" : 7,
+          "requested" : {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "runtimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 124,
+          "gav" : 9,
+          "requested" : {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "runtimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 125,
+            "gav" : 11,
+            "requested" : {
+              "gav" : 12,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 126,
+            "gav" : 14,
+            "requested" : {
+              "gav" : 15,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 127,
+            "gav" : 17,
+            "requested" : {
+              "gav" : 18,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 128,
+          "gav" : 20,
+          "requested" : {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "runtimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 129,
+            "gav" : 22,
+            "requested" : {
+              "gav" : 23,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 130,
+              "gav" : 25,
+              "requested" : {
+                "gav" : 26,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 131,
+                "gav" : 28,
+                "requested" : {
+                  "gav" : 29,
+                  "type" : "jar",
+                  "scope" : "runtimeElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ 123 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 132,
+                "gav" : 31,
+                "requested" : {
+                  "gav" : 32,
+                  "type" : "jar",
+                  "scope" : "runtimeElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 133,
+                  "gav" : 34,
+                  "requested" : {
+                    "gav" : 35,
+                    "type" : "jar",
+                    "scope" : "runtimeElements",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ {
+                    "@ref" : 134,
+                    "gav" : 37,
+                    "requested" : {
+                      "gav" : 38,
+                      "type" : "jar",
+                      "scope" : "runtimeElements",
+                      "exclusions" : [ ],
+                      "attributes" : { }
+                    },
+                    "dependencies" : [ 131 ],
+                    "licenses" : [ ],
+                    "type" : "jar",
+                    "depth" : 5
+                  }, 131 ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 134, 131, {
+                  "@ref" : 135,
+                  "gav" : 40,
+                  "requested" : {
+                    "gav" : 41,
+                    "type" : "jar",
+                    "scope" : "runtimeElements",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ 131 ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 136,
+              "gav" : 43,
+              "requested" : {
+                "gav" : 44,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 130 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 137,
+              "gav" : 46,
+              "requested" : {
+                "gav" : 47,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 138,
+                "gav" : 49,
+                "requested" : {
+                  "gav" : 50,
+                  "type" : "jar",
+                  "scope" : "runtime",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 139,
+                  "gav" : 52,
+                  "requested" : {
+                    "gav" : 53,
+                    "type" : "jar",
+                    "scope" : "runtime",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, {
+                  "@ref" : 140,
+                  "gav" : 55,
+                  "requested" : {
+                    "gav" : 56,
+                    "type" : "jar",
+                    "scope" : "runtime",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 141,
+                "gav" : 58,
+                "requested" : {
+                  "gav" : 59,
+                  "type" : "jar",
+                  "scope" : "runtime",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 142,
+                  "gav" : 61,
+                  "requested" : {
+                    "gav" : 62,
+                    "type" : "jar",
+                    "scope" : "runtime",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 140 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 143,
+                "gav" : 64,
+                "requested" : {
+                  "gav" : 65,
+                  "type" : "jar",
+                  "scope" : "runtime",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ 140 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 144,
+              "gav" : 67,
+              "requested" : {
+                "gav" : 68,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, 131, {
+              "@ref" : 145,
+              "gav" : 70,
+              "requested" : {
+                "gav" : 71,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 146,
+            "gav" : 73,
+            "requested" : {
+              "gav" : 74,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 129, {
+              "@ref" : 147,
+              "gav" : 76,
+              "requested" : {
+                "gav" : 77,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 134, 131, {
+                "@ref" : 148,
+                "gav" : 79,
+                "requested" : {
+                  "gav" : 80,
+                  "type" : "jar",
+                  "scope" : "runtime",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 149,
+                  "gav" : 82,
+                  "requested" : {
+                    "gav" : 83,
+                    "type" : "jar",
+                    "scope" : "runtime",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 150,
+              "gav" : 85,
+              "requested" : {
+                "gav" : 86,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 151,
+                "gav" : 88,
+                "requested" : {
+                  "gav" : 89,
+                  "type" : "jar",
+                  "scope" : "runtimeElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 152,
+                  "gav" : 91,
+                  "requested" : {
+                    "gav" : 92,
+                    "type" : "pom",
+                    "scope" : "platform-runtime",
+                    "exclusions" : [ ],
+                    "attributes" : {
+                      "org.gradle.category" : "platform"
+                    }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "pom",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 153,
+                "gav" : 94,
+                "requested" : {
+                  "gav" : 95,
+                  "type" : "jar",
+                  "scope" : "runtimeElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 154,
+                  "gav" : 97,
+                  "requested" : {
+                    "gav" : 98,
+                    "type" : "jar",
+                    "scope" : "runtime",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 152 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, 152 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 155,
+              "gav" : 100,
+              "requested" : {
+                "gav" : 101,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 153, 150, 152 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 156,
+              "gav" : 103,
+              "requested" : {
+                "gav" : 104,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 151, 153, 150, 152 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 157,
+              "gav" : 106,
+              "requested" : {
+                "gav" : 107,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 153, 150, 152 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 158,
+            "gav" : 109,
+            "requested" : {
+              "gav" : 110,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 144, {
+              "@ref" : 159,
+              "gav" : 112,
+              "requested" : {
+                "gav" : 113,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 160,
+              "gav" : 115,
+              "requested" : {
+                "gav" : 116,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 161,
+              "gav" : 118,
+              "requested" : {
+                "gav" : 119,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 159 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, 147, {
+            "@ref" : 162,
+            "gav" : 121,
+            "requested" : {
+              "gav" : 122,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 133, 134, 132, 131, 135, 147 ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ {
+          "groupId" : "org.springframework",
+          "artifactId" : "spring-jcl",
+          "strictVersion" : "5.3.0",
+          "rejectedVersions" : [ ]
+        } ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        },
+        "exclusions" : [ ]
+      },
+      "runtimeElements" : {
+        "name" : "runtimeElements",
+        "description" : "Runtime elements for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        }, {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "runtimeElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 4,
+          "type" : "jar",
+          "scope" : "runtimeElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "runtimeElements",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        },
+        "exclusions" : [ ]
+      },
+      "runtimeOnly" : {
+        "name" : "runtimeOnly",
+        "description" : "Runtime-only dependencies for the 'main' feature.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { },
+        "exclusions" : [ ]
+      },
+      "testAnnotationProcessor" : {
+        "name" : "testAnnotationProcessor",
+        "description" : "Annotation processors and their dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        },
+        "exclusions" : [ ]
+      },
+      "testCompileClasspath" : {
+        "name" : "testCompileClasspath",
+        "description" : "Compile classpath for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "testCompileOnly",
+          "description" : "Compile only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "compileOnlyApi",
+            "description" : "Compile-only API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        }, {
+          "name" : "testImplementation",
+          "description" : "Implementation only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { },
+              "exclusions" : [ ]
+            } ],
+            "requested" : [ {
+              "gav" : 3,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            }, {
+              "gav" : 4,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            }, {
+              "gav" : 5,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "testCompileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 4,
+          "type" : "jar",
+          "scope" : "testCompileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "testCompileClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 163,
+          "gav" : 7,
+          "requested" : {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "testCompileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 164,
+          "gav" : 9,
+          "requested" : {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "testCompileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 165,
+            "gav" : 11,
+            "requested" : {
+              "gav" : 12,
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 166,
+            "gav" : 14,
+            "requested" : {
+              "gav" : 15,
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 167,
+            "gav" : 17,
+            "requested" : {
+              "gav" : 18,
+              "type" : "jar",
+              "scope" : "compile",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 168,
+          "gav" : 20,
+          "requested" : {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "testCompileClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 169,
+            "gav" : 22,
+            "requested" : {
+              "gav" : 23,
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 170,
+              "gav" : 25,
+              "requested" : {
+                "gav" : 26,
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 171,
+                "gav" : 28,
+                "requested" : {
+                  "gav" : 29,
+                  "type" : "jar",
+                  "scope" : "apiElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ 163 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 172,
+                "gav" : 31,
+                "requested" : {
+                  "gav" : 32,
+                  "type" : "jar",
+                  "scope" : "apiElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 173,
+                  "gav" : 34,
+                  "requested" : {
+                    "gav" : 35,
+                    "type" : "jar",
+                    "scope" : "apiElements",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ {
+                    "@ref" : 174,
+                    "gav" : 37,
+                    "requested" : {
+                      "gav" : 38,
+                      "type" : "jar",
+                      "scope" : "apiElements",
+                      "exclusions" : [ ],
+                      "attributes" : { }
+                    },
+                    "dependencies" : [ 171 ],
+                    "licenses" : [ ],
+                    "type" : "jar",
+                    "depth" : 5
+                  }, 171 ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 174, 171, {
+                  "@ref" : 175,
+                  "gav" : 40,
+                  "requested" : {
+                    "gav" : 41,
+                    "type" : "jar",
+                    "scope" : "apiElements",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ 171 ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 176,
+              "gav" : 43,
+              "requested" : {
+                "gav" : 44,
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 170 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 177,
+              "gav" : 46,
+              "requested" : {
+                "gav" : 47,
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 178,
+                "gav" : 49,
+                "requested" : {
+                  "gav" : 50,
+                  "type" : "jar",
+                  "scope" : "compile",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 179,
+                  "gav" : 52,
+                  "requested" : {
+                    "gav" : 53,
+                    "type" : "jar",
+                    "scope" : "compile",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, {
+                  "@ref" : 180,
+                  "gav" : 55,
+                  "requested" : {
+                    "gav" : 56,
+                    "type" : "jar",
+                    "scope" : "compile",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 181,
+                "gav" : 58,
+                "requested" : {
+                  "gav" : 59,
+                  "type" : "jar",
+                  "scope" : "compile",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 182,
+                  "gav" : 61,
+                  "requested" : {
+                    "gav" : 62,
+                    "type" : "jar",
+                    "scope" : "compile",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 180 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 183,
+                "gav" : 64,
+                "requested" : {
+                  "gav" : 65,
+                  "type" : "jar",
+                  "scope" : "compile",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ 180 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 184,
+              "gav" : 67,
+              "requested" : {
+                "gav" : 68,
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, 171, {
+              "@ref" : 185,
+              "gav" : 70,
+              "requested" : {
+                "gav" : 71,
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 186,
+            "gav" : 73,
+            "requested" : {
+              "gav" : 74,
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 169, {
+              "@ref" : 187,
+              "gav" : 76,
+              "requested" : {
+                "gav" : 77,
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 174, 171, {
+                "@ref" : 188,
+                "gav" : 79,
+                "requested" : {
+                  "gav" : 80,
+                  "type" : "jar",
+                  "scope" : "compile",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 189,
+                  "gav" : 82,
+                  "requested" : {
+                    "gav" : 83,
+                    "type" : "jar",
+                    "scope" : "compile",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 190,
+              "gav" : 85,
+              "requested" : {
+                "gav" : 86,
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 191,
+                "gav" : 88,
+                "requested" : {
+                  "gav" : 89,
+                  "type" : "jar",
+                  "scope" : "apiElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 192,
+                  "gav" : 91,
+                  "requested" : {
+                    "gav" : 92,
+                    "type" : "pom",
+                    "scope" : "platform-compile",
+                    "exclusions" : [ ],
+                    "attributes" : {
+                      "org.gradle.category" : "platform"
+                    }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "pom",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 193,
+                "gav" : 94,
+                "requested" : {
+                  "gav" : 95,
+                  "type" : "jar",
+                  "scope" : "apiElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 194,
+                  "gav" : 97,
+                  "requested" : {
+                    "gav" : 98,
+                    "type" : "jar",
+                    "scope" : "compile",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 192 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, 192 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 195,
+              "gav" : 100,
+              "requested" : {
+                "gav" : 101,
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 193, 190, 192 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 196,
+              "gav" : 103,
+              "requested" : {
+                "gav" : 104,
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 191, 193, 190, 192 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 197,
+              "gav" : 106,
+              "requested" : {
+                "gav" : 107,
+                "type" : "jar",
+                "scope" : "apiElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 193, 190, 192 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 198,
+            "gav" : 109,
+            "requested" : {
+              "gav" : 110,
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 184, {
+              "@ref" : 199,
+              "gav" : 112,
+              "requested" : {
+                "gav" : 113,
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 200,
+              "gav" : 115,
+              "requested" : {
+                "gav" : 116,
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 201,
+              "gav" : 118,
+              "requested" : {
+                "gav" : 119,
+                "type" : "jar",
+                "scope" : "compile",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 199 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, 187, {
+            "@ref" : 202,
+            "gav" : 121,
+            "requested" : {
+              "gav" : 122,
+              "type" : "jar",
+              "scope" : "apiElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 173, 174, 172, 171, 175, 187 ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ {
+          "groupId" : "org.springframework",
+          "artifactId" : "spring-jcl",
+          "strictVersion" : "5.3.0",
+          "rejectedVersions" : [ ]
+        } ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "classes",
+          "org.gradle.usage" : "java-api"
+        },
+        "exclusions" : [ ]
+      },
+      "testCompileOnly" : {
+        "name" : "testCompileOnly",
+        "description" : "Compile only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "compileOnlyApi",
+          "description" : "Compile-only API dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { },
+        "exclusions" : [ ]
+      },
+      "testImplementation" : {
+        "name" : "testImplementation",
+        "description" : "Implementation only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "implementation",
+          "description" : "Implementation dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "api",
+            "description" : "API dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "implementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "testImplementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 4,
+          "type" : "jar",
+          "scope" : "testImplementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "testImplementation",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { },
+        "exclusions" : [ ]
+      },
+      "testResultsElementsForTest" : {
+        "name" : "testResultsElementsForTest",
+        "description" : "Binary results obtained from running all targets in the 'test' Test Suite.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : true,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : {
+          "org.gradle.category" : "verification",
+          "org.gradle.testsuite.name" : "test",
+          "org.gradle.verificationtype" : "test-results"
+        },
+        "exclusions" : [ ]
+      },
+      "testRuntimeClasspath" : {
+        "name" : "testRuntimeClasspath",
+        "description" : "Runtime classpath of source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : true,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : false,
+        "extendsFrom" : [ {
+          "name" : "testRuntimeOnly",
+          "description" : "Runtime only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "runtimeOnly",
+            "description" : "Runtime-only dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ ],
+            "requested" : [ ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        }, {
+          "name" : "testImplementation",
+          "description" : "Implementation only dependencies for source set 'test'.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ {
+            "name" : "implementation",
+            "description" : "Implementation dependencies for the 'main' feature.",
+            "isTransitive" : true,
+            "isCanBeResolved" : false,
+            "isCanBeConsumed" : false,
+            "isCanBeDeclared" : true,
+            "extendsFrom" : [ {
+              "name" : "api",
+              "description" : "API dependencies for the 'main' feature.",
+              "isTransitive" : true,
+              "isCanBeResolved" : false,
+              "isCanBeConsumed" : false,
+              "isCanBeDeclared" : true,
+              "extendsFrom" : [ ],
+              "requested" : [ ],
+              "directResolved" : [ ],
+              "constraints" : [ ],
+              "attributes" : { },
+              "exclusions" : [ ]
+            } ],
+            "requested" : [ {
+              "gav" : 3,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            }, {
+              "gav" : 4,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            }, {
+              "gav" : 5,
+              "type" : "jar",
+              "scope" : "implementation",
+              "exclusions" : [ ],
+              "attributes" : { }
+            } ],
+            "directResolved" : [ ],
+            "constraints" : [ ],
+            "attributes" : { },
+            "exclusions" : [ ]
+          } ],
+          "requested" : [ {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          }, {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "testImplementation",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ {
+          "gav" : 3,
+          "type" : "jar",
+          "scope" : "testRuntimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 4,
+          "type" : "jar",
+          "scope" : "testRuntimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        }, {
+          "gav" : 5,
+          "type" : "jar",
+          "scope" : "testRuntimeClasspath",
+          "exclusions" : [ ],
+          "attributes" : { }
+        } ],
+        "directResolved" : [ {
+          "@ref" : 203,
+          "gav" : 7,
+          "requested" : {
+            "gav" : 3,
+            "type" : "jar",
+            "scope" : "testRuntimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 204,
+          "gav" : 9,
+          "requested" : {
+            "gav" : 4,
+            "type" : "jar",
+            "scope" : "testRuntimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 205,
+            "gav" : 11,
+            "requested" : {
+              "gav" : 12,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 206,
+            "gav" : 14,
+            "requested" : {
+              "gav" : 15,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 207,
+            "gav" : 17,
+            "requested" : {
+              "gav" : 18,
+              "type" : "jar",
+              "scope" : "runtime",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        }, {
+          "@ref" : 208,
+          "gav" : 20,
+          "requested" : {
+            "gav" : 5,
+            "type" : "jar",
+            "scope" : "testRuntimeClasspath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          },
+          "dependencies" : [ {
+            "@ref" : 209,
+            "gav" : 22,
+            "requested" : {
+              "gav" : 23,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 210,
+              "gav" : 25,
+              "requested" : {
+                "gav" : 26,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 211,
+                "gav" : 28,
+                "requested" : {
+                  "gav" : 29,
+                  "type" : "jar",
+                  "scope" : "runtimeElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ 203 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 212,
+                "gav" : 31,
+                "requested" : {
+                  "gav" : 32,
+                  "type" : "jar",
+                  "scope" : "runtimeElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 213,
+                  "gav" : 34,
+                  "requested" : {
+                    "gav" : 35,
+                    "type" : "jar",
+                    "scope" : "runtimeElements",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ {
+                    "@ref" : 214,
+                    "gav" : 37,
+                    "requested" : {
+                      "gav" : 38,
+                      "type" : "jar",
+                      "scope" : "runtimeElements",
+                      "exclusions" : [ ],
+                      "attributes" : { }
+                    },
+                    "dependencies" : [ 211 ],
+                    "licenses" : [ ],
+                    "type" : "jar",
+                    "depth" : 5
+                  }, 211 ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 214, 211, {
+                  "@ref" : 215,
+                  "gav" : 40,
+                  "requested" : {
+                    "gav" : 41,
+                    "type" : "jar",
+                    "scope" : "runtimeElements",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ 211 ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 216,
+              "gav" : 43,
+              "requested" : {
+                "gav" : 44,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 210 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 217,
+              "gav" : 46,
+              "requested" : {
+                "gav" : 47,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 218,
+                "gav" : 49,
+                "requested" : {
+                  "gav" : 50,
+                  "type" : "jar",
+                  "scope" : "runtime",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 219,
+                  "gav" : 52,
+                  "requested" : {
+                    "gav" : 53,
+                    "type" : "jar",
+                    "scope" : "runtime",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, {
+                  "@ref" : 220,
+                  "gav" : 55,
+                  "requested" : {
+                    "gav" : 56,
+                    "type" : "jar",
+                    "scope" : "runtime",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 221,
+                "gav" : 58,
+                "requested" : {
+                  "gav" : 59,
+                  "type" : "jar",
+                  "scope" : "runtime",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 222,
+                  "gav" : 61,
+                  "requested" : {
+                    "gav" : 62,
+                    "type" : "jar",
+                    "scope" : "runtime",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 220 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 223,
+                "gav" : 64,
+                "requested" : {
+                  "gav" : 65,
+                  "type" : "jar",
+                  "scope" : "runtime",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ 220 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 224,
+              "gav" : 67,
+              "requested" : {
+                "gav" : 68,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, 211, {
+              "@ref" : 225,
+              "gav" : 70,
+              "requested" : {
+                "gav" : 71,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 226,
+            "gav" : 73,
+            "requested" : {
+              "gav" : 74,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 209, {
+              "@ref" : 227,
+              "gav" : 76,
+              "requested" : {
+                "gav" : 77,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 214, 211, {
+                "@ref" : 228,
+                "gav" : 79,
+                "requested" : {
+                  "gav" : 80,
+                  "type" : "jar",
+                  "scope" : "runtime",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 229,
+                  "gav" : 82,
+                  "requested" : {
+                    "gav" : 83,
+                    "type" : "jar",
+                    "scope" : "runtime",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              } ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 230,
+              "gav" : 85,
+              "requested" : {
+                "gav" : 86,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ {
+                "@ref" : 231,
+                "gav" : 88,
+                "requested" : {
+                  "gav" : 89,
+                  "type" : "jar",
+                  "scope" : "runtimeElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 232,
+                  "gav" : 91,
+                  "requested" : {
+                    "gav" : 92,
+                    "type" : "pom",
+                    "scope" : "platform-runtime",
+                    "exclusions" : [ ],
+                    "attributes" : {
+                      "org.gradle.category" : "platform"
+                    }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "pom",
+                  "depth" : 4
+                } ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, {
+                "@ref" : 233,
+                "gav" : 94,
+                "requested" : {
+                  "gav" : 95,
+                  "type" : "jar",
+                  "scope" : "runtimeElements",
+                  "exclusions" : [ ],
+                  "attributes" : { }
+                },
+                "dependencies" : [ {
+                  "@ref" : 234,
+                  "gav" : 97,
+                  "requested" : {
+                    "gav" : 98,
+                    "type" : "jar",
+                    "scope" : "runtime",
+                    "exclusions" : [ ],
+                    "attributes" : { }
+                  },
+                  "dependencies" : [ ],
+                  "licenses" : [ ],
+                  "type" : "jar",
+                  "depth" : 4
+                }, 232 ],
+                "licenses" : [ ],
+                "type" : "jar",
+                "depth" : 3
+              }, 232 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 235,
+              "gav" : 100,
+              "requested" : {
+                "gav" : 101,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 233, 230, 232 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 236,
+              "gav" : 103,
+              "requested" : {
+                "gav" : 104,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 231, 233, 230, 232 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 237,
+              "gav" : 106,
+              "requested" : {
+                "gav" : 107,
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 233, 230, 232 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, {
+            "@ref" : 238,
+            "gav" : 109,
+            "requested" : {
+              "gav" : 110,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 224, {
+              "@ref" : 239,
+              "gav" : 112,
+              "requested" : {
+                "gav" : 113,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 240,
+              "gav" : 115,
+              "requested" : {
+                "gav" : 116,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            }, {
+              "@ref" : 241,
+              "gav" : 118,
+              "requested" : {
+                "gav" : 119,
+                "type" : "jar",
+                "scope" : "runtime",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ 239 ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 2
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          }, 227, {
+            "@ref" : 242,
+            "gav" : 121,
+            "requested" : {
+              "gav" : 122,
+              "type" : "jar",
+              "scope" : "runtimeElements",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ 213, 214, 212, 211, 215, 227 ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 1
+          } ],
+          "licenses" : [ ],
+          "type" : "jar",
+          "depth" : 0
+        } ],
+        "constraints" : [ {
+          "groupId" : "org.springframework",
+          "artifactId" : "spring-jcl",
+          "strictVersion" : "5.3.0",
+          "rejectedVersions" : [ ]
+        } ],
+        "attributes" : {
+          "org.gradle.category" : "library",
+          "org.gradle.dependency.bundling" : "external",
+          "org.gradle.jvm.environment" : "standard-jvm",
+          "org.gradle.jvm.version" : "21",
+          "org.gradle.libraryelements" : "jar",
+          "org.gradle.usage" : "java-runtime"
+        },
+        "exclusions" : [ ]
+      },
+      "testRuntimeOnly" : {
+        "name" : "testRuntimeOnly",
+        "description" : "Runtime only dependencies for source set 'test'.",
+        "isTransitive" : true,
+        "isCanBeResolved" : false,
+        "isCanBeConsumed" : false,
+        "isCanBeDeclared" : true,
+        "extendsFrom" : [ {
+          "name" : "runtimeOnly",
+          "description" : "Runtime-only dependencies for the 'main' feature.",
+          "isTransitive" : true,
+          "isCanBeResolved" : false,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ ],
+          "directResolved" : [ ],
+          "constraints" : [ ],
+          "attributes" : { },
+          "exclusions" : [ ]
+        } ],
+        "requested" : [ ],
+        "directResolved" : [ ],
+        "constraints" : [ ],
+        "attributes" : { },
+        "exclusions" : [ ]
+      }
+    },
+    "buildscript" : {
+      "id" : "4f1550a3-7b95-4f38-8745-697d057b0510",
+      "mavenRepositories" : [ {
+        "@ref" : 243,
+        "id" : "Gradle Central Plugin Repository",
+        "uri" : "https://plugins.gradle.org/m2",
+        "releases" : "true",
+        "snapshots" : "true",
+        "knownToExist" : false
+      } ],
+      "nameToConfiguration" : {
+        "classpath" : {
+          "name" : "classpath",
+          "isTransitive" : true,
+          "isCanBeResolved" : true,
+          "isCanBeConsumed" : false,
+          "isCanBeDeclared" : true,
+          "extendsFrom" : [ ],
+          "requested" : [ {
+            "gav" : {
+              "@ref" : 244,
+              "groupId" : "io.spring.dependency-management",
+              "artifactId" : "io.spring.dependency-management.gradle.plugin",
+              "version" : "1.1.7"
+            },
+            "type" : "jar",
+            "scope" : "classpath",
+            "exclusions" : [ ],
+            "attributes" : { }
+          } ],
+          "directResolved" : [ {
+            "@ref" : 245,
+            "gav" : {
+              "@ref" : 246,
+              "groupId" : "io.spring.dependency-management",
+              "artifactId" : "io.spring.dependency-management.gradle.plugin",
+              "version" : "1.1.7"
+            },
+            "requested" : {
+              "gav" : 244,
+              "type" : "jar",
+              "scope" : "classpath",
+              "exclusions" : [ ],
+              "attributes" : { }
+            },
+            "dependencies" : [ {
+              "@ref" : 247,
+              "gav" : {
+                "@ref" : 248,
+                "groupId" : "io.spring.gradle",
+                "artifactId" : "dependency-management-plugin",
+                "version" : "1.1.7"
+              },
+              "requested" : {
+                "gav" : {
+                  "@ref" : 249,
+                  "groupId" : "io.spring.gradle",
+                  "artifactId" : "dependency-management-plugin",
+                  "version" : "1.1.7"
+                },
+                "type" : "jar",
+                "scope" : "runtimeElements",
+                "exclusions" : [ ],
+                "attributes" : { }
+              },
+              "dependencies" : [ ],
+              "licenses" : [ ],
+              "type" : "jar",
+              "depth" : 1
+            } ],
+            "licenses" : [ ],
+            "type" : "jar",
+            "depth" : 0
+          } ],
+          "constraints" : [ {
+            "groupId" : "org.apache.logging.log4j",
+            "artifactId" : "log4j-core",
+            "requiredVersion" : "2.17.1",
+            "preferredVersion" : "",
+            "strictVersion" : "",
+            "rejectedVersions" : [ "[2.0, 2.17.1)" ]
+          } ],
+          "attributes" : {
+            "org.gradle.category" : "library",
+            "org.gradle.dependency.bundling" : "external",
+            "org.gradle.jvm.version" : "21",
+            "org.gradle.libraryelements" : "jar",
+            "org.gradle.plugin.api-version" : "9.8.2",
+            "org.gradle.usage" : "java-runtime"
+          },
+          "exclusions" : [ ]
+        }
+      }
+    },
+    "springDependencyManagementPlugin" : {
+      "importedBoms" : [ ],
+      "importedProperties" : { },
+      "managedVersions" : { }
+    },
+    "buildFilePath" : "build.gradle"
+  }
+}

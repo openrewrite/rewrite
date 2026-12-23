@@ -1,0 +1,6 @@
+{
+  "project" : ":",
+  "groupId" : "com.google.guava",
+  "artifactId" : "guava",
+  "version" : "33.0.0-jre"
+}

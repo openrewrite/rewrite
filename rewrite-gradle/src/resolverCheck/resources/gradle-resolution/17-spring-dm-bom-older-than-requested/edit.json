@@ -1,0 +1,6 @@
+{
+  "project" : ":",
+  "groupId" : "com.fasterxml.jackson.core",
+  "artifactId" : "jackson-databind",
+  "version" : "2.15.2"
+}

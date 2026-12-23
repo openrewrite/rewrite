@@ -243,7 +243,7 @@ class GradleDependencyTest implements RewriteTest {
               }
 
               dependencies {
-                  /*~~(shallow: false, with transitives: true)~~>*/implementation("org.apache.httpcomponents:httpclient:4.5.13") {
+                  /*~~(shallow: true, with transitives: true)~~>*/implementation("org.apache.httpcomponents:httpclient:4.5.13") {
                       exclude group: 'commons-logging', module: 'commons-logging'
                   }
               }

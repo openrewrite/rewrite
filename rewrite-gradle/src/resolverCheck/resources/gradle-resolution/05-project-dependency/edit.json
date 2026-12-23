@@ -1,0 +1,6 @@
+{
+  "project" : ":app",
+  "groupId" : "org.apache.commons",
+  "artifactId" : "commons-lang3",
+  "version" : "3.14.0"
+}

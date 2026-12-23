@@ -1,0 +1,22 @@
+{
+  "compileClasspath" : {
+    "com.squareup.okhttp3:okhttp" : "4.9.3",
+    "com.squareup.okio:okio" : "3.6.0",
+    "com.squareup.okio:okio-jvm" : "3.6.0",
+    "org.jetbrains.kotlin:kotlin-stdlib" : "1.9.10",
+    "org.jetbrains.kotlin:kotlin-stdlib-common" : "1.9.10",
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk7" : "1.9.10",
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk8" : "1.9.10",
+    "org.jetbrains:annotations" : "13.0"
+  },
+  "runtimeClasspath" : {
+    "com.squareup.okhttp3:okhttp" : "4.9.3",
+    "com.squareup.okio:okio" : "3.6.0",
+    "com.squareup.okio:okio-jvm" : "3.6.0",
+    "org.jetbrains.kotlin:kotlin-stdlib" : "1.9.10",
+    "org.jetbrains.kotlin:kotlin-stdlib-common" : "1.9.10",
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk7" : "1.9.10",
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk8" : "1.9.10",
+    "org.jetbrains:annotations" : "13.0"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "project" : ":",
+  "groupId" : "ch.qos.logback",
+  "artifactId" : "logback-classic",
+  "version" : "1.4.14"
+}

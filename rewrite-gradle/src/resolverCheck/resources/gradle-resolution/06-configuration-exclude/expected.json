@@ -1,0 +1,10 @@
+{
+  "compileClasspath" : {
+    "ch.qos.logback:logback-classic" : "1.4.14",
+    "ch.qos.logback:logback-core" : "1.4.14"
+  },
+  "runtimeClasspath" : {
+    "ch.qos.logback:logback-classic" : "1.4.14",
+    "ch.qos.logback:logback-core" : "1.4.14"
+  }
+}

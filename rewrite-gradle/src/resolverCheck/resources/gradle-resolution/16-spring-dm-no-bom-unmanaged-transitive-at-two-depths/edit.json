@@ -1,0 +1,6 @@
+{
+  "project" : ":",
+  "groupId" : "org.springframework.boot",
+  "artifactId" : "spring-boot-starter-web",
+  "version" : "3.2.5"
+}

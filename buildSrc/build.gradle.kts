@@ -21,4 +21,6 @@ dependencies {
     // ASM for visitor-class introspection in GenerateLanguageScopesTask.
     implementation("org.ow2.asm:asm:9.7")
     implementation("org.ow2.asm:asm-tree:9.7")
+    // Relocating the bundled Gradle resolver
+    implementation("org.ow2.asm:asm-commons:9.7")
 }
