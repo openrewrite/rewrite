@@ -37,7 +37,7 @@ public class XmlSender : XmlVisitor<RpcSendQueue>
         q.GetAndSend(document, d => d.Checksum);
         q.GetAndSend(document, d => d.FileAttributes);
         q.GetAndSend(document, d => d.Prolog, p => Visit(p, q));
-        q.GetAndSend(document, d => d.Root, t => Visit(t, q));
+        q.GetAndSendList(document, d => d.Roots, r => r.Id, r => Visit(r, q));
         q.GetAndSend(document, d => d.Eof);
         return document;
     }

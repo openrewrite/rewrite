@@ -56,7 +56,7 @@ class PyProjectTomlParserTest {
               "requests>=2.28.0",
               "click>=8.0",
           ]
-          
+
           [build-system]
           requires = ["hatchling"]
           build-backend = "hatchling.build"
@@ -103,7 +103,7 @@ class PyProjectTomlParserTest {
           dependencies = [
               "requests>=2.28.0",
           ]
-          
+
           [build-system]
           requires = ["hatchling"]
           build-backend = "hatchling.build"
@@ -112,7 +112,7 @@ class PyProjectTomlParserTest {
         String uvLock = """
           version = 1
           requires-python = ">=3.10"
-          
+
           [[package]]
           name = "requests"
           version = "2.31.0"
@@ -120,7 +120,7 @@ class PyProjectTomlParserTest {
           dependencies = [
               { name = "certifi", specifier = ">=2017.4.17" },
           ]
-          
+
           [[package]]
           name = "certifi"
           version = "2024.2.2"
@@ -198,7 +198,7 @@ class PyProjectTomlParserTest {
           version = "1.0.0"
           license = "Apache-2.0"
           dependencies = ["requests>=2.28.0"]
-          
+
           [dependency-groups]
           dev = ["pytest>=7.0", "mypy>=1.0"]
           test = ["coverage>=7.0"]

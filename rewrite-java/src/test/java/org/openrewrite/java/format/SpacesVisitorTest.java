@@ -2503,7 +2503,7 @@ class SpacesVisitorTest implements RewriteTest {
           java(
             """
             import java.util.List;
-            
+
             class Test {
                 Integer sum(List<Integer> numbers) {
                     return numbers.stream().filter(n -> n > 0).reduce(  0,    (a, b) -> {
@@ -2516,7 +2516,7 @@ class SpacesVisitorTest implements RewriteTest {
             """,
             """
             import java.util.List;
-            
+
             class Test {
                 Integer sum(List<Integer> numbers) {
                     return numbers.stream().filter(n -> n > 0).reduce(0, (a, b) -> {

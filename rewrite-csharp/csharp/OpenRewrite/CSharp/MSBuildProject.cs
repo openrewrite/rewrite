@@ -30,34 +30,50 @@ public sealed class MSBuildProject : Marker, IHeavyweight, IRpcCodec<MSBuildProj
     public IList<PackageSource> PackageSources { get; }
     public IList<TargetFramework> TargetFrameworks { get; }
 
+    /// <summary>The path, relative to the repository, of the <c>global.json</c> that applies to the project, if any.</summary>
+    public string? GlobalJsonPath { get; }
+
+    /// <summary>
+    /// The content of that <c>global.json</c> when the project was parsed, so that MSBuild can resolve the project's
+    /// SDKs (its <c>msbuild-sdks</c>) where only the LST is available.
+    /// </summary>
+    public string? GlobalJson { get; }
+
     public MSBuildProject(
         Guid id,
         string? sdk = null,
         IDictionary<string, PropertyValue>? properties = null,
         IList<PackageSource>? packageSources = null,
-        IList<TargetFramework>? targetFrameworks = null)
+        IList<TargetFramework>? targetFrameworks = null,
+        string? globalJsonPath = null,
+        string? globalJson = null)
     {
         Id = id;
         Sdk = sdk;
         Properties = properties ?? new Dictionary<string, PropertyValue>();
         PackageSources = packageSources ?? [];
         TargetFrameworks = targetFrameworks ?? [];
+        GlobalJsonPath = globalJsonPath;
+        GlobalJson = globalJson;
     }
 
     public MSBuildProject WithId(Guid id) =>
-        id == Id ? this : new(id, Sdk, Properties, PackageSources, TargetFrameworks);
+        id == Id ? this : new(id, Sdk, Properties, PackageSources, TargetFrameworks, GlobalJsonPath, GlobalJson);
 
     public MSBuildProject WithSdk(string? sdk) =>
-        sdk == Sdk ? this : new(Id, sdk, Properties, PackageSources, TargetFrameworks);
+        sdk == Sdk ? this : new(Id, sdk, Properties, PackageSources, TargetFrameworks, GlobalJsonPath, GlobalJson);
 
     public MSBuildProject WithProperties(IDictionary<string, PropertyValue> properties) =>
-        ReferenceEquals(properties, Properties) ? this : new(Id, Sdk, properties, PackageSources, TargetFrameworks);
+        ReferenceEquals(properties, Properties) ? this : new(Id, Sdk, properties, PackageSources, TargetFrameworks, GlobalJsonPath, GlobalJson);
 
     public MSBuildProject WithPackageSources(IList<PackageSource> packageSources) =>
-        ReferenceEquals(packageSources, PackageSources) ? this : new(Id, Sdk, Properties, packageSources, TargetFrameworks);
+        ReferenceEquals(packageSources, PackageSources) ? this : new(Id, Sdk, Properties, packageSources, TargetFrameworks, GlobalJsonPath, GlobalJson);
 
     public MSBuildProject WithTargetFrameworks(IList<TargetFramework> targetFrameworks) =>
-        ReferenceEquals(targetFrameworks, TargetFrameworks) ? this : new(Id, Sdk, Properties, PackageSources, targetFrameworks);
+        ReferenceEquals(targetFrameworks, TargetFrameworks) ? this : new(Id, Sdk, Properties, PackageSources, targetFrameworks, GlobalJsonPath, GlobalJson);
+
+    public MSBuildProject WithGlobalJson(string? path, string? content) =>
+        path == GlobalJsonPath && content == GlobalJson ? this : new(Id, Sdk, Properties, PackageSources, TargetFrameworks, path, content);
 
     public void RpcSend(MSBuildProject after, RpcSendQueue q)
     {
@@ -76,6 +92,8 @@ public sealed class MSBuildProject : Marker, IHeavyweight, IRpcCodec<MSBuildProj
         q.GetAndSendList(after, m => m.TargetFrameworks,
             tf => tf.TargetFrameworkMoniker,
             tf => tf.RpcSend(tf, q));
+        q.GetAndSend(after, m => m.GlobalJsonPath);
+        q.GetAndSend(after, m => m.GlobalJson);
     }
 
     public MSBuildProject RpcReceive(MSBuildProject before, RpcReceiveQueue q)
@@ -101,7 +119,8 @@ public sealed class MSBuildProject : Marker, IHeavyweight, IRpcCodec<MSBuildProj
             .WithPackageSources(q.ReceiveList(before.PackageSources,
                 ps => ps.RpcReceive(ps, q))!)
             .WithTargetFrameworks(q.ReceiveList(before.TargetFrameworks,
-                tf => tf.RpcReceive(tf, q))!);
+                tf => tf.RpcReceive(tf, q))!)
+            .WithGlobalJson(q.Receive(before.GlobalJsonPath), q.Receive(before.GlobalJson));
     }
 
     public bool Equals(MSBuildProject? other) => other is not null && Id == other.Id;

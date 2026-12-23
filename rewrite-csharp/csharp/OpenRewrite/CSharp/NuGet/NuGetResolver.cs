@@ -657,13 +657,16 @@ public static class NuGetResolver
         }
     }
 
-    private static Dictionary<string, string> DesignTimeProperties(
+    internal static Dictionary<string, string> DesignTimeProperties(
         string? targetFramework,
         IDictionary<string, string>? extraGlobalProperties)
     {
         var globalProps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["DesignTimeBuild"] = "true",
+            // Husky.Net's restore hook installs git hooks with `dotnet husky install`: a side effect on the repository,
+            // and a failure in a copy of its build files, which has no tool manifest.
+            ["HUSKY"] = "0",
         };
         ApplyWindowsTargetingDefault(globalProps);
         ApplyAndroidDesignTimeDefault(globalProps);
@@ -762,6 +765,8 @@ public static class NuGetResolver
                 ["RestoreIgnoreFailedSources"] = "true",
                 // Avoid restore-time package imports polluting evaluation
                 ["ExcludeRestorePackageImports"] = "true",
+                // Husky.Net's restore hook runs `dotnet husky install`; see DesignTimeProperties.
+                ["HUSKY"] = "0",
             };
             ApplyWindowsTargetingDefault(globalProps);
             ApplyAndroidDesignTimeDefault(globalProps);
@@ -964,13 +969,99 @@ public static class NuGetResolver
     #region Restore execution
 
     /// <summary>
+    /// Writes a NuGet.Config into <paramref name="directory"/> that lists <paramref name="sources"/>, the package sources
+    /// a project's marker recorded when it was built. A restore of a copy of the repository placed below the directory
+    /// then finds them as NuGet found the configuration the repository inherited from outside itself, merged with the
+    /// repository's own.
+    /// </summary>
+    internal static void WriteInheritedPackageSources(string directory, IEnumerable<PackageSource> sources)
+    {
+        var distinct = sources.Where(s => !string.IsNullOrEmpty(s.Url))
+            .DistinctBy(s => s.Url, StringComparer.OrdinalIgnoreCase).ToList();
+        if (distinct.Count == 0)
+            return;
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var adds = distinct.Select(s =>
+        {
+            var key = s.Key;
+            for (var i = 2; !keys.Add(key); i++)
+                key = s.Key + "-" + i;
+            return new System.Xml.Linq.XElement("add", new System.Xml.Linq.XAttribute("key", key), new System.Xml.Linq.XAttribute("value", s.Url));
+        });
+        new System.Xml.Linq.XDocument(new System.Xml.Linq.XElement("configuration",
+            new System.Xml.Linq.XElement("packageSources", adds))).Save(Path.Combine(directory, "NuGet.Config"));
+    }
+
+    /// <summary>
+    /// Downloads a package into the global packages folder, as a restore would install it, for a caller that needs its
+    /// files after a restore read it from its feed only. Returns whether it is there afterwards.
+    /// </summary>
+    internal static async Task<bool> InstallToGlobalPackagesAsync(string packageId, string version, CancellationToken ct)
+    {
+        var settings = LoadSettings(Directory.GetCurrentDirectory());
+        var globalPackagesFolder = SettingsUtility.GetGlobalPackagesFolder(settings);
+        var identity = new PackageIdentity(packageId, NuGetVersion.Parse(version));
+        using var cacheContext = new SourceCacheContext { IgnoreFailedSources = true };
+        var downloadContext = new PackageDownloadContext(cacheContext);
+        foreach (var source in new PackageSourceProvider(settings).LoadPackageSources().Where(s => s.IsEnabled))
+        {
+            try
+            {
+                var download = await Repository.Factory.GetCoreV3(source).GetResourceAsync<DownloadResource>(ct);
+                if (download == null)
+                    continue;
+                using var result = await download.GetDownloadResourceResultAsync(identity, downloadContext, globalPackagesFolder, Logger, ct);
+                if (result.Status == DownloadResourceResultStatus.Available)
+                    return true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Log.Debug("NuGetResolver: {Package} not available from {Source}: {Error}", identity, source.Source, ex.Message);
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Has the restore read packages that are not installed from their feeds: replaces the package file cache the
+    /// provider cache gives every restore's global packages folder. Null, and nothing replaced, when a project uses a
+    /// packages lock file or this NuGet version has no such cache.
+    /// </summary>
+    private static RemotePackageFileCache? ReadPackagesFromFeeds(RestoreCommandProvidersCache providerCache,
+        DependencyGraphSpec restorable, ISettings settings)
+    {
+        // A packages.lock.json records each package's content hash, which a package read from its feed does not have.
+        if (restorable.Projects.Any(PackagesLockFileUtilities.IsNuGetLockFileEnabled))
+            return null;
+        var field = typeof(RestoreCommandProvidersCache).GetField("_fileCache",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (field?.FieldType != typeof(LocalPackageFileCache))
+        {
+            Log.Debug("NuGetResolver: this NuGet has no package file cache to replace; packages are downloaded");
+            return null;
+        }
+        var packagesPath = restorable.Projects.Select(p => p.RestoreMetadata?.PackagesPath).FirstOrDefault(p => !string.IsNullOrEmpty(p))
+                           ?? SettingsUtility.GetGlobalPackagesFolder(settings);
+        var sources = restorable.Projects.SelectMany(p => p.RestoreMetadata?.Sources ?? [])
+            .DistinctBy(s => s.Source, StringComparer.OrdinalIgnoreCase).ToList();
+        var cache = new RemotePackageFileCache(packagesPath, sources, Logger);
+        field.SetValue(providerCache, cache);
+        return cache;
+    }
+
+    /// <summary>
     /// Restores all PackageReference-style projects in the graph. Returns the in-memory
     /// <see cref="LockFile"/> per project path. When <paramref name="commit"/> is true the
     /// standard restore outputs (project.assets.json, nuget props/targets) are also written so
-    /// MSBuildWorkspace can compile the projects.
+    /// MSBuildWorkspace can compile the projects. With <paramref name="readPackagesFromFeeds"/> (never with
+    /// <paramref name="commit"/>), packages that are not installed are read from their feeds with range requests
+    /// instead of downloaded; see <see cref="RemotePackageFileCache"/>.
     /// </summary>
     public static async Task<Dictionary<string, LockFile>> RestoreAsync(
-        DependencyGraphSpec dgSpec, bool commit, CancellationToken ct)
+        DependencyGraphSpec dgSpec, bool commit, CancellationToken ct) => await RestoreAsync(dgSpec, commit, false, ct);
+
+    internal static async Task<Dictionary<string, LockFile>> RestoreAsync(
+        DependencyGraphSpec dgSpec, bool commit, bool readPackagesFromFeeds, CancellationToken ct)
     {
         var lockFiles = new Dictionary<string, LockFile>(StringComparer.OrdinalIgnoreCase);
 
@@ -1013,6 +1104,9 @@ public static class NuGetResolver
 
         using var cacheContext = new SourceCacheContext { IgnoreFailedSources = true };
         var providerCache = new RestoreCommandProvidersCache();
+        var remote = !commit && readPackagesFromFeeds && Environment.GetEnvironmentVariable("REWRITE_NUGET_RANGE_READ") != "0"
+            ? ReadPackagesFromFeeds(providerCache, restorable, settings)
+            : null;
         var restoreArgs = new RestoreArgs
         {
             AllowNoOp = true,
@@ -1027,6 +1121,9 @@ public static class NuGetResolver
         var sw = Stopwatch.StartNew();
         var results = await RestoreRunner.RunWithoutCommit(requests, restoreArgs);
         Interlocked.Add(ref _restoreExecutionMs, (long)sw.Elapsed.TotalMilliseconds);
+        if (remote?.Statistics is { } read)
+            Log.Information("NuGetResolver: read {Read} packages from feeds with {Requests} range requests ({Bytes} bytes), {Fallback} left to download, in {Ms} ms",
+                read.Read, read.Requests, read.Bytes, read.Fallback, (long)sw.Elapsed.TotalMilliseconds);
 
         var noOpCount = 0;
         foreach (var pair in results)
@@ -1337,11 +1434,11 @@ public static class NuGetResolver
         var dgSpec = CreateDependencyGraphSpec(projectPath, extraGlobalProperties);
         if (dgSpec == null)
             return null;
-        var lockFiles = await RestoreAsync(dgSpec, commit: false, ct);
+        var lockFiles = await RestoreAsync(dgSpec, commit: false, readPackagesFromFeeds: true, ct);
         return lockFiles.TryGetValue(Path.GetFullPath(projectPath), out var lockFile) ? lockFile : null;
     }
 
-    private static string WithoutSymbolicLinks(string path, int depth = 0)
+    internal static string WithoutSymbolicLinks(string path, int depth = 0)
     {
         var full = Path.GetFullPath(path);
         var root = Path.GetPathRoot(full);

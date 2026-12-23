@@ -3223,11 +3223,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               plugins {
                   id 'java-library'
               }
-    
+
               repositories {
                   mavenCentral()
               }
-    
+
               dependencies {
                   implementation "com.fasterxml.jackson.core:jackson-databind:${gradle.jackson}"
               }

@@ -42,6 +42,7 @@ import org.openrewrite.maven.marketplace.MavenRecipeBundleResolver;
 import org.openrewrite.maven.utilities.MavenArtifactDownloader;
 import org.openrewrite.Parser;
 import org.openrewrite.rpc.RewriteRpc;
+import org.openrewrite.text.PlainTextParser;
 import org.openrewrite.xml.XmlParser;
 
 import java.io.IOException;
@@ -52,6 +53,8 @@ import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+
+import static java.util.Collections.singletonList;
 
 /**
  * A standalone RPC server application that communicates via stdin/stdout.
@@ -210,6 +213,7 @@ public class JavaRewriteRpc {
         // .csproj files are parsed natively on the C# side (XmlParser + MSBuildProject marker).
         List<Parser> parsers = new ArrayList<>();
         parsers.add(new XmlParser());
+        parsers.add(PlainTextParser.builder().plainTextMasks(Paths.get(""), singletonList("**/*.txt")).build());
         server.setParsers(parsers);
 
         if (logStream != null) {

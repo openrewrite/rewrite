@@ -47,7 +47,7 @@ class AddDependencyGradle9CatalogTest implements RewriteTest {
             """
               [versions]
               lombok = "1.18.30"
-              
+
               [libraries]
               lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
               """,
@@ -69,7 +69,7 @@ class AddDependencyGradle9CatalogTest implements RewriteTest {
               repositories {
                   mavenCentral()
               }
-              
+
               dependencies {
                   compileOnly("org.projectlombok:lombok")
               }
@@ -86,7 +86,7 @@ class AddDependencyGradle9CatalogTest implements RewriteTest {
             """
               [versions]
               lombok = "1.18.30"
-              
+
               [libraries]
               lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
               """,
@@ -108,7 +108,7 @@ class AddDependencyGradle9CatalogTest implements RewriteTest {
               repositories {
                   mavenCentral()
               }
-              
+
               dependencies {
                   compileOnly("org.projectlombok:lombok")
               }

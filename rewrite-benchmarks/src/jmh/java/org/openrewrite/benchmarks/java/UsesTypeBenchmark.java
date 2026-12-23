@@ -105,7 +105,7 @@ public class UsesTypeBenchmark {
         @org.intellij.lang.annotations.Language("java")
         String source = """
                 package org.openrewrite.benchmarks.sample;
-                
+
                 import java.util.ArrayList;
                 import java.util.Collection;
                 import java.util.Collections;
@@ -129,23 +129,23 @@ public class UsesTypeBenchmark {
                 import java.nio.file.Path;
                 import java.nio.file.Paths;
                 import java.nio.file.Files;
-                
+
                 public class Sample {
                     private final Map<String, List<UUID>> grouped = new HashMap<>();
                     private final Set<String> seen = new HashSet<>();
                     private final ConcurrentHashMap<String, Integer> counters = new ConcurrentHashMap<>();
-                
+
                     public Optional<List<UUID>> lookup(String key) {
                         return Optional.ofNullable(grouped.get(key));
                     }
-                
+
                     public List<String> sortedKeys(Predicate<String> filter) {
                         return grouped.keySet().stream()
                                 .filter(filter)
                                 .sorted()
                                 .collect(Collectors.toList());
                     }
-                
+
                     public Map<String, Integer> counts(Function<String, Integer> mapper) {
                         Map<String, Integer> out = new LinkedHashMap<>();
                         for (String key : seen) {
@@ -153,13 +153,13 @@ public class UsesTypeBenchmark {
                         }
                         return out;
                     }
-                
+
                     public void incrementAll(Collection<String> keys) {
                         for (String key : keys) {
                             counters.merge(key, 1, Integer::sum);
                         }
                     }
-                
+
                     public Stream<Path> walkTree(Path root) {
                         try {
                             return Files.walk(root);
@@ -167,7 +167,7 @@ public class UsesTypeBenchmark {
                             throw new UncheckedIOException(e);
                         }
                     }
-                
+
                     public TreeMap<String, LinkedList<String>> grouped(List<String> input) {
                         TreeMap<String, LinkedList<String>> by = new TreeMap<>();
                         for (String s : input) {
@@ -175,7 +175,7 @@ public class UsesTypeBenchmark {
                         }
                         return by;
                     }
-                
+
                     public List<UUID> ids(int n) {
                         List<UUID> out = new ArrayList<>(n);
                         for (int i = 0; i < n; i++) {
@@ -183,7 +183,7 @@ public class UsesTypeBenchmark {
                         }
                         return Collections.unmodifiableList(out);
                     }
-                
+
                     public static Path resolve(String first, String... more) {
                         return Paths.get(first, more);
                     }

@@ -86,7 +86,7 @@ class VariableScopeTest implements RewriteTest {
           python(
             """
               import pygenie
-              
+
               pygenie.conf.DEFAULT_GENIE_URL = "http://genie:8080"
               """
           )

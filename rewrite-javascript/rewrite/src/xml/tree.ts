@@ -68,23 +68,24 @@ export namespace Xml {
     /**
      * What may appear between a tag's start and end, mirroring `org.openrewrite.xml.tree.Content`.
      */
-    export type Content = Tag | CharData | Comment | ProcessingInstruction |
+    export type Content = Tag | CharData | Comment | ProcessingInstruction | DocTypeDecl |
         JspDirective | JspScriptlet | JspExpression | JspDeclaration | JspComment;
 
     /**
      * What may appear in the prolog, mirroring `org.openrewrite.xml.tree.Misc`.
      */
-    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl |
-        JspDirective | JspScriptlet | JspExpression | JspDeclaration | JspComment;
+    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl | JspDeclaration | JspComment;
 
     export interface Document extends SourceFile, Xml {
         readonly kind: typeof Kind.Document
         readonly prolog: Prolog
         /**
-         * Absent from a document without a root element, such as an empty file or one holding only a prolog,
-         * which the Java parser accepts as well.
+         * The top-level content after the prolog, in source order. An XML document has its single root element
+         * here, or nothing when it has none, such as an empty file or one holding only a prolog. An HTML or JSP
+         * page, which only the Java parser reads, may have several top-level elements, and the text and JSP
+         * elements between them. {@link getRoot} returns the first element.
          */
-        readonly root?: Tag
+        readonly roots: Content[]
         readonly eof: string
     }
 
@@ -277,6 +278,13 @@ export function isCharData(xml: Xml): xml is Xml.CharData {
 
 export function isComment(xml: Xml): xml is Xml.Comment {
     return xml.kind === Xml.Kind.Comment;
+}
+
+/**
+ * The first top-level element of a document, which in an XML document is its only one.
+ */
+export function getRoot(document: Xml.Document): Xml.Tag | undefined {
+    return document.roots.find((c): c is Xml.Tag => isTag(c));
 }
 
 /**

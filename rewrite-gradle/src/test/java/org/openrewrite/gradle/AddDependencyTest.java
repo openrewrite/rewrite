@@ -3036,7 +3036,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -3047,11 +3047,11 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 dependencies {
                     testImplementation("org.apache.httpcomponents:httpclient:4.5.14")
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -3060,7 +3060,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -3071,13 +3071,13 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 dependencies {
                     implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
-                
+
                     testImplementation("org.apache.httpcomponents:httpclient:4.5.14")
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -3097,7 +3097,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -3108,7 +3108,7 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -3117,7 +3117,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -3128,11 +3128,11 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
-                
+
                 dependencies {
                     implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
                 }
@@ -3153,11 +3153,11 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     id "java-library"
                 }
-    
+
                 repositories {
                     mavenCentral()
                 }
-    
+
                 apply from: "dependencies.gradle"
                 """,
               //language=groovy
@@ -3165,13 +3165,13 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     id "java-library"
                 }
-    
+
                 repositories {
                     mavenCentral()
                 }
-    
+
                 apply from: "dependencies.gradle"
-    
+
                 dependencies {
                     implementation "com.google.guava:guava:29.0-jre"
                 }
