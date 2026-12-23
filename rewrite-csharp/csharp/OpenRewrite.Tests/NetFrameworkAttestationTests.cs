@@ -205,7 +205,55 @@ public class NetFrameworkAttestationTests : IDisposable
             SolutionParser.DetectNetFrameworkVersions(Path.Combine(_tempDir, "Everything.sln")));
     }
 
-    private async Task AssertFrameworkTypesResolve(string projectFileName)
+    /// <summary>
+    /// A packages.config project's HintPaths and package imports name the solution-level
+    /// <c>packages/</c> folder, which NuGet places beside the solution, not beside the project.
+    /// Loading the project on its own must still materialize the packages there: otherwise the
+    /// <c>EnsureNuGetPackageBuildImports</c> error fails the design-time build and nothing,
+    /// not even the framework, resolves.
+    /// </summary>
+    [Fact]
+    public async Task PackagesConfigProjectInSubfolderResolvesPackagesFromSolutionLevelFolder()
+    {
+        WriteFile("Tests/packages.config", """
+            <?xml version="1.0" encoding="utf-8"?>
+            <packages>
+              <package id="NUnit" version="3.13.3" targetFramework="net48" />
+            </packages>
+            """);
+        WriteFile("Tests/Tests.csproj", ClassicProject("v4.8", "T.cs",
+            """
+            <Reference Include="nunit.framework">
+              <HintPath>..\packages\NUnit.3.13.3\lib\net45\nunit.framework.dll</HintPath>
+            </Reference>
+            """,
+            prelude: """<Import Project="..\packages\NUnit.3.13.3\build\NUnit.props" Condition="Exists('..\packages\NUnit.3.13.3\build\NUnit.props')" />""",
+            epilogue: """
+            <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
+              <Error Condition="!Exists('..\packages\NUnit.3.13.3\build\NUnit.props')" Text="Missing NUnit.props" />
+            </Target>
+            """));
+        WriteFile("Tests/T.cs", """
+            using NUnit.Framework;
+
+            namespace Tests
+            {
+                public class T
+                {
+                    [Test]
+                    public void Run() { }
+                }
+            }
+            """);
+
+        var compilation = await AssertFrameworkTypesResolve("Tests/Tests.csproj");
+
+        Assert.NotNull(compilation.GetTypeByMetadataName("NUnit.Framework.TestAttribute"));
+        Assert.True(Directory.Exists(Path.Combine(_tempDir, "packages", "NUnit.3.13.3")));
+        Assert.False(Directory.Exists(Path.Combine(_tempDir, "Tests", "packages")));
+    }
+
+    private async Task<Microsoft.CodeAnalysis.Compilation> AssertFrameworkTypesResolve(string projectFileName)
     {
         var parser = new SolutionParser();
         var solution = await parser.LoadAsync(Path.Combine(_tempDir, projectFileName));
@@ -223,6 +271,7 @@ public class NetFrameworkAttestationTests : IDisposable
             .Select(d => d.ToString())
             .ToList();
         Assert.Empty(unresolved);
+        return compilation;
     }
 
     /// <summary>
@@ -258,9 +307,11 @@ public class NetFrameworkAttestationTests : IDisposable
         return linked;
     }
 
-    private static string ClassicProject(string targetFrameworkVersion, string sourceFile) => $$"""
+    private static string ClassicProject(string targetFrameworkVersion, string sourceFile,
+        string references = "", string prelude = "", string epilogue = "") => $$"""
         <?xml version="1.0" encoding="utf-8"?>
         <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+          {{prelude}}
           <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
           <PropertyGroup>
             <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
@@ -272,11 +323,13 @@ public class NetFrameworkAttestationTests : IDisposable
           <ItemGroup>
             <Reference Include="System" />
             <Reference Include="System.Xml" />
+            {{references}}
           </ItemGroup>
           <ItemGroup>
             <Compile Include="{{sourceFile}}" />
           </ItemGroup>
           <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+          {{epilogue}}
         </Project>
         """;
 
