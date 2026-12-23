@@ -605,13 +605,13 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
                   id("com.gradle.enterprise") version "%s"
               }
               gradleEnterprise {
-                  server.set("https://ge.sam.com/")
-                  allowUntrustedServer.set(true)
+                  server = "https://ge.sam.com/"
+                  allowUntrustedServer = true
                   buildScan {
                       publishAlways()
-                      uploadInBackground.set(true)
+                      isUploadInBackground = true
                       capture {
-                          taskInputFiles.set(true)
+                          isTaskInputFiles = true
                       }
                   }
               }
@@ -669,7 +669,7 @@ class AddDevelocityGradlePluginTest implements RewriteTest {
               }
               gradleEnterprise {
                   buildScan {
-                      captureTaskInputFiles.set(true)
+                      isCaptureTaskInputFiles = true
                   }
               }
               """
