@@ -48,6 +48,7 @@ public class InlineMethodCalls extends Recipe {
             "|#\\{(?:(?<declared>" + IDENTIFIER + "):any\\([^}]*\\))?[^}]*}" +
             "|\\.\\s*" + IDENTIFIER +
             "|(?<reference>" + IDENTIFIER + ")");
+    private static final Pattern LAMBDA_PARAMETERS = Pattern.compile("(" + IDENTIFIER + "|\\([^()]*\\))\\s*->");
     private static final Pattern PACKAGE_QUALIFIER = Pattern.compile("\\b(?:[a-z_][\\w$]*\\.)+(?=[A-Z])");
     private static final Pattern METHOD_PATTERN_PARTS = Pattern.compile("(\\S+)\\s+(\\S+?)\\s*\\((.*)\\)");
     private static final Set<String> NON_CALL_KEYWORDS = new HashSet<>(Arrays.asList(
@@ -138,7 +139,7 @@ public class InlineMethodCalls extends Recipe {
                 if (spreadVarargs < 0 && arguments.size() != methodType.getParameterNames().size()) {
                     return null;
                 }
-                if (lacksParameterNames(methodType) && refersToUnknownName(methodType.getParameterNames())) {
+                if (parameterNamesDiffer(methodType.getParameterNames())) {
                     return null;
                 }
                 String templateString = createTemplateString(methodCall, methodType, spreadVarargs);
@@ -478,34 +479,43 @@ public class InlineMethodCalls extends Recipe {
                 return substituteParameters(templateString, placeholders, varargsName, spreadVarargs);
             }
 
-            /// The replacement refers to parameters by the names in the library's source, which its class files only hold
-            /// when compiled with `-parameters` or `-g`. The compiler otherwise makes up `arg0`, `arg1`, and so on.
-            private boolean lacksParameterNames(JavaType.Method methodType) {
-                List<String> parameterNames = methodType.getParameterNames();
-                for (int i = 0; i < parameterNames.size(); i++) {
-                    if (!("arg" + i).equals(parameterNames.get(i))) {
-                        return false;
-                    }
-                }
-                return !parameterNames.isEmpty();
-            }
-
-            private boolean refersToUnknownName(List<String> parameterNames) {
+            /// The replacement refers to parameters by the names in one version of the library's source. The class files of
+            /// another version can hold other names, or none when compiled without `-parameters` or `-g`, in which case the
+            /// compiler makes up `arg0`, `arg1`, and so on. That leaves a parameter unused, next to a name nothing declares.
+            private boolean parameterNamesDiffer(List<String> parameterNames) {
                 String template = PACKAGE_QUALIFIER.matcher(replacement).replaceAll("");
+                Set<String> lambdaParameters = lambdaParameters(template);
+                Set<String> unused = new HashSet<>(parameterNames);
+                boolean unknownName = false;
                 Matcher matcher = TEMPLATE_TOKEN.matcher(template);
                 while (matcher.find()) {
                     String declared = matcher.group("declared");
                     String name = declared == null ? matcher.group("reference") : declared;
-                    if (name != null && !Character.isUpperCase(name.charAt(0)) &&
+                    if (name == null) {
+                        continue;
+                    }
+                    unused.remove(name);
+                    unknownName |= !Character.isUpperCase(name.charAt(0)) &&
                             !SourceVersion.isKeyword(name) &&
                             !parameterNames.contains(name) &&
+                            !lambdaParameters.contains(name) &&
                             !template.startsWith("::", matcher.start() - 2) &&
                             !template.startsWith("(", skipWhitespace(template, matcher.end())) &&
-                            !isStaticallyImported(name)) {
-                        return true;
+                            !isStaticallyImported(name);
+                }
+                return unknownName && !unused.isEmpty();
+            }
+
+            private Set<String> lambdaParameters(String template) {
+                Set<String> names = new HashSet<>();
+                Matcher lambda = LAMBDA_PARAMETERS.matcher(template);
+                while (lambda.find()) {
+                    Matcher name = TEMPLATE_TOKEN.matcher(lambda.group(1));
+                    while (name.find()) {
+                        names.add(name.group("reference"));
                     }
                 }
-                return false;
+                return names;
             }
 
             private boolean isBareCallOnReceiver() {
