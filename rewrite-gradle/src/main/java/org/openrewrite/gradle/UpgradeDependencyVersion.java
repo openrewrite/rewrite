@@ -927,6 +927,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                 }
             }
+            String imported = SpringManagedVersions.bootVersion(updated);
+            String boot = imported == null ? null : bootMovedInParent(buildFile, was, imported, acc, scope, ctx);
+            if (boot != null) {
+                updated = SpringManagedVersions.updateBootVersion(updated, imported, boot, ctx);
+            }
             Map<String, String> oldValues = new HashMap<>();
             Map<String, String> newValues = new HashMap<>();
             for (String variable : acc.variableNames.keySet()) {
@@ -947,6 +952,31 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
         JavaSourceSet.markDirty(ctx, updated.getProjectName());
         return after.withMarkers(after.getMarkers().setByType(updated));
+    }
+
+    /**
+     * The version of Spring Boot after the upgrade, for a project that gets its plugin from a parent's build script.
+     */
+    private @Nullable String bootMovedInParent(Path buildFile, GradleProject project, String version, DependencyVersionState acc,
+                                               UpgradeScope scope, ExecutionContext ctx) {
+        GroupArtifact plugin = new GroupArtifact("org.springframework.boot", "spring-boot-gradle-plugin");
+        for (GradleDependencyConfiguration conf : project.getBuildscript().getConfigurations()) {
+            if (conf.findRequestedDependency(plugin.getGroupId(), plugin.getArtifactId()) != null) {
+                return null;
+            }
+        }
+        for (Declaration declaration : acc.declarations.getOrDefault(plugin, emptySet())) {
+            if (declaration.getBuildFile() == null || !SpringManagedVersions.isParent(declaration.getBuildFile(), buildFile)) {
+                continue;
+            }
+            String moved = declaration.getVersion() == null ? movedVariable(declaration, version, acc, scope, ctx) :
+                    version.equals(declaration.getVersion()) && scope.includes(declaration) ?
+                            movedDeclaration(declaration, acc, ctx) : null;
+            if (moved != null) {
+                return moved;
+            }
+        }
+        return null;
     }
 
     /**
