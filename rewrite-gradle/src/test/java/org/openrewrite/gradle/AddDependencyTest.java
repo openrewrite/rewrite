@@ -34,6 +34,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.groovy.Assertions.groovy;
 import static org.openrewrite.groovy.Assertions.srcMainGroovy;
@@ -45,6 +46,7 @@ import static org.openrewrite.toml.Assertions.toml;
 class AddDependencyTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .parser(JavaParser.fromJavaVersion().classpath(
             "junit-jupiter-api",
@@ -2485,9 +2487,10 @@ class AddDependencyTest implements RewriteTest {
         );
     }
 
+    // Gradle 8.2 and later reject a dependency declared on `default`, so the recipe leaves the build alone and warns
     @Issue("https://github.com/openrewrite/rewrite/issues/3559")
     @Test
-    void defaultConfigurationEscaped() {
+    void doesNotDeclareOnDefaultConfiguration() {
         String onlyIfUsing = "com.google.common.math.IntMath";
         rewriteRun(
           spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", onlyIfUsing, "default")),
@@ -2506,16 +2509,12 @@ class AddDependencyTest implements RewriteTest {
                 }
                 """,
               """
-                plugins {
+                /*~~(Dependencies can not be declared against the `default` configuration.)~~>*/plugins {
                     id 'java'
                 }
 
                 repositories {
                     mavenCentral()
-                }
-
-                dependencies {
-                    'default' "com.google.guava:guava:29.0-jre"
                 }
                 """
             )
@@ -3029,14 +3028,14 @@ class AddDependencyTest implements RewriteTest {
     @Test
     void doNotAddDependencyToFunctionsInKotlinGradle() {
         rewriteRun(
-          spec -> spec.recipe(addDependency("org.apache.httpcomponents.client5:httpclient5:5.4.x")),
+          spec -> spec.recipe(addDependency("com.github.ben-manes.caffeine:caffeine:2.9.x")),
           mavenProject("project",
             buildGradleKts(
               """
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -3047,11 +3046,11 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 dependencies {
                     testImplementation("org.apache.httpcomponents:httpclient:4.5.14")
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -3060,7 +3059,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -3071,13 +3070,13 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 dependencies {
-                    implementation("org.apache.httpcomponents.client5:httpclient5:5.4.4")
-                
+                    implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
+
                     testImplementation("org.apache.httpcomponents:httpclient:4.5.14")
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -3090,14 +3089,14 @@ class AddDependencyTest implements RewriteTest {
     @Test
     void addDependencyDependenciesButNotToFunctionsInKotlinGradle() {
         rewriteRun(
-          spec -> spec.recipe(addDependency("org.apache.httpcomponents.client5:httpclient5:5.4.x")),
+          spec -> spec.recipe(addDependency("com.github.ben-manes.caffeine:caffeine:2.9.x")),
           mavenProject("project",
             buildGradleKts(
               """
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -3108,7 +3107,7 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -3117,7 +3116,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -3128,13 +3127,13 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
-                
+
                 dependencies {
-                    implementation("org.apache.httpcomponents.client5:httpclient5:5.4.4")
+                    implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
                 }
                 """
             )
@@ -3153,11 +3152,11 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     id "java-library"
                 }
-    
+
                 repositories {
                     mavenCentral()
                 }
-    
+
                 apply from: "dependencies.gradle"
                 """,
               //language=groovy
@@ -3165,13 +3164,13 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     id "java-library"
                 }
-    
+
                 repositories {
                     mavenCentral()
                 }
-    
+
                 apply from: "dependencies.gradle"
-    
+
                 dependencies {
                     implementation "com.google.guava:guava:29.0-jre"
                 }

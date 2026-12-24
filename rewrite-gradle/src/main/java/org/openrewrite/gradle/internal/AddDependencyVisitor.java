@@ -23,8 +23,11 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.gradle.GradleParser;
+import org.openrewrite.gradle.attributes.Category;
+import org.openrewrite.gradle.attributes.RichVersion;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.ListUtils;
@@ -38,25 +41,21 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.kotlin.tree.K;
-import org.openrewrite.marker.Markup;
-import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.MavenDownloadingExceptions;
-import org.openrewrite.maven.internal.MavenPomDownloader;
-import org.openrewrite.maven.tree.*;
 import org.openrewrite.maven.tree.Dependency;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
-import static java.util.stream.Collectors.toSet;
 import static org.openrewrite.gradle.AddDependencyVisitor.DependencyModifier.ENFORCED_PLATFORM;
 import static org.openrewrite.gradle.AddDependencyVisitor.DependencyModifier.PLATFORM;
 import static org.openrewrite.gradle.GradleParser.requireParsed;
@@ -226,7 +225,7 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
      * @param configuration the configuration to add the dependency to
      * @param gav           the group, artifact, and version of the dependency to add
      * @param classifier    the classifier of the dependency to add
-     * @param ctx           context which will be used to download the pom for the dependency
+     * @param ctx           context which will be used to resolve the configurations again
      * @return a copy of buildScript with the dependency added
      */
     public static JavaSourceFile addDependency(
@@ -235,76 +234,84 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
             GroupArtifactVersion gav,
             @Nullable String classifier,
             ExecutionContext ctx) {
+        return addDependency(buildScript, configuration, gav, classifier, null, ctx);
+    }
+
+    /**
+     * The same as {@link #addDependency(JavaSourceFile, GradleDependencyConfiguration, GroupArtifactVersion, String, ExecutionContext)},
+     * for a dependency declared as a platform or an enforced platform.
+     */
+    public static JavaSourceFile addDependency(
+            JavaSourceFile buildScript,
+            @Nullable GradleDependencyConfiguration configuration,
+            GroupArtifactVersion gav,
+            @Nullable String classifier,
+            org.openrewrite.gradle.AddDependencyVisitor.@Nullable DependencyModifier modifier,
+            ExecutionContext ctx) {
         if (gav.getGroupId() == null || gav.getArtifactId() == null || configuration == null) {
             return buildScript;
         }
         GradleProject gp = buildScript.getMarkers().findFirst(GradleProject.class)
                 .orElseThrow(() -> new IllegalArgumentException("Could not find GradleProject"));
-
-        try {
-            ResolvedGroupArtifactVersion resolvedGav;
-            List<ResolvedDependency> transitiveDependencies;
-            if (gav.getVersion() == null) {
-                resolvedGav = null;
-                transitiveDependencies = emptyList();
-            } else {
-                MavenPomDownloader mpd = new MavenPomDownloader(ctx);
-                Pom pom = mpd.download(gav, null, null, gp.getMavenRepositories());
-                ResolvedPom resolvedPom = pom.resolve(emptyList(), mpd, gp.getMavenRepositories(), ctx);
-                resolvedGav = resolvedPom.getGav();
-                transitiveDependencies = resolvedPom.resolveDependencies(Scope.Runtime, mpd, ctx);
-            }
-            Map<String, GradleDependencyConfiguration> nameToConfiguration = gp.getNameToConfiguration();
-            Map<String, GradleDependencyConfiguration> newNameToConfiguration = new HashMap<>(nameToConfiguration.size());
-
-            Set<GradleDependencyConfiguration> configurationsToAdd = Stream.concat(
-                            Stream.of(configuration),
-                            gp.configurationsExtendingFrom(configuration, true).stream())
-                    .collect(toSet());
-
-            for (GradleDependencyConfiguration gdc : nameToConfiguration.values()) {
-                if (!configurationsToAdd.contains(gdc)) {
-                    newNameToConfiguration.put(gdc.getName(), gdc);
-                    continue;
-                }
-
-                GradleDependencyConfiguration newGdc = gdc;
-                Dependency newRequested = Dependency.builder()
-                                .gav(gav)
-                                .classifier(classifier)
-                                .type("jar")
-                                .scope(gdc.getName())
-                                .build();
-                newGdc = newGdc.withRequested(ListUtils.concat(
-                        ListUtils.map(gdc.getRequested(), requested -> {
-                            // Remove any existing dependency with the same group and artifact id
-                            if (Objects.equals(requested.getGroupId(), gav.getGroupId()) && Objects.equals(requested.getArtifactId(), gav.getArtifactId())) {
-                                return null;
-                            }
-                            return requested;
-                        }),
-                        newRequested));
-                if (newGdc.isCanBeResolved() && resolvedGav != null) {
-                    newGdc = newGdc.withDirectResolved(ListUtils.concat(
-                            ListUtils.map(gdc.getDirectResolvedShallow(), resolved -> {
-                                // Remove any existing dependency with the same group and artifact id
-                                if (Objects.equals(resolved.getGroupId(), resolvedGav.getGroupId()) && Objects.equals(resolved.getArtifactId(), resolvedGav.getArtifactId())) {
-                                    return null;
-                                }
-                                return resolved;
-                            }),
-                            new ResolvedDependency(null, resolvedGav, newRequested, transitiveDependencies,
-                                    emptyList(), "jar", classifier, null, 0, null)));
-                }
-                newNameToConfiguration.put(newGdc.getName(), newGdc);
-            }
-            gp = gp.withNameToConfiguration(newNameToConfiguration);
-        } catch (MavenDownloadingException | MavenDownloadingExceptions | IllegalArgumentException e) {
-            return Markup.warn(buildScript, e);
+        // An earlier edit of the same build script may have replaced the configuration
+        if (gp.getConfiguration(configuration.getName()) == null) {
+            return buildScript;
         }
-        JavaSourceFile result = buildScript.withMarkers(buildScript.getMarkers().setByType(gp));
+        GroupArtifactVersion declared = gav.getVersion() != null && gav.getVersion().startsWith("$") ?
+                gav.withVersion(propertyValue(buildScript, gav.getVersion())) : gav;
+        Map<String, String> attributes = attributes(modifier, declared);
+        GradleProject updated = gp.mapConfiguration(configuration.getName(), gdc -> gdc.withRequested(ListUtils.concat(gdc.getRequested(),
+                        Dependency.builder()
+                                .gav(declared)
+                                .classifier(classifier)
+                                .type(modifier == null ? "jar" : "pom")
+                                .scope(gdc.getName())
+                                .exclusions(emptyList())
+                                .attributes(attributes)
+                                .build()))
+                .markForReResolution(gp.getMavenRepositories(), ctx), ctx);
+        JavaSourceFile result = buildScript.withMarkers(buildScript.getMarkers().setByType(updated));
         JavaSourceSet.markDirty(ctx, result);
         return result;
+    }
+
+    /**
+     * The value the build script gives a version written as a reference, such as {@code ${guavaVersion}}, or null when
+     * the script doesn't set it, as when it comes from {@code gradle.properties}.
+     */
+    private static @Nullable String propertyValue(JavaSourceFile buildScript, String reference) {
+        String name = reference.substring(1);
+        if (name.startsWith("{") && name.endsWith("}")) {
+            name = name.substring(1, name.length() - 1);
+        }
+        AtomicReference<@Nullable String> value = new AtomicReference<>();
+        new ExtraProperty.Matcher().propertyName(ExtraProperty.Matcher.referenceName(name)).qualifiedNames(true)
+                .<Integer>asVisitor((property, p) -> {
+                    value.set(property.getValue());
+                    return property.getTree();
+                }).visit(buildScript, 0);
+        return value.get();
+    }
+
+    /**
+     * The attributes Gradle gives a dependency declared with {@code platform()} or {@code enforcedPlatform()}. An
+     * enforced platform's version is strict.
+     */
+    private static Map<String, String> attributes(org.openrewrite.gradle.AddDependencyVisitor.@Nullable DependencyModifier modifier,
+                                                  GroupArtifactVersion gav) {
+        if (modifier == null) {
+            return emptyMap();
+        }
+        Map<String, String> attributes = new HashMap<>();
+        if (modifier == PLATFORM) {
+            attributes.put(Category.key(), "platform");
+        } else {
+            attributes.put(Category.key(), "enforced-platform");
+            if (gav.getVersion() != null) {
+                attributes.put(RichVersion.STRICTLY, "true");
+            }
+        }
+        return attributes;
     }
 
     enum DependencyStyle {

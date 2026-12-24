@@ -17,7 +17,6 @@ package org.openrewrite.gradle.search;
 
 import org.assertj.core.api.Condition;
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,6 +35,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.groovy.Assertions.groovy;
 
@@ -43,6 +43,7 @@ class DependencyInsightTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .recipe(new DependencyInsight("com.google.guava", "failureaccess", null, null));
     }
@@ -329,7 +330,6 @@ class DependencyInsightTest implements RewriteTest {
     }
 
     @Nested
-    @Disabled("2026-11-24 temporarily disabled: JBoss Maven repo is down, which stalls missing-artifact lookups")
     class VersionParameter {
 
         @ParameterizedTest
@@ -517,6 +517,7 @@ class DependencyInsightTest implements RewriteTest {
         // Spring Boot 2's Gradle plugin calls Configuration#getUploadTaskName, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.beforeRecipe(withToolingApi("8.14.5"))
               .recipe(new DependencyInsight("com.google.guava", "failureaccess", null, null));
         }

@@ -21,6 +21,9 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.trait.MavenDependency;
+import org.openrewrite.maven.trait.MavenManagedDependency;
+import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.XPathMatcher;
@@ -37,14 +40,11 @@ import static org.openrewrite.maven.tree.Plugin.PLUGIN_DEFAULT_GROUPID;
 public class MavenVisitor<P> extends XmlVisitor<P> {
 
     static final XPathMatcher DEPENDENCY_MATCHER = new XPathMatcher("/project/dependencies/dependency");
-    static final XPathMatcher PROFILE_DEPENDENCY_MATCHER = new XPathMatcher("/project/profiles/profile/dependencies/dependency");
     static final XPathMatcher PLUGIN_DEPENDENCY_MATCHER = new XPathMatcher("//plugins/plugin/dependencies/dependency");
     static final XPathMatcher MANAGED_DEPENDENCY_MATCHER = new XPathMatcher("/project/dependencyManagement/dependencies/dependency");
-    static final XPathMatcher PROFILE_MANAGED_DEPENDENCY_MATCHER = new XPathMatcher("/project/profiles/profile/dependencyManagement/dependencies/dependency");
     static final XPathMatcher PROPERTY_MATCHER = new XPathMatcher("/project/properties/*");
     static final XPathMatcher PROFILE_PROPERTY_MATCHER = new XPathMatcher("/project/profiles/profile/properties/*");
     static final XPathMatcher PLUGIN_MATCHER = new XPathMatcher("//plugins/plugin");
-    static final XPathMatcher ANNOTATION_PROCESSORS_PATH_MATCHER = new XPathMatcher("//annotationProcessorPaths/path");
     static final XPathMatcher MANAGED_PLUGIN_MATCHER = new XPathMatcher("//pluginManagement/plugins/plugin");
     static final XPathMatcher PARENT_MATCHER = new XPathMatcher("/project/parent");
     static final XPathMatcher PROJECT_MATCHER = new XPathMatcher("/project");
@@ -83,9 +83,11 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
                     (Xml.Document) tree :
                     getCursor().firstEnclosing(Xml.Document.class);
             if (doc != null) {
-                doc.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(marker ->
-                        resolutionResult = MavenExecutionContextView.view((ExecutionContext) p)
-                                .getResolutionResult(marker));
+                doc.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(marker -> {
+                    resolutionResult = MavenExecutionContextView.view((ExecutionContext) p).getResolutionResult(marker);
+                    // Traits read the model from here, so they match against the same one as this visitor.
+                    getCursor().putMessage(MavenResolutionResult.class.getName(), resolutionResult);
+                });
             }
         }
         return super.preVisit(tree, p);
@@ -132,49 +134,8 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
      * @return true if the tag matches.
      */
     public boolean isDependencyTag(String groupId, String artifactId) {
-        if (!isDependencyTag()) {
-            if (isTag("dependency") && PROFILE_DEPENDENCY_MATCHER.matches(getCursor())) {
-                Xml.Tag tag = getCursor().getValue();
-                return matchesGlob(tag.getChildValue("groupId").orElse(null), groupId) &&
-                        matchesGlob(tag.getChildValue("artifactId").orElse(null), artifactId);
-            }
-            return false;
-        }
-        Xml.Tag tag = getCursor().getValue();
-        Map<Scope, List<ResolvedDependency>> dependencies = getResolutionResult().getDependencies();
-        for (Scope scope : Scope.values()) {
-            if (dependencies.containsKey(scope)) {
-                for (ResolvedDependency resolvedDependency : dependencies.get(scope)) {
-                    // Match what the tag declares. A relocated dependency resolves to other coordinates.
-                    Dependency req = resolvedDependency.getRequested();
-                    ResolvedPom pom = getResolutionResult().getPom();
-                    String reqGroup = pom.getValue(req.getGroupId());
-                    String reqArtifact = pom.getValue(req.getArtifactId());
-                    if (matchesGlob(reqGroup == null ? resolvedDependency.getGroupId() : reqGroup, groupId) &&
-                            matchesGlob(reqArtifact, artifactId)) {
-                        String tagGroupId = pom.getValue(tag.getChildValue("groupId").orElse(null));
-                        String tagArtifactId = pom.getValue(tag.getChildValue("artifactId").orElse(null));
-                        if ((reqGroup == null || reqGroup.equals(tagGroupId)) &&
-                                reqArtifact.equals(tagArtifactId) &&
-                                scope == effectiveScope(tag, resolvedDependency, pom)) {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-    private static Scope effectiveScope(Xml.Tag tag, ResolvedDependency resolvedDependency, ResolvedPom pom) {
-        String scopeName = tag.getChildValue("scope").orElse(null);
-        Scope tagScope = scopeName != null ? Scope.fromName(scopeName) : pom.getManagedScope(
-                resolvedDependency.getGroupId(),
-                resolvedDependency.getArtifactId(),
-                pom.getValue(tag.getChildValue("type").orElse(null)),
-                pom.getValue(tag.getChildValue("classifier").orElse(null))
-        );
-        return tagScope != null ? tagScope : Scope.Compile;
+        return isTag("dependency") &&
+               new MavenDependency.Matcher().groupId(groupId).artifactId(artifactId).get(getCursor()).isPresent();
     }
 
     public boolean isPluginDependencyTag() {
@@ -182,12 +143,9 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
     }
 
     public boolean isPluginDependencyTag(String groupId, String artifactId) {
-        if (!isPluginDependencyTag()) {
-            return false;
-        }
-        Xml.Tag tag = getCursor().getValue();
-        return matchesGlob(tag.getChildValue("groupId").orElse(null), groupId) &&
-                matchesGlob(tag.getChildValue("artifactId").orElse(null), artifactId);
+        return isPluginDependencyTag() &&
+               new MavenDependency.Matcher().groupId(groupId).artifactId(artifactId).pluginDependencies()
+                       .get(getCursor()).isPresent();
     }
 
     public boolean isManagedDependencyTag() {
@@ -202,55 +160,21 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
      * @return true if the tag matches.
      */
     public boolean isManagedDependencyTag(String groupId, String artifactId) {
-        if (!isManagedDependencyTag()) {
-            if (isTag("dependency") && PROFILE_MANAGED_DEPENDENCY_MATCHER.matches(getCursor())) {
-                Xml.Tag tag = getCursor().getValue();
-                return matchesGlob(tag.getChildValue("groupId").orElse(null), groupId) &&
-                        matchesGlob(tag.getChildValue("artifactId").orElse(null), artifactId);
-            }
-            return false;
-        }
-        Xml.Tag tag = getCursor().getValue();
-        for (ResolvedManagedDependency dm : getResolutionResult().getPom().getDependencyManagement()) {
-            if (matchesGlob(dm.getGroupId(), groupId) && matchesGlob(dm.getArtifactId(), artifactId)) {
-                ManagedDependency req = dm.getRequested();
-                if (req != null &&
-                        req.getGroupId().equals(tag.getChildValue("groupId").orElse(null)) &&
-                        req.getArtifactId().equals(tag.getChildValue("artifactId").orElse(null)) &&
-                        dm.getScope() == tag.getChildValue("scope").map(Scope::fromName).orElse(null)) {
-                    return true;
-                }
-            }
-            if (dm.getBomGav() != null) {
-                if (matchesGlob(dm.getBomGav().getGroupId(), groupId) && matchesGlob(dm.getBomGav().getArtifactId(), artifactId)) {
-                    ManagedDependency requestedBom = dm.getRequestedBom();
-                    if (requestedBom != null &&
-                            requestedBom.getGroupId().equals(tag.getChildValue("groupId").orElse(null)) &&
-                            requestedBom.getArtifactId().equals(tag.getChildValue("artifactId").orElse(null))) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
+        return isTag("dependency") &&
+               new MavenManagedDependency.Matcher().groupId(groupId).artifactId(artifactId)
+                       .get(getCursor()).isPresent();
     }
 
     public boolean isManagedDependencyImportTag(String groupId, String artifactId) {
-        if (!isManagedDependencyTag(groupId, artifactId)) {
-            return false;
-        }
-        Xml.Tag tag = getCursor().getValue();
-        return tag.getChildValue("type").map("pom"::equalsIgnoreCase).orElse(false) &&
-                tag.getChildValue("scope").map("import"::equalsIgnoreCase).orElse(false);
+        return isTag("dependency") &&
+               new MavenManagedDependency.Matcher().groupId(groupId).artifactId(artifactId).get(getCursor())
+                       .filter(MavenManagedDependency::isImport).isPresent();
     }
 
     public boolean isAnnotationProcessorPathTag(String groupId, String artifactId) {
-        if (!isTag("path") || !ANNOTATION_PROCESSORS_PATH_MATCHER.matches(getCursor())) {
-            return false;
-        }
-        Xml.Tag tag = getCursor().getValue();
-        return matchesGlob(tag.getChildValue("groupId").orElse(null), groupId) &&
-                matchesGlob(tag.getChildValue("artifactId").orElse(null), artifactId);
+        return isTag("path") &&
+               new MavenDependency.Matcher().groupId(groupId).artifactId(artifactId).annotationProcessorPaths()
+                       .get(getCursor()).isPresent();
     }
 
     public void maybeUpdateModel() {
@@ -302,7 +226,6 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
         return isArtifactIdFound;
     }
 
-
     public boolean isParentTag() {
         return isTag("parent") && PARENT_MATCHER.matches(getCursor());
     }
@@ -332,7 +255,11 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
                 }
                 if (isProperty(oldValue)) {
                     MavenResolutionResult resolutionResult = getResolutionResult();
-                    String propertyName = oldValue.substring(2, oldValue.length() - 1);
+                    String propertyName = MavenProperty.propertyName(oldValue);
+                    if (propertyName == null) {
+                        // More than one reference, or text around one, so no single property holds the value
+                        return tag;
+                    }
                     ResolvedPom pom = resolutionResult.getPom();
                     if (pom.getRequested().getProperties().containsKey(propertyName)) {
                         // The current REQUESTED pom already has a property, let's change the value of the property in the current file

@@ -104,10 +104,9 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver:4.+")
     testImplementation("com.squareup.okhttp3:okhttp-tls:4.+")
     testImplementation("com.squareup.okio:okio-jvm:3.9.1")
-    testImplementation("org.mapdb:mapdb:latest.release")
+    testImplementation("com.google.guava:guava:latest.release")
 
     testRuntimeOnly("org.slf4j:jul-to-slf4j:latest.release")
-    testRuntimeOnly("org.mapdb:mapdb:latest.release")
     testRuntimeOnly(project(":rewrite-java-25"))
     testRuntimeOnly("org.rocksdb:rocksdbjni:10.2.1")
 }

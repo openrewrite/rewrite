@@ -119,7 +119,7 @@ public class UpdateScmFromGitOrigin extends Recipe {
                     String originalUrl = childTag.getValue().orElse("");
                     String updatedUrl = gitOrigin.replaceHostAndPath(originalUrl);
                     if (!originalUrl.equals(updatedUrl)) {
-                        tag = (Xml.Tag) new ChangeTagValueVisitor<>(childTag, updatedUrl)
+                        tag = (Xml.Tag) ChangeTagValueVisitor.<ExecutionContext>escaping(childTag, updatedUrl)
                                 .visitNonNull(tag, ctx, getCursor().getParentTreeCursor());
                     }
                 }

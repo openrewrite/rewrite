@@ -208,8 +208,13 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
     private MavenResolutionResult updateResult(ExecutionContext ctx, MavenResolutionResult resolutionResult,
                                                Map<Path, Pom> projectPoms, Set<MavenResolutionResult> fresh) throws MavenDownloadingExceptions {
         MavenPomDownloader downloader = downloader(ctx, projectPoms);
-        MavenResolutionResult resolved = resolvePom(ctx, resolutionResult, projectPoms, downloader, fresh)
-                .resolveDependencies(downloader, ctx);
+        MavenResolutionResult resolved = resolvePom(ctx, resolutionResult, projectPoms, downloader, fresh);
+        try {
+            resolved = resolved.resolveDependencies(downloader, ctx);
+        } catch (MavenDownloadingExceptions ignored) {
+            // The module still inherits its parent's new properties and managed versions. Its dependencies stay as
+            // they were last resolved, such as when the parent stopped managing the version of one.
+        }
         fresh.add(resolved);
         return resolved;
     }

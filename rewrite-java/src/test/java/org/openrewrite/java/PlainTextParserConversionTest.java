@@ -57,13 +57,13 @@ class PlainTextParserConversionTest implements RewriteTest {
           java(
             """
               package com.example;
-              
+
               class Test {
               }
               """,
             """
               ~~(test)~~>package com.example;
-              
+
               public class Test {
               }
               """
@@ -79,13 +79,13 @@ class PlainTextParserConversionTest implements RewriteTest {
           java(
             """
               package com.example;
-              
+
               class Test {
               }
               """,
             """
               package com.example;
-              
+
               /*~~(test)~~>*/class Test {
               }
               """

@@ -106,6 +106,7 @@ public class JvmTestSuite implements Trait<Statement> {
                                 gradleProject.getConfiguration(targetConfiguration),
                                 new GroupArtifactVersion(groupId, artifactId, resolvedVersion),
                                 classifier,
+                                dependencyModifier,
                                 ctx
                         );
                     }

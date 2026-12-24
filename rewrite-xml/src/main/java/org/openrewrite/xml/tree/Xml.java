@@ -46,9 +46,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -96,7 +94,6 @@ public interface Xml extends Tree {
     @Getter
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @RequiredArgsConstructor
     @AllArgsConstructor(access = AccessLevel.PRIVATE)
     class Document implements Xml, SourceFileWithReferences {
         @With
@@ -151,16 +148,105 @@ public interface Xml extends Tree {
         @With
         Prolog prolog;
 
-        @With
+        /// The top-level content when it is a single tag, as in every XML document, and otherwise `null`. Keeping
+        /// that tag where documents always kept their root lets a serialized XML document be read by versions from
+        /// before [#roots], and lets this version read theirs.
+        @Nullable
         Tag root;
 
+        /// The top-level content when it is not a single tag, and otherwise `null`. See [#getRoots()], which reads
+        /// both fields as they are, because some LST readers set fields without calling the constructor.
+        @Nullable
+        List<Content> roots;
+
         String eof;
+
+        @JsonCreator
+        public Document(UUID id, Path sourcePath, String prefixUnsafe, Markers markers, @Nullable String charsetName,
+                        boolean charsetBomMarked, @Nullable Checksum checksum, @Nullable FileAttributes fileAttributes,
+                        Prolog prolog, @Nullable Tag root, @Nullable List<Content> roots, String eof) {
+            this.id = id;
+            this.sourcePath = sourcePath;
+            this.prefixUnsafe = prefixUnsafe;
+            this.markers = markers;
+            this.charsetName = charsetName;
+            this.charsetBomMarked = charsetBomMarked;
+            this.checksum = checksum;
+            this.fileAttributes = fileAttributes;
+            List<Content> topLevel = roots != null && !roots.isEmpty() ? roots :
+                    root == null ? emptyList() : singletonList(root);
+            this.prolog = prolog;
+            this.root = topLevel.size() == 1 && topLevel.get(0) instanceof Tag ? (Tag) topLevel.get(0) : null;
+            this.roots = this.root == null ? topLevel : null;
+            this.eof = eof;
+        }
+
+        public Document(UUID id, Path sourcePath, String prefixUnsafe, Markers markers, @Nullable String charsetName,
+                        boolean charsetBomMarked, @Nullable Checksum checksum, @Nullable FileAttributes fileAttributes,
+                        Prolog prolog, @Nullable Tag root, String eof) {
+            this(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum, fileAttributes,
+                    prolog, null, root == null ? emptyList() : singletonList(root), eof);
+        }
+
+        /// The top-level content after the prolog, in source order. An XML document has its single root element
+        /// here. An HTML or JSP page has everything after its XML declaration here, up to the whitespace that ends
+        /// it: its DOCTYPE, comments, JSP elements, text and any number of top-level elements.
+        public List<Content> getRoots() {
+            if (roots == null || roots.isEmpty()) {
+                return root == null ? emptyList() : singletonList(root);
+            }
+            return roots;
+        }
+
+        public Document withRoots(List<Content> roots) {
+            List<Content> current = getRoots();
+            if (current.size() == roots.size()) {
+                boolean same = true;
+                for (int i = 0; same && i < roots.size(); i++) {
+                    same = current.get(i) == roots.get(i);
+                }
+                if (same) {
+                    return this;
+                }
+            }
+            return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum,
+                    fileAttributes, prolog, null, roots, eof);
+        }
+
+        /// The first top-level element, which in an XML document is its only one.
+        public Tag getRoot() {
+            if (roots == null || roots.isEmpty()) {
+                //noinspection DataFlowIssue
+                return root;
+            }
+            for (Content content : roots) {
+                if (content instanceof Tag) {
+                    return (Tag) content;
+                }
+            }
+            //noinspection DataFlowIssue
+            return null;
+        }
+
+        /// Replaces the first top-level element, or removes it when `root` is `null`. A document without any
+        /// top-level element gets `root` as its last.
+        public Document withRoot(@Nullable Tag root) {
+            Tag current = getRoot();
+            if (current == root) {
+                return this;
+            }
+            if (current == null) {
+                return withRoots(ListUtils.concat(getRoots(), root));
+            }
+            return withRoots(ListUtils.map(getRoots(), content -> content == current ? root : content));
+        }
 
         public Document withEof(String eof) {
             if (this.eof.equals(eof)) {
                 return this;
             }
-            return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum, fileAttributes, prolog, root, eof);
+            return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum,
+                    fileAttributes, prolog, root, roots, eof);
         }
 
         @Override
@@ -221,16 +307,19 @@ public interface Xml extends Tree {
         @Nullable
         XmlDecl xmlDecl;
 
-        /// Everything before the root element, in source order, JSP directives and scriptlets included.
+        /// The comments, processing instructions and DOCTYPE before the root element, in source order. An HTML or
+        /// JSP page keeps these among [Document#getRoots()] instead, with the rest of what follows its XML
+        /// declaration. A JSP page read from an LST serialized by 8.131 through 8.137 has its JSP elements before
+        /// the root here, as those versions kept them.
+        @Getter(AccessLevel.NONE)
         List<Misc> misc;
 
-        /// Always empty. JSP directives are kept in order with the rest of [#misc], and directives in an LST
-        /// serialized before that are appended to [#misc] on construction, which is where they printed.
+        /// Always empty, unless read from an LST serialized before 8.131, which kept JSP directives here.
         @Getter(AccessLevel.NONE)
         @With(AccessLevel.NONE)
         @Deprecated
-        @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `misc`; LST serialization formats " +
-                                                    "must retire the field's id when it goes")
+        @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `Document.roots`; LST serialization " +
+                                                    "formats must retire the field's id when it goes")
         List<JspDirective> jspDirectives;
 
         @JsonCreator
@@ -240,74 +329,53 @@ public interface Xml extends Tree {
             this.prefixUnsafe = prefixUnsafe;
             this.markers = markers;
             this.xmlDecl = xmlDecl;
-            this.misc = misc == null || jspDirectives == null || jspDirectives.isEmpty() ? misc :
-                    withLegacyJspDirectives(misc, jspDirectives);
-            this.jspDirectives = emptyList();
+            this.misc = misc;
+            this.jspDirectives = jspDirectives == null ? emptyList() : jspDirectives;
         }
 
-        private static List<Misc> withLegacyJspDirectives(List<Misc> misc, List<JspDirective> jspDirectives) {
-            List<Misc> folded = new ArrayList<>(misc);
-            for (JspDirective directive : jspDirectives) {
-                if (misc.stream().noneMatch(m -> m.getId().equals(directive.getId()))) {
-                    folded.add(directive);
+        /// Also returns the JSP directives of an LST serialized before 8.131, after the rest, where those versions
+        /// printed them. This reads the fields as they are, as some LST readers set fields without calling the
+        /// constructor.
+        public List<Misc> getMisc() {
+            if (jspDirectives == null || jspDirectives.isEmpty()) {
+                return misc;
+            }
+            List<Misc> all = new ArrayList<>(misc.size() + jspDirectives.size());
+            all.addAll(misc);
+            all.addAll(jspDirectives);
+            return all;
+        }
+
+        public Prolog withMisc(List<Misc> misc) {
+            List<Misc> current = getMisc();
+            if (current == misc) {
+                return this;
+            }
+            if (current != null && current.size() == misc.size()) {
+                boolean same = true;
+                for (int i = 0; same && i < misc.size(); i++) {
+                    same = current.get(i) == misc.get(i);
+                }
+                if (same) {
+                    return this;
                 }
             }
-            return folded.size() == misc.size() ? misc : folded;
+            return new Prolog(id, prefixUnsafe, markers, xmlDecl, misc, emptyList());
         }
 
-        /// The JSP directives among [#misc].
+        /// Always empty, as an HTML or JSP page keeps its JSP directives among [Document#getRoots()]. Filter those
+        /// instead, or override [XmlVisitor#visitJspDirective], which visits directives wherever they are.
+        @Deprecated
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
         public List<JspDirective> getJspDirectives() {
-            return misc.stream()
-                    .filter(JspDirective.class::isInstance)
-                    .map(JspDirective.class::cast)
-                    .collect(toList());
+            return emptyList();
         }
 
-        /// Sets the JSP directives among [#misc], matching them to the ones there by id. A directive whose id is
-        /// still in the list keeps its place, and one whose id is not is removed. New directives follow the last of
-        /// those kept, or take the place of the first directive if none is kept, or else follow the rest of [#misc].
+        /// Returns this prolog unchanged, as it holds no JSP directives. Override [XmlVisitor#visitJspDirective]
+        /// instead, or add directives with [Document#withRoots(List)].
+        @Deprecated
         public Prolog withJspDirectives(List<JspDirective> jspDirectives) {
-            Map<UUID, JspDirective> remaining = new LinkedHashMap<>();
-            for (JspDirective directive : jspDirectives) {
-                remaining.put(directive.getId(), directive);
-            }
-            List<Misc> replaced = new ArrayList<>(misc.size() + jspDirectives.size());
-            int insertAt = -1;
-            String removedLeadingPrefix = null;
-            for (Misc m : misc) {
-                Misc kept = m;
-                if (m instanceof JspDirective) {
-                    if (insertAt < 0) {
-                        insertAt = replaced.size();
-                    }
-                    kept = remaining.remove(m.getId());
-                    if (kept == null) {
-                        if (replaced.isEmpty() && removedLeadingPrefix == null) {
-                            removedLeadingPrefix = m.getPrefix();
-                        }
-                        continue;
-                    }
-                }
-                if (removedLeadingPrefix != null) {
-                    kept = (Misc) kept.withPrefix(removedLeadingPrefix);
-                    removedLeadingPrefix = null;
-                }
-                replaced.add(kept);
-                if (kept instanceof JspDirective) {
-                    insertAt = replaced.size();
-                }
-            }
-            List<Misc> added = new ArrayList<>(remaining.values());
-            if (removedLeadingPrefix != null && !added.isEmpty()) {
-                added.set(0, (Misc) added.get(0).withPrefix(removedLeadingPrefix));
-            }
-            replaced.addAll(insertAt < 0 ? replaced.size() : insertAt, added);
-            boolean unchanged = replaced.size() == misc.size();
-            for (int i = 0; unchanged && i < misc.size(); i++) {
-                unchanged = replaced.get(i) == misc.get(i);
-            }
-            return unchanged ? this : withMisc(replaced);
+            return this;
         }
 
         @Override
@@ -512,15 +580,34 @@ public interface Xml extends Tree {
                 return Optional.empty();
             }
             if (content.size() == 1 && content.get(0) instanceof Xml.CharData) {
-                return Optional.of(((CharData) content.get(0)).getText());
+                CharData charData = (CharData) content.get(0);
+                // The parser gives a reference its own piece; other text, such as that of an HTML <script>, is literal
+                boolean reference = charData.getText().startsWith("&") && charData.getText().endsWith(";");
+                return Optional.of(reference ? unescape(charData) : charData.getText());
             }
             if (content.stream().allMatch(Xml.CharData.class::isInstance)) {
-                return Optional.of(content.stream()
-                        .map(c -> ((CharData) c).getText())
-                        .map(StringEscapeUtils::unescapeXml)
-                        .collect(joining()));
+                // An entity reference is character data of its own, so the whitespace around it is part of the value
+                StringBuilder value = new StringBuilder();
+                StringBuilder whitespace = new StringBuilder();
+                for (Content c : content) {
+                    CharData charData = (CharData) c;
+                    whitespace.append(charData.getPrefix());
+                    if (!charData.getText().isEmpty()) {
+                        if (value.length() > 0) {
+                            value.append(whitespace);
+                        }
+                        value.append(unescape(charData));
+                        whitespace.setLength(0);
+                    }
+                    whitespace.append(charData.getAfterText());
+                }
+                return Optional.of(value.toString());
             }
             return Optional.empty();
+        }
+
+        private static String unescape(CharData charData) {
+            return charData.isCdata() ? charData.getText() : StringEscapeUtils.unescapeXml(charData.getText());
         }
 
         /**
@@ -807,7 +894,7 @@ public interface Xml extends Tree {
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @AllArgsConstructor(onConstructor_ = {@JsonCreator})
     @With
-    class DocTypeDecl implements Xml, Misc {
+    class DocTypeDecl implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         UUID id;
 

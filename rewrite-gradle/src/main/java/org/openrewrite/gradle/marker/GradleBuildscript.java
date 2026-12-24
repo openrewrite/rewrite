@@ -91,6 +91,10 @@ public class GradleBuildscript implements Heavyweight, Serializable {
                 .distinct()
                 .forEach(needsUpdate -> needsUpdate.markForReResolution(getMavenRepositories(), ctx));
 
+        ProjectResolution resolution = ProjectResolution.ofBuildscript(result, ctx);
+        for (GradleDependencyConfiguration configuration : result.getNameToConfiguration().values()) {
+            configuration.resolveWith(resolution);
+        }
         return result;
     }
 }
