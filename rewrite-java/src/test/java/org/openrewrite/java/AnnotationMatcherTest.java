@@ -105,7 +105,7 @@ class AnnotationMatcherTest implements RewriteTest {
       @Foo(name = "x", value = "other")         | false
       @Foo(name = "unused", value = "other")    | false
       @Foo(name = "unused")                     | false
-      @Foo()                                    | false
+      @Foo()                                    | true
       """)
     @ParameterizedTest
     void singleValuePatternChecksEveryArgument(String annotation, boolean expected) {

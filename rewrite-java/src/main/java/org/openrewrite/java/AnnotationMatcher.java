@@ -206,7 +206,7 @@ public class AnnotationMatcher {
         }
 
         List<Expression> arguments = annotation.getArguments();
-        if (arguments == null || arguments.isEmpty()) {
+        if (arguments == null || arguments.stream().allMatch(J.Empty.class::isInstance)) {
             return true;
         }
 

@@ -111,6 +111,7 @@ class AnnotationMatcherTest implements RewriteTest {
       @Suppress("unused", "UNCHECKED_CAST")   | true
       @Suppress("UNCHECKED_CAST", "unused")   | true
       @Suppress("UNCHECKED_CAST", "RAWTYPES") | false
+      @Suppress()                             | true
       """)
     @ParameterizedTest
     void singleValuePatternChecksEveryVarargArgument(String annotation, boolean expected) {
