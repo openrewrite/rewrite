@@ -35,6 +35,7 @@ public class InMemoryMavenPomCache implements MavenPomCache {
 
     private final Cache<ResolvedGroupArtifactVersion, Optional<Pom>> pomCache;
     private final Cache<ResolvedGroupArtifactVersion, Optional<byte[]>> pomBytesCache;
+    private final Cache<ResolvedGroupArtifactVersion, Optional<byte[]>> gradleModuleBytesCache;
     private final Cache<MetadataKey, Optional<MavenMetadata>> mavenMetadataCache;
     private final Cache<MavenRepository, Optional<MavenRepository>> repositoryCache;
     private final Cache<ResolvedGroupArtifactVersion, ResolvedPom> dependencyCache;
@@ -71,6 +72,8 @@ public class InMemoryMavenPomCache implements MavenPomCache {
         // It holds as many entries as the default pom cache.
         this.pomBytesCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry,
                 Caffeine.newBuilder().recordStats().maximumSize(100_000).build(), "Maven POM bytes - " + cacheNickname);
+        this.gradleModuleBytesCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry,
+                Caffeine.newBuilder().recordStats().maximumSize(100_000).build(), "Gradle module bytes - " + cacheNickname);
         this.mavenMetadataCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry, mavenMetadataCache, "Maven metadata - " + cacheNickname);
         this.repositoryCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry, repositoryCache, "Maven repositories - " + cacheNickname);
         this.dependencyCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry, dependencyCache, "Resolved dependency POMs - " + cacheNickname);
@@ -121,6 +124,16 @@ public class InMemoryMavenPomCache implements MavenPomCache {
     @Override
     public void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
         pomBytesCache.put(gav, Optional.ofNullable(bytes));
+    }
+
+    @Override
+    public @Nullable Optional<byte[]> getGradleModuleBytes(ResolvedGroupArtifactVersion gav) {
+        return gradleModuleBytesCache.getIfPresent(gav);
+    }
+
+    @Override
+    public void putGradleModuleBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+        gradleModuleBytesCache.put(gav, Optional.ofNullable(bytes));
     }
 
     @Override

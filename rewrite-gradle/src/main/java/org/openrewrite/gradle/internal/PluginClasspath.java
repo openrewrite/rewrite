@@ -59,8 +59,7 @@ public final class PluginClasspath {
                     .type("jar")
                     .scope(CLASSPATH)
                     .build();
-            return c.withRequested(ListUtils.concat(c.getRequested(), dependency))
-                    .markForReResolution(project.getBuildscript().getMavenRepositories(), ctx);
+            return c.withRequested(ListUtils.concat(c.getRequested(), dependency));
         }, ctx);
     }
 

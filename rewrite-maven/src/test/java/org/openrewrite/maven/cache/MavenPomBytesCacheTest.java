@@ -129,4 +129,30 @@ class MavenPomBytesCacheTest {
         assertThat(composite.getPomBytes(GAV)).isNotNull().isEmpty();
         assertThat(l1.getPomBytes(GAV)).isNull();
     }
+
+    @Test
+    void gradleModuleBytesAreDistinctFromPomBytes(@TempDir Path tempDir) throws Exception {
+        String pathString = tempDir.resolve(".rewrite-cache").toString();
+        byte[] module = "{\"formatVersion\":\"1.1\"}".getBytes(StandardCharsets.UTF_8);
+        try {
+            InMemoryMavenPomCache l1 = new InMemoryMavenPomCache();
+            RocksdbMavenPomCache l2 = new RocksdbMavenPomCache(tempDir);
+            CompositeMavenPomCache composite = new CompositeMavenPomCache(l1, l2);
+            assertThat(composite.getGradleModuleBytes(GAV)).isNull();
+
+            composite.putPomBytes(GAV, xml());
+            composite.putGradleModuleBytes(GAV, module);
+
+            for (MavenPomCache cache : new MavenPomCache[]{l1, l2, composite}) {
+                assertThat(cache.getPomBytes(GAV)).hasValueSatisfying(b -> assertThat(b).isEqualTo(xml()));
+                assertThat(cache.getGradleModuleBytes(GAV)).hasValueSatisfying(b -> assertThat(b).isEqualTo(module));
+            }
+
+            InMemoryMavenPomCache later = new InMemoryMavenPomCache();
+            new CompositeMavenPomCache(later, l2).getGradleModuleBytes(GAV);
+            assertThat(later.getGradleModuleBytes(GAV)).as("backfilled").isPresent();
+        } finally {
+            RocksdbMavenPomCache.closeCache(pathString);
+        }
+    }
 }

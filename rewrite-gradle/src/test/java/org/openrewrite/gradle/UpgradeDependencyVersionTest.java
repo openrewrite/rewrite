@@ -15,7 +15,6 @@
  */
 package org.openrewrite.gradle;
 
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -25,23 +24,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
-import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.MavenExecutionContextView;
-import org.openrewrite.maven.cache.InMemoryMavenPomCache;
-import org.openrewrite.maven.cache.MavenPomCache;
-import org.openrewrite.maven.tree.GroupArtifactVersion;
-import org.openrewrite.maven.tree.MavenMetadata;
-import org.openrewrite.maven.tree.MavenRepository;
-import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedDependency;
-import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
-import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.properties.PropertiesParser;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainTextParser;
 
-import java.net.URI;
 import java.nio.file.Path;
 import java.util.Optional;
 
@@ -153,111 +141,6 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
               dependencies {
                 testImplementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotResolveTransitiveDependencies() {
-        MavenPomCache delegate = new InMemoryMavenPomCache();
-        MavenPomCache failOnFailureAccess = new MavenPomCache() {
-            private void assertNotFailureAccess(String groupId, String artifactId) {
-                if ("org.checkerframework".equals(groupId) && "checker-qual".equals(artifactId)) {
-                    throw new AssertionError("UpgradeDependencyVersion should not resolve the transitive dependency " +
-                            "org.checkerframework:checker-qual");
-                }
-            }
-
-            @Override
-            public @Nullable ResolvedPom getResolvedDependencyPom(ResolvedGroupArtifactVersion dependency) {
-                assertNotFailureAccess(dependency.getGroupId(), dependency.getArtifactId());
-                return delegate.getResolvedDependencyPom(dependency);
-            }
-
-            @Override
-            public void putResolvedDependencyPom(ResolvedGroupArtifactVersion dependency, ResolvedPom resolved) {
-                assertNotFailureAccess(dependency.getGroupId(), dependency.getArtifactId());
-                delegate.putResolvedDependencyPom(dependency, resolved);
-            }
-
-            @Override
-            public @Nullable Optional<MavenMetadata> getMavenMetadata(URI repo, GroupArtifactVersion gav) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                return delegate.getMavenMetadata(repo, gav);
-            }
-
-            @Override
-            public void putMavenMetadata(URI repo, GroupArtifactVersion gav, @Nullable MavenMetadata metadata) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                delegate.putMavenMetadata(repo, gav, metadata);
-            }
-
-            @Override
-            public @Nullable Optional<Pom> getPom(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                return delegate.getPom(gav);
-            }
-
-            @Override
-            public void putPom(ResolvedGroupArtifactVersion gav, @Nullable Pom pom) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                delegate.putPom(gav, pom);
-            }
-
-            @Override
-            public @Nullable Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                return delegate.getPomBytes(gav);
-            }
-
-            @Override
-            public void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                delegate.putPomBytes(gav, bytes);
-            }
-
-            @Override
-            public @Nullable Optional<MavenRepository> getNormalizedRepository(MavenRepository repository) {
-                return delegate.getNormalizedRepository(repository);
-            }
-
-            @Override
-            public void putNormalizedRepository(MavenRepository repository, MavenRepository normalized) {
-                delegate.putNormalizedRepository(repository, normalized);
-            }
-        };
-        rewriteRun(
-          spec -> spec.recipeExecutionContext(
-            MavenExecutionContextView.view(new InMemoryExecutionContext()).setPomCache(failOnFailureAccess)),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.8.8')
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.9.3')
               }
               """
           )

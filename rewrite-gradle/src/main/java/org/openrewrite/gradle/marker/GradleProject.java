@@ -310,6 +310,10 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         }, ctx);
     }
 
+    /**
+     * Applies a change to the configurations of this project. Those that changed, and those that extend them, resolve
+     * again when something reads what they resolve to.
+     */
     public GradleProject mapConfigurations(
             Function<GradleDependencyConfiguration, @Nullable GradleDependencyConfiguration> mapping,
             ExecutionContext ctx
@@ -319,8 +323,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         for (GradleDependencyConfiguration configuration : getConfigurations()) {
             GradleDependencyConfiguration mapped = mapping.apply(configuration);
             if (mapped == configuration) {
-                // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
-                untouchedConfigurations.put(configuration.getName(), configuration.clone());
+                untouchedConfigurations.put(configuration.getName(), configuration);
             } else if (mapped != null) {
                 updatedConfigurations.put(mapped.getName(), mapped);
             }
@@ -328,6 +331,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         if (updatedConfigurations.isEmpty()) {
             return this;
         }
+        // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
+        untouchedConfigurations.replaceAll((name, configuration) -> configuration.clone());
 
         GradleProject result = new GradleProject(
                 id,
@@ -344,6 +349,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 buildFilePath
         );
 
+        updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
         // All configurations extending from a mutated configuration must be marked as requiring re-resolution to propagate heritable changes
         updatedConfigurations.values().stream()
                 .flatMap(it -> result.configurationsExtendingFrom(it, true).stream()

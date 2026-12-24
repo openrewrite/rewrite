@@ -268,8 +268,7 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
                                 .scope(gdc.getName())
                                 .exclusions(emptyList())
                                 .attributes(attributes)
-                                .build()))
-                .markForReResolution(gp.getMavenRepositories(), ctx), ctx);
+                                .build())), ctx);
         JavaSourceFile result = buildScript.withMarkers(buildScript.getMarkers().setByType(updated));
         JavaSourceSet.markDirty(ctx, result);
         return result;

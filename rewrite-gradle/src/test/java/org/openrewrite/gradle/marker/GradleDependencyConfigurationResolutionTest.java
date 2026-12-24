@@ -22,15 +22,20 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
+import org.openrewrite.maven.MavenExecutionContextView;
+import org.openrewrite.maven.cache.InMemoryMavenPomCache;
+import org.openrewrite.maven.cache.MavenPomCache;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolvedDependency;
+import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 import org.openrewrite.test.MockHttpSender;
 
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Collections.emptyList;
@@ -48,6 +53,7 @@ class GradleDependencyConfigurationResolutionTest {
     private static final String ARTIFACT_ID = "example-lib";
     private static final String MODULE_URI = MavenRepository.MAVEN_CENTRAL.getUri() + '/' + GROUP_ID.replace('.', '/') + '/' + ARTIFACT_ID;
     private static final List<String> VERSIONS = List.of("1.2.3", "1.3.0", "2.0.0");
+    private static final String WITH_GRADLE_MODULE = "3.0.0";
 
     private static final String METADATA = """
       <metadata>
@@ -107,6 +113,85 @@ class GradleDependencyConfigurationResolutionTest {
     }
 
     @Test
+    void pomComesFromThePomCache() throws Exception {
+        MavenPomCache cache = new InMemoryMavenPomCache();
+        resolveDirectDependency("1.2.3", cache);
+        assertThat(requestedUrls).hasSize(1);
+
+        // Stands in for a later process, where only what the POM cache kept is left
+        MavenPomCache later = new InMemoryMavenPomCache();
+        ResolvedGroupArtifactVersion gav = new ResolvedGroupArtifactVersion(MavenRepository.MAVEN_CENTRAL.getUri(), GROUP_ID, ARTIFACT_ID, "1.2.3", null);
+        later.putPomBytes(gav, cache.getPomBytes(gav).orElseThrow());
+        List<ResolvedDependency> resolved = resolveDirectDependency("1.2.3", later);
+
+        assertThat(requestedUrls).as("no second request").hasSize(1);
+        assertThat(resolved).singleElement()
+          .satisfies(d -> assertThat(d.getGav().getVersion()).isEqualTo("1.2.3"));
+    }
+
+    @Test
+    void gradleModuleComesFromThePomCache() throws Exception {
+        MavenPomCache cache = new InMemoryMavenPomCache();
+        resolveDirectDependency(WITH_GRADLE_MODULE, cache);
+        assertThat(requestedUrls).containsExactly(
+          MODULE_URI + "/3.0.0/example-lib-3.0.0.pom",
+          MODULE_URI + "/3.0.0/example-lib-3.0.0.module");
+
+        // Stands in for a later process, where only what the POM cache kept is left
+        MavenPomCache later = new InMemoryMavenPomCache();
+        ResolvedGroupArtifactVersion gav = new ResolvedGroupArtifactVersion(MavenRepository.MAVEN_CENTRAL.getUri(), GROUP_ID, ARTIFACT_ID, WITH_GRADLE_MODULE, null);
+        later.putPomBytes(gav, cache.getPomBytes(gav).orElseThrow());
+        later.putGradleModuleBytes(gav, cache.getGradleModuleBytes(gav).orElseThrow());
+        List<ResolvedDependency> resolved = resolveDirectDependency(WITH_GRADLE_MODULE, later);
+
+        assertThat(requestedUrls).as("no more requests").hasSize(2);
+        assertThat(resolved).singleElement()
+          .satisfies(d -> assertThat(d.getGav().getVersion()).isEqualTo(WITH_GRADLE_MODULE));
+    }
+
+    @Test
+    void fileKnownFromAnotherRepositoryIsRequestedOnce() throws Exception {
+        MavenPomCache cache = new InMemoryMavenPomCache();
+        resolveDirectDependency("1.2.3", cache);
+        requestedUrls.clear();
+
+        // Gradle would compare checksums with the first repository's copy, which takes two requests
+        MavenRepository other = MavenRepository.builder().id("other").uri("https://other.example.com/maven").knownToExist(true).build();
+        List<ResolvedDependency> resolved = resolveDirectDependency("1.2.3", cache, other);
+
+        String path = "/" + GROUP_ID.replace('.', '/') + "/example-lib/1.2.3/example-lib-1.2.3.pom";
+        assertThat(requestedUrls).containsExactly(other.getUri() + path);
+        assertThat(resolved).hasSize(1);
+        assertThat(cache.getPomBytes(new ResolvedGroupArtifactVersion(other.getUri(), GROUP_ID, ARTIFACT_ID, "1.2.3", null))).isPresent();
+    }
+
+    @Test
+    void copyOfAnEditedConfigurationResolvesWhenRead() {
+        GradleDependencyConfiguration copy = editedConfiguration("1.2.3", new InMemoryMavenPomCache(), MavenRepository.MAVEN_CENTRAL).clone();
+        assertThat(requestedUrls).as("copying doesn't resolve").isEmpty();
+
+        assertThat(copy.getDirectResolved()).singleElement()
+          .satisfies(d -> assertThat(d.getGav().getVersion()).isEqualTo("1.2.3"));
+    }
+
+    @Test
+    void changedConfigurationResolvesAgain() {
+        GradleDependencyConfiguration implementation = editedConfiguration("1.2.3", new InMemoryMavenPomCache(), MavenRepository.MAVEN_CENTRAL);
+        GradleProject project = GradleProject.builder()
+          .mavenRepositories(singletonList(MavenRepository.MAVEN_CENTRAL))
+          .nameToConfiguration(Map.of("implementation", implementation))
+          .build();
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        HttpSenderExecutionContextView.view(ctx).setHttpSender(this::respond);
+
+        GradleProject changed = project.mapConfigurations(c -> c.withRequested(singletonList(
+          c.getRequested().get(0).withGav(new GroupArtifactVersion(GROUP_ID, ARTIFACT_ID, "1.3.0")))), ctx);
+
+        assertThat(changed.getConfiguration("implementation").getDirectResolved()).singleElement()
+          .satisfies(d -> assertThat(d.getGav().getVersion()).isEqualTo("1.3.0"));
+    }
+
+    @Test
     void unsatisfiableDynamicVersionRequestsNoPom() {
         List<ResolvedDependency> resolved = resolveDirectDependency("9.+");
 
@@ -141,6 +226,18 @@ class GradleDependencyConfigurationResolutionTest {
     }
 
     private List<ResolvedDependency> resolveDirectDependency(String declaredVersion, MavenRepository repository) {
+        return resolveDirectDependency(declaredVersion, new InMemoryMavenPomCache(), repository);
+    }
+
+    private List<ResolvedDependency> resolveDirectDependency(String declaredVersion, MavenPomCache pomCache) {
+        return resolveDirectDependency(declaredVersion, pomCache, MavenRepository.MAVEN_CENTRAL);
+    }
+
+    private List<ResolvedDependency> resolveDirectDependency(String declaredVersion, MavenPomCache pomCache, MavenRepository repository) {
+        return editedConfiguration(declaredVersion, pomCache, repository).getDirectResolved();
+    }
+
+    private GradleDependencyConfiguration editedConfiguration(String declaredVersion, MavenPomCache pomCache, MavenRepository repository) {
         Dependency requested = Dependency.builder()
           .gav(new GroupArtifactVersion(GROUP_ID, ARTIFACT_ID, declaredVersion))
           .scope("implementation")
@@ -155,10 +252,9 @@ class GradleDependencyConfigurationResolutionTest {
           .build();
 
         ExecutionContext ctx = new InMemoryExecutionContext();
+        MavenExecutionContextView.view(ctx).setPomCache(pomCache);
         HttpSenderExecutionContextView.view(ctx).setHttpSender(this::respond);
-        configuration.markForReResolution(singletonList(repository), ctx);
-
-        return configuration.getDirectResolved();
+        return configuration.markForReResolution(singletonList(repository), ctx);
     }
 
     private HttpSender.Response respond(HttpSender.Request request) {
@@ -166,6 +262,28 @@ class GradleDependencyConfigurationResolutionTest {
         requestedUrls.add(url);
         if (url.endsWith("maven-metadata.xml")) {
             return body(request, METADATA);
+        }
+        if (url.endsWith(WITH_GRADLE_MODULE + ".pom")) {
+            return body(request, """
+              <project>
+                  <!-- do_not_remove: published-with-gradle-metadata -->
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>%s</groupId>
+                  <artifactId>%s</artifactId>
+                  <version>%s</version>
+              </project>
+              """.formatted(GROUP_ID, ARTIFACT_ID, WITH_GRADLE_MODULE));
+        }
+        if (url.endsWith(WITH_GRADLE_MODULE + ".module")) {
+            return body(request, """
+              {
+                "formatVersion": "1.1",
+                "component": {"group": "%s", "module": "%s", "version": "%s", "attributes": {"org.gradle.status": "release"}},
+                "variants": [
+                  {"name": "runtimeElements", "attributes": {"org.gradle.category": "library", "org.gradle.usage": "java-runtime"}}
+                ]
+              }
+              """.formatted(GROUP_ID, ARTIFACT_ID, WITH_GRADLE_MODULE));
         }
         String pomName = url.substring(url.lastIndexOf('/') + 1);
         String version = pomName.startsWith(ARTIFACT_ID + '-') && pomName.endsWith(".pom") ?

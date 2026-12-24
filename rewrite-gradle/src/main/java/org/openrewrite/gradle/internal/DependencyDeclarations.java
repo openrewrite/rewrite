@@ -104,8 +104,7 @@ public final class DependencyDeclarations {
                     }
                 }
             }
-            return requested == conf.getRequested() ? conf :
-                    conf.withRequested(requested).markForReResolution(project.getMavenRepositories(), ctx);
+            return requested == conf.getRequested() ? conf : conf.withRequested(requested);
         }, ctx);
     }
 
@@ -142,8 +141,7 @@ public final class DependencyDeclarations {
                 }
                 requested.add(rename.apply(d));
             }
-            return requested.equals(conf.getRequested()) ? conf :
-                    conf.withRequested(requested).markForReResolution(project.getMavenRepositories(), ctx);
+            return requested.equals(conf.getRequested()) ? conf : conf.withRequested(requested);
         }, ctx);
     }
 

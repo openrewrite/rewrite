@@ -22,6 +22,7 @@ import org.openrewrite.maven.tree.*;
 import java.net.URI;
 import java.util.Optional;
 
+@SuppressWarnings("OptionalAssignedToNull")
 public interface MavenPomCache {
 
     @Nullable
@@ -52,6 +53,20 @@ public interface MavenPomCache {
      * Stores the raw bytes of a POM, or {@code null} to remember that no repository has it.
      */
     void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes);
+
+    /**
+     * Gets the raw bytes of the Gradle {@code .module} file published next to a POM, with the same return values as
+     * {@link #getPomBytes}.
+     */
+    default @Nullable Optional<byte[]> getGradleModuleBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
+        return null;
+    }
+
+    /**
+     * Stores the raw bytes of a Gradle {@code .module} file, or {@code null} to remember that no repository has it.
+     */
+    default void putGradleModuleBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+    }
 
     @Nullable
     Optional<MavenRepository> getNormalizedRepository(MavenRepository repository);

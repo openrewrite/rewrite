@@ -56,6 +56,8 @@ public class GradleBuildscript implements Heavyweight, Serializable {
     }
 
     /**
+     * Applies a change to the configurations of this buildscript. Those that changed, and those that extend them,
+     * resolve again when something reads what they resolve to.
      * Typically buildscripts have only the "classpath" configuration, but it is technically possible to declare more.
      */
     public GradleBuildscript mapConfigurations(
@@ -66,8 +68,7 @@ public class GradleBuildscript implements Heavyweight, Serializable {
         for (GradleDependencyConfiguration configuration : getConfigurations()) {
             GradleDependencyConfiguration mapped = mapping.apply(configuration);
             if (mapped == configuration) {
-                // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
-                untouchedConfigurations.put(configuration.getName(), configuration.clone());
+                untouchedConfigurations.put(configuration.getName(), configuration);
             } else if (mapped != null) {
                 updatedConfigurations.put(mapped.getName(), mapped);
             }
@@ -75,6 +76,8 @@ public class GradleBuildscript implements Heavyweight, Serializable {
         if (updatedConfigurations.isEmpty()) {
             return this;
         }
+        // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
+        untouchedConfigurations.replaceAll((name, configuration) -> configuration.clone());
 
         Map<String, GradleDependencyConfiguration> updatedNameToConfiguration = GradleDependencyConfiguration.updateExtendsFrom(updatedConfigurations, untouchedConfigurations);
         GradleBuildscript result = new GradleBuildscript(
@@ -83,6 +86,7 @@ public class GradleBuildscript implements Heavyweight, Serializable {
                 updatedNameToConfiguration
         );
 
+        updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
         updatedConfigurations.values().stream()
                 .flatMap(it -> GradleProject.configurationsExtendingFrom(it, updatedNameToConfiguration, true).stream()
                         .map(GradleDependencyConfiguration::getName))

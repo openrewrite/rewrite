@@ -265,7 +265,8 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
         // A rule on one configuration isn't recorded, since a configuration that extends it doesn't run it
         for (GroupArtifactVersion pin : pins) {
             if (resolvesTo(conf, pin)) {
-                return conf.withRequested(new ArrayList<>(conf.getRequested())).markForReResolution(repositories, ctx);
+                // A changed copy, so that the project resolves it again
+                return conf.withRequested(new ArrayList<>(conf.getRequested()));
             }
         }
         return conf;
