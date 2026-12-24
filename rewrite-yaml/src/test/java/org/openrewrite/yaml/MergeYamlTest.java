@@ -7040,4 +7040,151 @@ class MergeYamlTest implements RewriteTest {
             );
         }
     }
+
+    @Nested
+    class AlignKeysWithKeyOnDashLine {
+        @Test
+        void indentedDash() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$.list",
+                //language=yaml
+                """
+                  v:
+                    w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                      - name: a
+                  other:
+                  - 1
+                  - 2
+                  """,
+                """
+                  list:
+                      - name: a
+                        v:
+                            w: 1
+                  other:
+                  - 1
+                  - 2
+                  """
+              )
+            );
+        }
+
+        @Test
+        void extraSpacesAfterDash() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$.list",
+                //language=yaml
+                """
+                  v:
+                    w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    -   name: a
+                    -   name: b
+                  """,
+                """
+                  list:
+                    -   name: a
+                        v:
+                          w: 1
+                    -   name: b
+                        v:
+                          w: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void firstKeyIsBlockScalar() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$.list",
+                //language=yaml
+                """
+                  v:
+                    w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    -   run: |
+                          one
+                        name: a
+                  """,
+                """
+                  list:
+                    -   run: |
+                          one
+                        name: a
+                        v:
+                          w: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void mergeIntoMatchingEntry() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: a
+                      v:
+                        w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    -   name: a
+                  """,
+                """
+                  list:
+                    -   name: a
+                        v:
+                          w: 1
+                  """
+              )
+            );
+        }
+    }
 }
