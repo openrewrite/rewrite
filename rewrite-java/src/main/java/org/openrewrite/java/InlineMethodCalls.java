@@ -44,6 +44,7 @@ public class InlineMethodCalls extends Recipe {
     /// selects like `other.name` are consumed without a group, so a parameter's name inside them is left alone.
     private static final Pattern TEMPLATE_TOKEN = Pattern.compile(
             "\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'" +
+            "|\\d[\\w.]*" +
             "|#\\{(?:(?<declared>" + IDENTIFIER + "):any\\([^}]*\\))?[^}]*}" +
             "|\\.\\s*" + IDENTIFIER +
             "|(?<reference>" + IDENTIFIER + ")");
@@ -495,7 +496,7 @@ public class InlineMethodCalls extends Recipe {
                 while (matcher.find()) {
                     String declared = matcher.group("declared");
                     String name = declared == null ? matcher.group("reference") : declared;
-                    if (name != null && Character.isLowerCase(name.charAt(0)) &&
+                    if (name != null && !Character.isUpperCase(name.charAt(0)) &&
                             !SourceVersion.isKeyword(name) &&
                             !parameterNames.contains(name) &&
                             !template.startsWith("::", matcher.start() - 2) &&

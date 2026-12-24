@@ -1206,6 +1206,81 @@ class InlineMethodCallsTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"subList(0, 0x1f)", "subList(0, (int) 1.5f)", "subList(0, (int) 1e5)"})
+    void numericLiteralNeedsNoParameterNames(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.List get(int)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              import java.util.List;
+
+              class Test {
+                  void usage(List<String> list) {
+                      list.get(0);
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+
+              class Test {
+                  void usage(List<String> list) {
+                      list.%s;
+                  }
+              }
+              """.formatted(replacement)
+          )
+        );
+    }
+
+    @Test
+    void parameterNamedAsSuffixOfNumericLiteral() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old(float)",
+            "replacement(f, 1.0f)",
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              class Lib {
+                  void old(float f) {
+                  }
+
+                  void replacement(float f, float scale) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.old(2);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  void old(float f) {
+                  }
+
+                  void replacement(float f, float scale) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.replacement(2, 1.0f);
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @Test
     void placeholderWithoutArgumentFailsWithItsName() {
         assertThatThrownBy(() -> rewriteRun(
