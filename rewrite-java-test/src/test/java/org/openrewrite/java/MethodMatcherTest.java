@@ -19,6 +19,7 @@ import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.Issue;
 import org.openrewrite.Validated;
@@ -511,6 +512,34 @@ class MethodMatcherTest implements RewriteTest {
                     assertThat(new MethodMatcher(MethodMatcher.methodPattern(method)).matches(method.getMethodType())).isTrue();
                     return super.visitMethodDeclaration(method, o);
                 }
+            })
+          )
+        );
+    }
+
+    @CsvSource(delimiter = '|', textBlock = """
+      <T> void foo(T t, String s)          | foo(new Object(), "a") | Test foo(*, java.lang.String)
+      <T extends Number> void foo(T t)     | foo(1)                 | Test foo(*)
+      <T> void foo(String s, T[] ts)       | foo("a", new Long[0])  | Test foo(java.lang.String, *[])
+      <T> void foo(T... ts)                | foo("a", "b")          | Test foo(*[])
+      """)
+    @ParameterizedTest
+    void methodPatternOfTypeVariables(String declaration, String call, String methodPattern) {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  %s {}
+                  void test() {
+                      %s;
+                  }
+              }
+              """.formatted(declaration, call),
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Method declared = ((J.MethodDeclaration) cu.getClasses().getFirst().getBody().getStatements().getFirst()).getMethodType();
+                assertThat(MethodMatcher.methodPattern(declared)).isEqualTo(methodPattern);
+                assertThat(new MethodMatcher(methodPattern).matches(declared)).isTrue();
+                assertThat(FindMethods.find(cu, methodPattern)).hasSize(1);
             })
           )
         );
