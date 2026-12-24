@@ -415,7 +415,6 @@ class RewriteTestTest implements RewriteTest {
         void turnedOff() {
             rewriteRun(
               spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().reportingMarkersOnly(false).build())
-                .expectedCyclesThatMakeChanges(1)
                 .recipe(toRecipe(() -> new JavaIsoVisitor<>() {
                     @Override
                     public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {

@@ -43,6 +43,11 @@ class LargeSourceSetCheckingExpectedCycles extends InMemoryLargeSourceSet {
      */
     private Map<UUID, @Nullable SourceFile> lastCycleVersions = emptyMap();
 
+    /**
+     * Source files that a single edit in this cycle changed beyond markers that print nothing, shared by every copy of this set.
+     */
+    private final Set<UUID> editedThisCycle;
+
     LargeSourceSetCheckingExpectedCycles(int expectedCyclesThatMakeChanges, List<SourceFile> ls) {
         this(expectedCyclesThatMakeChanges, ls, null, null, null, null, null);
     }
@@ -60,6 +65,7 @@ class LargeSourceSetCheckingExpectedCycles extends InMemoryLargeSourceSet {
         this.accumulatorContents = accumulatorContents;
         this.recipeFields = recipeFields;
         this.scannerEdits = scannerEdits;
+        this.editedThisCycle = new HashSet<>();
     }
 
     private LargeSourceSetCheckingExpectedCycles(LargeSourceSetCheckingExpectedCycles from, @Nullable Map<SourceFile, List<Recipe>> deletions, List<SourceFile> mapped) {
@@ -72,6 +78,7 @@ class LargeSourceSetCheckingExpectedCycles extends InMemoryLargeSourceSet {
         this.scannerEdits = from.scannerEdits;
         this.cyclesThatResultedInChanges = from.cyclesThatResultedInChanges;
         this.lastCycleVersions = from.lastCycleVersions;
+        this.editedThisCycle = from.editedThisCycle;
     }
 
     @Nullable
@@ -120,6 +127,15 @@ class LargeSourceSetCheckingExpectedCycles extends InMemoryLargeSourceSet {
         fail("Recipe generated a source file with an invalid path: " + sourcePath);
     }
 
+    /**
+     * Records one recipe's edit, which counts even when a later edit in the same cycle undoes it.
+     */
+    void recordEdit(@Nullable SourceFile before, @Nullable SourceFile after) {
+        if (UnchangedTreeIdentity.changesBeyondSilentMarkers(before, after)) {
+            editedThisCycle.add(requireNonNull(after == null ? before : after).getId());
+        }
+    }
+
     @Override
     public void afterCycle(boolean lastCycle) {
         boolean detectedChangeInThisCycle = false;
@@ -131,7 +147,7 @@ class LargeSourceSetCheckingExpectedCycles extends InMemoryLargeSourceSet {
             // a source file the last cycle left unchanged is still in its initial state
             SourceFile before = lastCycleVersions.containsKey(id) ? lastCycleVersions.get(id) : result.getBefore();
             thisCycleVersions.put(id, after);
-            if (before == after) {
+            if (!editedThisCycle.contains(id) && !UnchangedTreeIdentity.changesBeyondSilentMarkers(before, after)) {
                 continue;
             }
 
@@ -150,6 +166,7 @@ class LargeSourceSetCheckingExpectedCycles extends InMemoryLargeSourceSet {
         }
 
         lastCycleVersions = thisCycleVersions;
+        editedThisCycle.clear();
         if (lastCycle) {
             if (cyclesThatResultedInChanges != expectedCyclesThatMakeChanges && addedMarkers != null) {
                 // A recipe that only adds markers changes no text, which would otherwise surface below as a

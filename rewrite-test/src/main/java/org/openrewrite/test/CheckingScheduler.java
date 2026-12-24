@@ -45,6 +45,7 @@ final class CheckingScheduler extends RecipeScheduler {
     private final @Nullable UnchangedTreeIdentity unchangedTreeIdentity;
     private final @Nullable AccumulatorContents accumulatorContents;
     private final @Nullable Collection<String> scannerEdits;
+    private final LargeSourceSetCheckingExpectedCycles checked;
 
     static RecipeScheduler of(LargeSourceSet sources, ExecutionContext ctx) {
         RecipeScheduler scheduler = checking(sources);
@@ -65,7 +66,7 @@ final class CheckingScheduler extends RecipeScheduler {
         }
         LargeSourceSetCheckingExpectedCycles checked = (LargeSourceSetCheckingExpectedCycles) sources;
         return new CheckingScheduler(checked.getUnchangedTreeIdentity(), checked.getAccumulatorContents(),
-                checked.getScannerEdits());
+                checked.getScannerEdits(), checked);
     }
 
     @Override
@@ -117,6 +118,7 @@ final class CheckingScheduler extends RecipeScheduler {
                 if (unchangedTreeIdentity != null) {
                     unchangedTreeIdentity.record(before, after, recipeStack, getCycle());
                 }
+                checked.recordEdit(before, after);
                 super.recordSourceFileResultAndSearchResults(before, after, recipeStack, ctx);
             }
         };

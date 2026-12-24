@@ -276,7 +276,6 @@ class UnneededOptOutsTest implements RewriteTest {
                         text.withMarkers(text.getMarkers().add(new Seen(Tree.randomId())));
                   }
               }))
-            .expectedCyclesThatMakeChanges(1)
             .recipeQualityValidation(RecipeQualityValidation.builder()
               .executionContextUnchanged(false)
               .noEditsInScanningPhase(false)
