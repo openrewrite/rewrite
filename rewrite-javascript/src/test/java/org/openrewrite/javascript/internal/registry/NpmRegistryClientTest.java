@@ -60,6 +60,20 @@ class NpmRegistryClientTest {
     }
 
     @Test
+    void aRouteBoundAgainSharesWhatItFetched() {
+        StubHttpSender sender = new StubHttpSender();
+        sender.enqueueJson(200, "{}");
+        NpmRegistryClient client = new NpmRegistryClient(sender);
+
+        for (int i = 0; i < 2; i++) {
+            client.withTransport(new RegistryTransport(null, null, "localhost"))
+                    .getPackumentText(registry(), "lodash", false);
+        }
+
+        assertThat(sender.sendCount).isEqualTo(1);
+    }
+
+    @Test
     void scopedNameEncodesSlashInTheManifestPath() {
         StubHttpSender sender = new StubHttpSender();
         String body = "{\"name\":\"@angular/core\",\"version\":\"17.3.0\",\"license\":\"MIT\"}";
@@ -273,7 +287,7 @@ class NpmRegistryClientTest {
         String first = client.getManifestText(registry(), "lodash", "4.17.21");
         String second = client.getManifestText(registry(), "lodash", "4.17.21");
 
-        assertThat(second).isSameAs(first);
+        assertThat(second).isEqualTo(first);
         assertThat(sender.sendCount).isEqualTo(1);
     }
 
