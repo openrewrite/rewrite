@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.AddDependencyVisitor;
+import org.openrewrite.gradle.internal.AffixedVersion;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.SpringBomProperty;
 import org.openrewrite.gradle.internal.SpringManagedVersions;
@@ -150,6 +151,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         Map<GroupArtifact, Set<Declaration>> declarations = new HashMap<>();
 
         /**
+         * The declarations whose version is a variable with text around it, by the variable's name.
+         */
+        Map<String, Set<Declaration>> affixedDeclarations = new HashMap<>();
+
+        /**
          * The values each version variable is given in {@code gradle.properties} files and scripts.
          */
         Map<String, Set<String>> variableValues = new HashMap<>();
@@ -244,6 +250,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
         @Nullable
         String versionVariable;
+
+        /**
+         * The version when it is a variable with text around it, which {@code versionVariable} leaves out.
+         */
+        @Nullable
+        AffixedVersion affixedVersion;
 
         @Nullable
         ProjectRepositories repositories;
@@ -423,6 +435,15 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         .get(getCursor())
                         .ifPresent(entry -> scanSpringDependencyManagementEntry(entry, ctx));
 
+                // The trait for these entries doesn't match a version with text around its variable
+                if (("dependency".equals(m.getSimpleName()) || "mavenBom".equals(m.getSimpleName())) &&
+                        isWithin("dependencyManagement")) {
+                    AffixedVersion affixed = AffixedVersion.of(m, getCursor());
+                    if (affixed != null && affixed.getGroupArtifact() != null) {
+                        recordDeclaration(affixed.getGroupArtifact(), "dependencyManagement", null, null, affixed);
+                    }
+                }
+
                 catalogMatcher.get(getCursor()).ifPresent(catalog -> {
                     trackCatalogVariableUsage(catalog);
                     recordCatalogLibraries(acc, catalog);
@@ -430,21 +451,40 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return m;
             }
 
+            private boolean isWithin(String block) {
+                for (Cursor c = getCursor().getParent(); c != null; c = c.getParent()) {
+                    if (c.getValue() instanceof J.MethodInvocation && block.equals(((J.MethodInvocation) c.getValue()).getSimpleName())) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
             private void recordDeclaration(GradleDependency dependency) {
-                String variable = ExtraProperty.Matcher.referenceName(dependency.getVersionVariable());
-                String version = variable == null ? dependency.getDeclaredVersion() : null;
+                AffixedVersion affixed = AffixedVersion.of(dependency.getTree(), dependency.getCursor());
+                String variable = versionVariable(dependency);
+                String version = variable == null && affixed == null ? dependency.getDeclaredVersion() : null;
                 if (dependency.getGroupId() == null || dependency.getArtifactId() == null ||
-                        dependency.getConfigurationName() == null || variable == null && version == null) {
+                        dependency.getConfigurationName() == null || variable == null && version == null && affixed == null) {
                     return;
                 }
+                recordDeclaration(new GroupArtifact(dependency.getGroupId(), dependency.getArtifactId()),
+                        dependency.getConfigurationName(), version, variable, affixed);
+            }
+
+            private void recordDeclaration(GroupArtifact ga, String configurationName, @Nullable String version,
+                                           @Nullable String variable, @Nullable AffixedVersion affixed) {
                 String block = enclosingProjectsBlock(getCursor());
                 // A script that is applied has a marker of no project
                 boolean ownProject = block == null && gradleProject != null && !StringUtils.isBlank(gradleProject.getPath());
-                GroupArtifact ga = new GroupArtifact(dependency.getGroupId(), dependency.getArtifactId());
-                acc.declarations.computeIfAbsent(ga, k -> new LinkedHashSet<>()).add(new Declaration(
+                Declaration declaration = new Declaration(
                         ownProject ? getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath() : null,
                         gradleProject == null ? null : gradleProject.getPath(),
-                        block, dependency.getConfigurationName(), ga, version, variable, repositories));
+                        block, configurationName, ga, version, variable, affixed, repositories);
+                acc.declarations.computeIfAbsent(ga, k -> new LinkedHashSet<>()).add(declaration);
+                if (affixed != null) {
+                    acc.affixedDeclarations.computeIfAbsent(affixed.getVariable(), k -> new LinkedHashSet<>()).add(declaration);
+                }
             }
 
             /**
@@ -466,7 +506,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             private void trackVariableUsage(GradleDependency gradleDependency) {
-                String versionVariableName = ExtraProperty.Matcher.referenceName(gradleDependency.getVersionVariable());
+                String versionVariableName = versionVariable(gradleDependency);
                 if (versionVariableName == null) {
                     return;
                 }
@@ -563,7 +603,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 recordBomCandidate(gradleDependency, ga, configName);
 
                 if (!acc.gaToNewVersion.containsKey(ga)) {
-                    String versionVar = ExtraProperty.Matcher.referenceName(gradleDependency.getVersionVariable());
+                    String versionVar = versionVariable(gradleDependency);
                     if (deferToProjectsBlock(ga, requestedVersion(ga, configName), configName)) {
                         if (versionVar != null) {
                             recordVersionProperty(versionVar, ga, configName);
@@ -592,7 +632,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         acc.gaToNewVersion.put(ga, e);
                     }
                 } else {
-                    String versionVar = ExtraProperty.Matcher.referenceName(gradleDependency.getVersionVariable());
+                    String versionVar = versionVariable(gradleDependency);
                     if (versionVar != null) {
                         recordVersionProperty(versionVar, ga, configName);
                     }
@@ -677,6 +717,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return scanGradle.visit(tree, ctx);
             }
         };
+    }
+
+    private static @Nullable String versionVariable(GradleDependency dependency) {
+        return AffixedVersion.of(dependency.getTree(), dependency.getCursor()) != null ? null :
+                ExtraProperty.Matcher.referenceName(dependency.getVersionVariable());
     }
 
     private static void recordVariableValue(DependencyVersionState acc, String name, @Nullable String value) {
@@ -950,8 +995,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 shared.add(declaration);
             } else if (buildFile.equals(declaration.getBuildFile())) {
                 declaredHere = true;
-                String moved = declaration.getVersionVariable() == null ? null :
-                        movedVariable(declaration.getVersionVariable(), version, acc, scope, ctx);
+                String moved = movedVariable(declaration, version, acc, scope, ctx);
                 if (moved != null) {
                     return moved;
                 }
@@ -962,8 +1006,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             if (declaredHere && declaration.getProjectsBlock() == null) {
                 continue;
             }
-            String moved = declaration.getVersionVariable() != null ?
-                    movedVariable(declaration.getVersionVariable(), version, acc, scope, ctx) :
+            String moved = declaration.getVersion() == null ? movedVariable(declaration, version, acc, scope, ctx) :
                     version.equals(declaration.getVersion()) && scope.includes(declaration) ?
                             movedDeclaration(declaration, acc, ctx) : null;
             if (moved != null) {
@@ -986,6 +1029,18 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
         }
         return null;
+    }
+
+    private @Nullable String movedVariable(Declaration declaration, String version, DependencyVersionState acc,
+                                           UpgradeScope scope, ExecutionContext ctx) {
+        AffixedVersion affixed = declaration.getAffixedVersion();
+        if (affixed != null) {
+            String value = affixed.valueIn(version);
+            String moved = value == null ? null : movedVariable(affixed.getVariable(), value, acc, scope, ctx);
+            return moved == null ? null : affixed.withValue(moved);
+        }
+        return declaration.getVersionVariable() == null ? null :
+                movedVariable(declaration.getVersionVariable(), version, acc, scope, ctx);
     }
 
     private @Nullable String movedVariable(String name, String version, DependencyVersionState acc, UpgradeScope scope,
@@ -1221,7 +1276,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
      *       dependency that shares the variable but is not matched by the recipe. This protects
      *       the original concern of PR #7491 (don't bump a shared variable to a version that does
      *       not exist for one of its sharers) while restoring pre-#7491 GString preservation
-     *       whenever the bump is safe.</li>
+     *       whenever the bump is safe. A dependency adding text to the variable, like
+     *       {@code ${v}-alpha}, needs that version published, whether the recipe matches it or not.</li>
      * </ol>
      * A neighbour is looked up in the repositories of a project declaring it, so that every file sharing the variable
      * gets the same answer, whichever is visited first.
@@ -1285,7 +1341,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         if (agreedVersion == null) {
             return null;
         }
-        if (untargetedNeighbours.isEmpty()) {
+        if (untargetedNeighbours.isEmpty() && !acc.affixedDeclarations.containsKey(varName)) {
             return agreedVersion;
         }
         Map<String, Boolean> published = acc.publishedForNeighbours.computeIfAbsent(varName, k -> new HashMap<>());
@@ -1299,7 +1355,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
     /**
      * Returns {@code true} only when {@code agreedVersion} is listed in the Maven metadata of every
-     * untargeted neighbour. Any unresolvable metadata or missing version disqualifies the bump and
+     * untargeted neighbour, and with the text around the variable for every dependency adding some. Any unresolvable metadata or missing version disqualifies the bump and
      * causes the caller to fall back to the detach-to-literal path.
      */
     private boolean isVersionPublishedForAll(
@@ -1321,24 +1377,36 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     break;
                 }
             }
-            if (repositories == null) {
-                repositories = gradleProject == null ? acc.repositories.get() : ProjectRepositories.of(gradleProject);
-            }
-            if (repositories == null) {
+            if (!isPublished(ga, agreedVersion, configName, repositories, acc, gradleProject, downloader, ctx)) {
                 return false;
             }
-            List<MavenRepository> repos = "classpath".equals(configName) ?
-                    repositories.getClasspathRepositories() : repositories.getRepositories();
-            try {
-                MavenMetadata metadata = metadataFailures.insertRows(ctx, () -> downloader.downloadMetadata(ga, null, repos));
-                if (!metadata.getVersioning().getVersions().contains(agreedVersion)) {
-                    return false;
-                }
-            } catch (MavenDownloadingException e) {
+        }
+        for (Declaration declaration : acc.affixedDeclarations.getOrDefault(varName, emptySet())) {
+            String version = requireNonNull(declaration.getAffixedVersion()).withValue(agreedVersion);
+            if (!isPublished(declaration.getGa(), version, declaration.getConfigurationName(),
+                    declaringRepositories(declaration, acc), acc, gradleProject, downloader, ctx)) {
                 return false;
             }
         }
         return true;
+    }
+
+    private boolean isPublished(GroupArtifact ga, String version, @Nullable String configuration,
+                                @Nullable ProjectRepositories declaring, DependencyVersionState acc,
+                                @Nullable GradleProject gradleProject, MavenPomDownloader downloader, ExecutionContext ctx) {
+        ProjectRepositories repositories = declaring != null ? declaring :
+                gradleProject == null ? acc.repositories.get() : ProjectRepositories.of(gradleProject);
+        if (repositories == null) {
+            return false;
+        }
+        List<MavenRepository> repos = "classpath".equals(configuration) ?
+                repositories.getClasspathRepositories() : repositories.getRepositories();
+        try {
+            return metadataFailures.insertRows(ctx, () -> downloader.downloadMetadata(ga, null, repos))
+                    .getVersioning().getVersions().contains(version);
+        } catch (MavenDownloadingException e) {
+            return false;
+        }
     }
 
     @RequiredArgsConstructor
@@ -1694,7 +1762,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             // Handle variable references
-            String versionVariable = ExtraProperty.Matcher.referenceName(dependency.getVersionVariable());
+            String versionVariable = versionVariable(dependency);
             if (versionVariable != null) {
                 if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, ctx) != null) {
                     // Variable is safe to update — leave the call site referencing it; postVisit / UpdateProperties will rewrite the variable.
