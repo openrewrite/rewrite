@@ -1,0 +1,1 @@
+{"name":"p","version":"1.0.0","dependencies":{"foo":"1.0.0","foo-v2":"npm:foo@2.0.0","bar":"1.0.0"}}

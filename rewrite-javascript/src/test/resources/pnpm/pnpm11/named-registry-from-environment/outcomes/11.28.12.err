@@ -1,0 +1,2 @@
+[ERROR] The "namedRegistries['work']" registry URL in "pnpm-workspace.yaml" contains an environment variable
+pnpm does not expand environment variables in registry URLs that come from a file committed to the repository. Ignoring the URL would resolve the packages it serves from another registry. Write the URL literally, or move the setting to the global config.yaml.

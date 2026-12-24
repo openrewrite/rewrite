@@ -544,6 +544,7 @@ class ScalaTypeMapping(typeFactory: JavaTypeFactory, typedTree: tpd.Tree,
       case Some(sym) =>
         try {
           val tpe = sym.info
+          if (sym.is(Flags.Method)) signatureBuilder.registerTypeParameterOwner(sym, tpe)
           val mapped = if (tpe == null || tpe == NoType) null else mapType(tpe)
           if (mapped == null || mapped.isInstanceOf[JavaType.Unknown]) typeForPredefAlias(name)
           else mapped
@@ -782,8 +783,10 @@ class ScalaTypeMapping(typeFactory: JavaTypeFactory, typedTree: tpd.Tree,
     val sym = tmr.symbol
     if (!sym.exists) return unknown
     val underlying = tmr.underlying
-    if (underlying != null && underlying != NoType) mapType(underlying)
-    else unknown
+    if (underlying != null && underlying != NoType) {
+      if (sym.is(Flags.Method)) signatureBuilder.registerTypeParameterOwner(sym, underlying)
+      mapType(underlying)
+    } else unknown
   }
 
   private def mapAppliedType(at: AppliedType, sig: String): JavaType = {

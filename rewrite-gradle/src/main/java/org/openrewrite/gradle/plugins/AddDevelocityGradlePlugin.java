@@ -408,11 +408,11 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
         List<Expression> values = new ArrayList<>();
         StringBuilder ge = new StringBuilder(versionIsAtLeast3_17 ? "develocity {\n" : "gradleEnterprise {\n");
         if (server != null && !server.isEmpty()) {
-            ge.append(kotlinDsl ? "    server.set(#{any()})\n" : "    server = #{any()}\n");
+            ge.append(assignment("    ", "server", false, kotlinDsl, versionIsAtLeast3_17));
             values.add(literal(server, kotlinDsl));
         }
         if (allowUntrustedServer != null && versionIsAtLeast3_2) {
-            ge.append(kotlinDsl ? "    allowUntrustedServer.set(#{any()})\n" : "    allowUntrustedServer = #{any()}\n");
+            ge.append(assignment("    ", "allowUntrustedServer", false, kotlinDsl, versionIsAtLeast3_17));
             values.add(literal(allowUntrustedServer));
         }
         if (captureTaskInputFiles != null || uploadInBackground != null || (allowUntrustedServer != null && !versionIsAtLeast3_2) || publishCriteria != null) {
@@ -429,22 +429,22 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
                 }
             }
             if (allowUntrustedServer != null && !versionIsAtLeast3_2) {
-                ge.append(kotlinDsl ? "        allowUntrustedServer.set(#{any()})\n" : "        allowUntrustedServer = #{any()}\n");
+                ge.append(assignment("        ", "allowUntrustedServer", false, kotlinDsl, false));
                 values.add(literal(allowUntrustedServer));
             }
             if (uploadInBackground != null) {
-                ge.append(kotlinDsl ? "        uploadInBackground.set(#{any()})\n" : "        uploadInBackground = #{any()}\n");
+                ge.append(assignment("        ", "uploadInBackground", true, kotlinDsl, versionIsAtLeast3_17));
                 values.add(literal(uploadInBackground));
             }
             if (captureTaskInputFiles != null) {
                 if (versionIsAtLeast3_7) {
                     ge.append("        capture {\n");
                     String property = versionIsAtLeast3_17 ? "fileFingerprints" : "taskInputFiles";
-                    ge.append(kotlinDsl ? "            " + property + ".set(#{any()})\n" : "            " + property + " = #{any()}\n");
+                    ge.append(assignment("            ", property, true, kotlinDsl, versionIsAtLeast3_17));
                     values.add(literal(captureTaskInputFiles));
                     ge.append("        }\n");
                 } else {
-                    ge.append(kotlinDsl ? "        captureTaskInputFiles.set(#{any()})\n" : "        captureTaskInputFiles = #{any()}\n");
+                    ge.append(assignment("        ", "captureTaskInputFiles", true, kotlinDsl, false));
                     values.add(literal(captureTaskInputFiles));
                 }
             }
@@ -463,6 +463,19 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
                 KotlinTemplate.builder(ge.toString()).build() :
                 GroovyTemplate.builder(ge.toString()).build();
         return template.apply(new Cursor(scope, cu), last.getCoordinates().after(), values.toArray());
+    }
+
+    /**
+     * A line that sets one setting. In Kotlin a Develocity setting takes {@code set}, while a Gradle Enterprise flag
+     * read with an {@code is} method goes by that method's name.
+     */
+    private static String assignment(String indent, String property, boolean readWithIs, boolean kotlinDsl,
+                                     boolean gradleProperty) {
+        if (kotlinDsl && gradleProperty) {
+            return indent + property + ".set(#{any()})\n";
+        }
+        String name = kotlinDsl && readWithIs ? "is" + Character.toUpperCase(property.charAt(0)) + property.substring(1) : property;
+        return indent + name + " = #{any()}\n";
     }
 
     // A value, not a construct: the quoting is the recipe's own, so there is nothing for a parser to tell us

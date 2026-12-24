@@ -136,11 +136,13 @@ final class CreateNewStoreController {
         if (options.isTrue("frozenStore") && options.getRelease().opensAFrozenStoreReadOnly()) {
             openFrozenStore();
         }
+        RegistryKeys registryKeys = RegistryKeys.of(options);
+        Map<String, String> namedRegistries = namedRegistries(options);
         boolean timeBased = "time-based".equals(options.get("resolutionMode"));
         boolean noDowngrade = "no-downgrade".equals(options.get("trustPolicy")) &&
                               options.getRelease().readsTrustPolicy();
         boolean noTimeField = !options.isTrue("registrySupportsTimeField");
-        Double releaseAge = options.getNumber("minimumReleaseAge");
+        Double releaseAge = options.getMinimumReleaseAge();
         boolean underAReleaseAge = releaseAge != null && releaseAge != 0 && !releaseAge.isNaN() &&
                                    options.getRelease().fetchesFullMetadataUnderAReleaseAge();
         Map<String, @Nullable Object> supportedArchitectures = options.getSupportedArchitectures();
@@ -153,11 +155,11 @@ final class CreateNewStoreController {
         boolean fullMetadata = before == after || !options.getRelease().fetchesFullMetadataForLibcAndNoDowngrade() ?
                 before : after;
         PnpmRelease release = options.getRelease();
-        Double minimumReleaseAge = options.getNumber("minimumReleaseAge");
-        return new NpmResolver(registry.withOptions(options), options.getRegistries(), namedRegistries(options),
+        Double minimumReleaseAge = options.getMinimumReleaseAge();
+        return new NpmResolver(registry.withOptions(options), registryKeys, namedRegistries,
                 options.get("saveWorkspaceProtocol"),
                 !Boolean.FALSE.equals(options.get("minimumReleaseAgeIgnoreMissingTime")) &&
-                release.readsMinimumReleaseAgeIgnoreMissingTime(), fullMetadata, now, release,
+                release.readsMinimumReleaseAgeIgnoreMissingTime(), fullMetadata, now,
                 minimumReleaseAge != null && minimumReleaseAge != 0 && !minimumReleaseAge.isNaN() &&
                 Boolean.TRUE.equals(options.get("minimumReleaseAgeStrict")));
     }
@@ -165,7 +167,8 @@ final class CreateNewStoreController {
     // the named registries the npm resolver reads, each checked, from 11.1.0
     static Map<String, String> namedRegistries(PnpmOptions options) {
         return options.getRelease().readsNamedRegistries() ?
-                NpmResolver.mergeNamedRegistries(options.getNamedRegistries()) : Collections.emptyMap();
+                NpmResolver.mergeNamedRegistries(options.getNamedRegistries(), options.getRelease()) :
+                Collections.emptyMap();
     }
 
     /**
@@ -174,13 +177,13 @@ final class CreateNewStoreController {
     List<ResolutionVerifier> resolutionVerifiers(PnpmOptions options) {
         NpmResolutionVerifier npmVerifier = NpmResolutionVerifier.createNpmResolutionVerifier(
                 NpmResolutionVerifier.Options.builder()
-                        .minimumReleaseAge(options.getNumber("minimumReleaseAge"))
-                        .minimumReleaseAgeExclude(options.getStrings("minimumReleaseAgeExclude"))
+                        .minimumReleaseAge(options.getMinimumReleaseAge())
+                        .minimumReleaseAgeExclude(options.getVersionPolicyPatterns("minimumReleaseAgeExclude"))
                         .ignoreMissingTimeField(
                                 Boolean.TRUE.equals(options.get("minimumReleaseAgeIgnoreMissingTime")))
                         .trustPolicy(options.get("trustPolicy") == null ? null :
                                 Js.string(options.get("trustPolicy")))
-                        .trustPolicyExclude(options.getStrings("trustPolicyExclude"))
+                        .trustPolicyExclude(options.getVersionPolicyPatterns("trustPolicyExclude"))
                         .trustPolicyIgnoreAfter(options.getNumber("trustPolicyIgnoreAfter"))
                         .registries(options.getRegistries())
                         .namedRegistries(options.getNamedRegistries())

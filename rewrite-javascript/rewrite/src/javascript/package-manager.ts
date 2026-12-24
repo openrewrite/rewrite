@@ -796,9 +796,10 @@ export async function updateNodeResolutionMarker<T extends BaseProjectUpdateInfo
     // auto-generated id), return doc unchanged to avoid minting a fresh AST identity
     // for a no-op marker update. This prevents the empty-diff guard from firing on
     // recipes that don't modify package.json (e.g. lock-file-only fix strategies).
-    const {id: _existingId, ...existingRest} = existingMarker;
-    const {id: _newId, ...newRest} = newMarker;
-    if (isDeepStrictEqual(existingRest, newRest)) {
+    const {id: _existingId, overrides: existingOverrides, ...existingRest} = existingMarker;
+    const {id: _newId, overrides: newOverrides, ...newRest} = newMarker;
+    if (isDeepStrictEqual(existingRest, newRest) &&
+        (existingOverrides == null || isDeepStrictEqual(existingOverrides, newOverrides))) {
         return doc;
     }
 

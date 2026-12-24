@@ -104,6 +104,7 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
         String entryComment = "";
         String entryTrailingCommaPrefix = null;
         String itemPrefix = "";
+        String lineBreak = "\n";
         if (!entries.isEmpty()) {
             final int lastEntryIndex = entries.size() - 1;
             Yaml.Sequence.Entry existingEntry = entries.get(lastEntryIndex);
@@ -137,20 +138,26 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
                 // The comment ending the last item's line stays on that line, which the new item now follows, and
                 // the comments on and above the line before it aren't copied
                 entryPrefix = TrailingComments.withoutCommentLines(TrailingComments.withoutInlineComment(entryPrefix));
+                if (entryPrefix.indexOf('\n') < 0 && lastEntryIndex > 0 &&
+                    TrailingComments.endsWithBlockScalar(entries.get(lastEntryIndex - 1))) {
+                    // The block scalar ending the item before holds the last item's line break
+                    entryPrefix = TrailingComments.lineBreakOf(entries.get(lastEntryIndex - 1)) + entryPrefix;
+                }
                 String comment = TrailingComments.replace(getCursor(), null);
                 if (comment != null) {
                     entryComment = comment;
                 }
             }
+            lineBreak = entryPrefix.contains("\r\n") ? "\r\n" : TrailingComments.lineBreakOf(existingEntry);
         }
 
-        Yaml.Block newItem = parseYamlValue(value, itemPrefix, entryPrefix, style);
+        Yaml.Block newItem = parseYamlValue(value, itemPrefix, entryPrefix, lineBreak, style);
         Yaml.Sequence.Entry newEntry = new Yaml.Sequence.Entry(randomId(), entryComment + entryPrefix, Markers.EMPTY, newItem, hasDash, entryTrailingCommaPrefix);
         entries.add(newEntry);
         return newSequence;
     }
 
-    private Yaml.Block parseYamlValue(String value, String itemPrefix, String entryPrefix, Yaml.Scalar.Style style) {
+    private Yaml.Block parseYamlValue(String value, String itemPrefix, String entryPrefix, String lineBreak, Yaml.Scalar.Style style) {
         // Try to parse the value as YAML to detect if it's a complex structure (mapping/sequence)
         for (String yaml : new String[]{value, alignLaterLines(value)}) {
             Optional<Yaml.Block> mapping = YamlParser.builder()
@@ -162,9 +169,8 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
                     .map(docs -> docs.getDocuments().get(0).getBlock())
                     .flatMap(block -> {
                         if (block instanceof Yaml.Mapping) {
-                            // Calculate the base indentation for the new item
-                            String baseIndent = StringUtils.indent(entryPrefix.replace("\n", ""));
-                            return Optional.of(adjustMappingIndentation((Yaml.Mapping) block, itemPrefix, baseIndent));
+                            String baseIndent = StringUtils.indent(entryPrefix.substring(entryPrefix.lastIndexOf('\n') + 1));
+                            return Optional.of(adjustMappingIndentation((Yaml.Mapping) block, itemPrefix, baseIndent, lineBreak));
                         }
                         return Optional.empty();
                     });
@@ -200,17 +206,17 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
     /**
      * Recursively adjust indentation for a mapping and all nested structures.
      */
-    private Yaml.Mapping adjustMappingIndentation(Yaml.Mapping mapping, String firstEntryPrefix, String baseIndent) {
-        String subsequentEntryPrefix = "\n" + baseIndent + "  ";
+    private Yaml.Mapping adjustMappingIndentation(Yaml.Mapping mapping, String firstEntryPrefix, String baseIndent, String lineBreak) {
+        String subsequentEntryPrefix = lineBreak + baseIndent + "  ";
         List<Yaml.Mapping.Entry> adjustedEntries = ListUtils.map(mapping.getEntries(), (index, entry) -> {
             String newPrefix = index == 0 ? firstEntryPrefix : subsequentEntryPrefix;
             Yaml.Mapping.Entry adjusted = entry.withPrefix(newPrefix);
             // Recursively adjust nested mappings in the value
             if (entry.getValue() instanceof Yaml.Mapping) {
                 String nestedBaseIndent = baseIndent + "    "; // Add 4 more spaces for nested level
-                String nestedFirstEntryPrefix = "\n" + nestedBaseIndent; // Nested mapping starts on new line
+                String nestedFirstEntryPrefix = lineBreak + nestedBaseIndent; // Nested mapping starts on new line
                 Yaml.Mapping nestedMapping = adjustMappingIndentation(
-                        (Yaml.Mapping) entry.getValue(), nestedFirstEntryPrefix, nestedBaseIndent);
+                        (Yaml.Mapping) entry.getValue(), nestedFirstEntryPrefix, nestedBaseIndent, lineBreak);
                 return adjusted.withValue(nestedMapping);
             }
             return adjusted;

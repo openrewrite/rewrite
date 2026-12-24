@@ -81,7 +81,7 @@ public class RemoveExclusion extends Recipe {
                     Optional<Xml.Tag> maybeExclusions = tag.getChild("exclusions");
                     if (maybeExclusions.isPresent()) {
                         //noinspection unchecked
-                        return tag.withContent(ListUtils.map((List<Content>) tag.getContent(), child -> {
+                        Xml.Tag t = tag.withContent(ListUtils.map((List<Content>) tag.getContent(), child -> {
                             if (child instanceof Xml.Tag && "exclusions".equals(((Xml.Tag) child).getName())) {
                                 Xml.Tag e = (Xml.Tag) child;
                                 if (e.getContent() != null) {
@@ -97,6 +97,9 @@ public class RemoveExclusion extends Recipe {
                                         return child2;
                                     }));
 
+                                    if (e == child) {
+                                        return child;
+                                    }
                                     if (e.getContent() == null || e.getContent().isEmpty()) {
                                         return null;
                                     } else if (e.getContent().stream().noneMatch(Xml.Tag.class::isInstance)) {
@@ -107,6 +110,10 @@ public class RemoveExclusion extends Recipe {
                             }
                             return child;
                         }));
+                        if (t != tag) {
+                            maybeUpdateModel();
+                        }
+                        return t;
                     }
                 }
                 return super.visitTag(tag, ctx);
@@ -114,8 +121,8 @@ public class RemoveExclusion extends Recipe {
 
             private GroupArtifact groupArtifact(Xml.Tag tag) {
                 return new GroupArtifact(
-                        tag.getChildValue("groupId").orElseThrow(IllegalArgumentException::new),
-                        tag.getChildValue("artifactId").orElseThrow(IllegalArgumentException::new)
+                        tag.getChildValue("groupId").orElse(null),
+                        tag.getChildValue("artifactId").orElse(null)
                 );
             }
 
@@ -123,20 +130,21 @@ public class RemoveExclusion extends Recipe {
                 final ResolvedDependency dependency = findDependency(tag);
                 if (dependency != null) {
                     for (GroupArtifact excluded : dependency.getEffectiveExclusions()) {
-                        if (matchesGlob(excluded.getGroupId(), exclusion.getGroupId()) &&
-                            matchesGlob(excluded.getArtifactId(), exclusion.getArtifactId())) {
+                        if (exclusion.excludes(excluded.getGroupId(), excluded.getArtifactId())) {
                             return true;
                         }
                     }
                     return false;
                 }
                 final ResolvedManagedDependency managedDependency = findManagedDependency(tag);
-                // With current code, if a dependency is only in dependencyManagement (and not an active dependency in some scope),
+                // With current code, if a dependency is only in dependencyManagement or an inactive profile (and not an active dependency in some scope),
                 // then we never resolve its transitive dependencies and therefore cannot check if exclusions are effective.
                 // So, default to assuming those exclusions are effective, to avoid incorrect removals.
                 // Meanwhile, exclusions on bom imports aren't actually implemented in Maven (src https://issues.apache.org/jira/browse/MNG-5600),
                 // so those are always ineffective
-                return managedDependency != null && managedDependency.getRequested() != null;
+                return managedDependency != null ?
+                        managedDependency.getRequested() != null :
+                        !isManagedDependencyImportTag(groupId, artifactId);
             }
         };
     }

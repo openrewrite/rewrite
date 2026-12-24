@@ -15,21 +15,24 @@
  */
 package org.openrewrite.gradle;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.notComparedWithRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 @SuppressWarnings("GroovyAssignabilityCheck")
-@Disabled("2026-11-24 temporarily disabled: JBoss Maven repo is down, which stalls missing-artifact lookups")
 class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .recipe(new RemoveRedundantDependencyVersions(null, null, null));
     }
@@ -846,7 +849,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   implementation("javax.validation:validation-api:2.0.0.Final")
                   implementation("org.openrewrite.recipe:rewrite-quarkus:2.25.1")
               }
-              
+
               dependencyManagement {
                   dependencies {
                       dependency("javax.validation:validation-api:2.0.1.Final")
@@ -877,7 +880,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   implementation("javax.validation:validation-api")
                   implementation("org.openrewrite.recipe:rewrite-quarkus")
               }
-              
+
               dependencyManagement {
                   dependencies {
                       dependency("javax.validation:validation-api:2.0.1.Final")
@@ -897,11 +900,12 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     @Test
     void complexExample() {
         rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, RemoveRedundantDependencyVersions.Comparator.GTE)),
+          spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, RemoveRedundantDependencyVersions.Comparator.GTE))
+            .beforeRecipe(notComparedWithRealGradle("Gradle's jvm-test-suite plugin adds junit-platform-launcher, which the marker does not record")),
           buildGradle(
             """
             group = 'org.openrewrite'
-            
+
             buildscript {
                 ext {
                     springBootVersion = '3.5.0'
@@ -913,21 +917,21 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                     classpath("org.springframework.boot:spring-boot-gradle-plugin:${springBootVersion}")
                 }
             }
-            
+
             apply plugin: 'java'
             apply plugin: 'jacoco'
             apply plugin: 'maven-publish'
             apply plugin: 'org.springframework.boot'
             apply plugin: 'io.spring.dependency-management'
-            
+
             repositories {
                 mavenCentral()
             }
-            
+
             test {
                 useJUnitPlatform()
             }
-            
+
             dependencies {
                 // Core dependencies
                 implementation('org.springframework.boot:spring-boot-configuration-processor')
@@ -943,27 +947,27 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                 implementation('org.springframework:spring-context')
                 implementation('org.springframework:spring-test')
                 implementation('org.springframework.security:spring-security-crypto:6.3.9') //CVE-2024-38827 CVE-2025-22228
-            
+
                 // Netty
                 implementation('io.netty:netty-codec-http:4.1.108.Final') // CVE-2024-29025
                 implementation('io.netty:netty-common:4.1.118.Final') //CVE-2025-25193
                 implementation('io.netty:netty-handler:4.1.118.Final') //CVE-2025-24970
-            
+
                 // Logback
                 implementation('ch.qos.logback:logback-core:1.5.13') //CVE-2024-12798
                 implementation('ch.qos.logback:logback-classic:1.5.13') //CVE-2024-12798 //CVE-2024-12801
                 implementation('net.logstash.logback:logstash-logback-encoder:8.1')
-            
+
                 // Jackson
                 implementation('com.fasterxml.jackson.core:jackson-databind:2.19.0')
-            
+
                 // Nimbus JOSE JWT
                 implementation('com.nimbusds:nimbus-jose-jwt:10.3')
                 implementation('com.nimbusds:nimbus-jose-jwt:9.37.2') // CVE-2024-29025
-            
+
                 // Jakarta Servlet
                 implementation('jakarta.servlet:jakarta.servlet-api')
-            
+
                 // Misc
                 implementation('org.owasp.encoder:encoder:1.3.1')
                 implementation('org.codehaus.janino:janino:3.1.12')
@@ -972,18 +976,18 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                 implementation('org.apache.commons:commons-lang3:3.17.0')
                 implementation('io.micrometer:context-propagation:1.1.3')
                 implementation('org.bouncycastle:bcprov-jdk18on:1.78') //CVE-2024-29857
-            
+
                 // Lombok
                 implementation('org.projectlombok:lombok:1.18.38')
                 compileOnly('org.projectlombok:lombok')
                 annotationProcessor('org.projectlombok:lombok:1.18.38')
                 annotationProcessor('org.projectlombok:lombok')
-            
+
                 // Chaos Monkey
                 implementation('de.codecentric:chaos-monkey-spring-boot:3.2.2')
                 implementation('org.springframework:spring-aspects')
                 implementation('org.springframework.boot:spring-boot-actuator-autoconfigure')
-            
+
                 // Test dependencies
                 testImplementation('org.springframework.boot:spring-boot-starter-test')
                 testImplementation('org.wiremock:wiremock-standalone:3.13.0')
@@ -994,7 +998,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
             """,
             """
             group = 'org.openrewrite'
-            
+
             buildscript {
                 ext {
                     springBootVersion = '3.5.0'
@@ -1006,40 +1010,40 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                     classpath("org.springframework.boot:spring-boot-gradle-plugin:${springBootVersion}")
                 }
             }
-            
+
             apply plugin: 'java'
             apply plugin: 'jacoco'
             apply plugin: 'maven-publish'
             apply plugin: 'org.springframework.boot'
             apply plugin: 'io.spring.dependency-management'
-            
+
             repositories {
                 mavenCentral()
             }
-            
+
             test {
                 useJUnitPlatform()
             }
-            
+
             dependencies {
                 // Core dependencies
                 implementation('org.springframework.boot:spring-boot-starter-actuator')
                 implementation('org.springframework.cloud:spring-cloud-starter-gateway-server-webflux:4.3.0')
                 implementation('org.springframework:spring-web:6.2.8') //CVE-2024-38809
-            
+
                 // Netty
-            
+
                 // Logback
                 implementation('net.logstash.logback:logstash-logback-encoder:8.1')
-            
+
                 // Jackson
-            
+
                 // Nimbus JOSE JWT
                 implementation('com.nimbusds:nimbus-jose-jwt:10.3')
-            
+
                 // Jakarta Servlet
                 implementation('jakarta.servlet:jakarta.servlet-api')
-            
+
                 // Misc
                 implementation('org.owasp.encoder:encoder:1.3.1')
                 implementation('org.codehaus.janino:janino')
@@ -1047,15 +1051,15 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                 implementation('commons-beanutils:commons-beanutils:1.11.0') //CVE-2025-48734
                 implementation('org.apache.commons:commons-lang3')
                 implementation('io.micrometer:context-propagation')
-            
+
                 // Lombok
                 implementation('org.projectlombok:lombok')
                 compileOnly('org.projectlombok:lombok')
                 annotationProcessor('org.projectlombok:lombok')
-            
+
                 // Chaos Monkey
                 implementation('de.codecentric:chaos-monkey-spring-boot:3.2.2')
-            
+
                 // Test dependencies
                 testImplementation('org.springframework.boot:spring-boot-starter-test')
                 testImplementation('org.wiremock:wiremock-standalone:3.13.0')
@@ -1189,6 +1193,38 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
 
               dependencies {
                   implementation("org.apache.commons:commons-lang3:3.14.0")
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RemoveRedundantDependencyVersions.Comparator.class, names = {"LT", "LTE", "ANY"})
+    void keepsVersionManagedBySpringDependencyManagementEntryWithVersionVariable(RemoveRedundantDependencyVersions.Comparator comparator) {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, comparator)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def nettyVersion = '4.1.141.Final'
+
+              dependencyManagement {
+                  dependencies {
+                      dependency "io.netty:netty-codec-http:${nettyVersion}"
+                  }
+              }
+
+              dependencies {
+                  implementation 'io.netty:netty-codec-http:4.1.100.Final'
               }
               """
           )

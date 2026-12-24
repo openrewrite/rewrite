@@ -170,8 +170,9 @@ final class Config {
 
         Map<String, String> configFiles = inputs.configFilesFromCwd();
         Map<String, String> env = inputs.getEnv();
-        npmConfig = loadNpmConfig(configFiles, inputs.getHomeFiles(), env, release);
-        yarnConfig = loadYarnConfig(configFiles, inputs.getHomeFiles(), env, release);
+        Map<String, String> merged = env != null ? env : networkEnvironment(inputs.getNetworkEnvironment());
+        npmConfig = loadNpmConfig(configFiles, inputs.getHomeFiles(), env, merged, release);
+        yarnConfig = loadYarnConfig(configFiles, inputs.getHomeFiles(), env, merged, release);
         Object registry = flags.get("registry");
         if (registry != null) {
             yarnConfig.put("registry", registry);
@@ -642,10 +643,11 @@ final class Config {
     private static Map<String, @Nullable Object> loadNpmConfig(Map<String, String> configFiles,
                                                                Map<String, String> home,
                                                                @Nullable Map<String, String> env,
+                                                               Map<String, String> merged,
                                                                YarnClassicRelease release) {
         Map<String, @Nullable Object> npmConfig = new LinkedHashMap<>();
-        mergeEnv(npmConfig, "yarn_", env, release);
-        mergeEnv(npmConfig, "npm_config_", env, release);
+        mergeEnv(npmConfig, "yarn_", merged, release);
+        mergeEnv(npmConfig, "npm_config_", merged, release);
         for (String loc : getPossibleConfigLocations("npmrc", configFiles)) {
             String file = loc.startsWith(Rc.HOME) ? home.get(loc.substring(Rc.HOME.length())) : configFiles.get(loc);
             if (file == null) {
@@ -666,9 +668,10 @@ final class Config {
     private static Map<String, @Nullable Object> loadYarnConfig(Map<String, String> configFiles,
                                                                 Map<String, String> home,
                                                                 @Nullable Map<String, String> env,
+                                                                Map<String, String> merged,
                                                                 YarnClassicRelease release) {
         Map<String, @Nullable Object> yarnConfig = new LinkedHashMap<>();
-        mergeEnv(yarnConfig, "yarn_", env, release);
+        mergeEnv(yarnConfig, "yarn_", merged, release);
         for (String loc : getPossibleConfigLocations("yarnrc", configFiles)) {
             String file = loc.startsWith(Rc.HOME) ? home.get(loc.substring(Rc.HOME.length())) : configFiles.get(loc);
             if (file == null) {
@@ -710,6 +713,20 @@ final class Config {
             keys.add("yarn-path");
         }
         return keys;
+    }
+
+    // mergeEnv lower-cases each name, so of two differing spellings the one later in the environment would win. The
+    // standard proxy variables beside them are the transport's, which refuses a conflict only where a route uses it.
+    private static Map<String, String> networkEnvironment(Map<String, String> network) {
+        for (Map.Entry<String, String> setting : network.entrySet()) {
+            String name = setting.getKey().toLowerCase(Locale.ROOT);
+            String lower = network.get(name);
+            if ((name.startsWith("yarn_") || name.startsWith("npm_config_")) && lower != null &&
+                !lower.equals(setting.getValue())) {
+                throw new CannotKnow("conflicting upper- and lower-case Yarn network environment settings");
+            }
+        }
+        return network;
     }
 
     // base-registry.js mergeEnv

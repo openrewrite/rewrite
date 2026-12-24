@@ -44,6 +44,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 
 /**
@@ -72,8 +73,15 @@ public class SpringBomProperty {
      * order. A version given as a script property is resolved; one that cannot be determined is skipped.
      */
     public static List<GroupArtifactVersion> importedBoms(JavaSourceFile cu) {
-        Map<String, String> properties = new HashMap<>();
-        new ExtraProperty.Matcher().<Integer>asVisitor((property, p) -> {
+        return importedBoms(cu, emptyMap());
+    }
+
+    /**
+     * @param variablesElsewhere the variables the script reads from other files, such as {@code gradle.properties}.
+     */
+    static List<GroupArtifactVersion> importedBoms(JavaSourceFile cu, Map<String, String> variablesElsewhere) {
+        Map<String, String> properties = new HashMap<>(variablesElsewhere);
+        new ExtraProperty.Matcher().qualifiedNames(true).<Integer>asVisitor((property, p) -> {
             properties.put(property.getName(), property.getValue());
             return property.getTree();
         }).visit(cu, 0);
@@ -81,7 +89,7 @@ public class SpringBomProperty {
         new SpringDependencyManagementPluginEntry.Matcher().<Integer>asVisitor((entry, p) -> {
             if ("mavenBom".equals(entry.getTree().getSimpleName())) {
                 String version = entry.getVersion();
-                String property = placeholder(version);
+                String property = ExtraProperty.Matcher.referenceName(placeholder(version));
                 if (property != null) {
                     version = properties.get(property);
                 }

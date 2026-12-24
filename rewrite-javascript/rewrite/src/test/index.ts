@@ -14,3 +14,4 @@
  * limitations under the License.
  */
 export * from "./rewrite-test";
+export * from "./run-program";

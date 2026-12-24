@@ -381,7 +381,64 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 .distinct()
                 .forEach(needsUpdate -> needsUpdate.markForReResolution(getMavenRepositories(), ctx));
 
+        ProjectResolution resolution = ProjectResolution.of(result, ctx);
+        for (GradleDependencyConfiguration configuration : result.getNameToConfiguration().values()) {
+            configuration.resolveWith(resolution);
+        }
         return result;
+    }
+
+    /**
+     * Sets the state of the Spring dependency management plugin, and resolves every configuration again with it when
+     * what the plugin manages changed.
+     */
+    public GradleProject withSpringDependencyManagementPlugin(SpringDependencyManagementPlugin plugin, ExecutionContext ctx) {
+        Map<String, String> was = springDependencyManagementPlugin == null ? emptyMap() :
+                springDependencyManagementPlugin.getManagedVersions();
+        Map<String, String> is = plugin.getManagedVersions();
+        if (was.equals(is)) {
+            return withSpringDependencyManagementPlugin(plugin);
+        }
+        // The model records a version the plugin chose as a strict constraint, which must go when that version does
+        Map<String, GradleDependencyConfiguration> copies = new HashMap<>(nameToConfiguration.size());
+        for (GradleDependencyConfiguration configuration : nameToConfiguration.values()) {
+            copies.put(configuration.getName(), configuration.withoutConstraints(k -> isChoiceOfPlugin(k, was, is)));
+        }
+        GradleProject result = new GradleProject(
+                id,
+                group,
+                name,
+                version,
+                path,
+                plugins,
+                mavenRepositories,
+                mavenPluginRepositories,
+                updateExtendsFrom(copies, new HashMap<>()),
+                buildscript,
+                plugin,
+                buildFilePath,
+                testFrameworks
+        );
+        ProjectResolution resolution = ProjectResolution.of(result, ctx);
+        for (GradleDependencyConfiguration configuration : result.getNameToConfiguration().values()) {
+            configuration.markForReResolution(mavenRepositories, ctx);
+            configuration.resolveWith(resolution);
+        }
+        return result;
+    }
+
+    /**
+     * A version a resolution rule chose is recorded as a constraint with only a strict version. This one is the
+     * plugin's when it is the version the plugin managed before, and the plugin now manages another.
+     */
+    private static boolean isChoiceOfPlugin(GradleDependencyConstraint constraint, Map<String, String> was, Map<String, String> is) {
+        String strict = constraint.getStrictVersion();
+        if (strict == null || constraint.getRequiredVersion() != null || constraint.getPreferredVersion() != null ||
+            !constraint.getRejectedVersions().isEmpty()) {
+            return false;
+        }
+        String ga = constraint.getGroupId() + ":" + constraint.getArtifactId();
+        return strict.equals(was.get(ga)) && !strict.equals(is.get(ga));
     }
 
     /**

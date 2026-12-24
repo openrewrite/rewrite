@@ -99,7 +99,7 @@ class ResolvedDependencyTest {
     }
 
     @Test
-    void exclusionWithGlobPattern() {
+    void exclusionWithBareWildcard() {
         ResolvedDependency root = dep("com.example", "root",
           dep("org.springframework", "spring-core",
             singletonList(new GroupArtifact("commons-logging", "*")),

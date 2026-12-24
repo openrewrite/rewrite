@@ -176,6 +176,7 @@ class AddManagedDependencyTest implements RewriteTest {
               <groupId>com.mycompany.app</groupId>
               <artifactId>project</artifactId>
               <version>1</version>
+              <packaging>pom</packaging>
               <modules>
                 <module>core</module>
                 <module>service</module>
@@ -187,6 +188,7 @@ class AddManagedDependencyTest implements RewriteTest {
               <groupId>com.mycompany.app</groupId>
               <artifactId>project</artifactId>
               <version>1</version>
+              <packaging>pom</packaging>
               <modules>
                 <module>core</module>
                 <module>service</module>
@@ -267,9 +269,9 @@ class AddManagedDependencyTest implements RewriteTest {
                 <version>1</version>
                 <dependencies>
                   <dependency>
-                    <groupId>org.openrewrite</groupId>
-                    <artifactId>rewrite-java</artifactId>
-                    <version>7.0.0</version>
+                    <groupId>com.fasterxml.jackson.datatype</groupId>
+                    <artifactId>jackson-datatype-jsr310</artifactId>
+                    <version>2.8.0</version>
                   </dependency>
                 </dependencies>
               </project>
@@ -284,15 +286,15 @@ class AddManagedDependencyTest implements RewriteTest {
                     <dependency>
                       <groupId>com.fasterxml.jackson.core</groupId>
                       <artifactId>jackson-databind</artifactId>
-                      <version>2.12.7.2</version>
+                      <version>2.8.11.6</version>
                     </dependency>
                   </dependencies>
                 </dependencyManagement>
                 <dependencies>
                   <dependency>
-                    <groupId>org.openrewrite</groupId>
-                    <artifactId>rewrite-java</artifactId>
-                    <version>7.0.0</version>
+                    <groupId>com.fasterxml.jackson.datatype</groupId>
+                    <artifactId>jackson-datatype-jsr310</artifactId>
+                    <version>2.8.0</version>
                   </dependency>
                 </dependencies>
               </project>

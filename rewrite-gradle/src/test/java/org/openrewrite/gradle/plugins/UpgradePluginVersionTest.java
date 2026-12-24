@@ -29,13 +29,16 @@ import java.util.regex.Pattern;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
+import static org.openrewrite.gradle.toolingapi.Assertions.notComparedWithRealGradle;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.toml.Assertions.toml;
 
 class UpgradePluginVersionTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi());
     }
 
@@ -449,7 +452,8 @@ class UpgradePluginVersionTest implements RewriteTest {
     @Test
     void exactVersionDoesNotHaveToBeResolvable() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "999.0", null)),
+          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "999.0", null))
+            .beforeRecipe(notComparedWithRealGradle("the plugin has no version 999.0")),
           buildGradle(
             """
               plugins {
@@ -511,23 +515,24 @@ class UpgradePluginVersionTest implements RewriteTest {
     @Test
     void defaultsToLatestRelease() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", null, null)),
+          // A plugin whose newest release resolves from the plugin portal alone, as real Gradle builds the result
+          spec -> spec.recipe(new UpgradePluginVersion("org.gradle.test-retry", null, null)),
           buildGradle(
             """
               plugins {
-                  id 'org.openrewrite.rewrite' version '5.34.0'
+                  id 'org.gradle.test-retry' version '1.0.0'
               }
               """,
             spec -> spec.after(after -> {
-                Matcher versionMatcher = Pattern.compile("id 'org\\.openrewrite\\.rewrite' version '(.*?)'").matcher(after);
+                Matcher versionMatcher = Pattern.compile("id 'org\\.gradle\\.test-retry' version '(.*?)'").matcher(after);
                 assertThat(versionMatcher.find()).isTrue();
                 String version = versionMatcher.group(1);
-                VersionComparator versionComparator = requireNonNull(Semver.validate("[6.1.16,)", null).getValue());
-                assertThat(versionComparator.compare(null, "6.1.16", version)).isLessThanOrEqualTo(0);
+                VersionComparator versionComparator = requireNonNull(Semver.validate("[1.6.6,)", null).getValue());
+                assertThat(versionComparator.compare(null, "1.6.6", version)).isLessThanOrEqualTo(0);
 
                 return """
                   plugins {
-                      id 'org.openrewrite.rewrite' version '%s'
+                      id 'org.gradle.test-retry' version '%s'
                   }
                   """.formatted(version);
             })
@@ -596,7 +601,7 @@ class UpgradePluginVersionTest implements RewriteTest {
     @Test
     void upgradePluginVersionInBuildGradleNotProperties() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "5.40.7", null)),
+          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "5.40.6", null)),
           properties(
             """
               org.openrewrite.rewrite=5.40.0
@@ -611,7 +616,7 @@ class UpgradePluginVersionTest implements RewriteTest {
               """,
             """
               plugins {
-                  id 'org.openrewrite.rewrite' version "5.40.7"
+                  id 'org.openrewrite.rewrite' version "5.40.6"
               }
               """
           )
@@ -809,6 +814,7 @@ class UpgradePluginVersionTest implements RewriteTest {
         // Spring Boot 2's Gradle plugin calls Configuration#getUploadTaskName, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.beforeRecipe(withToolingApi("8.14.5"));
         }
 

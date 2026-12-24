@@ -144,6 +144,22 @@ class NodeCatalogsTest {
         assertThat(edited(catalogs.withoutUnused(projects(emptyList())))).isEqualTo(expected.replace("\\n", "\n"));
     }
 
+    // catalogPrune turns the cleanup on from 11.22.0, cleanupUnusedCatalogs where it is unset (pnpm/pnpm#13653)
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+      11.21.0 | catalogPrune: true                                | false
+      11.22.0 | catalogPrune: true                                | true
+      11.21.0 | catalogPrune: false\\ncleanupUnusedCatalogs: true | true
+      11.22.0 | catalogPrune: false\\ncleanupUnusedCatalogs: true | false
+      11.22.0 | cleanupUnusedCatalogs: true                       | true
+      """)
+    void catalogPruneTurnsTheCleanupOnFrom11220(String release, String settings, boolean prunes) {
+        NodeCatalogs.Pnpm catalogs = (NodeCatalogs.Pnpm) requireNonNull(NodeCatalogs.read(PackageManager.Pnpm,
+          yaml("packages:\n  - .\n" + settings.replace("\\n", "\n") + "\ncatalog:\n  wrappy: 1.0.1\n"),
+          "{\"packageManager\":\"pnpm@" + release + "\"}"));
+        assertThat(catalogs.isCleanupUnusedCatalogs()).isEqualTo(prunes);
+    }
+
     // each range's first release and the one below it recorded (probes pnpm-releases, pnpm-writes-below); corepack
     // 0.35.0 refuses a range, recorded
     @ParameterizedTest
@@ -151,7 +167,6 @@ class NodeCatalogsTest {
       {"devEngines":{"packageManager":{"name":"pnpm","version":">=9"}}}     | (pnpm@>=9); expected a semver version
       {"devEngines":{"packageManager":{"name":"pnpm","version":"^10.0.0"}}} | (pnpm@^10.0.0); expected a semver
       {"packageManager":"pnpm@12.0.0"}                                      | pnpm 12.0.0 is not
-      {"packageManager":"pnpm@11.0.2"}                                      | pnpm 11.0.2 is not
       {"packageManager":"pnpm@10.31.0"}                                     | pnpm 10.31.0 is not
       {"packageManager":"pnpm@10.5.0"}                                      | pnpm 10.5.0 is not
       {"packageManager":"pnpm@9.4.0"}                                       | pnpm 9.4.0 is not

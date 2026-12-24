@@ -560,6 +560,78 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void dropSelectWhenReplacementIsStaticallyImported() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib from(String)",
+              "requireNonNull(name)",
+              null,
+              Set.of("java.util.Objects.requireNonNull"),
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  static String from(String name) {
+                      return name;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              class Usage {
+                  String usage(String value) {
+                      return Lib.from(value);
+                  }
+              }
+              """,
+            """
+              import static java.util.Objects.requireNonNull;
+
+              class Usage {
+                  String usage(String value) {
+                      return requireNonNull(value);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void moveSelectIntoArgumentWhenReplacementIsStaticallyImported() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.lang.String strip()",
+              "requireNonNull(this.trim())",
+              null,
+              Set.of("java.util.Objects.requireNonNull"),
+              null)),
+          java(
+            """
+              class Usage {
+                  String usage(String value) {
+                      return value.strip();
+                  }
+              }
+              """,
+            """
+              import static java.util.Objects.requireNonNull;
+
+              class Usage {
+                  String usage(String value) {
+                      return requireNonNull(value.trim());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void sameArgumentUsedTwice() {
         //language=java
         rewriteRun(
@@ -1544,6 +1616,234 @@ class InlineMethodCallsTest implements RewriteTest {
 
                   void usage() {
                       old(1, 2);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void multiLineLambdaArgumentKeepsItsFormatting() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(r, 1)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(Runnable r, int i) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      old(() -> {
+                            System.out.println("a");
+                              System.out.println( "b" );
+                      });
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(Runnable r, int i) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      replacement(() -> {
+                            System.out.println("a");
+                              System.out.println( "b" );
+                      }, 1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void wrappedArgumentKeepsItsFormatting() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(s)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(String s) {}
+
+                  @Deprecated
+                  static void old(String s) {}
+
+                  void usage() {
+                      old(new StringBuilder()
+                              .append("a")
+                                .append( "b" )
+                              .toString());
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(String s) {}
+
+                  @Deprecated
+                  static void old(String s) {}
+
+                  void usage() {
+                      replacement(new StringBuilder()
+                              .append("a")
+                                .append( "b" )
+                              .toString());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void callInFluentChainKeepsChainWrapped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old()",
+              "this.replacement()",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  Lib replacement() { return this; }
+
+                  @Deprecated
+                  Lib old() { return this; }
+
+                  Lib other() { return this; }
+
+                  void usage(Lib lib) {
+                      lib
+                          .other()
+                          .old()
+                          .other();
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  Lib replacement() { return this; }
+
+                  @Deprecated
+                  Lib old() { return this; }
+
+                  Lib other() { return this; }
+
+                  void usage(Lib lib) {
+                      lib
+                          .other()
+                          .replacement()
+                          .other();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentMovedOntoCallLineIsReindented() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(r, s)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(Runnable r, String s) {}
+
+                  @Deprecated
+                  static void old(String s, Runnable r) {}
+
+                  void usage() {
+                      old("x",
+                              () -> {
+                                  System.out.println("a");
+                              });
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(Runnable r, String s) {}
+
+                  @Deprecated
+                  static void old(String s, Runnable r) {}
+
+                  void usage() {
+                      replacement(() -> {
+                          System.out.println("a");
+                      }, "x");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentUsedTwiceIsFormattedAlike() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(r, r)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(Runnable r, Runnable s) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      old(() -> {
+                            System.out.println("a");
+                      });
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(Runnable r, Runnable s) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      replacement(() -> {
+                          System.out.println("a");
+                      }, () -> {
+                          System.out.println("a");
+                      });
                   }
               }
               """

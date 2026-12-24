@@ -22,6 +22,7 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.search.FindJVMTestSuites;
+import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.trait.JvmTestSuite;
@@ -341,7 +342,9 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             return addDependency;
         }
 
-        TreeVisitor<?, ExecutionContext> upgrade = upgradeDependencyVersion().getVisitor(acc.upgradeState, upgradeScope(acc));
+        UpgradeDependencyVersion upgradeDependencyVersion = upgradeDependencyVersion();
+        UpgradeDependencyVersion.UpgradeScope upgradeScope = upgradeScope(acc);
+        TreeVisitor<?, ExecutionContext> upgrade = upgradeDependencyVersion.getVisitor(acc.upgradeState, upgradeScope);
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
@@ -356,6 +359,8 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 SourceFile s = (SourceFile) tree;
                 if (upgrade.isAcceptable(s, ctx) && isInUpgradeScope(s, acc)) {
                     s = (SourceFile) upgrade.visitNonNull(s, ctx);
+                } else {
+                    s = upgradeDependencyVersion.followVersionsWrittenElsewhere(s, s, acc.upgradeState, upgradeScope, ctx);
                 }
                 if (addDependency.isAcceptable(s, ctx)) {
                     s = (SourceFile) addDependency.visitNonNull(s, ctx);
@@ -385,8 +390,9 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
         boolean catalog = false;
         for (Declaration declaration : acc.declarations) {
             if (inScope(declaration.getProjectPath(), declaration.getConfiguration(), declaration.isInProjectsBlock(), acc, cache)) {
-                if (declaration.getVersionVariable() != null) {
-                    variables.add(declaration.getVersionVariable());
+                String variable = ExtraProperty.Matcher.referenceName(declaration.getVersionVariable());
+                if (variable != null) {
+                    variables.add(variable);
                 }
                 catalog |= declaration.isVersionless();
             }
@@ -411,15 +417,35 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             }
 
             @Override
+            public boolean includes(UpgradeDependencyVersion.Declaration declaration) {
+                return inScope(declaration.getProjectPath(), declaration.getConfigurationName(),
+                        declaration.getProjectsBlock() != null, acc, cache);
+            }
+
+            @Override
             public boolean includesConfiguration(SourceFile buildFile, GradleDependencyConfiguration configuration) {
                 String projectPath = projectPath(buildFile);
-                if (inScope(projectPath, configuration.getName(), false, acc, cache)) {
+                if (inScope(projectPath, configuration.getName(), false, acc, cache) ||
+                        declaresWithUpgradedVariable(projectPath, configuration.getName())) {
                     return true;
                 }
-                // A classpath also moves when an in-scope configuration it extends from declares the dependency
+                // A classpath also moves when an in-scope configuration it extends from declares the dependency, or
+                // declares it with a version variable that moves
                 for (GradleDependencyConfiguration parent : configuration.allExtendsFrom()) {
                     if (parent.findRequestedDependency(groupId, artifactId) != null &&
-                            inScope(projectPath, parent.getName(), false, acc, cache)) {
+                            (inScope(projectPath, parent.getName(), false, acc, cache) ||
+                             declaresWithUpgradedVariable(projectPath, parent.getName()))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            private boolean declaresWithUpgradedVariable(@Nullable String projectPath, String configuration) {
+                for (Declaration declaration : acc.declarations) {
+                    String variable = ExtraProperty.Matcher.referenceName(declaration.getVersionVariable());
+                    if (variable != null && variables.contains(variable) && configuration.equals(declaration.getConfiguration()) &&
+                            (declaration.isInProjectsBlock() || Objects.equals(projectPath, declaration.getProjectPath()))) {
                         return true;
                     }
                 }

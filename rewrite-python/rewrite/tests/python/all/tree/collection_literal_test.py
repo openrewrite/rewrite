@@ -21,7 +21,7 @@ def test_implicit_tuple():
         """\
         def f():
             return 1, 2 # comment
-    
+
         def g():
             pass
         """,

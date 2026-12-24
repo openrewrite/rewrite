@@ -581,7 +581,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -594,7 +594,7 @@ class WrappingAndBracesTest implements RewriteTest {
             """
               @Foo @Foo class Test {
                   @Foo @Foo int field;
-              
+
                   @Foo @Foo void method(
                           @Foo
                           @Foo
@@ -604,13 +604,13 @@ class WrappingAndBracesTest implements RewriteTest {
                       int localVar;
                   }
               }
-              
+
               enum MyEnum {
                   @Foo
                   @Foo
                   VALUE
               }
-              
+
               record someRecord(
                       @Foo
                       @Foo
@@ -624,18 +624,18 @@ class WrappingAndBracesTest implements RewriteTest {
                   @Foo
                   @Foo
                   int field;
-              
+
                   @Foo
                   @Foo
                   void method(@Foo @Foo int param) {
                       @Foo @Foo int localVar;
                   }
               }
-              
+
               enum MyEnum {
                   @Foo @Foo VALUE
               }
-              
+
               record someRecord(@Foo @Foo String name) {
               }
               """
@@ -649,7 +649,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -666,18 +666,18 @@ class WrappingAndBracesTest implements RewriteTest {
                   @Foo
                   @Foo
                   int field;
-              
+
                   @Foo
                   @Foo
                   void method(@Foo @Foo int param) {
                       @Foo @Foo int localVar;
                   }
               }
-              
+
               enum MyEnum {
                   @Foo @Foo VALUE
               }
-              
+
               record someRecord(@Foo @Foo String name) {
               }
               """
@@ -691,7 +691,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -704,7 +704,7 @@ class WrappingAndBracesTest implements RewriteTest {
             """
               @Foo @Foo final class Test {
                   @Foo @Foo private int field;
-              
+
                   @Foo @Foo public void method(
                           @Foo
                           @Foo
@@ -722,7 +722,7 @@ class WrappingAndBracesTest implements RewriteTest {
                   @Foo
                   @Foo
                   private int field;
-              
+
                   @Foo
                   @Foo
                   public void method(@Foo @Foo final int param) {
@@ -740,7 +740,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -757,7 +757,7 @@ class WrappingAndBracesTest implements RewriteTest {
                   @Foo
                   @Foo
                   private int field;
-              
+
                   @Foo
                   @Foo
                   public void method(@Foo @Foo final int param) {
@@ -775,7 +775,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -788,11 +788,11 @@ class WrappingAndBracesTest implements RewriteTest {
             """
               @Foo @Foo class Test<T> {
                   @Foo @Foo private int field;
-              
+
                   @Foo @Foo Test(int field) {
                       this.field = field;
                   }
-              
+
                   @Foo @Foo T method(
                           @Foo
                           @Foo
@@ -811,13 +811,13 @@ class WrappingAndBracesTest implements RewriteTest {
                   @Foo
                   @Foo
                   private int field;
-              
+
                   @Foo
                   @Foo
                   Test(int field) {
                       this.field = field;
                   }
-              
+
                   @Foo
                   @Foo
                   T method(@Foo @Foo T param) {
@@ -836,7 +836,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -853,13 +853,13 @@ class WrappingAndBracesTest implements RewriteTest {
                   @Foo
                   @Foo
                   private int field;
-              
+
                   @Foo
                   @Foo
                   Test(int field) {
                       this.field = field;
                   }
-              
+
                   @Foo
                   @Foo
                   T method(@Foo @Foo T param) {
@@ -878,7 +878,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -894,20 +894,20 @@ class WrappingAndBracesTest implements RewriteTest {
                   String method1() {
                       return "test";
                   }
-              
+
                   @Foo /* comment
                   on multiple
                   lines */
                   String method2() {
                       return "test";
                   }
-              
+
                   @Foo
                   //comment
                   String method3() {
                       return "test";
                   }
-              
+
                   @Foo
                   /* comment
                   on multiple
@@ -927,7 +927,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -943,19 +943,19 @@ class WrappingAndBracesTest implements RewriteTest {
                   final String method1() {
                       return "test";
                   }
-              
+
                   @Foo /* comment
                   on multiple
                   lines */ final String method2() {
                       return "test";
                   }
-              
+
                   @Foo
                   //comment
                   final String method3() {
                       return "test";
                   }
-              
+
                   @Foo
                   /* comment
                   on multiple
@@ -978,7 +978,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -994,19 +994,19 @@ class WrappingAndBracesTest implements RewriteTest {
                   final String method1() {
                       return "test";
                   }
-              
+
                   @Foo /* comment
                   on multiple
                   lines */ final String method2() {
                       return "test";
                   }
-              
+
                   @Foo
                   //comment
                   final String method3() {
                       return "test";
                   }
-              
+
                   @Foo
                   /* comment
                   on multiple
@@ -1025,7 +1025,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -1064,7 +1064,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -1104,7 +1104,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -1139,10 +1139,10 @@ class WrappingAndBracesTest implements RewriteTest {
               public class Interfaces {
                   public interface I1 {
                   }
-              
+
                   public interface I2 {
                   }
-              
+
                   public interface I3 {
                   }
               }
@@ -1473,7 +1473,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (FileReader fr = new FileReader("input.txt"); BufferedReader br = new BufferedReader(fr); FileWriter fw = new FileWriter("output.txt")) {
@@ -1483,7 +1483,7 @@ class WrappingAndBracesTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (FileReader fr = new FileReader("input.txt");
@@ -1507,7 +1507,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (FileReader fr = new FileReader("input.txt"); BufferedReader br = new BufferedReader(fr); FileWriter fw = new FileWriter("output.txt")) {
@@ -1517,7 +1517,7 @@ class WrappingAndBracesTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (FileReader fr = new FileReader("input.txt");
@@ -1541,7 +1541,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (FileReader fr = new FileReader("input.txt"); BufferedReader br = new BufferedReader(fr); FileWriter fw = new FileWriter("output.txt")) {
@@ -1551,7 +1551,7 @@ class WrappingAndBracesTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (
@@ -1577,7 +1577,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() {
                       try (FileReader fr = new FileReader("input.txt"); BufferedReader br = new BufferedReader(fr); FileWriter fw = new FileWriter("output.txt")) {
@@ -1599,7 +1599,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.util.function.Supplier;
-              
+
               public class Test {
                   void test() {
                       try (Resource r1 = new Resource(() -> true); Resource r2 = new Resource(() -> {
@@ -1608,14 +1608,14 @@ class WrappingAndBracesTest implements RewriteTest {
                       }); Resource r3 = new Resource()) {
                       }
                   }
-              
+
                   class Resource implements AutoCloseable {
                       Resource() {
                       }
-              
+
                       Resource(Supplier<Boolean> supplier) {
                       }
-              
+
                       @Override
                       public void close() {
                       }
@@ -1624,7 +1624,7 @@ class WrappingAndBracesTest implements RewriteTest {
               """,
             """
               import java.util.function.Supplier;
-              
+
               public class Test {
                   void test() {
                       try (Resource r1 = new Resource(() -> true);
@@ -1635,14 +1635,14 @@ class WrappingAndBracesTest implements RewriteTest {
                            Resource r3 = new Resource()) {
                       }
                   }
-              
+
                   class Resource implements AutoCloseable {
                       Resource() {
                       }
-              
+
                       Resource(Supplier<Boolean> supplier) {
                       }
-              
+
                       @Override
                       public void close() {
                       }
@@ -1870,7 +1870,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() throws FileNotFoundException {
                       FileReader fr = new FileReader("input.txt");
@@ -1879,7 +1879,7 @@ class WrappingAndBracesTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void test()
                           throws FileNotFoundException {
@@ -1903,7 +1903,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() throws FileNotFoundException {
                       FileReader fr = new FileReader("input.txt");
@@ -1912,7 +1912,7 @@ class WrappingAndBracesTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void test()
                   throws FileNotFoundException {
@@ -1934,7 +1934,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() throws FileNotFoundException, IOException, RuntimeException {
                       FileReader fr = new FileReader("input.txt");
@@ -1943,7 +1943,7 @@ class WrappingAndBracesTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void test() throws
                           FileNotFoundException,
@@ -1967,7 +1967,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() throws FileNotFoundException, IOException, RuntimeException {
                       FileReader fr = new FileReader("input.txt");
@@ -1976,7 +1976,7 @@ class WrappingAndBracesTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void test() throws
                               FileNotFoundException,
@@ -2002,7 +2002,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               import java.io.*;
-              
+
               class Test {
                   void test() throws FileNotFoundException, IOException, RuntimeException {
                       FileReader fr = new FileReader("input.txt");
@@ -2011,7 +2011,7 @@ class WrappingAndBracesTest implements RewriteTest {
               """,
             """
               import java.io.*;
-              
+
               class Test {
                   void test()
                           throws
@@ -2179,9 +2179,9 @@ class WrappingAndBracesTest implements RewriteTest {
             """
               enum Status {
                   NOT_STARTED("Not Started"), STARTED("Started"), COMPLETED("Completed");
-              
+
                   private final String displayName;
-              
+
                   Status(String displayName) {
                       this.displayName = displayName;
                   }
@@ -2192,9 +2192,9 @@ class WrappingAndBracesTest implements RewriteTest {
                   NOT_STARTED("Not Started"),
                   STARTED("Started"),
                   COMPLETED("Completed");
-              
+
                   private final String displayName;
-              
+
                   Status(String displayName) {
                       this.displayName = displayName;
                   }
@@ -2308,7 +2308,7 @@ class WrappingAndBracesTest implements RewriteTest {
               class Test {
                   public static final
                   int CONSTANT = 1;
-              
+
                   public static
                   void method() {
                   }
@@ -2329,7 +2329,7 @@ class WrappingAndBracesTest implements RewriteTest {
             """
               public final class Test {
                   public static final int CONSTANT = 1;
-              
+
                   public static void method() {
                   }
               }
@@ -2507,10 +2507,10 @@ class WrappingAndBracesTest implements RewriteTest {
             """
               class Test {
                   int[] numbers = {
-                    1, 
-                    2, 
-                    3, 
-                    4, 
+                    1,
+                    2,
+                    3,
+                    4,
                     5
                   };
               }
@@ -2750,7 +2750,7 @@ class WrappingAndBracesTest implements RewriteTest {
           java(
             """
               @SuppressWarnings(
-                value = "all", 
+                value = "all",
                 justification = "test"
               )
               class Test {
