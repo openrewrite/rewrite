@@ -65,7 +65,8 @@ import java.util.*;
 
 /**
  * Rebuilds a build's projects from their markers in a Gradle build of its own, and resolves one project's
- * configurations there with Gradle's resolver. Resolutions run one at a time.
+ * configurations there with Gradle's resolver. Each resolution has a build of its own, so repositories that recipes run
+ * on in parallel don't wait for each other.
  */
 public final class DefaultGradleResolution implements GradleResolution {
 
@@ -107,7 +108,7 @@ public final class DefaultGradleResolution implements GradleResolution {
         }
     }
 
-    private File userHome(MavenPomCache cache) throws IOException {
+    private synchronized File userHome(MavenPomCache cache) throws IOException {
         File found = null;
         for (Iterator<UserHome> i = userHomes.iterator(); i.hasNext(); ) {
             UserHome home = i.next();
@@ -127,7 +128,7 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     @Override
-    public synchronized Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build,
+    public Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build,
                                                                           ExecutionContext ctx) {
         Map<String, GradleProject> markers = new TreeMap<>(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder()));
         markers.putAll(build);
@@ -142,7 +143,11 @@ public final class DefaultGradleResolution implements GradleResolution {
             }
         }
         GradleProject root = markers.get(":");
-        return inBuild(ctx, root == null ? "root" : root.getName(), (resolution, buildDir) -> {
+        List<MavenRepository> repositories = new ArrayList<>();
+        for (GradleProject marker : markers.values()) {
+            repositories.addAll(marker.getMavenRepositories());
+        }
+        return inBuild(ctx, repositories, root == null ? "root" : root.getName(), (resolution, buildDir) -> {
             Map<String, Project> projects = new HashMap<>();
             projects.put(":", resolution.getRootProject());
             for (GradleProject marker : markers.values()) {
@@ -163,8 +168,8 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     @Override
-    public synchronized Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
-        return inBuild(ctx, "buildscript", (resolution, buildDir) -> {
+    public Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
+        return inBuild(ctx, buildscript.getMavenRepositories(), "buildscript", (resolution, buildDir) -> {
             ProjectInternal p = resolution.getRootProject();
             ScriptHandler script = p.getBuildscript();
             repositories(script.getRepositories(), buildscript.getMavenRepositories());
@@ -192,10 +197,11 @@ public final class DefaultGradleResolution implements GradleResolution {
     /**
      * Runs an action in a new build, with requests sent through the run's {@code HttpSender}.
      */
-    private Map<String, GradleDependencyConfiguration> inBuild(ExecutionContext ctx, String rootProjectName, BuildAction action) {
+    private Map<String, GradleDependencyConfiguration> inBuild(ExecutionContext ctx, List<MavenRepository> repositories,
+                                                               String rootProjectName, BuildAction action) {
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         RewriteResourceConnectorFactory.use(new MavenRepositoryRequests(HttpSenderExecutionContextView.view(ctx).getHttpSender(),
-                mctx, mctx.getSettings()));
+                mctx, mctx.getSettings()), new CachedMetadata(mctx.getPomCache(), repositories));
         Path buildDir = null;
         try {
             File gradleUserHome = userHome(mctx.getPomCache());
@@ -206,7 +212,7 @@ public final class DefaultGradleResolution implements GradleResolution {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } finally {
-            RewriteResourceConnectorFactory.use(null);
+            RewriteResourceConnectorFactory.clear();
             if (buildDir != null) {
                 delete(buildDir.toFile());
             }
