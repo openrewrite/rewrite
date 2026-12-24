@@ -19,13 +19,16 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.Scope;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.IntStream;
 
+import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.maven.internal.resolution.MockMavenRepo.pomXml;
 import static org.openrewrite.maven.internal.resolution.SyntheticHarness.dependencies;
@@ -165,5 +168,47 @@ class FileRepoTest {
         var node = resolution.canonical().getJson().at("/scopes/Compile/0");
         assertThat(node.get("gav").asText()).isEqualTo(G + ":nopom:1.0");
         assertThat(node.get("children")).isEmpty();
+    }
+
+    // Sibling dependencies are collected in parallel, and each range below asks for lib's cached metadata separately
+    @Test
+    void concurrentRangesOverCachedMetadataResolve() throws IOException {
+        List<String> libVersions = IntStream.range(0, 10).mapToObj(v -> "1." + v).toList();
+        for (String version : libVersions) {
+            artifact("repo", "lib", version, pomXml(G, "lib", version), new byte[]{1});
+        }
+        //language=xml
+        Files.writeString(tmp.resolve("repo/org/example/lib/maven-metadata.xml"), """
+          <metadata>
+              <groupId>org.example</groupId>
+              <artifactId>lib</artifactId>
+              <versioning>
+                  <versions>%s</versions>
+              </versioning>
+          </metadata>
+          """.formatted(libVersions.stream().map(v -> "<version>" + v + "</version>").collect(joining())));
+        int dependents = 40;
+        String[] deps = new String[dependents];
+        for (int i = 1; i <= dependents; i++) {
+            artifact("repo", "dep-" + i, "1.0",
+              pomXml(G, "dep-" + i, "1.0", dependencies(G + ":lib:[1.0,2." + i + ")")), new byte[]{1});
+            deps[i - 1] = G + ":dep-" + i + ":1.0";
+        }
+
+        SyntheticHarness.Session session = new SyntheticHarness.Session(
+          ctx -> ctx.setRepositories(List.of(fileRepo("repo"))));
+        for (int run = 0; run < 20; run++) {
+            // A different root each time, so Maven Resolver's per-project caches start empty and lib's metadata
+            // comes from the pom cache
+            SyntheticHarness.Resolution resolution = session.resolve(
+              pomXml(G, "app-" + run, "1.0", dependencies(deps)), tmp);
+
+            assertThat(resolution.errors()).isEmpty();
+            assertThat(resolution.marker().getDependencies().get(Scope.Compile))
+              .filteredOn(d -> "lib".equals(d.getArtifactId()))
+              .singleElement()
+              .extracting(ResolvedDependency::getVersion)
+              .isEqualTo("1.9");
+        }
     }
 }

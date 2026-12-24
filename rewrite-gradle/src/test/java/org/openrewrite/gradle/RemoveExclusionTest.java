@@ -31,12 +31,14 @@ import static java.util.stream.Collectors.toList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class RemoveExclusionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.recipe(new RemoveExclusion("org.springframework.boot", "spring-boot-starter-tomcat"));
     }
 

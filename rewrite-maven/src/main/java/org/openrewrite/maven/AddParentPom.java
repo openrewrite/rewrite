@@ -21,20 +21,19 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.marker.SearchResult;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
-import org.openrewrite.maven.tree.MavenMetadata;
+import org.openrewrite.maven.tree.GroupArtifact;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.tree.Xml;
 
-import java.util.Collection;
+import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 
-import static java.util.stream.Collectors.toList;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -102,9 +101,6 @@ public class AddParentPom extends Recipe {
 
             }
         }, new MavenIsoVisitor<ExecutionContext>() {
-            @Nullable
-            private Collection<String> availableVersions;
-
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
                 Xml.Tag root = document.getRoot();
@@ -141,17 +137,13 @@ public class AddParentPom extends Recipe {
                 return super.visitDocument(document, ctx);
             }
 
-            private final VersionComparator versionComparator = Objects.requireNonNull(Semver.validate(version, versionPattern).getValue());
-
             private Optional<String> findAcceptableVersion(String groupId, String artifactId, ExecutionContext ctx)
                     throws MavenDownloadingException {
-                if (availableVersions == null) {
-                    MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> downloadMetadata(groupId, artifactId, ctx));
-                    availableVersions = mavenMetadata.getVersioning().getVersions().stream()
-                            .filter(v -> versionComparator.isValid(null, v))
-                            .collect(toList());
-                }
-                return availableVersions.stream().max(versionComparator);
+                MavenPomDownloader downloader = pomDownloader(ctx);
+                List<MavenRepository> repositories = getResolutionResult().getPom().getRepositories();
+                return Optional.ofNullable(VersionSelector.of(version, versionPattern, metadataFailures)
+                                .select(new GroupArtifact(groupId, artifactId), null, downloader, repositories, ctx))
+                        .filter(v -> VersionSelector.isPublished(new GroupArtifactVersion(groupId, artifactId, v), downloader, repositories));
             }
         });
     }

@@ -22,8 +22,9 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Parser;
 import org.openrewrite.Tree;
-import org.openrewrite.gradle.DependencyVersionSelector;
 import org.openrewrite.gradle.GradleParser;
+import org.openrewrite.gradle.internal.PluginClasspath;
+import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
 import org.openrewrite.gradle.search.FindPlugins;
@@ -35,6 +36,8 @@ import org.openrewrite.java.search.FindMethods;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.tree.ParseError;
 
@@ -178,7 +181,9 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
             }
 
             try {
-                version = new DependencyVersionSelector(null, maybeGp.orElse(null), maybeGs.orElse(null)).select(new GroupArtifact(pluginId, pluginId + ".gradle.plugin"), "classpath", newVersion, versionPattern, ctx);
+                version = VersionSelector.of(newVersion, versionPattern, null).select(new GroupArtifact(pluginId, pluginId + ".gradle.plugin"),
+                        null, new MavenPomDownloader(ctx),
+                        requireNonNull(ProjectRepositories.of(maybeGp.orElse(null), maybeGs.orElse(null))).getClasspathRepositories(), ctx);
             } catch (MavenDownloadingException e) {
                 return e.warn(cu);
             }
@@ -261,18 +266,18 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
                     statement = statement.withComments(singletonList(licenseHeader));
                 }
                 Space leadingSpace = Space.firstPrefix(cu.getStatements());
-                return cu.withStatements(ListUtils.insert(
+                return requestOnClasspath(cu.withStatements(ListUtils.insert(
                         Space.formatFirstPrefix(cu.getStatements(), leadingSpace.withWhitespace("\n\n" + leadingSpace.getWhitespace())),
                         autoFormat(statement, ctx, getCursor()),
-                        insertAtIdx));
+                        insertAtIdx)), version, ctx);
             } else {
-                return cu.withStatements(ListUtils.insert(cu.getStatements(), autoFormat(statement.withPrefix(Space.format("\n\n")), ctx, getCursor()), insertAtIdx));
+                return requestOnClasspath(cu.withStatements(ListUtils.insert(cu.getStatements(), autoFormat(statement.withPrefix(Space.format("\n\n")), ctx, getCursor()), insertAtIdx)), version, ctx);
             }
         } else {
             MethodMatcher buildPluginsMatcher = new MethodMatcher("RewriteGradleProject plugins(groovy.lang.Closure)", true);
             MethodMatcher settingsPluginsMatcher = new MethodMatcher("RewriteSettings plugins(groovy.lang.Closure)", true);
             J.MethodInvocation pluginDef = (J.MethodInvocation) ((J.Return) ((J.Block) ((J.Lambda) ((J.MethodInvocation) autoFormat(statement, ctx, getCursor())).getArguments().get(0)).getBody()).getStatements().get(0)).getExpression();
-            return cu.withStatements(ListUtils.map(cu.getStatements(), stat -> {
+            return requestOnClasspath(cu.withStatements(ListUtils.map(cu.getStatements(), stat -> {
                 if (stat instanceof J.MethodInvocation) {
                     J.MethodInvocation m = (J.MethodInvocation) stat;
                     if (buildPluginsMatcher.matches(m) || settingsPluginsMatcher.matches(m)) {
@@ -294,7 +299,7 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
                     }
                 }
                 return stat;
-            }));
+            })), version, ctx);
         }
     }
 
@@ -338,7 +343,9 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
             }
 
             try {
-                version = new DependencyVersionSelector(null, maybeGp.orElse(null), maybeGs.orElse(null)).select(new GroupArtifact(pluginId, pluginId + ".gradle.plugin"), "classpath", newVersion, versionPattern, ctx);
+                version = VersionSelector.of(newVersion, versionPattern, null).select(new GroupArtifact(pluginId, pluginId + ".gradle.plugin"),
+                        null, new MavenPomDownloader(ctx),
+                        requireNonNull(ProjectRepositories.of(maybeGp.orElse(null), maybeGs.orElse(null))).getClasspathRepositories(), ctx);
             } catch (MavenDownloadingException e) {
                 return e.warn(cu);
             }
@@ -410,10 +417,10 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
                 block = block.withStatements(ListUtils.insert(block.getStatements(), statement.withPrefix(Space.format("\n\n")), insertAtIdx));
             }
             J.Block newStatement = block;
-            return cu.withStatements(ListUtils.mapFirst(cu.getStatements(), __ -> newStatement));
+            return requestOnClasspath(cu.withStatements(ListUtils.mapFirst(cu.getStatements(), __ -> newStatement)), version, ctx);
         } else {
             J.MethodInvocation pluginDef = (J.MethodInvocation) (((J.Block) ((J.Lambda) ((J.MethodInvocation) statement).getArguments().get(0)).getBody()).getStatements().get(0));
-            return cu.withStatements(ListUtils.mapFirst(cu.getStatements(), b -> {
+            return requestOnClasspath(cu.withStatements(ListUtils.mapFirst(cu.getStatements(), b -> {
                 if (b instanceof J.Block) {
                     J.Block block = (J.Block) b;
                     return block.withStatements(ListUtils.map(block.getStatements(), stat -> {
@@ -443,7 +450,18 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
                     }));
                 }
                 return b;
-            }));
+            })), version, ctx);
         }
+    }
+
+    /**
+     * Has the build script's classpath request a plugin added with a version, as Gradle does.
+     */
+    private <T extends JavaSourceFile> T requestOnClasspath(T cu, @Nullable String version, ExecutionContext ctx) {
+        Optional<GradleProject> maybeGp = cu.getMarkers().findFirst(GradleProject.class);
+        if (version == null || !maybeGp.isPresent()) {
+            return cu;
+        }
+        return cu.withMarkers(cu.getMarkers().setByType(PluginClasspath.request(maybeGp.get(), pluginId, version, ctx)));
     }
 }

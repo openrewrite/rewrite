@@ -79,6 +79,33 @@ class UpdateProjectUrlFromGitOriginTest implements RewriteTest {
     }
 
     @Test
+    void keepsEntitiesEscaped() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <url>https://old-server.example.com/org/repo?a=1&amp;b=2</url>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <url>https://new-server.example.com/r&amp;d/repo?a=1&amp;b=2</url>
+              </project>
+              """,
+            spec -> spec.markers(gitProvenance("https://new-server.example.com/r&d/repo.git"))
+          )
+        );
+    }
+
+    @Test
     void sshPortIsNotCarriedIntoProjectUrl() {
         rewriteRun(
           pomXml(

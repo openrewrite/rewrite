@@ -183,7 +183,7 @@ public class RepositoryPomReader {
         }
         listener.downloadError(gav, attemptedUris, null);
         throw new UnresolvableModelException(
-                "Could not resolve " + groupId + ":" + artifactId + ":" + version + " " + responses,
+                "Could not resolve " + groupId + ":" + artifactId + ":" + version,
                 groupId, artifactId, version);
     }
 
@@ -373,7 +373,7 @@ public class RepositoryPomReader {
         return version.startsWith("[") || version.startsWith("(");
     }
 
-    private static boolean isMetaVersion(String version) {
+    static boolean isMetaVersion(String version) {
         return "RELEASE".equalsIgnoreCase(version) || "LATEST".equalsIgnoreCase(version);
     }
 

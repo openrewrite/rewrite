@@ -17,7 +17,6 @@ package org.openrewrite.gradle.search;
 
 import org.assertj.core.api.Condition;
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,6 +24,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.java.marker.JavaProject;
 import org.openrewrite.maven.table.DependenciesInUse;
 import org.openrewrite.maven.table.ExplainDependenciesInUse;
 import org.openrewrite.test.RecipeSpec;
@@ -34,8 +34,11 @@ import org.openrewrite.test.SourceSpecs;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.Assertions.settingsGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.groovy.Assertions.groovy;
 
@@ -43,6 +46,7 @@ class DependencyInsightTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .recipe(new DependencyInsight("com.google.guava", "failureaccess", null, null));
     }
@@ -329,7 +333,6 @@ class DependencyInsightTest implements RewriteTest {
     }
 
     @Nested
-    @Disabled("2026-11-24 temporarily disabled: JBoss Maven repo is down, which stalls missing-artifact lookups")
     class VersionParameter {
 
         @ParameterizedTest
@@ -517,6 +520,7 @@ class DependencyInsightTest implements RewriteTest {
         // Spring Boot 2's Gradle plugin calls Configuration#getUploadTaskName, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.beforeRecipe(withToolingApi("8.14.5"))
               .recipe(new DependencyInsight("com.google.guava", "failureaccess", null, null));
         }
@@ -708,6 +712,71 @@ class DependencyInsightTest implements RewriteTest {
                       /*~~(org.springframework.boot:spring-boot-dependencies:2.6.15,org.springframework.boot:spring-boot:2.6.6)~~>*/implementation 'io.pivotal.cfenv:java-cfenv-boot:2.5.0'
                   }
                   """
+              )
+            );
+        }
+    }
+
+    @Nested
+    class ProjectName {
+        @Test
+        void publishedCoordinate() {
+            assertProjectName(
+              "com.example:renamed",
+              """
+                plugins {
+                    id 'java-library'
+                    id 'maven-publish'
+                }
+                group = 'com.example'
+                version = '1.0'
+                repositories {
+                    mavenCentral()
+                }
+                dependencies {
+                    implementation 'org.slf4j:slf4j-api:2.0.9'
+                }
+                publishing {
+                    publications {
+                        main(MavenPublication) {
+                            from components.java
+                            artifactId = 'renamed'
+                        }
+                    }
+                }
+                """
+            );
+        }
+
+        @Test
+        void rootProjectThatPublishesNothing() {
+            assertProjectName(
+              "my-app",
+              """
+                plugins {
+                    id 'java-library'
+                }
+                repositories {
+                    mavenCentral()
+                }
+                dependencies {
+                    implementation 'org.slf4j:slf4j-api:2.0.9'
+                }
+                """
+            );
+        }
+
+        private void assertProjectName(String expected, @Language("groovy") String build) {
+            rewriteRun(
+              spec -> spec.recipe(new DependencyInsight("org.slf4j", "slf4j-api", null, null))
+                .dataTable(DependenciesInUse.Row.class, rows ->
+                  assertThat(rows).isNotEmpty().allMatch(row -> expected.equals(row.getProjectName()))),
+              settingsGradle("rootProject.name = 'my-app'"),
+              buildGradle(
+                build,
+                build.replace("implementation", "/*~~(org.slf4j:slf4j-api:2.0.9)~~>*/implementation"),
+                // The path is the project name the CLI records
+                spec -> spec.markers(new JavaProject(randomId(), ":", null))
               )
             );
         }

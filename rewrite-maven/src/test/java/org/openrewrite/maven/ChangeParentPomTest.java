@@ -26,6 +26,8 @@ import org.openrewrite.internal.StringUtils;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.maven.tree.Scope;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.List;
@@ -36,6 +38,12 @@ import static org.openrewrite.java.Assertions.mavenProject;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 class ChangeParentPomTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // ChangeParentPom caches each changed pom's model behind a SoftReference, and resolves it again once collected
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+    }
 
     @DocumentExample
     @Test
@@ -324,6 +332,61 @@ class ChangeParentPomTest implements RewriteTest {
                 <version>1</version>
               </project>
               """
+          )
+        );
+    }
+
+    @CsvSource({
+      "../pom.xml,2.6.7", // the missing tag means ../pom.xml, so the root changes
+      "../*,2.6.7",
+      "'',2.5.0" // only <relativePath/> matches, so the root stays
+    })
+    @ParameterizedTest
+    void missingRelativePathOfAParentWithModules(String oldRelativePath, String expectedVersion) {
+        String root = """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+            <packaging>pom</packaging>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>%s</version>
+            </parent>
+            <modules>
+              <module>module1</module>
+            </modules>
+          </project>
+          """;
+        String before = root.formatted("2.5.0");
+        String after = root.formatted(expectedVersion);
+        rewriteRun(
+          spec -> spec.recipe(new ChangeParentPom("org.springframework.boot", null, "spring-boot-starter-parent", null,
+            "2.6.7", oldRelativePath, null, null, false, null)),
+          mavenProject("parent",
+            before.equals(after) ? pomXml(before) : pomXml(before, after),
+            mavenProject("module1",
+              pomXml(
+                """
+                  <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent>
+                      <groupId>org.sample</groupId>
+                      <artifactId>sample</artifactId>
+                      <version>1.0.0</version>
+                    </parent>
+                    <artifactId>module1</artifactId>
+                  </project>
+                  """,
+                spec -> spec.afterRecipe(doc -> {
+                    MavenResolutionResult parent = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getParent();
+                    assertThat(requireNonNull(requireNonNull(parent).getPom().getRequested().getParent()).getVersion())
+                      .isEqualTo(expectedVersion);
+                })
+              )
+            )
           )
         );
     }
@@ -1449,7 +1512,7 @@ class ChangeParentPomTest implements RewriteTest {
                 null,
                 "spring-boot-starter-parent",
                 null,
-                "3.5.x",
+                "3.1.x",
                 null,
                 null,
                 null,
@@ -1470,7 +1533,7 @@ class ChangeParentPomTest implements RewriteTest {
                     <parent>
                       <groupId>org.springframework.boot</groupId>
                       <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>3.5.7</version>
+                      <version>3.1.5</version>
                     </parent>
                   </project>
                   """,
@@ -1479,9 +1542,9 @@ class ChangeParentPomTest implements RewriteTest {
                       .as("Does not bring in Maven arguments.")
                       .contains("<maven.repo.local>${user.home}/.m2/repository</maven.repo.local>")
                       .contains("<owaspDb>${maven.repo.local}/blah</owaspDb>")
-                      .as("Any version of Spring boot parent above `3.5.7`")
-                      .doesNotContain("3.5.7")
-                      .containsPattern("<version>3\\.5\\.\\d+</version>")
+                      .as("Any version of Spring boot parent above `3.1.5`")
+                      .doesNotContain("3.1.5")
+                      .containsPattern("<version>3\\.1\\.\\d+</version>")
                       .actual()
                 )
               )
@@ -1955,7 +2018,7 @@ class ChangeParentPomTest implements RewriteTest {
                 <parent>
                   <groupId>org.springframework.boot</groupId>
                   <artifactId>spring-boot-dependencies</artifactId>
-                  <version>2.7.18</version>
+                  <version>2.5.15</version>
                 </parent>
               </project>
               """,
@@ -1969,7 +2032,7 @@ class ChangeParentPomTest implements RewriteTest {
                 <parent>
                   <groupId>org.springframework.boot</groupId>
                   <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>2.7.18</version>
+                  <version>2.5.15</version>
                 </parent>
               </project>
               """

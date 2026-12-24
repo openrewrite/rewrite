@@ -17,15 +17,22 @@ package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.toml.Assertions.toml;
 
 class UpgradeDependencyVersionTomlCatalogTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
+    }
 
     @DocumentExample
     @Test
@@ -319,7 +326,7 @@ class UpgradeDependencyVersionTomlCatalogTest implements RewriteTest {
     void symbolicVersionResolvedThroughTheBuildsRepositories() {
         rewriteRun(
           spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre")),
+            .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null)),
           settingsGradle(
             """
               rootProject.name = 'catalog-file'
@@ -328,11 +335,11 @@ class UpgradeDependencyVersionTomlCatalogTest implements RewriteTest {
           toml(
             """
               [libraries]
-              guava = { module = "com.google.guava:guava", version = "29.0-jre" }
+              caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version = "2.8.8" }
               """,
             """
               [libraries]
-              guava = { module = "com.google.guava:guava", version = "30.1.1-jre" }
+              caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version = "2.9.3" }
               """,
             spec -> spec.path("gradle/libs.versions.toml")
           ),
@@ -347,7 +354,7 @@ class UpgradeDependencyVersionTomlCatalogTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation libs.guava
+                  implementation libs.caffeine
               }
               """
           )

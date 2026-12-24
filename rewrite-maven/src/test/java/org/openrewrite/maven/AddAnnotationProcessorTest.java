@@ -48,7 +48,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
-              
+
                   <build>
                       <plugins>
                           <plugin>
@@ -76,7 +76,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
-              
+
                   <build>
                       <plugins>
                           <plugin>
@@ -682,7 +682,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
-              
+
                   <build>
                       <plugins>
                           <plugin>
@@ -716,7 +716,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
-              
+
                   <build>
                       <plugins>
                           <plugin>
@@ -860,7 +860,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <groupId>com.mycompany.app</groupId>
                       <artifactId>my-app</artifactId>
                       <version>1</version>
-                  
+
                       <build>
                           <plugins>
                               <plugin>
@@ -884,7 +884,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <groupId>com.mycompany.app</groupId>
                       <artifactId>my-app</artifactId>
                       <version>1</version>
-                  
+
                       <build>
                           <plugins>
                               <plugin>
@@ -923,7 +923,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <groupId>com.mycompany.app</groupId>
                       <artifactId>my-app</artifactId>
                       <version>1</version>
-                  
+
                       <build>
                           <pluginManagement>
                               <plugins>
@@ -945,7 +945,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <groupId>com.mycompany.app</groupId>
                       <artifactId>my-app</artifactId>
                       <version>1</version>
-                  
+
                       <build>
                           <pluginManagement>
                               <plugins>
@@ -992,7 +992,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <groupId>com.mycompany.app</groupId>
                       <artifactId>my-app</artifactId>
                       <version>1</version>
-                  
+
                       <build>
                           <plugins>
                               <plugin>
@@ -1008,7 +1008,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <groupId>com.mycompany.app</groupId>
                       <artifactId>my-app</artifactId>
                       <version>1</version>
-                  
+
                       <build>
                           <plugins>
                               <plugin>
@@ -1202,7 +1202,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <groupId>com.mycompany.app</groupId>
                       <artifactId>my-app</artifactId>
                       <version>1</version>
-                  
+
                       <build>
                           <pluginManagement>
                               <plugins>
@@ -1237,7 +1237,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <groupId>com.mycompany.app</groupId>
                       <artifactId>my-app</artifactId>
                       <version>1</version>
-                  
+
                       <build>
                           <pluginManagement>
                               <plugins>
@@ -1378,7 +1378,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <modules>
                           <module>child</module>
                       </modules>
-                  
+
                       <build>
                           <pluginManagement>
                               <plugins>
@@ -1408,7 +1408,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <modules>
                           <module>child</module>
                       </modules>
-                  
+
                       <build>
                           <pluginManagement>
                               <plugins>
@@ -1468,7 +1468,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <modules>
                           <module>child</module>
                       </modules>
-                  
+
                       <build>
                           <plugins>
                               <plugin>
@@ -1492,7 +1492,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <modules>
                           <module>child</module>
                       </modules>
-                  
+
                       <build>
                           <plugins>
                               <plugin>
@@ -1672,7 +1672,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                             <version>1</version>
                         </parent>
                         <artifactId>child</artifactId>
-                    
+
                         <build>
                             <plugins>
                                 <plugin>
@@ -1780,7 +1780,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <modules>
                           <module>child</module>
                       </modules>
-                  
+
                       <build>
                           <pluginManagement>
                               <plugins>
@@ -1817,7 +1817,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <modules>
                           <module>child</module>
                       </modules>
-                  
+
                       <build>
                           <pluginManagement>
                               <plugins>
@@ -1884,7 +1884,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <modules>
                           <module>child</module>
                       </modules>
-                  
+
                       <build>
                           <pluginManagement>
                               <plugins>
@@ -1915,7 +1915,7 @@ class AddAnnotationProcessorTest implements RewriteTest {
                       <modules>
                           <module>child</module>
                       </modules>
-                  
+
                       <build>
                           <pluginManagement>
                               <plugins>

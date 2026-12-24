@@ -71,6 +71,7 @@ public class MavenPomDownloader {
     private static final String SNAPSHOT = "SNAPSHOT";
     private static final String LATEST = "LATEST";
     private static final String RELEASE = "RELEASE";
+
     private static final List<String> NAMED_VERSIONS = Arrays.asList(LATEST, RELEASE);
 
 
@@ -89,6 +90,7 @@ public class MavenPomDownloader {
 
     private boolean addCentralRepository;
     private boolean addLocalRepository;
+    private volatile boolean skippedThrottledRepository;
 
     // Read by the resolution code in org.openrewrite.maven.internal.resolution.
     public Map<Path, Pom> getProjectPoms() {
@@ -144,6 +146,15 @@ public class MavenPomDownloader {
     public MavenPomDownloader(Map<Path, Pom> projectPoms, ExecutionContext ctx) {
         this(projectPoms, HttpSenderExecutionContextView.view(ctx).getHttpSender(), ctx,
                 MavenExecutionContextView.view(ctx).getSettings());
+    }
+
+    /**
+     * @return A downloader with the settings and active profiles of this model, which does not look in the project itself.
+     */
+    public static MavenPomDownloader of(MavenResolutionResult model, ExecutionContext ctx) {
+        MavenSettings settings = MavenExecutionContextView.view(ctx).effectiveSettings(model);
+        return new MavenPomDownloader(emptyMap(), ctx, settings,
+                settings == null || settings.getActiveProfiles() == null ? null : settings.getActiveProfiles().getActiveProfiles());
     }
 
     /**
@@ -218,6 +229,12 @@ public class MavenPomDownloader {
      */
     public static @Nullable Pom findLocalParent(Map<Path, Pom> projectPoms, Path pomPath,
                                                 @Nullable String relativePath, String groupId, String artifactId) {
+        Pom parentPom = findPom(projectPoms, pomPath, relativePath);
+        return parentPom != null && parentPom.getGav().getGroupId().equals(groupId) &&
+               parentPom.getGav().getArtifactId().equals(artifactId) ? parentPom : null;
+    }
+
+    static @Nullable Pom findPom(Map<Path, Pom> projectPoms, Path pomPath, @Nullable String relativePath) {
         if (relativePath == null) {
             relativePath = Parent.DEFAULT_RELATIVE_PATH;
         } else if (relativePath.isEmpty()) {
@@ -236,8 +253,7 @@ public class MavenPomDownloader {
         if (parentPom == null) {
             parentPom = projectPoms.get(parentPath.resolve("pom.xml"));
         }
-        return parentPom != null && parentPom.getGav().getGroupId().equals(groupId) &&
-               parentPom.getGav().getArtifactId().equals(artifactId) ? parentPom : null;
+        return parentPom;
     }
 
     /**
@@ -575,6 +591,9 @@ public class MavenPomDownloader {
         Map<MavenRepository, String> repositoryResponses = new LinkedHashMap<>();
         List<String> uris = new ArrayList<>();
 
+        // Set when a repository gives no answer about this version, such as when it is down
+        boolean unanswered = false;
+
         // Keep the repo and resolved GAV of the found JAR to avoid throwing if JAR is found
         MavenRepository foundJarInRepo = null;
         ResolvedGroupArtifactVersion foundResolvedGav = null;
@@ -657,6 +676,7 @@ public class MavenPomDownloader {
                     } catch (IOException | UncheckedIOException e) {
                         // unable to read the pom from a file-based repository.
                         repositoryResponses.put(repo, e.getMessage());
+                        unanswered = true;
                     }
                 } else {
                     try {
@@ -711,10 +731,15 @@ public class MavenPomDownloader {
                         repositoryResponses.put(repo, e.getMessage());
                         if (e.isClientSideException()) {
                             //If the exception is a common, client-side exception, cache an empty result.
-                            mavenCache.putPom(resolvedGav, null);
+                            int responseCode = requireNonNull(e.getResponseCode());
+                            mavenCache.putMissingPom(resolvedGav, responseCode);
+                            unanswered |= !isRefusal(responseCode);
+                        } else {
+                            unanswered = true;
                         }
                     } catch (IOException | UncheckedIOException e) {
                         repositoryResponses.put(repo, e.getMessage());
+                        unanswered = true;
                     }
                 }
             } else if (result.isPresent()) {
@@ -722,6 +747,7 @@ public class MavenPomDownloader {
                 return result.get();
             } else {
                 repositoryResponses.put(repo, "Did not attempt to download because of a previous failure to retrieve from this repository.");
+                unanswered |= !isRefusal(mavenCache.getMissingPomResponseCode(resolvedGav));
             }
         }
 
@@ -741,7 +767,61 @@ public class MavenPomDownloader {
             ctx.getResolutionListener().downloadError(gav, uris, (containingPom == null) ? null : containingPom.getRequested());
             sample.stop(timer.tags("outcome", "unavailable").register(Metrics.globalRegistry));
             throw new MavenDownloadingException("Unable to download POM: " + gav + '.', null, originalGav)
-                    .setRepositoryResponses(repositoryResponses);
+                    .setRepositoryResponses(repositoryResponses)
+                    .setRefused(!unanswered && !skippedThrottledRepository);
+        }
+    }
+
+    /**
+     * Whether a client error says that the repository won't serve a version. A 401 only says that the credentials are bad.
+     */
+    private static boolean isRefusal(@Nullable Integer responseCode) {
+        return responseCode != null && responseCode != 401;
+    }
+
+    /**
+     * Checks that a version's pom, and its jar if it has one, can be downloaded. A repository's metadata can list a
+     * version that it refuses to serve.
+     *
+     * @throws MavenDownloadingException if not. {@link MavenDownloadingException#isRefused()} tells a refusal from an
+     *                                   outage.
+     */
+    public void requireServed(GroupArtifactVersion gav, List<MavenRepository> repositories) throws MavenDownloadingException {
+        Pom pom = download(gav, null, null, repositories);
+        MavenRepository repo = pom.getRepository();
+        String version = requireNonNull(gav.getVersion());
+        if (repo == null || version.endsWith("-SNAPSHOT") || !repo.getUri().startsWith("http") ||
+            pom.getPackaging() != null && !pom.hasJarPackaging()) {
+            return;
+        }
+        String jar = repo.getUri() + (repo.getUri().endsWith("/") ? "" : "/") + requireNonNull(gav.getGroupId()).replace('.', '/') + '/' +
+                     gav.getArtifactId() + '/' + version + '/' + gav.getArtifactId() + '-' + version + ".jar";
+        if (isForbidden(repo, jar, new ResolvedGroupArtifactVersion(repo.getUri(), gav.getGroupId(), gav.getArtifactId(), version, null))) {
+            throw new MavenDownloadingException("Unable to download the jar of " + gav + '.', null, gav)
+                    .setRepositoryResponses(singletonMap(repo, "HTTP 403 for the jar"))
+                    .setRefused(true);
+        }
+    }
+
+    /**
+     * Only a 403 counts, since a missing jar can be normal, such as when an artifact only has classifiers.
+     */
+    private boolean isForbidden(MavenRepository repo, String uri, ResolvedGroupArtifactVersion gav) {
+        Integer responseCode = mavenCache.getJarResponseCode(gav);
+        if (responseCode != null) {
+            return responseCode == 403;
+        }
+        try {
+            requests.send(applyAuthenticationToRepository(repo), HttpSender.Method.HEAD, uri);
+            mavenCache.putJarResponseCode(gav, 200);
+            return false;
+        } catch (HttpSenderResponseException e) {
+            if (e.isClientSideException()) {
+                mavenCache.putJarResponseCode(gav, requireNonNull(e.getResponseCode()));
+            }
+            return e.getResponseCode() != null && e.getResponseCode() == 403;
+        } catch (IOException e) {
+            return false;
         }
     }
 
@@ -885,6 +965,7 @@ public class MavenPomDownloader {
                         seen.add(uriKey(normalized))) {
                         if (requests.isThrottled(normalized.getUri())) {
                             ctx.getResolutionListener().repositoryAccessFailedPreviously(normalized.getUri());
+                            skippedThrottledRepository = true;
                             continue;
                         }
                         return normalized;
@@ -938,7 +1019,7 @@ public class MavenPomDownloader {
             // and therefore, we do not want to cache a null normalization result.
             if (repository.getUri().contains("${")) {
                 ctx.getResolutionListener().repositoryAccessFailed(repository.getUri(),
-                        new IllegalArgumentException("Repository " + repository.getUri() + " contains an unresolved property placeholder."));
+                        new IllegalArgumentException("Repository " + UriPasswords.redact(repository.getUri()) + " contains an unresolved property placeholder."));
                 return null;
             }
 
@@ -946,7 +1027,7 @@ public class MavenPomDownloader {
             // https://github.com/openrewrite/rewrite/issues/3141
             if (repository.getUri().contains("0.0.0.0")) {
                 ctx.getResolutionListener().repositoryAccessFailed(repository.getUri(),
-                        new IllegalArgumentException("Repository " + repository.getUri() + " has invalid IP address."));
+                        new IllegalArgumentException("Repository " + UriPasswords.redact(repository.getUri()) + " has invalid IP address."));
                 return null;
             }
 
@@ -958,7 +1039,7 @@ public class MavenPomDownloader {
             if (result == null) {
                 if (!repository.getUri().toLowerCase().startsWith("http")) {
                     // can be s3 among potentially other types for which there is a maven wagon implementation
-                    ctx.getResolutionListener().repositoryAccessFailed(repository.getUri(), new IllegalArgumentException("Repository " + repository.getUri() + " is not HTTP(S)."));
+                    ctx.getResolutionListener().repositoryAccessFailed(repository.getUri(), new IllegalArgumentException("Repository " + UriPasswords.redact(repository.getUri()) + " is not HTTP(S)."));
                     mavenCache.putNormalizedRepository(repository, null);
                     return null;
                 }

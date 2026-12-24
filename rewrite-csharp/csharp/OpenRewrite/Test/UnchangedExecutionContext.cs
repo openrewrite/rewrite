@@ -29,6 +29,7 @@ internal sealed class UnchangedExecutionContext(RunChecks checks) : ExecutionCon
     [
         DataTable<object>.DataTableStoreKey,
         DotNetBuildContext.ContextKey,
+        DotNetUpgradePlan.ContextKey,
         MSBuildProjectHelper.StaleAttestationsKey
     ];
 

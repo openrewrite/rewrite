@@ -22,6 +22,7 @@ import org.openrewrite.maven.tree.*;
 import java.net.URI;
 import java.util.Optional;
 
+@SuppressWarnings("OptionalAssignedToNull")
 public interface MavenPomCache {
 
     @Nullable
@@ -40,6 +41,36 @@ public interface MavenPomCache {
     void putPom(ResolvedGroupArtifactVersion gav, @Nullable Pom pom);
 
     /**
+     * Remembers that a repository did not serve a POM.
+     *
+     * @param responseCode The HTTP status it answered with.
+     */
+    default void putMissingPom(ResolvedGroupArtifactVersion gav, int responseCode) {
+        putPom(gav, null);
+    }
+
+    /**
+     * The HTTP status a repository answered with for a POM that {@link #getPom} knows is missing, or {@code null}
+     * when the cache doesn't know it.
+     */
+    default @Nullable Integer getMissingPomResponseCode(ResolvedGroupArtifactVersion gav) {
+        return null;
+    }
+
+    /**
+     * Remembers the HTTP status a repository answered with when asked whether it serves a version's jar.
+     */
+    default void putJarResponseCode(ResolvedGroupArtifactVersion gav, int responseCode) {
+    }
+
+    /**
+     * The HTTP status stored by {@link #putJarResponseCode}, or {@code null} when the cache doesn't know it.
+     */
+    default @Nullable Integer getJarResponseCode(ResolvedGroupArtifactVersion gav) {
+        return null;
+    }
+
+    /**
      * Gets the raw bytes of a POM, keyed like {@link #getPom}. The model builder needs the real XML, and a parsed
      * {@link Pom} does not keep all of it. Returns {@code null} when the cache has no entry and
      * {@link Optional#empty()} when the POM is known not to exist. A cache that always returns {@code null} makes
@@ -52,6 +83,20 @@ public interface MavenPomCache {
      * Stores the raw bytes of a POM, or {@code null} to remember that no repository has it.
      */
     void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes);
+
+    /**
+     * Gets the raw bytes of the Gradle {@code .module} file published next to a POM, with the same return values as
+     * {@link #getPomBytes}.
+     */
+    default @Nullable Optional<byte[]> getGradleModuleBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
+        return null;
+    }
+
+    /**
+     * Stores the raw bytes of a Gradle {@code .module} file, or {@code null} to remember that no repository has it.
+     */
+    default void putGradleModuleBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+    }
 
     @Nullable
     Optional<MavenRepository> getNormalizedRepository(MavenRepository repository);

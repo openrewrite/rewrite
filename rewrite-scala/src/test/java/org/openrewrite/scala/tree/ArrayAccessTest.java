@@ -29,7 +29,7 @@ import static org.openrewrite.scala.Assertions.scala;
 
 /**
  * Tests for Scala array access syntax.
- * 
+ *
  * Design Decision: In Scala, array access `arr(0)` is syntactic sugar for the apply() method.
  * We represent this as a J.MethodInvocation with a FunctionApplication marker rather than J.ArrayAccess.
  * This maintains semantic accuracy since Scala arrays are objects with apply() methods, not primitive arrays.
@@ -202,7 +202,7 @@ class ArrayAccessTest implements RewriteTest {
                   val arr = Array(1, 2, 3)
                   val first = arr(0)
                   val second = arr(1)
-                  
+
                   val matrix = Array(Array(1, 2), Array(3, 4))
                   val element = matrix(0)(1)
                 }

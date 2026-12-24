@@ -19,51 +19,54 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.*;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.JavaSourceSet;
-import org.openrewrite.java.marker.ImportTypeConflicts;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
-import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
+import org.openrewrite.test.UncheckedConsumer;
 import org.openrewrite.test.TypeValidation;
-
-import java.util.ArrayList;
-import java.util.List;
 
 import javax.tools.ToolProvider;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.function.UnaryOperator;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static java.util.Collections.emptyList;
-import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singletonList;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
+import static org.openrewrite.java.Assertions.withSourceTypesOnClasspath;
 
 class RemoveUnusedImportsTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveUnusedImports());
+        // As a CLI that lists a source set's own types reads an LST
+        spec.recipe(new RemoveUnusedImports()).beforeRecipe(withSourceTypesOnClasspath());
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void retainExplicitImportBesideWildcardWhenOwnPackageHasNamesake(boolean omitNamespace) {
+    private static UncheckedConsumer<List<SourceFile>> classpath(UnaryOperator<List<JavaType.FullyQualified>> change) {
+        return sources -> sources.replaceAll(source -> JavaSourceSet.updateOnSourceFile(source, sourceSet ->
+          sourceSet.withClasspath(change.apply(sourceSet.getClasspath()))));
+    }
+
+    private static UncheckedConsumer<List<SourceFile>> onClasspath(List<JavaType.FullyQualified> types) {
+        return classpath(before -> ListUtils.concatAll(before, types));
+    }
+
+    @Test
+    void retainExplicitImportBesideWildcardWhenOwnPackageHasNamesake() {
         rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new RemoveUnusedImports().getVisitor()))
-            .beforeRecipe(sources -> sources.replaceAll(source -> {
-                var markers = source.getMarkers().add(new JavaSourceSet(Tree.randomId(), "main", emptyList(), emptyMap()));
-                return source.withMarkers(omitNamespace ? markers.removeByType(ImportTypeConflicts.class) : markers);
-            })),
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new RemoveUnusedImports().getVisitor())),
           java(
             """
               package p;
@@ -140,6 +143,545 @@ class RemoveUnusedImportsTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @CsvSource({"byte, false", "short, false", "char, false", "int, true", "long, true",
+      "float, false", "double, false", "boolean, false", "String, false"})
+    void preserveStaticImportWhenPrimitiveOverloadWouldChange(String parameterType, boolean keepImport) {
+        rewriteRun(
+          spec -> spec.expectedCyclesThatMakeChanges(keepImport ? 0 : 1)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(
+              Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
+                .withNameCountToUseStarImport(1)))))),
+          java(
+            """
+              package p;
+              public class P {
+                  public static int foo(long value) { return 1; }
+                  public static void p1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+              public class Q {
+                  public static int foo(%s value) { return 2; }
+                  public static void q1() {}
+              }
+              """.formatted(parameterType),
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          keepImport ? java(
+            """
+              package q;
+
+              import static p.P.foo;
+              import static p.P.*;
+              import static q.Q.*;
+
+              class Test {
+                  int value() {
+                      p1();
+                      q1();
+                      return foo(1);
+                  }
+              }
+              """
+          ) : java(
+            """
+              package q;
+
+              import static p.P.foo;
+              import static p.P.*;
+              import static q.Q.*;
+
+              class Test {
+                  int value() {
+                      p1();
+                      q1();
+                      return foo(1);
+                  }
+              }
+              """,
+            """
+                package q;
+
+                import static p.P.*;
+                import static q.Q.*;
+
+                class Test {
+                    int value() {
+                        p1();
+                        q1();
+                        return foo(1);
+                    }
+                }
+                """
+          )
+        );
+    }
+
+    @Test
+    void removeStaticImportWhenCallerInheritsTheMethod() {
+        rewriteRun(
+          spec -> spec.expectedCyclesThatMakeChanges(1)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(
+              Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
+                .withNameCountToUseStarImport(1)))))),
+          java(
+            """
+              package p;
+              public class P {
+                  public static int foo(long value) { return 1; }
+                  public static void p1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+              public class Q {
+                  public static int foo(int value) { return 2; }
+                  public static void q1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+
+              import static p.P.foo;
+              import static p.P.*;
+              import static q.Q.*;
+
+              class Test extends p.P {
+                  int value() {
+                      p1();
+                      q1();
+                      return foo(1);
+                  }
+              }
+              """,
+            """
+                package q;
+
+                import static p.P.*;
+                import static q.Q.*;
+
+                class Test extends p.P {
+                    int value() {
+                        p1();
+                        q1();
+                        return foo(1);
+                    }
+                }
+                """
+          )
+        );
+    }
+
+    @Test
+    void retainPrimitiveMethodImportThroughItsSubclass() {
+        rewriteRun(
+          spec -> spec.expectedCyclesThatMakeChanges(0)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(
+              Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
+                .withNameCountToUseStarImport(1)))))),
+          java(
+            """
+              package p;
+              public class Parent {
+                  public static int foo(long value) { return 1; }
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package p;
+              public class P extends Parent {
+                  public static void p1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+              public class Q {
+                  public static int foo(int value) { return 2; }
+                  public static void q1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+
+              import static p.P.foo;
+              import static p.P.*;
+              import static q.Q.*;
+
+              class Test {
+                  int value() {
+                      p1();
+                      q1();
+                      return foo(1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void retainInheritedPrimitiveMethodImportBesideOneWildcard() {
+        rewriteRun(
+          spec -> spec.expectedCyclesThatMakeChanges(0)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(
+              Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
+                .withNameCountToUseStarImport(1)))))),
+          java(
+            """
+              package p;
+              public class Parent {
+                  public static int foo(long value) { return 1; }
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package p;
+              public class P extends Parent {
+                  public static void p1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+              public class Q {
+                  public static int foo(int value) { return 2; }
+                  public static void q1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+
+              import static p.P.foo;
+              import static q.Q.*;
+
+              class Test {
+                  int value() {
+                      q1();
+                      return foo(1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeOnlyTheDuplicateOfAnInheritedPrimitiveMethodImport() {
+        rewriteRun(
+          spec -> spec.expectedCyclesThatMakeChanges(1)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(
+              Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
+                .withNameCountToUseStarImport(1)))))),
+          java(
+            """
+              package p;
+              public class Parent {
+                  public static int foo(long value) { return 1; }
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package p;
+              public class P extends Parent {
+                  public static void p1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+              public class Q {
+                  public static int foo(int value) { return 2; }
+                  public static void q1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+
+              import static p.P.foo;
+              import static p.P.foo;
+              import static p.P.*;
+              import static q.Q.*;
+
+              class Test {
+                  int value() {
+                      p1();
+                      q1();
+                      return foo(1);
+                  }
+              }
+              """,
+            """
+                package q;
+
+                import static p.P.foo;
+                import static p.P.*;
+                import static q.Q.*;
+
+                class Test {
+                    int value() {
+                        p1();
+                        q1();
+                        return foo(1);
+                    }
+                }
+                """
+          )
+        );
+    }
+
+    @Test
+    void retainStaticImportWhenCallerImplementsItsOwnerInterface() {
+        rewriteRun(
+          spec -> spec.expectedCyclesThatMakeChanges(0)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(
+              Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
+                .withNameCountToUseStarImport(1)))))),
+          java(
+            """
+              package p;
+              public interface P {
+                  public static int foo(long value) { return 1; }
+                  public static void p1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+              public class Q {
+                  public static int foo(int value) { return 2; }
+                  public static void q1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+
+              import static p.P.foo;
+              import static p.P.*;
+              import static q.Q.*;
+
+              class Test implements p.P {
+                  int value() {
+                      p1();
+                      q1();
+                      return foo(1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void retainStaticImportBesideAnInterfaceWithTheSamePrimitiveSignature() {
+        rewriteRun(
+          spec -> spec.expectedCyclesThatMakeChanges(0)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(
+              Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
+                .withNameCountToUseStarImport(1)))))),
+          java(
+            """
+              package p;
+              public class P implements q.Q {
+                  public static int foo(long value) { return 1; }
+                  public static void p1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+              public interface Q {
+                  public static int foo(long value) { return 2; }
+                  public static void q1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+
+              import static p.P.foo;
+              import static p.P.*;
+              import static q.Q.*;
+
+              class Test {
+                  int value() {
+                      p1();
+                      q1();
+                      return foo(1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeStaticImportWhenItsMethodHidesTheOtherClassMethod() {
+        rewriteRun(
+          spec -> spec.expectedCyclesThatMakeChanges(1)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(
+              Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
+                .withNameCountToUseStarImport(1)))))),
+          java(
+            """
+              package p;
+              public class P extends q.Q {
+                  public static int foo(long value) { return 1; }
+                  public static void p1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+              public class Q {
+                  public static int foo(long value) { return 2; }
+                  public static void q1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+
+              import static p.P.foo;
+              import static p.P.*;
+              import static q.Q.*;
+
+              class Test {
+                  int value() {
+                      p1();
+                      q1();
+                      return foo(1);
+                  }
+              }
+              """,
+            """
+                package q;
+
+                import static p.P.*;
+                import static q.Q.*;
+
+                class Test {
+                    int value() {
+                        p1();
+                        q1();
+                        return foo(1);
+                    }
+                }
+                """
+          )
+        );
+    }
+
+    @Test
+    void removeStaticImportInsideAnAnonymousSubclass() {
+        rewriteRun(
+          spec -> spec.expectedCyclesThatMakeChanges(1)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(
+              Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
+                .withNameCountToUseStarImport(1)))))),
+          java(
+            """
+              package p;
+              public class P {
+                  public static int foo(long value) { return 1; }
+                  public static void p1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+              public class Q {
+                  public static int foo(int value) { return 2; }
+                  public static void q1() {}
+              }
+              """,
+            org.openrewrite.test.SourceSpec::skip
+          ),
+          java(
+            """
+              package q;
+
+              import static p.P.foo;
+              import static p.P.*;
+              import static q.Q.*;
+
+              class Test {
+                  Object example = new p.P() {
+                      int value() {
+                          p1();
+                          q1();
+                          return foo(1);
+                      }
+                  };
+              }
+              """,
+            """
+                package q;
+
+                import static p.P.*;
+                import static q.Q.*;
+
+                class Test {
+                    Object example = new p.P() {
+                        int value() {
+                            p1();
+                            q1();
+                            return foo(1);
+                        }
+                    };
+                }
+                """
+          )
+        );
+    }
+
     @Test
     void duplicateOrdinaryImportWithInternalComment() {
         rewriteRun(
@@ -189,14 +731,159 @@ class RemoveUnusedImportsTest implements RewriteTest {
     }
 
     @Test
+    void retainExplicitImportWhenSourceSetListsNoneOfItsOwnTypes() {
+        // An LST read by an older CLI: nothing tells whether another file of the package declares q.A
+        rewriteRun(
+          spec -> spec
+            .beforeRecipe(classpath(types -> ListUtils.filter(types, type -> !type.getPackageName().equals("q"))))
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null,
+              emptySet(), singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(1)))))),
+          java("package p; public class A {}", SourceSpec::skip),
+          java("package p; public class B {}", SourceSpec::skip),
+          java(
+            """
+              package q;
+
+              import p.A;
+              import p.*;
+
+              class Test {
+                  A a;
+                  B b;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void retainExplicitImportWithoutSourceSet() {
+        rewriteRun(
+          spec -> spec
+            .beforeRecipe(sources -> sources.replaceAll(source ->
+              source.withMarkers(source.getMarkers().removeByType(JavaSourceSet.class))))
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null,
+              emptySet(), singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(1)))))),
+          java("package p; public class A {}", SourceSpec::skip),
+          java("package p; public class B {}", SourceSpec::skip),
+          java(
+            """
+              package q;
+
+              import p.A;
+              import p.*;
+
+              class Test {
+                  A a;
+                  B b;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeExplicitImportWhenNoTypeOfTheSourceSetSharesItsName() {
+        rewriteRun(
+          spec -> spec
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null,
+              emptySet(), singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(1)))))),
+          java("package p; public class A {}", SourceSpec::skip),
+          java("package p; public class B {}", SourceSpec::skip),
+          java("package q; class Other {}"),
+          java(
+            """
+              package q;
+
+              import p.A;
+              import p.*;
+
+              class Test {
+                  A a;
+                  B b;
+              }
+              """,
+            """
+              package q;
+
+              import p.*;
+
+              class Test {
+                  A a;
+                  B b;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void retainExplicitImportWhenAnEarlierRecipeRenamedATypeToItsName() {
+        rewriteRun(
+          spec -> spec.recipes(new ChangeType("q.Other", "q.A", null), new RemoveUnusedImports())
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null,
+              emptySet(), singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(1)))))),
+          java("package p; public class A {}", SourceSpec::skip),
+          java("package p; public class B {}", SourceSpec::skip),
+          java(
+            """
+              package q;
+
+              import p.A;
+              import p.*;
+
+              class Test {
+                  A a;
+                  B b;
+              }
+              """
+          ),
+          java("package q; class Other {}", "package q; class A {}")
+        );
+    }
+
+    @Test
+    void removeExplicitImportWhenAnEarlierRecipeRenamedItsNamesake() {
+        rewriteRun(
+          spec -> spec.recipes(new ChangeType("q.A", "q.Other", null), new RemoveUnusedImports())
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null,
+              emptySet(), singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(1)))))),
+          java("package p; public class A {}", SourceSpec::skip),
+          java("package p; public class B {}", SourceSpec::skip),
+          java(
+            """
+              package q;
+
+              import p.A;
+              import p.*;
+
+              class Test {
+                  A a;
+                  B b;
+              }
+              """,
+            """
+              package q;
+
+              import p.*;
+
+              class Test {
+                  A a;
+                  B b;
+              }
+              """
+          ),
+          java("package q; class A {}", "package q; class Other {}")
+        );
+    }
+
+    @Test
     void retainExplicitImportWhenClasspathHasSamePackageNamesake() {
         rewriteRun(
           spec -> spec
             .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null,
               emptySet(), singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(4))))))
-            .beforeRecipe(sources -> sources.replaceAll(source -> source.withMarkers(source.getMarkers().add(
-              new JavaSourceSet(Tree.randomId(), "main",
-                singletonList(JavaType.ShallowClass.build("q.Set")), emptyMap()))))),
+            .beforeRecipe(onClasspath(singletonList(JavaType.ShallowClass.build("q.Set")))),
           java(
             """
               package q;
@@ -215,32 +902,12 @@ class RemoveUnusedImportsTest implements RewriteTest {
         );
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void retainExplicitImportBesideStaticWildcardWithNamesake(boolean fromClasspath) {
+    @Test
+    void retainExplicitImportBesideStaticWildcardWithNamesake() {
         rewriteRun(
           spec -> spec.parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(
             Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
-              .withClassCountToUseStarImport(1).withNameCountToUseStarImport(1))))))
-            .beforeRecipe(sources -> {
-                if (fromClasspath) {
-                    List<JavaType.FullyQualified> classpath = new ArrayList<>();
-                    for (SourceFile source : sources) {
-                        new JavaIsoVisitor<ExecutionContext>() {
-                            @Override
-                            public J.ClassDeclaration visitClassDeclaration(
-                              J.ClassDeclaration declaration, ExecutionContext ctx) {
-                                if (declaration.getType() != null) {
-                                    classpath.add(declaration.getType());
-                                }
-                                return super.visitClassDeclaration(declaration, ctx);
-                            }
-                        }.visit(source, new InMemoryExecutionContext());
-                    }
-                    sources.replaceAll(source -> source.withMarkers(source.getMarkers().add(
-                      new JavaSourceSet(Tree.randomId(), "main", classpath, emptyMap()))));
-                }
-            }),
+              .withClassCountToUseStarImport(1).withNameCountToUseStarImport(1)))))),
           java(
             """
               package p;
@@ -262,8 +929,7 @@ class RemoveUnusedImportsTest implements RewriteTest {
                   public static class A { public static final int VALUE = 2; }
                   public static int x = 1;
               }
-              """,
-            source -> source.skip(fromClasspath)
+              """
           ),
           java(
             """
@@ -421,7 +1087,8 @@ class RemoveUnusedImportsTest implements RewriteTest {
             """
         );
         rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().classpath(singletonList(classes)).styles(singletonList(
+          spec -> spec.beforeRecipe(onClasspath(JavaSourceSet.build("main", singletonList(classes)).getClasspath()))
+            .parser(JavaParser.fromJavaVersion().classpath(singletonList(classes)).styles(singletonList(
             new NamedStyles(Tree.randomId(), "test", "test", null, emptySet(),
               singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(1)))))),
           java(
@@ -468,7 +1135,8 @@ class RemoveUnusedImportsTest implements RewriteTest {
             """
         );
         rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().classpath(singletonList(classes)).styles(singletonList(
+          spec -> spec.beforeRecipe(onClasspath(JavaSourceSet.build("main", singletonList(classes)).getClasspath()))
+            .parser(JavaParser.fromJavaVersion().classpath(singletonList(classes)).styles(singletonList(
             new NamedStyles(Tree.randomId(), "test", "test", null, emptySet(), singletonList(IntelliJ.importLayout()
               .withClassCountToUseStarImport(1).withNameCountToUseStarImport(1)))))),
           java(
@@ -2290,19 +2958,19 @@ class RemoveUnusedImportsTest implements RewriteTest {
     void removeImportUsedAsImpliedLambdaParameter() {
         rewriteRun(
           java(
-            """              
+            """
               import java.awt.KeyEventDispatcher;
               import java.awt.event.KeyEvent;
-              
+
               class Test {
                   KeyEventDispatcher foo() {
                       return ked -> true;
                   }
               }
               """,
-            """              
+            """
               import java.awt.KeyEventDispatcher;
-              
+
               class Test {
                   KeyEventDispatcher foo() {
                       return ked -> true;
@@ -2318,10 +2986,10 @@ class RemoveUnusedImportsTest implements RewriteTest {
     void retainImportUsedAsExplicitLambdaParameter() {
         rewriteRun(
           java(
-            """              
+            """
               import java.awt.KeyEventDispatcher;
               import java.awt.event.KeyEvent;
-              
+
               class Test {
                   KeyEventDispatcher foo() {
                       return (KeyEvent ked) -> true;
