@@ -30,7 +30,6 @@ import org.openrewrite.marker.Markers;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.trait.Reference;
 
-import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -42,7 +41,7 @@ import static java.util.Objects.requireNonNull;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class ChangeType extends ScanningRecipe<Map<Path, Set<String>>> implements RenamingRecipe {
+public class ChangeType extends Recipe implements RenamingRecipe {
 
     /**
      * The kind of name ChangeType and ChangePackage rename, which shares one namespace of dotted names.
@@ -144,85 +143,8 @@ public class ChangeType extends ScanningRecipe<Map<Path, Set<String>>> implement
 
     String description = "Change a given type to another.";
 
-    /**
-     * @return the names of the types that each file declares of which this recipe renames one
-     */
     @Override
-    public Map<Path, Set<String>> getInitialValue(ExecutionContext ctx) {
-        return new LinkedHashMap<>();
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Map<Path, Set<String>> declaredByFile) {
-        if (Boolean.TRUE.equals(ignoreDefinition) || JavaType.Primitive.fromKeyword(newFullyQualifiedTypeName) != null) {
-            return TreeVisitor.noop();
-        }
-        String normalizedOldName = oldFullyQualifiedTypeName.replace('$', '.');
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
-                return sourceFile instanceof JavaSourceFile &&
-                        sourceFile.getMarkers().findFirst(JavaSourceSet.class).isPresent();
-            }
-
-            @Override
-            public @Nullable Tree preVisit(@Nullable Tree tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                if (tree instanceof JavaSourceFile && mayContainDefinition((JavaSourceFile) tree, normalizedOldName)) {
-                    Set<String> declared = DeclaredTypeNames.in((JavaSourceFile) tree);
-                    if (!renamedDeclarations(declared).isEmpty()) {
-                        declaredByFile.put(((JavaSourceFile) tree).getSourcePath(), declared);
-                    }
-                }
-                return tree;
-            }
-        };
-    }
-
-    @Override
-    public Collection<? extends SourceFile> generate(Map<Path, Set<String>> declaredByFile, ExecutionContext ctx) {
-        JavaSourceSet.renameDeclaredTypes(ctx, declaredByFile, this::renamedDeclarations);
-        return emptyList();
-    }
-
-    private Map<String, String> renamedDeclarations(Set<String> declared) {
-        if (Boolean.TRUE.equals(ignoreDefinition) || JavaType.Primitive.fromKeyword(newFullyQualifiedTypeName) != null) {
-            return emptyMap();
-        }
-        Map<String, String> renamed = new LinkedHashMap<>();
-        for (String oldName : declared) {
-            if (!TypeUtils.fullyQualifiedNamesAreEqual(oldName, oldFullyQualifiedTypeName)) {
-                continue;
-            }
-            int nested = oldName.lastIndexOf('$');
-            if (nested >= 0) {
-                int simpleName = Math.max(newFullyQualifiedTypeName.lastIndexOf('.'), newFullyQualifiedTypeName.lastIndexOf('$'));
-                // A definition is renamed where it is declared, as in declaresNestedTypeThatStays
-                if (simpleName >= 0 && TypeUtils.fullyQualifiedNamesAreEqual(
-                        newFullyQualifiedTypeName.substring(0, simpleName), oldName.substring(0, nested))) {
-                    DeclaredTypeNames.rename(declared, oldName,
-                            oldName.substring(0, nested + 1) + newFullyQualifiedTypeName.substring(simpleName + 1), renamed);
-                }
-                break;
-            }
-            DeclaredTypeNames.rename(declared, oldName, newFullyQualifiedTypeName, renamed);
-            String oldPackage = DeclaredTypeNames.packageOf(oldName);
-            String newPackage = DeclaredTypeNames.packageOf(newFullyQualifiedTypeName);
-            if (!oldPackage.equals(newPackage)) {
-                // the other types the file declares move to its new package too
-                for (String other : declared) {
-                    if (!renamed.containsKey(other)) {
-                        renamed.put(other, DeclaredTypeNames.inPackage(newPackage, other));
-                    }
-                }
-            }
-            break;
-        }
-        return renamed;
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Map<Path, Set<String>> declaredByFile) {
+    public TreeVisitor<?, ExecutionContext> getVisitor() {
         // Normalize nested-class separators ($ -> .) so the package pre-filter can prefix-match the
         // file's package declaration regardless of which form the old FQN was given in.
         String normalizedOldName = oldFullyQualifiedTypeName.replace('$', '.');
@@ -232,6 +154,8 @@ public class ChangeType extends ScanningRecipe<Map<Path, Set<String>>> implement
                 stopAfterPreVisit();
                 if (tree instanceof JavaSourceFile) {
                     JavaSourceFile cu = (JavaSourceFile) tree;
+                    // on every file, as recipes after this one read files before the one that declares the type
+                    startRenaming(oldFullyQualifiedTypeName, newFullyQualifiedTypeName, ignoreDefinition, ctx);
                     // UsesType is an O(1) lookup against the cached type index; check it first and
                     // only fall back to the definition scan when the type isn't used.
                     Tree used = new UsesType<>(oldFullyQualifiedTypeName, true).visitNonNull(cu, ctx);
@@ -288,6 +212,57 @@ public class ChangeType extends ScanningRecipe<Map<Path, Set<String>>> implement
                 return tree;
             }
         });
+    }
+
+    private static void startRenaming(String oldName, String newName, @Nullable Boolean ignoreDefinition, ExecutionContext ctx) {
+        if (!Boolean.TRUE.equals(ignoreDefinition) && JavaType.Primitive.fromKeyword(newName) == null) {
+            JavaSourceSet.startRenamingDeclaredTypes(ctx, Arrays.asList(oldName, newName),
+                    listed -> newNames(oldName, newName, listed));
+        }
+    }
+
+    /**
+     * The new names of the listed types that change where a file declares the old type.
+     */
+    private static Map<String, String> newNames(String oldFullyQualifiedTypeName, String newFullyQualifiedTypeName,
+                                                NavigableSet<String> listed) {
+        String oldName = oldFullyQualifiedTypeName;
+        while (!listed.contains(oldName)) {
+            // a nested type may be given with dots only
+            int separator = oldName.lastIndexOf('.');
+            if (separator < 0) {
+                return emptyMap();
+            }
+            oldName = oldName.substring(0, separator) + "$" + oldName.substring(separator + 1);
+        }
+        String newName = newFullyQualifiedTypeName;
+        int nested = oldName.lastIndexOf('$');
+        if (nested >= 0) {
+            int simpleName = Math.max(newName.lastIndexOf('.'), newName.lastIndexOf('$'));
+            // as in declaresNestedTypeThatStays, a definition is renamed only within its class
+            if (simpleName < 0 || !TypeUtils.fullyQualifiedNamesAreEqual(
+                    newName.substring(0, simpleName), oldName.substring(0, nested))) {
+                return emptyMap();
+            }
+            newName = oldName.substring(0, nested + 1) + newName.substring(simpleName + 1);
+        }
+
+        Map<String, String> renamed = new LinkedHashMap<>();
+        String oldPackage = DeclaredTypeNames.packageOf(oldName);
+        String newPackage = DeclaredTypeNames.packageOf(newName);
+        if (!oldPackage.equals(newPackage)) {
+            // the other types the file declares move to its new package too, and any type of the package may be one
+            for (String other : DeclaredTypeNames.under(oldPackage, listed)) {
+                if (DeclaredTypeNames.packageOf(other).equals(oldPackage)) {
+                    renamed.put(other, DeclaredTypeNames.inPackage(newPackage, other));
+                }
+            }
+        }
+        renamed.put(oldName, newName);
+        for (String member : listed.subSet(oldName + "$", oldName + "%")) {
+            renamed.put(member, newName + member.substring(oldName.length()));
+        }
+        return renamed;
     }
 
     /**
@@ -358,6 +333,9 @@ public class ChangeType extends ScanningRecipe<Map<Path, Set<String>>> implement
         public J visit(@Nullable Tree tree, ExecutionContext ctx) {
             if (tree instanceof JavaSourceFile) {
                 JavaSourceFile cu = (JavaSourceFile) tree;
+                if (!targetFromName) {
+                    startRenaming(originalType.getFullyQualifiedName(), newFullyQualifiedTypeName, ignoreDefinition, ctx);
+                }
                 // what the last file declared, imported and knew of the target's supertypes says nothing about this
                 // one, as the visitor may be reused
                 importAlias = null;
@@ -390,7 +368,9 @@ public class ChangeType extends ScanningRecipe<Map<Path, Set<String>>> implement
                         cu = changed;
                     }
                 }
-                return super.visit(cu, ctx);
+                J changed = super.visit(cu, ctx);
+                DeclaredTypeNames.recordRenamed((JavaSourceFile) tree, changed, ctx);
+                return changed;
             }
             return super.visit(tree, ctx);
         }
@@ -966,7 +946,7 @@ public class ChangeType extends ScanningRecipe<Map<Path, Set<String>>> implement
                 // prove non-ambiguity; fall back to the safe path and add the explicit import.
                 ambiguous = true;
             } else {
-                Optional<JavaSourceSet> sourceSet = JavaSourceSet.current(sf, ctx);
+                Optional<JavaSourceSet> sourceSet = JavaSourceSet.currentWithPending(sf, ctx);
                 if (!sourceSet.isPresent()) {
                     return sf;
                 }

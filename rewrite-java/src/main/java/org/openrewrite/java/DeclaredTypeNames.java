@@ -15,16 +15,16 @@
  */
 package org.openrewrite.java;
 
+import org.jspecify.annotations.Nullable;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.Tree;
+import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Statement;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 /**
  * The names of the types a source file declares that other files can name, so none declared inside a method.
@@ -34,12 +34,33 @@ class DeclaredTypeNames {
     private DeclaredTypeNames() {
     }
 
-    static Set<String> in(JavaSourceFile cu) {
-        Set<String> names = new LinkedHashSet<>();
-        for (JavaType.FullyQualified type : typesIn(cu)) {
-            names.add(type.getFullyQualifiedName());
-        }
+    /**
+     * The names as a source set lists them, so with a $ before that of a nested type. A recipe given the name with dots
+     * may have left it so in the tree.
+     */
+    private static List<String> in(JavaSourceFile cu) {
+        List<String> names = new ArrayList<>();
+        addNames(cu.getClasses(), null, null, names);
         return names;
+    }
+
+    private static void addNames(List<? extends Statement> statements, @Nullable String outerInTree,
+                                 @Nullable String outer, List<String> names) {
+        for (Statement statement : statements) {
+            if (statement instanceof J.ClassDeclaration) {
+                J.ClassDeclaration classDecl = (J.ClassDeclaration) statement;
+                String inTree = classDecl.getType() == null ? null : classDecl.getType().getFullyQualifiedName();
+                String name = inTree;
+                if (inTree != null && outerInTree != null &&
+                    (inTree.startsWith(outerInTree + "$") || inTree.startsWith(outerInTree + "."))) {
+                    name = outer + "$" + inTree.substring(outerInTree.length() + 1);
+                }
+                if (name != null) {
+                    names.add(name);
+                }
+                addNames(classDecl.getBody().getStatements(), inTree, name, names);
+            }
+        }
     }
 
     static List<JavaType.FullyQualified> typesIn(JavaSourceFile cu) {
@@ -73,13 +94,33 @@ class DeclaredTypeNames {
     }
 
     /**
-     * Adds the new names of a renamed type and of those nested in it.
+     * The listed names of the types in a package and its subpackages.
      */
-    static void rename(Set<String> declared, String oldName, String newName, Map<String, String> renamed) {
-        for (String name : declared) {
-            if (name.equals(oldName) || name.startsWith(oldName + "$")) {
-                renamed.put(name, newName + name.substring(oldName.length()));
+    static SortedSet<String> under(String packageName, NavigableSet<String> listed) {
+        return packageName.isEmpty() ? listed : listed.subSet(packageName + ".", packageName + "/");
+    }
+
+    /**
+     * Records what a recipe that keeps the structure of a file renamed among the types the file declares.
+     */
+    static void recordRenamed(JavaSourceFile before, @Nullable Tree after, ExecutionContext ctx) {
+        if (after == before || !(after instanceof JavaSourceFile) ||
+            !before.getMarkers().findFirst(JavaSourceSet.class).isPresent()) {
+            return;
+        }
+        List<String> oldNames = in(before);
+        List<String> newNames = in((JavaSourceFile) after);
+        if (oldNames.size() != newNames.size()) {
+            return;
+        }
+        Map<String, String> renamed = new LinkedHashMap<>();
+        for (int i = 0; i < oldNames.size(); i++) {
+            String oldName = oldNames.get(i);
+            String newName = newNames.get(i);
+            if (!oldName.equals(newName)) {
+                renamed.put(oldName, newName);
             }
         }
+        JavaSourceSet.renameDeclaredTypes(ctx, renamed);
     }
 }
