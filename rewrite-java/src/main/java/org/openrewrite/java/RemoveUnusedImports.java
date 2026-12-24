@@ -148,7 +148,8 @@ public class RemoveUnusedImports extends Recipe {
 
                     Set<JavaType.FullyQualified> staticClasses = null;
                     for (JavaType.FullyQualified maybeStatic : typesByPackage.getOrDefault(target, emptySet())) {
-                        if (maybeStatic.getOwningClass() != null && toFullyQualifiedName(outerType).startsWith(toFullyQualifiedName(maybeStatic.getOwningClass().getFullyQualifiedName()))) {
+                        String owner = owningClassName(maybeStatic);
+                        if (owner != null && toFullyQualifiedName(outerType).startsWith(toFullyQualifiedName(owner))) {
                             if (staticClasses == null) {
                                 staticClasses = new HashSet<>();
                             }
@@ -203,11 +204,11 @@ public class RemoveUnusedImports extends Recipe {
                     Set<JavaType.FullyQualified> types = typesByPackage.getOrDefault(target, new HashSet<>());
                     Set<JavaType.FullyQualified> typesByFullyQualifiedClassPath = typesByPackage.getOrDefault(toFullyQualifiedName(target), new HashSet<>());
                     Set<String> topLevelTypeNames = Stream.concat(types.stream(), typesByFullyQualifiedClassPath.stream())
-                            .filter(fq -> fq.getOwningClass() == null)
+                            .filter(fq -> owningClassName(fq) == null)
                             .map(JavaType.FullyQualified::getFullyQualifiedName)
                             .collect(toSet());
                     Set<JavaType.FullyQualified> combinedTypes = Stream.concat(types.stream(), typesByFullyQualifiedClassPath.stream())
-                            .filter(fq -> fq.getOwningClass() == null || !topLevelTypeNames.contains(fq.getOwningClass().getFullyQualifiedName()))
+                            .filter(fq -> owningClassName(fq) == null || !topLevelTypeNames.contains(owningClassName(fq)))
                             .collect(toSet());
                     JavaType.FullyQualified qualidType = TypeUtils.asFullyQualified(elem.getQualid().getType());
                     boolean noEvidenceOfUse = combinedTypes.isEmpty() &&
@@ -390,11 +391,22 @@ public class RemoveUnusedImports extends Recipe {
         }
 
         private static void addByImportTarget(Map<String, Set<JavaType.FullyQualified>> typesByPackage, JavaType.FullyQualified fq) {
+            String owner = owningClassName(fq);
             typesByPackage.computeIfAbsent(
-                    fq.getOwningClass() == null ?
-                            fq.getPackageName() :
-                            toFullyQualifiedName(fq.getOwningClass().getFullyQualifiedName()),
+                    owner == null ? fq.getPackageName() : toFullyQualifiedName(owner),
                     f -> new HashSet<>()).add(fq);
+        }
+
+        /**
+         * LSTs can hold a nested type of a dependency without its owning class, which its binary name still has.
+         */
+        private static @Nullable String owningClassName(JavaType.FullyQualified fq) {
+            if (fq.getOwningClass() != null) {
+                return fq.getOwningClass().getFullyQualifiedName();
+            }
+            String name = fq.getFullyQualifiedName();
+            int nested = name.lastIndexOf('$');
+            return nested > name.lastIndexOf('.') + 1 && nested < name.length() - 1 ? name.substring(0, nested) : null;
         }
 
         private static Set<String> primitiveOverloadImportsToRetain(J.CompilationUnit cu, Set<String> retainedStars) {

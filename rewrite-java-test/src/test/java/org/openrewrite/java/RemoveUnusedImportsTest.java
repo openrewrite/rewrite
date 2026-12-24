@@ -22,6 +22,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.*;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
+import org.openrewrite.java.tree.Flag;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
@@ -3194,6 +3198,72 @@ class RemoveUnusedImportsTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void keepStaticImportOfNestedTypeWithoutOwningClass() {
+        rewriteRun(
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("rewrite-java")),
+          java(
+            """
+              import org.openrewrite.java.tree.JavaType;
+
+              import static org.openrewrite.java.tree.JavaType.Primitive;
+
+              class Test {
+                  boolean isPrimitive(JavaType type) {
+                      return type instanceof Primitive;
+                  }
+              }
+              """,
+            spec -> spec.mapBeforeRecipe(RemoveUnusedImportsTest::dropOwningClasses)
+          )
+        );
+    }
+
+    @Test
+    void unfoldStaticStarImportOfNestedTypeWithoutOwningClass() {
+        rewriteRun(
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("rewrite-java")),
+          java(
+            """
+              import org.openrewrite.java.tree.JavaType;
+
+              import static org.openrewrite.java.tree.JavaType.*;
+
+              class Test {
+                  boolean isPrimitive(JavaType type) {
+                      return type instanceof Primitive;
+                  }
+              }
+              """,
+            """
+              import org.openrewrite.java.tree.JavaType;
+
+              import static org.openrewrite.java.tree.JavaType.Primitive;
+
+              class Test {
+                  boolean isPrimitive(JavaType type) {
+                      return type instanceof Primitive;
+                  }
+              }
+              """,
+            spec -> spec.mapBeforeRecipe(RemoveUnusedImportsTest::dropOwningClasses)
+          )
+        );
+    }
+
+    /// LSTs can hold a dependency's nested type without its owning class, members and methods.
+    private static J.CompilationUnit dropOwningClasses(J.CompilationUnit cu) {
+        return (J.CompilationUnit) new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
+                JavaType.FullyQualified type = TypeUtils.asFullyQualified(identifier.getType());
+                return type == null || type.getOwningClass() == null ? identifier :
+                  identifier.withType(new JavaType.Class(null, Flag.Public.getBitMask(), type.getFullyQualifiedName(), type.getKind(),
+                    null, null, null, null, null, null, null));
+            }
+        }.visitNonNull(cu, 0);
     }
 
     @Test
