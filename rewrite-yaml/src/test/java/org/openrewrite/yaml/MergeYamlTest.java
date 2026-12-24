@@ -7615,5 +7615,28 @@ class MergeYamlTest implements RewriteTest {
               )
             );
         }
+
+        @Test
+        void keepWindowsLineEndings() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list: [{ name: b }, c]
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                "list:\r\n  - name: a\r\n",
+                "list:\r\n  - name: a\r\n  - { name: b }\r\n  - c\r\n"
+              )
+            );
+        }
     }
 }

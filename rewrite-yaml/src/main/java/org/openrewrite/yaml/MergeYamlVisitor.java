@@ -686,7 +686,7 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
     private String blockEntryPrefix(Yaml.Sequence sequence) {
         String prefix = sequence.getEntries().get(0).getPrefix();
         // The first entry of a document has no line break of its own
-        return prefix.isEmpty() ? linebreak() : prefix.substring(prefix.lastIndexOf('\n'));
+        return prefix.isEmpty() ? linebreak() : lastLine(prefix);
     }
 
     private static Yaml.Sequence.@Nullable Entry toFlowEntry(Yaml.Sequence.Entry entry) {
