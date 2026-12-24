@@ -7639,4 +7639,157 @@ class MergeYamlTest implements RewriteTest {
             );
         }
     }
+
+    @Nested
+    class InsertBlockScalarIntoEmptyFlowSequence {
+        @Test
+        void mappings() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: a
+                      run: |
+                        one
+                          two
+                      v: 1
+                    - name: b
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list: []
+                  other: 1
+                  """,
+                """
+                  list:
+                    - name: a
+                      run: |
+                        one
+                          two
+                      v: 1
+                    - name: b
+                  other: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void scalars() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - |
+                      one
+                        two
+                    - x
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list: []
+                  other: 1
+                  """,
+                """
+                  list:
+                    - |
+                      one
+                        two
+                    - x
+                  other: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepTrailingComment() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: a
+                      run: |
+                        one
+                          two
+                      v: 1
+                    - name: b
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list: [] # about list
+                  other: 1
+                  """,
+                """
+                  list: # about list
+                    - name: a
+                      run: |
+                        one
+                          two
+                      v: 1
+                    - name: b
+                  other: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void documentRoot() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  - |
+                    one
+                  - x
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  []
+                  """,
+                """
+                  - |
+                    one
+                  - x
+                  """
+              )
+            );
+        }
+    }
 }

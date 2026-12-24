@@ -414,6 +414,10 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         List<Yaml.Sequence.Entry> snippetEntries = flowIntoBlock ? map(s2.getEntries(), MergeYamlVisitor::toBlockEntry) : s2.getEntries();
 
         boolean isSequenceOfScalars = snippetEntries.stream().allMatch(entry -> entry.getBlock() instanceof Yaml.Scalar);
+        if ((isSequenceOfScalars || objectIdentifyingProperty != null) && isEmptyFlowSequence(s1) && !isInsideFlow(cursor) &&
+                map(snippetEntries, MergeYamlVisitor::toFlowEntry).size() < snippetEntries.size()) {
+            return expandEmptySequence(s1, snippetEntries, p, cursor);
+        }
         if (isSequenceOfScalars) {
             boolean isFlowStyle = s1.getOpeningBracketPrefix() != null;
             List<Yaml.Sequence.Entry> incomingEntries = new ArrayList<>(isFlowStyle ?
@@ -517,6 +521,33 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                 MergeYamlVisitor::insertPropertyOf).ls;
 
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
+    }
+
+    private static boolean isEmptyFlowSequence(Yaml.Sequence sequence) {
+        return sequence.getOpeningBracketPrefix() != null && sequence.getEntries().isEmpty() &&
+                (sequence.getClosingBracketPrefix() == null || !sequence.getClosingBracketPrefix().contains("#"));
+    }
+
+    private static boolean isInsideFlow(Cursor cursor) {
+        return cursor.getParentOrThrow().getPathAsStream().anyMatch(it ->
+                it instanceof Yaml.Mapping && isFlowMapping((Yaml.Mapping) it) ||
+                it instanceof Yaml.Sequence && ((Yaml.Sequence) it).getOpeningBracketPrefix() != null);
+    }
+
+    // Block scalars cannot be written inside brackets
+    private Yaml.Sequence expandEmptySequence(Yaml.Sequence s1, List<Yaml.Sequence.Entry> incoming, P p, Cursor cursor) {
+        Yaml.Sequence expanded = s1.withOpeningBracketPrefix(null).withClosingBracketPrefix(null);
+        Cursor expandedCursor = new Cursor(cursor.getParentOrThrow(), expanded);
+        Object parent = cursor.getParentOrThrow().getValue();
+        boolean startsDocument = parent instanceof Yaml.Document && !((Yaml.Document) parent).isExplicit();
+        String comment = parent instanceof Yaml.Document ? "" : takeTrailingComment();
+        return expanded.withEntries(map(incoming, (i, it) -> {
+            Yaml.Sequence.Entry entry = it.getBlock() instanceof Yaml.Mapping ?
+                    it.withBlock(addMultilineScalarIndents((Yaml.Mapping) it.getBlock(), firstKeyIndent(it))) :
+                    addMultilineScalarIndent(it, it);
+            Yaml.Sequence.Entry formatted = autoFormatMultiline(entry.withPrefix(linebreak()), p, expandedCursor);
+            return i > 0 ? formatted : formatted.withPrefix(startsDocument ? "" : comment + formatted.getPrefix());
+        }));
     }
 
     private static String insertPropertyOf(Yaml.Sequence.Entry entry) {
