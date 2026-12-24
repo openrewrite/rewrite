@@ -17,6 +17,7 @@ package org.openrewrite.kotlin;
 
 import lombok.EqualsAndHashCode;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.FullyQualifyTypeReference;
@@ -196,7 +197,9 @@ public class AddImport<P> extends KotlinIsoVisitor<P> {
 
             ImportLayoutStyle layoutStyle = Style.from(ImportLayoutStyle.class, cu, IntelliJ::importLayout);
 
-            List<JavaType.FullyQualified> classpath = cu.getMarkers().findFirst(JavaSourceSet.class)
+            Optional<JavaSourceSet> sourceSet = p instanceof ExecutionContext ?
+                    JavaSourceSet.current(cu, (ExecutionContext) p) : cu.getMarkers().findFirst(JavaSourceSet.class);
+            List<JavaType.FullyQualified> classpath = sourceSet
                     .map(JavaSourceSet::getClasspath)
                     .orElse(emptyList());
 

@@ -27,9 +27,11 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.trait.Reference;
 
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 
+import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 import static org.openrewrite.Tree.randomId;
 
@@ -44,7 +46,7 @@ import static org.openrewrite.Tree.randomId;
  */
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class ChangePackage extends Recipe implements RenamingRecipe {
+public class ChangePackage extends ScanningRecipe<Map<Path, Set<String>>> implements RenamingRecipe {
     @Option(displayName = "Old package name",
             description = "The package name to replace.",
             example = "com.yourorg.foo")
@@ -65,6 +67,22 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
 
     private boolean isRecursive() {
         return Boolean.TRUE.equals(recursive);
+    }
+
+    private String getNewPackageName(String packageName) {
+        return isRecursive() ? newPackageName + packageName.substring(oldPackageName.length()) : newPackageName;
+    }
+
+    private boolean isTargetRecursivePackageName(String packageName) {
+        return isRecursive() &&
+               packageName.startsWith(oldPackageName + ".") &&
+               !newPackageName.isEmpty() &&
+               !isAlreadyInNewSubpackage(packageName);
+    }
+
+    private boolean isAlreadyInNewSubpackage(String packageName) {
+        return newPackageName.startsWith(oldPackageName + ".") &&
+               (packageName.equals(newPackageName) || packageName.startsWith(newPackageName + "."));
     }
 
     @Override
@@ -107,8 +125,60 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
                 .and(Validated.required("newPackageName", newPackageName));
     }
 
+    /**
+     * @return the names of the types that each file declares whose package this recipe changes
+     */
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
+    public Map<Path, Set<String>> getInitialValue(ExecutionContext ctx) {
+        return new LinkedHashMap<>();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Map<Path, Set<String>> declaredByFile) {
+        return new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+                return sourceFile instanceof JavaSourceFile &&
+                       sourceFile.getMarkers().findFirst(JavaSourceSet.class).isPresent();
+            }
+
+            @Override
+            public @Nullable Tree preVisit(@Nullable Tree tree, ExecutionContext ctx) {
+                stopAfterPreVisit();
+                if (tree instanceof JavaSourceFile && ((JavaSourceFile) tree).getPackageDeclaration() != null) {
+                    JavaSourceFile cu = (JavaSourceFile) tree;
+                    if (isChanged(PackageNameUtils.getPackageName(requireNonNull(cu.getPackageDeclaration())))) {
+                        declaredByFile.put(cu.getSourcePath(), DeclaredTypeNames.in(cu));
+                    }
+                }
+                return tree;
+            }
+        };
+    }
+
+    @Override
+    public Collection<? extends SourceFile> generate(Map<Path, Set<String>> declaredByFile, ExecutionContext ctx) {
+        JavaSourceSet.renameDeclaredTypes(ctx, declaredByFile, this::renamedDeclarations);
+        return emptyList();
+    }
+
+    private boolean isChanged(String packageName) {
+        return packageName.equals(oldPackageName) || isTargetRecursivePackageName(packageName);
+    }
+
+    private Map<String, String> renamedDeclarations(Set<String> declared) {
+        Map<String, String> renamed = new LinkedHashMap<>();
+        for (String name : declared) {
+            String packageName = DeclaredTypeNames.packageOf(name);
+            if (!packageName.isEmpty() && isChanged(packageName)) {
+                renamed.put(name, DeclaredTypeNames.inPackage(getNewPackageName(packageName), name));
+            }
+        }
+        return renamed;
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Map<Path, Set<String>> declaredByFile) {
         TreeVisitor<?, ExecutionContext> condition = new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree preVisit(@Nullable Tree tree, ExecutionContext ctx) {
@@ -460,7 +530,7 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
                 // prove non-ambiguity; fall back to the safe path and expand the star.
                 return true;
             }
-            Optional<JavaSourceSet> sourceSet = sf.getMarkers().findFirst(JavaSourceSet.class);
+            Optional<JavaSourceSet> sourceSet = JavaSourceSet.current(sf, ctx);
             if (!sourceSet.isPresent()) {
                 return false;
             }
@@ -522,26 +592,10 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
                     (newPackage.isEmpty() ? "" : newPackage + ".") + fq.getRawClassName()));
         }
 
-        private String getNewPackageName(String packageName) {
-            return isRecursive() ? newPackageName + packageName.substring(oldPackageName.length()) : newPackageName;
-        }
-
         private boolean isTargetFullyQualifiedType(JavaType.@Nullable FullyQualified fq) {
             return fq != null &&
                    (fq.getPackageName().equals(oldPackageName) && !fq.getClassName().isEmpty() ||
                     isTargetRecursivePackageName(fq.getPackageName()));
-        }
-
-        private boolean isTargetRecursivePackageName(String packageName) {
-            return isRecursive() &&
-                   packageName.startsWith(oldPackageName + ".") &&
-                   !newPackageName.isEmpty() &&
-                   !isAlreadyInNewSubpackage(packageName);
-        }
-
-        private boolean isAlreadyInNewSubpackage(String packageName) {
-            return newPackageName.startsWith(oldPackageName + ".") &&
-                   (packageName.equals(newPackageName) || packageName.startsWith(newPackageName + "."));
         }
 
     }
