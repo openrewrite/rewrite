@@ -181,7 +181,7 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
      * @param rename  the new names by old one of the types this recipe renames, given the names a file declares. It is
      *                also asked about files that recipes before this one renamed a declaration of, with the new names.
      */
-    @Incubating(since = "8.97.0")
+    @Incubating(since = "8.143.0")
     public static void renameDeclaredTypes(ExecutionContext ctx, Map<Path, Set<String>> scanned,
                                            Function<Set<String>, Map<String, String>> rename) {
         RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
@@ -196,7 +196,7 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
      *
      * @param added the fully qualified names of the types
      */
-    @Incubating(since = "8.97.0")
+    @Incubating(since = "8.143.0")
     public static void addDeclaredTypes(ExecutionContext ctx, Collection<String> added) {
         RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
         if (cycle != null && !added.isEmpty()) {
@@ -215,7 +215,7 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
      *
      * @return empty where the source file has no marker
      */
-    @Incubating(since = "8.97.0")
+    @Incubating(since = "8.143.0")
     public static Optional<JavaSourceSet> current(SourceFile sourceFile, ExecutionContext ctx) {
         Optional<JavaSourceSet> sourceSet = sourceFile.getMarkers().findFirst(JavaSourceSet.class);
         DeclaredTypeChanges changes = ctx.getMessage(DECLARED_TYPES_CTX_KEY);
