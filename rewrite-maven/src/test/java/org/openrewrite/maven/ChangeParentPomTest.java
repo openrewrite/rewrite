@@ -1505,6 +1505,125 @@ class ChangeParentPomTest implements RewriteTest {
         }
 
         @Test
+        void keepsRemovedPropertyEscaped() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeParentPom(
+                "com.mycompany", "org.springframework.boot",
+                "parent", "spring-boot-dependencies",
+                "3.2.4",
+                null, null, null, null, null)),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.mycompany</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0.0</version>
+                      <packaging>pom</packaging>
+                      <properties>
+                          <db.url>jdbc:mysql://parent/db?a=1&amp;b=2</db.url>
+                      </properties>
+                  </project>
+                  """
+              ),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>com.mycompany</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1.0.0</version>
+                      </parent>
+                      <properties>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-dependencies</artifactId>
+                          <version>3.2.4</version>
+                      </parent>
+                      <properties>
+                          <db.url>jdbc:mysql://parent/db?a=1&amp;b=2</db.url>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                spec -> spec.path("child/pom.xml")
+              )
+            );
+        }
+
+        @Test
+        void preservesOwnDefinedPropertyWithEscapedCharacters() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeParentPom(
+                "com.mycompany", "org.springframework.boot",
+                "parent", "spring-boot-dependencies",
+                "3.2.4",
+                null, null, null, null, null)),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.mycompany</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0.0</version>
+                      <packaging>pom</packaging>
+                      <properties>
+                          <db.url>jdbc:mysql://parent/db?a=1&amp;b=2</db.url>
+                      </properties>
+                  </project>
+                  """
+              ),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>com.mycompany</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1.0.0</version>
+                      </parent>
+                      <properties>
+                          <db.url>jdbc:mysql://child/db?a=1&amp;b=2</db.url>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-dependencies</artifactId>
+                          <version>3.2.4</version>
+                      </parent>
+                      <properties>
+                          <db.url>jdbc:mysql://child/db?a=1&amp;b=2</db.url>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                spec -> spec.path("child/pom.xml")
+              )
+            );
+        }
+
+        @Test
         void doesNotBringInMavenArguments() {
             rewriteRun(
               spec -> spec.recipe(new ChangeParentPom(
