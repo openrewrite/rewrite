@@ -1441,4 +1441,72 @@ class UpgradeDependencyVersionSharedPropertyTest implements RewriteTest {
           pomXml(before.formatted("${otel.version}"), before.formatted("1.40.0"))
         );
     }
+
+    /**
+     * {@code jjwt} isn't published at 0.11.5, but an earlier recipe has already replaced it.
+     */
+    @Test
+    void neighbourAnEarlierRecipeReplaced() {
+        String pom = """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <jjwt.version>%s</jjwt.version>
+              </properties>
+              <dependencies>
+                  <dependency>
+                      <groupId>io.jsonwebtoken</groupId>
+                      <artifactId>%s</artifactId>
+                      <version>${jjwt.version}</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """;
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeDependencyGroupIdAndArtifactId("io.jsonwebtoken", "jjwt", "io.jsonwebtoken", "jjwt-api", "0.10.8", null),
+            new UpgradeDependencyVersion("io.jsonwebtoken", "jjwt-api", "0.11.5", null, true, null)
+          ),
+          pomXml(pom.formatted("0.9.1", "jjwt"), pom.formatted("0.11.5", "jjwt-api"))
+        );
+    }
+
+    /**
+     * {@code okhttp-urlconnection} is published at 3.8.0, but {@code okhttp-ws}, which an earlier recipe replaced it
+     * with, ends at 3.4.2.
+     */
+    @Test
+    void neighbourAnEarlierRecipeIntroduced() {
+        String pom = """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <okhttp.version>3.2.0</okhttp.version>
+              </properties>
+              <dependencies>
+                  <dependency>
+                      <groupId>com.squareup.okhttp3</groupId>
+                      <artifactId>okhttp</artifactId>
+                      <version>%s</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>com.squareup.okhttp3</groupId>
+                      <artifactId>%s</artifactId>
+                      <version>${okhttp.version}</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """;
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeDependencyGroupIdAndArtifactId("com.squareup.okhttp3", "okhttp-urlconnection", "com.squareup.okhttp3", "okhttp-ws", null, null),
+            new UpgradeDependencyVersion("com.squareup.okhttp3", "okhttp", "3.8.0", null, true, null)
+          ),
+          pomXml(pom.formatted("${okhttp.version}", "okhttp-urlconnection"), pom.formatted("3.8.0", "okhttp-ws"))
+        );
+    }
 }
