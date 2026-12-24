@@ -29,11 +29,13 @@ import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.Opcodes;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Heavyweight;
+import org.openrewrite.Incubating;
 import org.openrewrite.PathUtils;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.marker.SourceSet;
+import org.openrewrite.scheduling.RecipeRunCycle;
 
 import java.beans.ConstructorProperties;
 import java.io.IOException;
@@ -160,6 +162,66 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
         }
         sourceFile.getMarkers().findFirst(ProjectIdentity.class)
                 .ifPresent(p -> markDirty(ctx, p.getProjectName()));
+    }
+
+    private static final String DECLARED_TYPES_CTX_KEY = "org.openrewrite.maven.declaredTypeChanges";
+
+    /**
+     * Records that the current recipe renames types that source files declare. Where a source set lists the types it
+     * declares, the marker of each of its files names every one of them. Renaming one on those markers would change
+     * every file of the source set, and of each that depends on it, so the markers stay as they are, and
+     * {@link #current(SourceFile, ExecutionContext)} gives recipes after this one the new names.
+     * <p>
+     * Call it from {@link org.openrewrite.ScanningRecipe#generate}: a run takes each source file through all of its
+     * recipes before the next, so by the time a recipe changes a declaration, the recipes after it have already seen
+     * other files.
+     *
+     * @param scanned the fully qualified names of the types that each file declares, nested ones included, for at least
+     *                the files the recipe scanned and will rename a declaration of
+     * @param rename  the new names by old one of the types this recipe renames, given the names a file declares. It is
+     *                also asked about files that recipes before this one renamed a declaration of, with the new names.
+     */
+    @Incubating(since = "8.97.0")
+    public static void renameDeclaredTypes(ExecutionContext ctx, Map<Path, Set<String>> scanned,
+                                           Function<Set<String>, Map<String, String>> rename) {
+        RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
+        if (cycle != null && !(scanned.isEmpty() && ctx.getMessage(DECLARED_TYPES_CTX_KEY) == null)) {
+            declaredTypeChanges(ctx).rename(cycle.getCycle(), cycle.getRecipePosition(), scanned, rename);
+        }
+    }
+
+    /**
+     * Records that the current recipe adds source files that declare types; see {@link #renameDeclaredTypes}. A
+     * generated file isn't in any source set yet, so every source set lists the types from here on.
+     *
+     * @param added the fully qualified names of the types
+     */
+    @Incubating(since = "8.97.0")
+    public static void addDeclaredTypes(ExecutionContext ctx, Collection<String> added) {
+        RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
+        if (cycle != null && !added.isEmpty()) {
+            declaredTypeChanges(ctx).add(cycle.getCycle(), cycle.getRecipePosition(), added);
+        }
+    }
+
+    private static DeclaredTypeChanges declaredTypeChanges(ExecutionContext ctx) {
+        return ctx.computeMessageIfAbsent(DECLARED_TYPES_CTX_KEY, k -> new DeclaredTypeChanges());
+    }
+
+    /**
+     * The source set of a file as it is when the current recipe runs: its {@link JavaSourceSet} marker, with the types
+     * that recipes before this one renamed or added. Read the classpath from here rather than from the marker, which
+     * keeps the names from before the run. The result is for reading, and doesn't belong on a source file.
+     *
+     * @return empty where the source file has no marker
+     */
+    @Incubating(since = "8.97.0")
+    public static Optional<JavaSourceSet> current(SourceFile sourceFile, ExecutionContext ctx) {
+        Optional<JavaSourceSet> sourceSet = sourceFile.getMarkers().findFirst(JavaSourceSet.class);
+        DeclaredTypeChanges changes = ctx.getMessage(DECLARED_TYPES_CTX_KEY);
+        RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
+        return changes == null || cycle == null ? sourceSet :
+                sourceSet.map(s -> changes.applyTo(s, cycle.getCycle(), cycle.getRecipePosition()));
     }
 
     /**

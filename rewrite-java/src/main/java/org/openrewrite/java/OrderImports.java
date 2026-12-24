@@ -123,7 +123,7 @@ public class OrderImports extends Recipe {
 
             @Override
             public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
-                Optional<JavaSourceSet> sourceSet = cu.getMarkers().findFirst(JavaSourceSet.class);
+                Optional<JavaSourceSet> sourceSet = JavaSourceSet.current(cu, ctx);
                 List<JavaType.FullyQualified> classpath = sourceSet.map(JavaSourceSet::getClasspath).orElse(emptyList());
                 boolean classpathDirty = JavaSourceSet.isDirty(ctx, cu);
 

@@ -318,12 +318,7 @@ public class Assertions {
             List<JavaType.FullyQualified> sourceTypes = new ArrayList<>();
             for (SourceFile sf : sourceFiles) {
                 if (sf instanceof JavaSourceFile) {
-                    for (J.ClassDeclaration classDecl : ((JavaSourceFile) sf).getClasses()) {
-                        JavaType.FullyQualified type = classDecl.getType();
-                        if (type != null) {
-                            sourceTypes.add(type);
-                        }
-                    }
+                    sourceTypes.addAll(DeclaredTypeNames.typesIn((JavaSourceFile) sf));
                 }
             }
             for (int i = 0; i < sourceFiles.size(); i++) {
