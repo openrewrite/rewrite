@@ -165,6 +165,15 @@ class GradleDependencyConfigurationResolutionTest {
     }
 
     @Test
+    void copyOfAnEditedConfigurationResolvesWhenRead() {
+        GradleDependencyConfiguration copy = editedConfiguration("1.2.3", new InMemoryMavenPomCache(), MavenRepository.MAVEN_CENTRAL).clone();
+        assertThat(requestedUrls).as("copying doesn't resolve").isEmpty();
+
+        assertThat(copy.getDirectResolved()).singleElement()
+          .satisfies(d -> assertThat(d.getGav().getVersion()).isEqualTo("1.2.3"));
+    }
+
+    @Test
     void unsatisfiableDynamicVersionRequestsNoPom() {
         List<ResolvedDependency> resolved = resolveDirectDependency("9.+");
 
@@ -207,6 +216,10 @@ class GradleDependencyConfigurationResolutionTest {
     }
 
     private List<ResolvedDependency> resolveDirectDependency(String declaredVersion, MavenPomCache pomCache, MavenRepository repository) {
+        return editedConfiguration(declaredVersion, pomCache, repository).getDirectResolved();
+    }
+
+    private GradleDependencyConfiguration editedConfiguration(String declaredVersion, MavenPomCache pomCache, MavenRepository repository) {
         Dependency requested = Dependency.builder()
           .gav(new GroupArtifactVersion(GROUP_ID, ARTIFACT_ID, declaredVersion))
           .scope("implementation")
@@ -223,9 +236,7 @@ class GradleDependencyConfigurationResolutionTest {
         ExecutionContext ctx = new InMemoryExecutionContext();
         MavenExecutionContextView.view(ctx).setPomCache(pomCache);
         HttpSenderExecutionContextView.view(ctx).setHttpSender(this::respond);
-        configuration.markForReResolution(singletonList(repository), ctx);
-
-        return configuration.getDirectResolved();
+        return configuration.markForReResolution(singletonList(repository), ctx);
     }
 
     private HttpSender.Response respond(HttpSender.Request request) {

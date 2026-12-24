@@ -284,6 +284,16 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         }
 
         /**
+         * Has a copy of this configuration resolve when it is first read, if this one hasn't resolved yet.
+         */
+        void copyTo(GradleDependencyConfiguration copy) {
+            if (isResolveRequired()) {
+                copy.resolutionContext.markForReResolution(Objects.requireNonNull(repositories), Objects.requireNonNull(ctx));
+                copy.resolutionContext.project = project;
+            }
+        }
+
+        /**
          * Resolves the configuration with Gradle's resolver, together with the rest of its project. A dependency
          * Gradle can't resolve keeps what it last resolved to, and the configuration records the failure, which
          * recipes report through {@link GradleProject#maybeWarn}.
@@ -486,12 +496,15 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
      * When querying "testCompileClasspath" this function will return [testImplementation, implementation].
      */
     public List<GradleDependencyConfiguration> allExtendsFrom() {
-        Set<GradleDependencyConfiguration> result = new LinkedHashSet<>();
+        // By name, as hashing a configuration resolves it
+        Map<String, GradleDependencyConfiguration> result = new LinkedHashMap<>();
         for (GradleDependencyConfiguration parentConfiguration : getExtendsFrom()) {
-            result.add(parentConfiguration);
-            result.addAll(parentConfiguration.allExtendsFrom());
+            result.putIfAbsent(parentConfiguration.getName(), parentConfiguration);
+            for (GradleDependencyConfiguration inherited : parentConfiguration.allExtendsFrom()) {
+                result.putIfAbsent(inherited.getName(), inherited);
+            }
         }
-        return new ArrayList<>(result);
+        return new ArrayList<>(result.values());
     }
 
     public @Nullable Dependency findRequestedDependency(@Nullable String groupId, String artifactId) {
@@ -817,7 +830,7 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         // When I defined GradleDependencyConfiguration I foolishly made extendsFrom() a list of other GradleDependencyConfiguration
         // instead of a list of names, thinking the user-friendliness would be worth the additional complexity.
         // These are the wages of that sin.
-        return new GradleDependencyConfiguration(
+        GradleDependencyConfiguration copy = new GradleDependencyConfiguration(
                 name,
                 description,
                 isTransitive,
@@ -826,7 +839,7 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                 isCanBeDeclared,
                 extendsFrom.stream().map(GradleDependencyConfiguration::clone).collect(toList()),
                 requested,
-                getDirectResolved(),
+                directResolved,
                 exceptionType,
                 message,
                 constraints,
@@ -834,5 +847,7 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                 exclusions,
                 pluginDeclared
         );
+        resolutionContext.copyTo(copy);
+        return copy;
     }
 }

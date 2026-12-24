@@ -319,8 +319,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         for (GradleDependencyConfiguration configuration : getConfigurations()) {
             GradleDependencyConfiguration mapped = mapping.apply(configuration);
             if (mapped == configuration) {
-                // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
-                untouchedConfigurations.put(configuration.getName(), configuration.clone());
+                untouchedConfigurations.put(configuration.getName(), configuration);
             } else if (mapped != null) {
                 updatedConfigurations.put(mapped.getName(), mapped);
             }
@@ -328,6 +327,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         if (updatedConfigurations.isEmpty()) {
             return this;
         }
+        // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
+        untouchedConfigurations.replaceAll((name, configuration) -> configuration.clone());
 
         GradleProject result = new GradleProject(
                 id,

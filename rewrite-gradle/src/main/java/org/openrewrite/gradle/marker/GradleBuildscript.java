@@ -66,8 +66,7 @@ public class GradleBuildscript implements Heavyweight, Serializable {
         for (GradleDependencyConfiguration configuration : getConfigurations()) {
             GradleDependencyConfiguration mapped = mapping.apply(configuration);
             if (mapped == configuration) {
-                // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
-                untouchedConfigurations.put(configuration.getName(), configuration.clone());
+                untouchedConfigurations.put(configuration.getName(), configuration);
             } else if (mapped != null) {
                 updatedConfigurations.put(mapped.getName(), mapped);
             }
@@ -75,6 +74,8 @@ public class GradleBuildscript implements Heavyweight, Serializable {
         if (updatedConfigurations.isEmpty()) {
             return this;
         }
+        // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
+        untouchedConfigurations.replaceAll((name, configuration) -> configuration.clone());
 
         Map<String, GradleDependencyConfiguration> updatedNameToConfiguration = GradleDependencyConfiguration.updateExtendsFrom(updatedConfigurations, untouchedConfigurations);
         GradleBuildscript result = new GradleBuildscript(
