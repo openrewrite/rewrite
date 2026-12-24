@@ -127,6 +127,44 @@ class AnnotationMatcherTest implements RewriteTest {
         );
     }
 
+    @Test
+    void singleValuePatternChecksEveryVarargArgumentOfJavaAnnotation() {
+        rewriteRun(
+          kotlin(
+            """
+              @SuppressWarnings("rawtypes", "unused")
+              class A
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                var matcher = new AnnotationMatcher("@java.lang.SuppressWarnings(\"unused\")");
+                var found = getMatcherVisitor(matcher).reduce(cu, new AtomicBoolean(false));
+                assertThat(found.get()).isTrue();
+            })
+          )
+        );
+    }
+
+    @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+      @Foo("unused", "other")                 | true
+      @Foo("other", "unused")                 | false
+      @Foo("other", name = "unused")          | false
+      @Foo(name = "other", value = "unused")  | true
+      """)
+    @ParameterizedTest
+    void singleValuePatternIgnoresOtherPositionalArguments(String annotation, boolean expected) {
+        rewriteRun(
+          kotlin("annotation class Foo(val value: String, val name: String)"),
+          kotlin(
+            annotation + "\nclass A\n",
+            spec -> spec.afterRecipe(cu -> {
+                var matcher = new AnnotationMatcher("@Foo(\"unused\")");
+                var found = getMatcherVisitor(matcher).reduce(cu, new AtomicBoolean(false));
+                assertThat(found.get()).isEqualTo(expected);
+            })
+          )
+        );
+    }
+
     private KotlinVisitor<AtomicBoolean> getMatcherVisitor(AnnotationMatcher matcher) {
         return new KotlinIsoVisitor<>() {
             @Override

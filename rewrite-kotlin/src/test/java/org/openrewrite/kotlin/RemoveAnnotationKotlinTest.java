@@ -45,4 +45,35 @@ class RemoveAnnotationKotlinTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void removeUseSiteAnnotationMatchingValue() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveAnnotation("@kotlin.Suppress(\"unused\")")),
+          kotlin(
+            """
+              @file:Suppress("unused")
+
+              class A
+              """,
+            """
+              class A
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepUseSiteAnnotationWithOtherValue() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveAnnotation("@kotlin.Suppress(\"unused\")")),
+          kotlin(
+            """
+              @file:Suppress("UNCHECKED_CAST")
+
+              class A
+              """
+          )
+        );
+    }
 }
