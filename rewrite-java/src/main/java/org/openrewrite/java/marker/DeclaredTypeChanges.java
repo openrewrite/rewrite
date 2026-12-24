@@ -19,19 +19,17 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.java.tree.JavaType;
 
-import java.lang.ref.WeakReference;
-import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
+import static java.util.Comparator.comparingInt;
 
 /**
- * The type declarations that recipes of a run renamed or added, in the order the recipes run, for
- * {@link JavaSourceSet#current(org.openrewrite.SourceFile, org.openrewrite.ExecutionContext)}.
+ * The type declarations that recipes of a run renamed or added so far, and the renames that recipes started and may
+ * still make on files the run hasn't come to. {@link JavaSourceSet#current} and {@link JavaSourceSet#currentWithPending}
+ * read them.
  */
 class DeclaredTypeChanges {
 
@@ -46,150 +44,222 @@ class DeclaredTypeChanges {
         Map<String, String> renamed;
 
         Set<String> added;
-
-        boolean isBefore(int cycle, int recipePosition) {
-            return this.cycle < cycle || this.cycle == cycle && this.recipePosition < recipePosition;
-        }
     }
 
     @Value
-    private static class Applied {
-        WeakReference<JavaSourceSet> sourceSet;
+    private static class Started {
+        int recipePosition;
+        Object rename;
+    }
+
+    @Value
+    private static class Reader {
+        int recipePosition;
+        boolean withPending;
+    }
+
+    @Value
+    private static class Read {
+        JavaSourceSet sourceSet;
+        int cycle;
+        int changes;
+        int started;
         JavaSourceSet current;
     }
 
-    private final List<Change> changes = new CopyOnWriteArrayList<>();
+    /**
+     * In the order of the recipes, and for one recipe in the order it made them. The run takes a file through all
+     * recipes before the next file, so they aren't recorded in this order.
+     */
+    private final List<Change> changes = new ArrayList<>();
 
     /**
-     * The last source set the first n changes were applied to, by n. A run visits the files of a source set one after
-     * another, and they share its marker.
+     * The renames that started in {@link #startedInCycle}, with the new names by old that each gives the names of a
+     * source set. Those of earlier cycles have visited every file, so all they renamed is in {@link #changes}.
      */
-    private final Map<Integer, Applied> applied = new ConcurrentHashMap<>();
+    private final Map<Started, Function<NavigableSet<String>, Map<String, String>>> started = new LinkedHashMap<>();
+    private int startedInCycle;
 
     /**
-     * The names that files declare after the recipes so far, for the files of which one renamed a declaration in this
-     * cycle. A recipe scans every file before any recipe changes one, so its scan has the names from before them.
+     * What each reader got last. A run visits the files of a source set one after another, and they share its marker.
      */
-    private final Map<Path, Set<String>> declaredByFile = new LinkedHashMap<>();
-    private int declaredInCycle;
+    private final Map<Reader, Read> reads = new HashMap<>();
+    private @Nullable Listed lastListed;
 
-    synchronized void rename(int cycle, int recipePosition, Map<Path, Set<String>> scanned,
-                             Function<Set<String>, Map<String, String>> rename) {
-        if (declaredInCycle != cycle) {
-            declaredByFile.clear();
-            declaredInCycle = cycle;
+    synchronized void start(int cycle, int recipePosition, Object rename,
+                            Function<NavigableSet<String>, Map<String, String>> newNames) {
+        if (startedInCycle != cycle) {
+            started.clear();
+            startedInCycle = cycle;
         }
-        Map<Path, Set<String>> declared = new LinkedHashMap<>(scanned);
-        declared.putAll(declaredByFile);
-        Map<String, String> renamed = new LinkedHashMap<>();
-        declared.forEach((file, names) -> {
-            Map<String, String> inFile = rename.apply(names);
-            if (!inFile.isEmpty()) {
-                renamed.putAll(inFile);
-                Set<String> current = new LinkedHashSet<>();
-                for (String name : names) {
-                    current.add(inFile.getOrDefault(name, name));
-                }
-                declaredByFile.put(file, current);
-            }
-        });
-        if (!renamed.isEmpty()) {
-            changes.add(new Change(cycle, recipePosition, renamed, emptySet()));
-        }
+        started.putIfAbsent(new Started(recipePosition, rename), newNames);
     }
 
-    void add(int cycle, int recipePosition, Collection<String> added) {
-        changes.add(new Change(cycle, recipePosition, emptyMap(), new LinkedHashSet<>(added)));
+    synchronized void rename(int cycle, int recipePosition, Map<String, String> renamed) {
+        record(new Change(cycle, recipePosition, renamed, emptySet()));
     }
 
-    JavaSourceSet applyTo(JavaSourceSet sourceSet, int cycle, int recipePosition) {
-        int before = 0;
+    synchronized void add(int cycle, int recipePosition, Collection<String> added) {
+        record(new Change(cycle, recipePosition, emptyMap(), new LinkedHashSet<>(added)));
+    }
+
+    private void record(Change change) {
+        int index = changes.size();
+        while (index > 0 && isBefore(change, changes.get(index - 1).getCycle(), changes.get(index - 1).getRecipePosition())) {
+            index--;
+        }
+        changes.add(index, change);
+    }
+
+    private static boolean isBefore(Change change, int cycle, int recipePosition) {
+        return change.getCycle() < cycle || change.getCycle() == cycle && change.getRecipePosition() < recipePosition;
+    }
+
+    synchronized JavaSourceSet read(JavaSourceSet sourceSet, int cycle, int recipePosition, boolean withPending) {
+        List<Change> before = new ArrayList<>();
         for (Change change : changes) {
-            if (!change.isBefore(cycle, recipePosition)) {
+            if (!isBefore(change, cycle, recipePosition)) {
                 break;
             }
-            before++;
+            before.add(change);
         }
-        if (before == 0) {
+        List<Function<NavigableSet<String>, Map<String, String>>> pending = new ArrayList<>();
+        if (withPending && startedInCycle == cycle) {
+            // One recipe can both rename and read, in either order, so its own renames may be pending too
+            started.entrySet().stream()
+                    .filter(s -> s.getKey().getRecipePosition() <= recipePosition)
+                    .sorted(comparingInt(s -> s.getKey().getRecipePosition()))
+                    .forEach(s -> pending.add(s.getValue()));
+        }
+        if (before.isEmpty() && pending.isEmpty()) {
             return sourceSet;
         }
-        Applied last = applied.get(before);
-        if (last == null || last.getSourceSet().get() != sourceSet) {
-            last = new Applied(new WeakReference<>(sourceSet), apply(sourceSet, changes.subList(0, before)));
-            applied.put(before, last);
+        Reader reader = new Reader(recipePosition, withPending);
+        Read last = reads.get(reader);
+        if (last == null || last.getSourceSet() != sourceSet || last.getCycle() != cycle ||
+            last.getChanges() != before.size() || last.getStarted() != pending.size()) {
+            last = new Read(sourceSet, cycle, before.size(), pending.size(),
+                    sourceSet.withClasspath(new CurrentClasspath(sourceSet, before, pending)));
+            reads.put(reader, last);
         }
         return last.getCurrent();
     }
 
-    private static JavaSourceSet apply(JavaSourceSet sourceSet, List<Change> changes) {
-        Set<String> names = new HashSet<>();
-        for (Change change : changes) {
-            names.addAll(change.getRenamed().keySet());
-            names.addAll(change.getRenamed().values());
-            names.addAll(change.getAdded());
+    private synchronized Listed listed(JavaSourceSet sourceSet) {
+        if (lastListed == null || lastListed.sourceSet != sourceSet) {
+            lastListed = new Listed(sourceSet);
         }
-        List<JavaType.FullyQualified> classpath = sourceSet.getClasspath();
-        Map<String, List<Integer>> listed = new HashMap<>();
-        int index = 0;
-        for (JavaType.FullyQualified type : classpath) {
-            String name = type.getFullyQualifiedName();
-            if (names.contains(name)) {
-                listed.computeIfAbsent(name, n -> new ArrayList<>(1)).add(index);
-            }
-            index++;
-        }
-
-        Set<String> current = new LinkedHashSet<>(listed.keySet());
-        Set<String> fromDependencies = null;
-        for (Change change : changes) {
-            List<String> renamed = new ArrayList<>();
-            for (String oldName : change.getRenamed().keySet()) {
-                // A source set that doesn't list the type can't see it, or lists none of its own
-                if (current.contains(oldName)) {
-                    renamed.add(oldName);
-                }
-            }
-            if (!renamed.isEmpty() && fromDependencies == null) {
-                fromDependencies = namesFromDependencies(sourceSet, listed.keySet());
-            }
-            for (String oldName : renamed) {
-                // A dependency may have a type of the name too, which no recipe renames
-                if (!fromDependencies.contains(oldName)) {
-                    current.remove(oldName);
-                }
-            }
-            for (String oldName : renamed) {
-                current.add(change.getRenamed().get(oldName));
-            }
-            current.addAll(change.getAdded());
-        }
-
-        BitSet removed = new BitSet();
-        listed.forEach((name, indices) -> {
-            if (!current.contains(name)) {
-                indices.forEach(removed::set);
-            }
-        });
-        List<JavaType.FullyQualified> added = new ArrayList<>();
-        for (String name : current) {
-            if (!listed.containsKey(name)) {
-                added.add(JavaType.ShallowClass.build(name));
-            }
-        }
-        return removed.isEmpty() && added.isEmpty() ? sourceSet :
-                sourceSet.withClasspath(new ChangedClasspath(classpath, removed, added));
+        return lastListed;
     }
 
-    private static Set<String> namesFromDependencies(JavaSourceSet sourceSet, Set<String> names) {
-        Set<String> fromDependencies = new HashSet<>();
-        for (List<JavaType.FullyQualified> types : sourceSet.getGavToTypes().values()) {
-            for (JavaType.FullyQualified type : types) {
-                if (names.contains(type.getFullyQualifiedName())) {
-                    fromDependencies.add(type.getFullyQualifiedName());
-                }
+    /**
+     * The names that the marker of a source set lists.
+     */
+    private static class Listed {
+        private final JavaSourceSet sourceSet;
+        private final TreeMap<String, List<Integer>> positions = new TreeMap<>();
+        private @Nullable Set<String> fromDependencies;
+
+        Listed(JavaSourceSet sourceSet) {
+            this.sourceSet = sourceSet;
+            int position = 0;
+            for (JavaType.FullyQualified type : sourceSet.getClasspath()) {
+                positions.computeIfAbsent(type.getFullyQualifiedName(), n -> new ArrayList<>(1)).add(position++);
             }
         }
-        return fromDependencies;
+
+        boolean isFromDependency(String name) {
+            if (fromDependencies == null) {
+                fromDependencies = new HashSet<>();
+                for (List<JavaType.FullyQualified> types : sourceSet.getGavToTypes().values()) {
+                    for (JavaType.FullyQualified type : types) {
+                        fromDependencies.add(type.getFullyQualifiedName());
+                    }
+                }
+            }
+            return fromDependencies.contains(name);
+        }
+    }
+
+    /**
+     * The classpath of a source set after some changes. Many readers get one and never look, so it is worked out on
+     * the first look.
+     */
+    private class CurrentClasspath extends AbstractList<JavaType.FullyQualified> implements RandomAccess {
+        private final JavaSourceSet sourceSet;
+        private final List<Change> changes;
+        private final List<Function<NavigableSet<String>, Map<String, String>>> pending;
+        private @Nullable List<JavaType.FullyQualified> current;
+
+        CurrentClasspath(JavaSourceSet sourceSet, List<Change> changes,
+                         List<Function<NavigableSet<String>, Map<String, String>>> pending) {
+            this.sourceSet = sourceSet;
+            this.changes = changes;
+            this.pending = pending;
+        }
+
+        @Override
+        public JavaType.FullyQualified get(int index) {
+            return current().get(index);
+        }
+
+        @Override
+        public int size() {
+            return current().size();
+        }
+
+        private synchronized List<JavaType.FullyQualified> current() {
+            if (current == null) {
+                current = apply();
+            }
+            return current;
+        }
+
+        private List<JavaType.FullyQualified> apply() {
+            Listed listed = listed(sourceSet);
+            NavigableSet<String> names = new TreeSet<>(listed.positions.navigableKeySet());
+            Set<String> touched = new LinkedHashSet<>();
+            for (Change change : changes) {
+                List<String> renamed = new ArrayList<>();
+                for (String oldName : change.getRenamed().keySet()) {
+                    // A source set that doesn't list the type can't see it, or lists none of its own
+                    if (names.contains(oldName)) {
+                        renamed.add(oldName);
+                    }
+                }
+                for (String oldName : renamed) {
+                    // A dependency may have a type of the name too, which no recipe renames
+                    if (!listed.isFromDependency(oldName)) {
+                        names.remove(oldName);
+                        touched.add(oldName);
+                    }
+                }
+                for (String oldName : renamed) {
+                    names.add(change.getRenamed().get(oldName));
+                    touched.add(change.getRenamed().get(oldName));
+                }
+                names.addAll(change.getAdded());
+                touched.addAll(change.getAdded());
+            }
+            for (Function<NavigableSet<String>, Map<String, String>> newNames : pending) {
+                Collection<String> possible = newNames.apply(Collections.unmodifiableNavigableSet(names)).values();
+                names.addAll(possible);
+                touched.addAll(possible);
+            }
+
+            BitSet removed = new BitSet();
+            List<JavaType.FullyQualified> added = new ArrayList<>();
+            for (String name : touched) {
+                List<Integer> positions = listed.positions.get(name);
+                if (positions == null && names.contains(name)) {
+                    added.add(JavaType.ShallowClass.build(name));
+                } else if (positions != null && !names.contains(name)) {
+                    positions.forEach(removed::set);
+                }
+            }
+            return removed.isEmpty() && added.isEmpty() ? sourceSet.getClasspath() :
+                    new ChangedClasspath(sourceSet.getClasspath(), removed.stream().toArray(), added);
+        }
     }
 
     /**
@@ -200,9 +270,9 @@ class DeclaredTypeChanges {
         private final int[] removed;
         private final List<JavaType.FullyQualified> added;
 
-        ChangedClasspath(List<JavaType.FullyQualified> before, BitSet removed, List<JavaType.FullyQualified> added) {
+        ChangedClasspath(List<JavaType.FullyQualified> before, int[] removed, List<JavaType.FullyQualified> added) {
             this.before = before;
-            this.removed = removed.stream().toArray();
+            this.removed = removed;
             this.added = added;
         }
 

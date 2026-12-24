@@ -198,7 +198,7 @@ public class AddImport<P> extends KotlinIsoVisitor<P> {
             ImportLayoutStyle layoutStyle = Style.from(ImportLayoutStyle.class, cu, IntelliJ::importLayout);
 
             Optional<JavaSourceSet> sourceSet = p instanceof ExecutionContext ?
-                    JavaSourceSet.current(cu, (ExecutionContext) p) : cu.getMarkers().findFirst(JavaSourceSet.class);
+                    JavaSourceSet.currentWithPending(cu, (ExecutionContext) p) : cu.getMarkers().findFirst(JavaSourceSet.class);
             List<JavaType.FullyQualified> classpath = sourceSet
                     .map(JavaSourceSet::getClasspath)
                     .orElse(emptyList());

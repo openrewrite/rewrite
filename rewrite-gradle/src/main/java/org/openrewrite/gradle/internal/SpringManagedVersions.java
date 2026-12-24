@@ -32,6 +32,7 @@ import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.*;
 
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
@@ -83,6 +84,70 @@ public final class SpringManagedVersions {
         return plugin == null ? project : update(project, plugin,
                 new Script(emptyMap(), emptyMap(), emptyMap(), versionBefore),
                 new Script(emptyMap(), emptyMap(), emptyMap(), versionAfter), ctx);
+    }
+
+    /**
+     * The version of Spring Boot whose BOM the project imports, which its plugin does even when another file says the
+     * version of the plugin.
+     */
+    public static @Nullable String bootVersion(GradleProject project) {
+        SpringDependencyManagementPlugin plugin = project.getSpringDependencyManagementPlugin();
+        if (plugin != null) {
+            for (GroupArtifactVersion bom : plugin.getImportedBoms()) {
+                if (matches(bom, BOOT_BOM, bom.getVersion())) {
+                    return bom.getVersion();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The versions of the BOMs a build file names, by {@code "group:artifact"}: what it imports or uses as a platform,
+     * and the BOM of the Spring Boot plugin. One it names at several versions is left out.
+     */
+    public static Map<String, String> namedBoms(JavaSourceFile buildFile) {
+        Map<String, Set<String>> versions = new HashMap<>();
+        String boot = Script.bootVersion(buildFile);
+        if (boot != null) {
+            versions.computeIfAbsent(BOOT_BOM, k -> new HashSet<>()).add(boot);
+        }
+        for (GroupArtifactVersion bom : SpringBomProperty.importedBoms(buildFile, emptyMap())) {
+            if (bom.getVersion() != null) {
+                versions.computeIfAbsent(bom.getGroupId() + ":" + bom.getArtifactId(), k -> new HashSet<>()).add(bom.getVersion());
+            }
+        }
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                if (("platform".equals(method.getSimpleName()) || "enforcedPlatform".equals(method.getSimpleName())) &&
+                    method.getArguments().get(0) instanceof J.Literal &&
+                    ((J.Literal) method.getArguments().get(0)).getValue() instanceof String) {
+                    String[] gav = ((String) ((J.Literal) method.getArguments().get(0)).getValue()).split(":");
+                    if (gav.length == 3) {
+                        versions.computeIfAbsent(gav[0] + ":" + gav[1], k -> new HashSet<>()).add(gav[2]);
+                    }
+                }
+                return super.visitMethodInvocation(method, p);
+            }
+        }.visit(buildFile, 0);
+        Map<String, String> named = new HashMap<>();
+        versions.forEach((ga, found) -> {
+            if (found.size() == 1) {
+                named.put(ga, found.iterator().next());
+            }
+        });
+        return named;
+    }
+
+    /**
+     * Whether a build file is in a directory above another's, so that the plugins it puts on the classpath are on the
+     * other's too.
+     */
+    public static boolean isParent(Path buildFile, Path child) {
+        Path directory = buildFile.getParent();
+        return !buildFile.equals(child) && !Objects.equals(directory, child.getParent()) &&
+               (directory == null || child.startsWith(directory));
     }
 
     private static GradleProject update(GradleProject project, SpringDependencyManagementPlugin plugin, Script was, Script is,

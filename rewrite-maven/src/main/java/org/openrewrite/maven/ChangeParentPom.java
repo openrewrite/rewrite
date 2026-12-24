@@ -352,7 +352,9 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                         for (Map.Entry<String, String> propInUse : propertiesInUse.entrySet()) {
                             //noinspection ConstantValue
                             if (!newParentProps.containsKey(propInUse.getKey()) && propInUse.getValue() != null) {
-                                doAfterVisit(new AddPropertyVisitor(propInUse.getKey(), propInUse.getValue(), false));
+                                // The resolved value is unescaped
+                                String value = propInUse.getValue().replace("&", "&amp;").replace("<", "&lt;");
+                                doAfterVisit(new AddPropertyVisitor(propInUse.getKey(), value, true));
                             }
                         }
 

@@ -314,7 +314,7 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
     }
 
     private Optional<JavaSourceSet> currentSourceSet(JavaSourceFile cu, P p) {
-        return p instanceof ExecutionContext ? JavaSourceSet.current(cu, (ExecutionContext) p) :
+        return p instanceof ExecutionContext ? JavaSourceSet.currentWithPending(cu, (ExecutionContext) p) :
                 cu.getMarkers().findFirst(JavaSourceSet.class);
     }
 
