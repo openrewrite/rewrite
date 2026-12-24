@@ -6826,4 +6826,365 @@ class MergeYamlTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void alignAddedKeyWithBlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              job:
+                run: |
+                  one
+                  two
+                args: x
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              job:
+                  a: 1
+              other:
+                x: 1
+                y: 1
+                z: 1
+              """,
+            """
+              job:
+                  a: 1
+                  run: |
+                    one
+                    two
+                  args: x
+              other:
+                x: 1
+                y: 1
+                z: 1
+              """
+          )
+        );
+    }
+
+    @Nested
+    class AlignSequenceEntries {
+        @Test
+        void levelWithKey() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: b
+                      run: |
+                        one
+                          two
+                      args:
+                        - x
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                  - name: a
+                  """,
+                """
+                  list:
+                  - name: a
+                  - name: b
+                    run: |
+                      one
+                        two
+                    args:
+                      - x
+                  """
+              )
+            );
+        }
+
+        @Test
+        void levelWithKeyInFileThatIndentsOthers() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: b
+                      v: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                  - name: a
+                  other:
+                    x:
+                      - 1
+                      - 2
+                  """,
+                """
+                  list:
+                  - name: a
+                  - name: b
+                    v: 1
+                  other:
+                    x:
+                      - 1
+                      - 2
+                  """
+              )
+            );
+        }
+
+        @Test
+        void indentedInFileWithOthersLevel() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: b
+                      run: |
+                        one
+                          two
+                      args:
+                        - x
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    - name: a
+                  other:
+                    x:
+                    - 1
+                    - 2
+                  """,
+                """
+                  list:
+                    - name: a
+                    - name: b
+                      run: |
+                        one
+                          two
+                      args:
+                      - x
+                  other:
+                    x:
+                    - 1
+                    - 2
+                  """
+              )
+            );
+        }
+
+        @Test
+        void mergeIntoMatchingEntry() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: a
+                      v: 2
+                      w: 3
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                  - name: a
+                    v: 1
+                  """,
+                """
+                  list:
+                  - name: a
+                    v: 2
+                    w: 3
+                  """
+              )
+            );
+        }
+    }
+
+    @Nested
+    class AlignKeysWithKeyOnDashLine {
+        @Test
+        void indentedDash() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$.list",
+                //language=yaml
+                """
+                  v:
+                    w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                      - name: a
+                  other:
+                  - 1
+                  - 2
+                  """,
+                """
+                  list:
+                      - name: a
+                        v:
+                            w: 1
+                  other:
+                  - 1
+                  - 2
+                  """
+              )
+            );
+        }
+
+        @Test
+        void extraSpacesAfterDash() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$.list",
+                //language=yaml
+                """
+                  v:
+                    w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    -   name: a
+                    -   name: b
+                  """,
+                """
+                  list:
+                    -   name: a
+                        v:
+                          w: 1
+                    -   name: b
+                        v:
+                          w: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void firstKeyIsBlockScalar() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$.list",
+                //language=yaml
+                """
+                  v:
+                    w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    -   run: |
+                          one
+                        name: a
+                  """,
+                """
+                  list:
+                    -   run: |
+                          one
+                        name: a
+                        v:
+                          w: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void mergeIntoMatchingEntry() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: a
+                      v:
+                        w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    -   name: a
+                  """,
+                """
+                  list:
+                    -   name: a
+                        v:
+                          w: 1
+                  """
+              )
+            );
+        }
+    }
 }

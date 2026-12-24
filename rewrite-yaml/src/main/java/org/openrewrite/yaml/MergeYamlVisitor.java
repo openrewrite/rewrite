@@ -253,7 +253,7 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         // The indentation of the existing entries, so newly added entries can be aligned to match them.
         // `autoFormat` derives indentation from the file's auto-detected indent size, which does not
         // necessarily match a block whose actual indentation deviates from that size.
-        int existingIndent = shouldAutoFormat ? blockIndent(m1) : -1;
+        int existingIndent = shouldAutoFormat ? blockIndent(m1, cursor) : -1;
 
         // Transform new entries with spacing, remove entries already existing in original mapping
         List<Yaml.Mapping.Entry> newEntries = map(m2.getEntries(), it -> {
@@ -495,10 +495,11 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             return entry.withBlock(addMultilineScalarIndents(incomingMapping, firstKeyIndent(entry)));
         });
 
+        int existingIndent = blockIndent(s1);
         List<Yaml.Sequence.Entry> entries = concatAll(
                 filter(s1.getEntries(), it -> !mutatedEntries.contains(it)),
                 map(mutatedEntries, it -> isFlowMapping(it.getBlock()) && s1.getEntries().contains(it) ?
-                        it : autoFormatMultiline(it, p, cursor)),
+                        it : alignToIndent(autoFormatMultiline(it, p, cursor), existingIndent)),
                 MergeYamlVisitor::insertPropertyOf).ls;
 
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
@@ -1055,28 +1056,45 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
 
     /**
      * The indentation column shared by the entries of an existing mapping, or {@code -1} when it
-     * cannot be determined (e.g. an empty mapping or a mapping whose only entry is on the same line
-     * as its parent key).
+     * cannot be determined (e.g. an empty mapping).
      */
-    private static int blockIndent(Yaml.Mapping mapping) {
+    private static int blockIndent(Yaml.Mapping mapping, Cursor cursor) {
         for (Yaml.Mapping.Entry entry : mapping.getEntries()) {
             int indent = lastLineIndent(entry.getPrefix());
             if (indent >= 0) {
                 return indent;
             }
         }
+        // The first key of a sequence entry shares its line with the dash
+        Yaml.Sequence sequence = cursor.firstEnclosing(Yaml.Sequence.class);
+        if (sequence != null && blockIndent(sequence) >= 0) {
+            for (Yaml.Sequence.Entry entry : sequence.getEntries()) {
+                if (entry.getBlock() == mapping) {
+                    return firstKeyIndent(entry) + mapping.getEntries().get(0).getPrefix().length();
+                }
+            }
+        }
         return -1;
+    }
+
+    private static int blockIndent(Yaml.Sequence sequence) {
+        if (sequence.getEntries().isEmpty()) {
+            return -1;
+        }
+        Yaml.Sequence.Entry first = sequence.getEntries().get(0);
+        return first.isDash() && (first.getPrefix().isEmpty() || hasLineBreak(first.getPrefix())) ? dashColumn(first) : -1;
     }
 
     /**
      * Re-indents a newly added entry (and its nested content) so it lines up with the existing
      * sibling entries, preserving the relative indentation produced by {@code autoFormat}.
      */
-    private Yaml.Mapping.Entry alignToIndent(Yaml.Mapping.Entry entry, int targetIndent) {
+    private static <Y extends Yaml> Y alignToIndent(Y entry, int targetIndent) {
         if (targetIndent < 0) {
             return entry;
         }
-        return (Yaml.Mapping.Entry) ShiftIndentVisitor.<Integer>toIndent(entry, targetIndent).visitNonNull(entry, 0);
+        //noinspection unchecked
+        return (Y) ShiftIndentVisitor.<Integer>toIndent(entry, targetIndent).visitNonNull(entry, 0);
     }
 
     /**
