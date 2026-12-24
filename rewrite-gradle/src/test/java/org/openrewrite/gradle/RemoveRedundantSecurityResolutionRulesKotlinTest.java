@@ -15,7 +15,6 @@
  */
 package org.openrewrite.gradle;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
@@ -172,7 +171,6 @@ class RemoveRedundantSecurityResolutionRulesKotlinTest implements RewriteTest {
         );
     }
 
-    @Disabled("Gradle tooling API seems to return an empty marker")
     @Test
     void removeMultipleRulesFromElseIfChain() {
         rewriteRun(
@@ -188,7 +186,7 @@ class RemoveRedundantSecurityResolutionRulesKotlinTest implements RewriteTest {
                           useVersion("2.12.5")
                           because("CVE-2024-OLD")
                       } else if (requested.group == "org.apache.commons" && requested.name == "commons-lang3") {
-                          useVersion("3.10.0")
+                          useVersion("3.10")
                           because("GHSA-abcd-efgh-ijkl")
                       }
                   }
