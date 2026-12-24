@@ -127,7 +127,20 @@ class GradleDependencyConfigurationResolutionTest {
         assertThat(resolved).isEmpty();
     }
 
+    @Test
+    void repositoryWithoutTls() {
+        List<ResolvedDependency> resolved = resolveDirectDependency("1.2.3", MavenRepository.builder()
+          .id("internal").uri("http://repo.example.com/maven2").build());
+
+        assertThat(resolved).singleElement()
+          .satisfies(d -> assertThat(d.getGav().getVersion()).isEqualTo("1.2.3"));
+    }
+
     private List<ResolvedDependency> resolveDirectDependency(String declaredVersion) {
+        return resolveDirectDependency(declaredVersion, MavenRepository.MAVEN_CENTRAL);
+    }
+
+    private List<ResolvedDependency> resolveDirectDependency(String declaredVersion, MavenRepository repository) {
         Dependency requested = Dependency.builder()
           .gav(new GroupArtifactVersion(GROUP_ID, ARTIFACT_ID, declaredVersion))
           .scope("implementation")
@@ -143,7 +156,7 @@ class GradleDependencyConfigurationResolutionTest {
 
         ExecutionContext ctx = new InMemoryExecutionContext();
         HttpSenderExecutionContextView.view(ctx).setHttpSender(this::respond);
-        configuration.markForReResolution(singletonList(MavenRepository.MAVEN_CENTRAL), ctx);
+        configuration.markForReResolution(singletonList(repository), ctx);
 
         return configuration.getDirectResolved();
     }
