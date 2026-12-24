@@ -498,7 +498,7 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         List<Yaml.Sequence.Entry> entries = concatAll(
                 filter(s1.getEntries(), it -> !mutatedEntries.contains(it)),
                 map(mutatedEntries, it -> isFlowMapping(it.getBlock()) && s1.getEntries().contains(it) ?
-                        it : autoFormatMultiline(it, p, cursor)),
+                        it : alignToSiblings(autoFormatMultiline(it, p, cursor), s1)),
                 MergeYamlVisitor::insertPropertyOf).ls;
 
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
@@ -1077,6 +1077,15 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             return entry;
         }
         return (Yaml.Mapping.Entry) ShiftIndentVisitor.<Integer>toIndent(entry, targetIndent).visitNonNull(entry, 0);
+    }
+
+    // `autoFormat` follows the most common style in the file, which is not necessarily that of this sequence
+    private static Yaml.Sequence.Entry alignToSiblings(Yaml.Sequence.Entry entry, Yaml.Sequence sequence) {
+        Yaml.Sequence.Entry first = sequence.getEntries().get(0);
+        if (!first.isDash() || !first.getPrefix().isEmpty() && !hasLineBreak(first.getPrefix())) {
+            return entry;
+        }
+        return (Yaml.Sequence.Entry) ShiftIndentVisitor.<Integer>toIndent(entry, dashColumn(first)).visitNonNull(entry, 0);
     }
 
     /**
