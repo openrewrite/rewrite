@@ -223,7 +223,7 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
      * state required to lazily re-resolve the new direct dependencies upon request.
      */
     transient LazyResolutionContext resolutionContext = new LazyResolutionContext();
-    public GradleDependencyConfiguration markForReResolution(List<MavenRepository> repositories, ExecutionContext ctx) {
+    GradleDependencyConfiguration markForReResolution(List<MavenRepository> repositories, ExecutionContext ctx) {
         resolutionContext.markForReResolution(repositories, ctx);
         return this;
     }

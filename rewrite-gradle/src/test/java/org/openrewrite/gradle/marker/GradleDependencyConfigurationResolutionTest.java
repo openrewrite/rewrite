@@ -35,6 +35,7 @@ import org.openrewrite.test.MockHttpSender;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Collections.emptyList;
@@ -171,6 +172,23 @@ class GradleDependencyConfigurationResolutionTest {
 
         assertThat(copy.getDirectResolved()).singleElement()
           .satisfies(d -> assertThat(d.getGav().getVersion()).isEqualTo("1.2.3"));
+    }
+
+    @Test
+    void changedConfigurationResolvesAgain() {
+        GradleDependencyConfiguration implementation = editedConfiguration("1.2.3", new InMemoryMavenPomCache(), MavenRepository.MAVEN_CENTRAL);
+        GradleProject project = GradleProject.builder()
+          .mavenRepositories(singletonList(MavenRepository.MAVEN_CENTRAL))
+          .nameToConfiguration(Map.of("implementation", implementation))
+          .build();
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        HttpSenderExecutionContextView.view(ctx).setHttpSender(this::respond);
+
+        GradleProject changed = project.mapConfigurations(c -> c.withRequested(singletonList(
+          c.getRequested().get(0).withGav(new GroupArtifactVersion(GROUP_ID, ARTIFACT_ID, "1.3.0")))), ctx);
+
+        assertThat(changed.getConfiguration("implementation").getDirectResolved()).singleElement()
+          .satisfies(d -> assertThat(d.getGav().getVersion()).isEqualTo("1.3.0"));
     }
 
     @Test

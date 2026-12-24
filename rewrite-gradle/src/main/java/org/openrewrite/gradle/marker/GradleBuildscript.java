@@ -56,6 +56,8 @@ public class GradleBuildscript implements Heavyweight, Serializable {
     }
 
     /**
+     * Applies a change to the configurations of this buildscript. Those that changed, and those that extend them,
+     * resolve again when something reads what they resolve to.
      * Typically buildscripts have only the "classpath" configuration, but it is technically possible to declare more.
      */
     public GradleBuildscript mapConfigurations(
@@ -84,6 +86,7 @@ public class GradleBuildscript implements Heavyweight, Serializable {
                 updatedNameToConfiguration
         );
 
+        updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
         updatedConfigurations.values().stream()
                 .flatMap(it -> GradleProject.configurationsExtendingFrom(it, updatedNameToConfiguration, true).stream()
                         .map(GradleDependencyConfiguration::getName))

@@ -310,6 +310,10 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         }, ctx);
     }
 
+    /**
+     * Applies a change to the configurations of this project. Those that changed, and those that extend them, resolve
+     * again when something reads what they resolve to.
+     */
     public GradleProject mapConfigurations(
             Function<GradleDependencyConfiguration, @Nullable GradleDependencyConfiguration> mapping,
             ExecutionContext ctx
@@ -345,6 +349,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 buildFilePath
         );
 
+        updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
         // All configurations extending from a mutated configuration must be marked as requiring re-resolution to propagate heritable changes
         updatedConfigurations.values().stream()
                 .flatMap(it -> result.configurationsExtendingFrom(it, true).stream()
