@@ -98,6 +98,9 @@ class AnnotationMatcherTest implements RewriteTest {
     }
 
     @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+      @Foo("unused")                            | true
+      @Foo("other")                             | false
+      @Foo({"a", "unused"})                     | true
       @Foo(value = "unused", name = "x")        | true
       @Foo(name = "x", value = "unused")        | true
       @Foo(name = "x", value = {"a", "unused"}) | true
