@@ -754,7 +754,8 @@ public class RemoveUnusedImports extends Recipe {
         }
 
         private Optional<Map<String, JavaType.FullyQualified>> candidates() {
-            Optional<JavaSourceSet> sourceSet = JavaSourceSet.current(cu, ctx);
+            // A rename on a file the run hasn't come to may still give a type the name
+            Optional<JavaSourceSet> sourceSet = JavaSourceSet.currentWithPending(cu, ctx);
             if (!sourceSet.isPresent() || JavaSourceSet.isDirty(ctx, cu)) {
                 return Optional.empty();
             }
