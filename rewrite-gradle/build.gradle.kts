@@ -499,6 +499,7 @@ val gradleResolverWhole = listOf(
     "org/gradle/util/",
     // Requests and their failures
     "org/gradle/internal/resource/",
+    "org/gradle/internal/verifier/",
     "org/gradle/internal/exceptions/",
     "org/gradle/internal/logging/",
     "org/gradle/internal/operations/",
