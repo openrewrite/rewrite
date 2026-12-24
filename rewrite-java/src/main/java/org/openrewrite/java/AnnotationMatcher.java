@@ -228,8 +228,7 @@ public class AnnotationMatcher {
         if (annotationType instanceof J.Identifier || annotationType instanceof J.FieldAccess) {
             return false;
         }
-        AtomicBoolean matches = new AtomicBoolean();
-        new JavaVisitor<AtomicBoolean>() {
+        return new JavaVisitor<AtomicBoolean>() {
             @Override
             public J visitAnnotation(J.Annotation wrapped, AtomicBoolean found) {
                 if (AnnotationMatcher.this.matches(wrapped)) {
@@ -237,8 +236,7 @@ public class AnnotationMatcher {
                 }
                 return wrapped;
             }
-        }.visit(annotationType, matches);
-        return matches.get();
+        }.reduce(annotationType, new AtomicBoolean()).get();
     }
 
     // Kotlin also passes attributes other than `value` by position, as in `@Foo("value", "name")`
