@@ -678,7 +678,7 @@ public class MethodMatcher {
                 return ((JavaType.Primitive) type).getClassName();
             }
             return ((JavaType.Primitive) type).getKeyword();
-        } else if (type instanceof JavaType.Unknown) {
+        } else if (type instanceof JavaType.Unknown || type instanceof JavaType.GenericTypeVariable) {
             return "*";
         } else if (type instanceof JavaType.FullyQualified) {
             return ((JavaType.FullyQualified) type).getFullyQualifiedName();
@@ -955,6 +955,10 @@ public class MethodMatcher {
             type = unwrapArrays(type, arrayDimensions, false);
             if (type == null) {
                 return false;
+            }
+            if (type instanceof JavaType.GenericTypeVariable) {
+                return nameMatcher instanceof PatternTypeNameMatcher &&
+                        ((PatternTypeNameMatcher) nameMatcher).isFullWildcard();
             }
             String typeName = extractTypeName(type);
             return typeName != null && nameMatcher.matches(typeName);

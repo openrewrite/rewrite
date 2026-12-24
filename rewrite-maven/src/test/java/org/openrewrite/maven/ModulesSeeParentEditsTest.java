@@ -89,6 +89,25 @@ class ModulesSeeParentEditsTest implements RewriteTest {
         );
     }
 
+    @Test
+    void dependencyWithManagedScopeRenamedInParentAndModule() {
+        String testScope = "</version>\n        <scope>test</scope>";
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId("javax.activation", "javax.activation-api",
+            "jakarta.activation", "jakarta.activation-api", "2.1.0", null)),
+          pomXml(
+            parent("", managed("javax.activation", "javax.activation-api", "1.2.0").replace("</version>", testScope)),
+            parent("", managed("jakarta.activation", "jakarta.activation-api", "2.1.0").replace("</version>", testScope))
+          ),
+          mavenProject("child",
+            pomXml(
+              child(dependency("javax.activation", "javax.activation-api", "")),
+              child(dependency("jakarta.activation", "jakarta.activation-api", ""))
+            )
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/8463")
     @Test
     void moduleEditedAgainAfterDependencyRenamedInParentAndModule() {
