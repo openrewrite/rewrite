@@ -50,6 +50,7 @@ import org.openrewrite.properties.tree.Properties;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
 
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -132,6 +133,11 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
          * The versions a settings script gives each targeted plugin.
          */
         Map<String, Set<String>> settingsPluginVersions = new HashMap<>();
+
+        /**
+         * By build file, the versions it gives Spring Boot before and after the upgrade.
+         */
+        Map<Path, Map<String, String>> bootVersions = new HashMap<>();
 
         /**
          * The plugins of each version catalog, and the versions selected for them once a build file needs them.
@@ -251,6 +257,10 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                         String resolvedVersion = selectVersion(pluginId, plugin.getVersion(),
                                 ProjectRepositories.of(gradleProject, gradleSettings), ctx);
                         acc.pluginIdToNewVersion.put(pluginId, resolvedVersion);
+                        if (gradleProject != null && resolvedVersion != null && "org.springframework.boot".equals(pluginId)) {
+                            acc.bootVersions.computeIfAbsent(getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath(),
+                                    k -> new HashMap<>()).put(plugin.getVersion(), resolvedVersion);
+                        }
                     } else if (versionArgs.get(0) instanceof G.GString) {
                         G.GString gString = (G.GString) versionArgs.get(0);
                         if (gString.getStrings().isEmpty() || !(gString.getStrings().get(0) instanceof G.GString.Value)) {
@@ -386,8 +396,26 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
         String boot = moved.get("org.springframework.boot");
         if (boot != null) {
             updated = SpringManagedVersions.updateBootVersion(updated, requested.get("org.springframework.boot"), boot, ctx);
+        } else if (!requested.containsKey("org.springframework.boot")) {
+            String imported = SpringManagedVersions.bootVersion(was);
+            boot = imported == null ? null : movedInParent(before.getSourcePath(), imported, acc, ctx);
+            if (boot != null && !boot.equals(imported)) {
+                updated = SpringManagedVersions.updateBootVersion(updated, imported, boot, ctx);
+            }
         }
         return updated == is ? after : after.withMarkers(after.getMarkers().setByType(updated));
+    }
+
+    /**
+     * The version of Spring Boot after the upgrade, for a build file that leaves its version to a parent project.
+     */
+    private @Nullable String movedInParent(Path buildFile, String version, DependencyVersionState acc, ExecutionContext ctx) {
+        for (Map.Entry<Path, Map<String, String>> parent : acc.bootVersions.entrySet()) {
+            if (SpringManagedVersions.isParent(parent.getKey(), buildFile) && parent.getValue().containsKey(version)) {
+                return parent.getValue().get(version);
+            }
+        }
+        return movedElsewhere("org.springframework.boot", version, acc, ctx);
     }
 
     private @Nullable String movedElsewhere(String pluginId, String version, DependencyVersionState acc, ExecutionContext ctx) {

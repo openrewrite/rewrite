@@ -53,6 +53,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
 import static org.openrewrite.gradle.RemoveRedundantDependencyVersions.Comparator.*;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
@@ -115,6 +116,11 @@ public class RemoveRedundantDependencyVersions extends Recipe {
             "testRuntime" // deprecated
     );
     private static final VersionComparator VERSION_COMPARATOR = requireNonNull(Semver.validate("latest.release", null).getValue());
+
+    @Override
+    public List<Recipe> getRecipeList() {
+        return singletonList(new RemoveRedundantSharedPins(groupPattern, artifactPattern, onlyIfManagedVersionIs));
+    }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
@@ -523,7 +529,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
 
                             @Override
                             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                                // Whether these pins are redundant depends on projects other than this one
+                                // RemoveRedundantSharedPins judges these, since they depend on projects other than this one
                                 return "allprojects".equals(method.getSimpleName()) || "subprojects".equals(method.getSimpleName()) ||
                                        method.getSelect() == null && "project".equals(method.getSimpleName()) ?
                                         method : super.visitMethodInvocation(method, ctx);
@@ -554,37 +560,13 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                 return managed;
                             }
                         }
-                        for (ResolvedPom bom : boms) {
-                            String managed = bom.getManagedVersion(ga.getGroupId(), ga.getArtifactId(), null, null);
-                            if (managed != null) {
-                                return managed;
-                            }
-                        }
-                        return null;
+                        return RemoveRedundantDependencyVersions.managedVersion(ga, boms);
                     }
 
-                    /**
-                     * The platforms the marker lists, which includes those declared outside this build file.
-                     */
                     private Collection<ResolvedPom> requestedPlatforms(boolean inBuildscript, ExecutionContext ctx) {
-                        Map<GroupArtifactVersion, ResolvedPom> boms = new LinkedHashMap<>();
-                        MavenPomDownloader mpd = new MavenPomDownloader(ctx);
-                        for (GradleDependencyConfiguration configuration : inBuildscript ? gp.getBuildscript().getConfigurations() : gp.getConfigurations()) {
-                            for (Dependency requested : configuration.getRequested()) {
-                                if (boms.containsKey(requested.getGav()) ||
-                                    !requested.findAttribute(Category.class).filter(Category::isBom).isPresent()) {
-                                    continue;
-                                }
-                                try {
-                                    List<MavenRepository> repositories = inBuildscript ? gp.getBuildscript().getMavenRepositories() : gp.getMavenRepositories();
-                                    boms.put(requested.getGav(), mpd.download(requested.getGav(), null, null, repositories)
-                                            .resolve(emptyList(), mpd, ctx));
-                                } catch (MavenDownloadingException ignored) {
-                                    // A platform that can't be downloaded can't be shown to manage a pinned version
-                                }
-                            }
-                        }
-                        return boms.values();
+                        return inBuildscript ?
+                                RemoveRedundantDependencyVersions.requestedPlatforms(gp.getBuildscript().getConfigurations(), gp.getBuildscript().getMavenRepositories(), ctx) :
+                                RemoveRedundantDependencyVersions.requestedPlatforms(gp.getConfigurations(), gp.getMavenRepositories(), ctx);
                     }
 
                     private @Nullable String getSpringBootVersionFromPlugin() {
@@ -637,6 +619,40 @@ public class RemoveRedundantDependencyVersions extends Recipe {
         J.MethodInvocation declaration;
     }
 
+    static @Nullable String managedVersion(GroupArtifact ga, Collection<ResolvedPom> boms) {
+        for (ResolvedPom bom : boms) {
+            String managed = bom.getManagedVersion(ga.getGroupId(), ga.getArtifactId(), null, null);
+            if (managed != null) {
+                return managed;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The platforms the marker lists, which includes those declared outside this build file.
+     */
+    static Collection<ResolvedPom> requestedPlatforms(List<GradleDependencyConfiguration> configurations,
+                                                      List<MavenRepository> repositories, ExecutionContext ctx) {
+        Map<GroupArtifactVersion, ResolvedPom> boms = new LinkedHashMap<>();
+        MavenPomDownloader mpd = new MavenPomDownloader(ctx);
+        for (GradleDependencyConfiguration configuration : configurations) {
+            for (Dependency requested : configuration.getRequested()) {
+                if (boms.containsKey(requested.getGav()) ||
+                    !requested.findAttribute(Category.class).filter(Category::isBom).isPresent()) {
+                    continue;
+                }
+                try {
+                    boms.put(requested.getGav(), mpd.download(requested.getGav(), null, null, repositories)
+                            .resolve(emptyList(), mpd, ctx));
+                } catch (MavenDownloadingException ignored) {
+                    // A platform that can't be downloaded can't be shown to manage a pinned version
+                }
+            }
+        }
+        return boms.values();
+    }
+
     private Comparator determineComparator() {
         if (onlyIfManagedVersionIs != null) {
             return onlyIfManagedVersionIs;
@@ -644,7 +660,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
         return EQ;
     }
 
-    private boolean matchesComparator(@Nullable String managedVersion, String requestedVersion) {
+    boolean matchesComparator(@Nullable String managedVersion, String requestedVersion) {
         Comparator comparator = determineComparator();
         if (managedVersion == null) {
             return false;
