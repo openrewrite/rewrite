@@ -27,6 +27,7 @@ import org.openrewrite.maven.trait.MavenManagedDependency;
 import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.maven.utilities.RetainVersions;
+import org.openrewrite.scheduling.RecipeRunCycle;
 import org.openrewrite.semver.LatestRelease;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
@@ -147,8 +148,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
                 Path sourcePath = pom.getRequested().getSourcePath();
                 if (sourcePath != null) {
-                    FindPropertyUses.in(document, ctx).forEach((property, uses) ->
-                            accumulator.propertyUses.computeIfAbsent(property, k -> new HashMap<>()).put(sourcePath, uses));
+                    FindPropertyUses.in(document, ctx).forEach((property, byPom) -> byPom.forEach((usingPom, uses) ->
+                            accumulator.propertyUses.computeIfAbsent(property, k -> new HashMap<>())
+                                    .computeIfAbsent(usingPom, k -> new LinkedHashSet<>()).addAll(uses)));
                 }
                 storeImportedBomVersionProperty(pom, ctx);
                 return super.visitDocument(document, ctx);
@@ -275,7 +277,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     .groupId(groupId).artifactId(artifactId).pluginDependencies().annotationProcessorPaths();
             private final MavenManagedDependency.Matcher managedDependencies = new MavenManagedDependency.Matcher()
                     .groupId(groupId).artifactId(artifactId);
-            private Map<PomProperty, Set<PropertyUse>> currentPropertyUses = emptyMap();
+            private Map<PomProperty, Map<Path, Set<PropertyUse>>> currentPropertyUses = emptyMap();
 
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
@@ -319,7 +321,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         if (pomSourcePath != null) {
                             PomProperty pomProperty = new PomProperty(pomSourcePath, property.get().getName());
                             String propertyValue = accumulator.upgradedPropertyValue(pomProperty);
-                            if (propertyValue != null && isPublishedForEveryUse(pomProperty, propertyValue, ctx)) {
+                            if (propertyValue != null && isPublishedForEveryUse(pomProperty, currentPropertyUses(pomProperty), propertyValue, ctx)) {
                                 String currentValue = property.get().getResolvedValue();
                                 // A module scanned against a stale parent model may record a version older than
                                 // what an earlier recipe in the same run already set.
@@ -590,11 +592,27 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
                 // A property of a parent gets one value for all the modules
                 String agreed = accumulator.upgradedPropertyValue(property);
-                return !isPublishedForEveryUse(property, agreed == null ? newerVersion : agreed, ctx);
+                String value = agreed == null ? newerVersion : agreed;
+                boolean publishedForCurrentUses = isPublishedForEveryUse(property, currentPropertyUses(property), value, ctx);
+                if (property.getPomFilePath().equals(getResolutionResult().getPom().getRequested().getSourcePath())) {
+                    return !publishedForCurrentUses;
+                }
+                // One of a parent's is decided by the uses as scanned, so that all the modules agree
+                Set<PropertyUse> scanned = new LinkedHashSet<>();
+                accumulator.propertyUses.getOrDefault(property, emptyMap()).values().forEach(scanned::addAll);
+                return !isPublishedForEveryUse(property, scanned, value, ctx) &&
+                       // Where only uses that this pom no longer has are in the way, the next scan lets the parent change
+                       // it. That scan records no value for a plugin dependency or an annotation processor path.
+                       !(agreed != null && publishedForCurrentUses && isAnotherCycleDue(ctx));
             }
 
-            private boolean isPublishedForEveryUse(PomProperty property, String value, ExecutionContext ctx) {
-                for (PropertyUse use : propertyUses(property)) {
+            private boolean isAnotherCycleDue(ExecutionContext ctx) {
+                RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
+                return cycle != null && cycle.isCausesAnotherCycle();
+            }
+
+            private boolean isPublishedForEveryUse(PomProperty property, Set<PropertyUse> uses, String value, ExecutionContext ctx) {
+                for (PropertyUse use : uses) {
                     String version = use.withPropertyValue(property.getPropertyName(), value);
                     String moduleVersion = accumulator.moduleVersions.get(use.getGroupArtifact());
                     if (moduleVersion != null ? !moduleVersion.equals(version) : !isPublished(use.getGroupArtifact(), version, ctx)) {
@@ -605,21 +623,18 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             /**
-             * An earlier recipe may have replaced a dependency since the scan. For a property this pom declares, its
-             * own dependencies are therefore read again. One of a parent's stays as scanned, so that all the modules agree.
+             * An earlier recipe may have replaced a dependency since the scan, so this pom's own dependencies are read
+             * again. Those of other poms are as scanned.
              */
-            private Set<PropertyUse> propertyUses(PomProperty property) {
-                Map<Path, Set<PropertyUse>> scanned = accumulator.propertyUses.getOrDefault(property, emptyMap());
-                Set<PropertyUse> uses = new LinkedHashSet<>();
-                boolean declaredHere = property.getPomFilePath().equals(getResolutionResult().getPom().getRequested().getSourcePath());
-                scanned.forEach((pom, used) -> {
-                    if (!declaredHere || !pom.equals(property.getPomFilePath())) {
+            private Set<PropertyUse> currentPropertyUses(PomProperty property) {
+                Path thisPom = getResolutionResult().getPom().getRequested().getSourcePath();
+                Set<PropertyUse> uses = new LinkedHashSet<>(
+                        currentPropertyUses.getOrDefault(property, emptyMap()).getOrDefault(thisPom, emptySet()));
+                accumulator.propertyUses.getOrDefault(property, emptyMap()).forEach((pom, used) -> {
+                    if (!pom.equals(thisPom)) {
                         uses.addAll(used);
                     }
                 });
-                if (declaredHere) {
-                    uses.addAll(currentPropertyUses.getOrDefault(property, emptySet()));
-                }
                 return uses;
             }
 
@@ -865,12 +880,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     }
 
     /**
-     * The dependencies of a pom, and of its parents, by the property that sets their version.
+     * The dependencies of a pom, and of its parents, by the property that sets their version and the pom that declares them.
      */
     private static class FindPropertyUses extends MavenIsoVisitor<ExecutionContext> {
-        private final Map<PomProperty, Set<PropertyUse>> uses = new HashMap<>();
+        private final Map<PomProperty, Map<Path, Set<PropertyUse>>> uses = new HashMap<>();
 
-        static Map<PomProperty, Set<PropertyUse>> in(Xml.Document document, ExecutionContext ctx) {
+        static Map<PomProperty, Map<Path, Set<PropertyUse>>> in(Xml.Document document, ExecutionContext ctx) {
             FindPropertyUses find = new FindPropertyUses();
             find.visit(document, ctx);
             return find.uses;
@@ -886,7 +901,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
             if ("dependency".equals(tag.getName()) || isAnnotationProcessorPathTag("*", "*")) {
                 recordPropertyUse(tag.getChildValue("groupId").orElse(null), tag.getChildValue("artifactId").orElse(null),
-                        tag.getChildValue("version").orElse(null));
+                        tag.getChildValue("version").orElse(null), false);
             }
             return super.visitTag(tag, ctx);
         }
@@ -896,7 +911,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          */
         private void recordInheritedPropertyUses(ResolvedPom pom) {
             for (Dependency dependency : pom.getRequestedDependencies()) {
-                recordPropertyUse(dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion());
+                recordPropertyUse(dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(), true);
             }
             Set<GroupArtifact> used = new HashSet<>();
             for (List<ResolvedDependency> dependencies : getResolutionResult().getDependencies().values()) {
@@ -910,24 +925,72 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (bom != null) {
                     GroupArtifactVersion gav = new GroupArtifactVersion(bom.getGroupId(), bom.getArtifactId(), bom.getVersion());
                     if (boms.add(gav)) {
-                        recordPropertyUse(gav.getGroupId(), gav.getArtifactId(), gav.getVersion());
+                        recordPropertyUse(gav.getGroupId(), gav.getArtifactId(), gav.getVersion(), true);
                     }
                 } else if (used.contains(new GroupArtifact(managed.getGroupId(), managed.getArtifactId()))) {
-                    recordPropertyUse(managed.getGroupId(), managed.getArtifactId(), managed.getRequested().getVersion());
+                    ManagedDependency requested = managed.getRequested();
+                    recordPropertyUse(requested.getGroupId(), requested.getArtifactId(), requested.getVersion(), true);
                 }
             }
         }
 
-        private void recordPropertyUse(@Nullable String groupId, @Nullable String artifactId, @Nullable String version) {
+        private void recordPropertyUse(@Nullable String groupId, @Nullable String artifactId, @Nullable String version,
+                                       boolean fromModel) {
             String propertyName = PropertyUse.propertyName(version);
             ResolvedPom pom = getResolutionResult().getPom();
             String group = pom.getValue(groupId);
             String artifact = pom.getValue(artifactId);
             PomProperty property = propertyName == null ? null : declaredProperty(getResolutionResult(), propertyName);
-            if (property != null && group != null && artifact != null) {
-                uses.computeIfAbsent(property, k -> new LinkedHashSet<>())
-                        .add(new PropertyUse(new GroupArtifact(group, artifact), requireNonNull(version)));
+            if (property == null || group == null || artifact == null) {
+                return;
             }
+            Path thisPom = pom.getRequested().getSourcePath();
+            Path usingPom = thisPom;
+            if (fromModel) {
+                Path declaringPom = declaringPom(new GroupArtifactVersion(groupId, artifactId, version), property);
+                if (declaringPom != null) {
+                    if (declaringPom.equals(thisPom)) {
+                        // Its tag is read instead, since a recipe can change that without updating the model
+                        return;
+                    }
+                    usingPom = declaringPom;
+                }
+            }
+            uses.computeIfAbsent(property, k -> new HashMap<>()).computeIfAbsent(usingPom, k -> new LinkedHashSet<>())
+                    .add(new PropertyUse(new GroupArtifact(group, artifact), requireNonNull(version)));
+        }
+
+        /**
+         * The pom that declares the dependency, or {@code null} for one declared above the pom that declares the
+         * property. That one uses the property only as overridden here, which its own pom doesn't show.
+         */
+        private @Nullable Path declaringPom(GroupArtifactVersion requested, PomProperty property) {
+            for (MavenResolutionResult current = getResolutionResult(); current != null; current = current.getParent()) {
+                Pom pom = current.getPom().getRequested();
+                if (declares(pom.getDependencies(), pom.getDependencyManagement(), requested)) {
+                    return pom.getSourcePath();
+                }
+                for (Profile profile : pom.getProfiles()) {
+                    if (declares(profile.getDependencies(), profile.getDependencyManagement(), requested)) {
+                        return pom.getSourcePath();
+                    }
+                }
+                if (property.getPomFilePath().equals(pom.getSourcePath())) {
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        private static boolean declares(List<Dependency> dependencies, List<ManagedDependency> managed, GroupArtifactVersion requested) {
+            return dependencies.stream().anyMatch(d -> requested.equals(d.getGav())) ||
+                   managed.stream().anyMatch(m -> requested.equals(gav(m)));
+        }
+
+        private static GroupArtifactVersion gav(ManagedDependency managed) {
+            // getGroupId() throws for an entry without a groupId, which Maven tolerates in an inactive profile
+            return managed instanceof ManagedDependency.Defined ? ((ManagedDependency.Defined) managed).getGav() :
+                    ((ManagedDependency.Imported) managed).getGav();
         }
     }
 
@@ -958,7 +1021,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         Set<PomProperty> upgradedProperties = new HashSet<>();
 
         /**
-         * By the pom that uses the property.
+         * By the pom that declares the dependency using the property.
          */
         Map<PomProperty, Map<Path, Set<PropertyUse>>> propertyUses = new HashMap<>();
 
