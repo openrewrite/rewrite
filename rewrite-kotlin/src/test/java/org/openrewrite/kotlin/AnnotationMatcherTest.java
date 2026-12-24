@@ -16,6 +16,8 @@
 package org.openrewrite.kotlin;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.java.AnnotationMatcher;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
@@ -99,6 +101,26 @@ class AnnotationMatcherTest implements RewriteTest {
                 var kotlinStyleMatcher = new AnnotationMatcher("@org.junit.jupiter.api.extension.ExtendWith(org.junit.jupiter.api.extension.Extension::class.java)");
                 var foundKotlinStyle = getMatcherVisitor(kotlinStyleMatcher).reduce(cu, new AtomicBoolean(false));
                 assertThat(foundKotlinStyle.get()).isTrue();
+            })
+          )
+        );
+    }
+
+    @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+      @Suppress("unused")                     | true
+      @Suppress("unused", "UNCHECKED_CAST")   | true
+      @Suppress("UNCHECKED_CAST", "unused")   | true
+      @Suppress("UNCHECKED_CAST", "RAWTYPES") | false
+      """)
+    @ParameterizedTest
+    void singleValuePatternChecksEveryVarargArgument(String annotation, boolean expected) {
+        rewriteRun(
+          kotlin(
+            annotation + "\nclass A\n",
+            spec -> spec.afterRecipe(cu -> {
+                var matcher = new AnnotationMatcher("@kotlin.Suppress(\"unused\")");
+                var found = getMatcherVisitor(matcher).reduce(cu, new AtomicBoolean(false));
+                assertThat(found.get()).isEqualTo(expected);
             })
           )
         );

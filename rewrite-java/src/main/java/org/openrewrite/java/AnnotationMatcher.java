@@ -205,10 +205,13 @@ public class AnnotationMatcher {
             return true;
         }
 
-        return annotation.getArguments() == null || annotation.getArguments().stream()
-                .findAny()
-                .map(arg -> argumentValueMatches("value", arg, match.elementValue().getText()))
-                .orElse(true);
+        List<Expression> arguments = annotation.getArguments();
+        if (arguments == null || arguments.isEmpty()) {
+            return true;
+        }
+
+        String matchText = match.elementValue().getText();
+        return arguments.stream().anyMatch(arg -> argumentValueMatches("value", arg, matchText));
     }
 
     private boolean argumentValueMatches(String matchOnArgumentName, Expression arg, String matchText) {
