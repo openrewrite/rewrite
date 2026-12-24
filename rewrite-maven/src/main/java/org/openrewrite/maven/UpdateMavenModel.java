@@ -21,6 +21,7 @@ import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.marker.BuildTool;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.ParentInference;
 import org.openrewrite.maven.internal.MissingDependencyPoms;
 import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.internal.RawPom;
@@ -51,14 +52,22 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         MavenResolutionResult originalResolutionResult = getResolutionResult();
         MavenResolutionResult resolutionResult = refreshParentChain(ctx, originalResolutionResult, new HashSet<>());
         Pom beforeEdit = resolutionResult.getPom().getRequested();
-        byte[] xmlBytes = document.printAll().getBytes(StandardCharsets.UTF_8);
+        Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
+        byte[] xmlBytes;
 
         // Re-parse the edited document so every Pom field (dependencies, dependencyManagement, profiles,
         // GAV, packaging, modules, properties, etc.) stays in lockstep with the XML that Maven's model builder reads.
         Pom requested;
         try {
-            requested = RawPom.parse(new ByteArrayInputStream(xmlBytes), null)
-                    .toPom(beforeEdit.getSourcePath(), beforeEdit.getRepository());
+            if (beforeEdit.getSourcePath() != null && ParentInference.isNeeded(document)) {
+                xmlBytes = ParentInference.writeOut(document, beforeEdit.getSourcePath(), projectPoms)
+                        .printAll().getBytes(StandardCharsets.UTF_8);
+                requested = ParentInference.toPom(xmlBytes, beforeEdit.getSourcePath(), beforeEdit.getRepository());
+            } else {
+                xmlBytes = document.printAll().getBytes(StandardCharsets.UTF_8);
+                requested = RawPom.parse(new ByteArrayInputStream(xmlBytes), null)
+                        .toPom(beforeEdit.getSourcePath(), beforeEdit.getRepository());
+            }
         } catch (MavenParsingException | UncheckedIOException e) {
             // A recipe can leave the pom invalid between two edits. Keep the old model until valid again.
             return document;
@@ -74,7 +83,6 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
             requested = beforeEdit;
         }
 
-        Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
         Path sourcePath = requested.getSourcePath();
         if (sourcePath != null) {
             projectPoms.put(sourcePath, requested);
@@ -232,15 +240,31 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
                     // its previous resolution rather than discarding this pom's own valid update.
                     .withModules(ListUtils.map(resolutionResult.getModules(), module -> {
                         MavenResolutionResult currentModule = MavenExecutionContextView.view(ctx).getResolutionResult(module);
+                        Pom before = currentModule.getPom().getRequested();
+                        Pom requested = ParentInference.follow(before, resolved.getRequested());
+                        Runnable rollback = requested == before ? null :
+                                replaceModule(ctx, before, requested, resolved.getRequested(), projectPoms);
                         try {
-                            return updateResult(ctx, currentModule.withPom(
-                                    currentModule.getPom().withMavenVersion(resolved.getMavenVersion())), projectPoms, fresh);
+                            return updateResult(ctx, currentModule.withPom(currentModule.getPom()
+                                    .withRequested(requested)
+                                    .withMavenVersion(resolved.getMavenVersion())), projectPoms, fresh);
                         } catch (MavenDownloadingExceptions | MavenParsingException e) {
+                            if (rollback != null) {
+                                rollback.run();
+                            }
                             return currentModule;
                         }
                     }));
         } catch (MavenDownloadingException e) {
             throw MavenDownloadingExceptions.append(null, e);
         }
+    }
+
+    private static Runnable replaceModule(ExecutionContext ctx, Pom before, Pom requested, Pom parent, Map<Path, Pom> projectPoms) {
+        byte[] xml = PomXmlRegistry.get(ctx, before);
+        if (requested.getSourcePath() != null) {
+            projectPoms.put(requested.getSourcePath(), requested);
+        }
+        return PomXmlRegistry.replace(ctx, before, requested, xml == null ? null : ParentInference.follow(xml, parent));
     }
 }
