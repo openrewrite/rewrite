@@ -15,7 +15,6 @@
  */
 package org.openrewrite.gradle;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
@@ -173,7 +172,6 @@ class RemoveRedundantSecurityResolutionRulesGroovyTest implements RewriteTest {
         );
     }
 
-    @Disabled("Gradle tooling API seems to return an empty marker")
     @Test
     void removeMultipleRulesFromElseIfChain() {
         rewriteRun(
@@ -189,7 +187,7 @@ class RemoveRedundantSecurityResolutionRulesGroovyTest implements RewriteTest {
                           details.useVersion('2.12.5')
                           details.because('CVE-2024-OLD')
                       } else if (details.requested.group == 'org.apache.commons' && details.requested.name == 'commons-lang3') {
-                          details.useVersion('3.10.0')
+                          details.useVersion('3.10')
                           details.because('GHSA-abcd-efgh-ijkl')
                       }
                   }
@@ -209,6 +207,50 @@ class RemoveRedundantSecurityResolutionRulesGroovyTest implements RewriteTest {
                   implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
                   implementation 'com.fasterxml.jackson.core:jackson-databind'
                   implementation 'org.apache.commons:commons-lang3'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepOnlyTheNameThatIsNotRedundant() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'com.fasterxml.jackson.core' && (details.requested.name == 'jackson-fictional' || details.requested.name == 'jackson-databind')) {
+                          details.useVersion('2.12.5')
+                          details.because('CVE-2024-BAD')
+                      }
+                  }
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation 'com.fasterxml.jackson.core:jackson-databind'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-fictional') {
+                          details.useVersion('2.12.5')
+                          details.because('CVE-2024-BAD')
+                      }
+                  }
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation 'com.fasterxml.jackson.core:jackson-databind'
               }
               """
           )

@@ -1512,7 +1512,7 @@ class ChangeParentPomTest implements RewriteTest {
                 null,
                 "spring-boot-starter-parent",
                 null,
-                "3.5.x",
+                "3.1.x",
                 null,
                 null,
                 null,
@@ -1533,7 +1533,7 @@ class ChangeParentPomTest implements RewriteTest {
                     <parent>
                       <groupId>org.springframework.boot</groupId>
                       <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>3.5.7</version>
+                      <version>3.1.5</version>
                     </parent>
                   </project>
                   """,
@@ -1542,9 +1542,9 @@ class ChangeParentPomTest implements RewriteTest {
                       .as("Does not bring in Maven arguments.")
                       .contains("<maven.repo.local>${user.home}/.m2/repository</maven.repo.local>")
                       .contains("<owaspDb>${maven.repo.local}/blah</owaspDb>")
-                      .as("Any version of Spring boot parent above `3.5.7`")
-                      .doesNotContain("3.5.7")
-                      .containsPattern("<version>3\\.5\\.\\d+</version>")
+                      .as("Any version of Spring boot parent above `3.1.5`")
+                      .doesNotContain("3.1.5")
+                      .containsPattern("<version>3\\.1\\.\\d+</version>")
                       .actual()
                 )
               )
@@ -2018,7 +2018,7 @@ class ChangeParentPomTest implements RewriteTest {
                 <parent>
                   <groupId>org.springframework.boot</groupId>
                   <artifactId>spring-boot-dependencies</artifactId>
-                  <version>2.7.18</version>
+                  <version>2.5.15</version>
                 </parent>
               </project>
               """,
@@ -2032,7 +2032,7 @@ class ChangeParentPomTest implements RewriteTest {
                 <parent>
                   <groupId>org.springframework.boot</groupId>
                   <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>2.7.18</version>
+                  <version>2.5.15</version>
                 </parent>
               </project>
               """
