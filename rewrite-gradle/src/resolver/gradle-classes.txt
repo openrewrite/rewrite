@@ -1403,6 +1403,7 @@ org/gradle/api/artifacts/ArtifactCollection
 org/gradle/api/artifacts/ArtifactRepositoryContainer
 org/gradle/api/artifacts/ArtifactSelectionDetails
 org/gradle/api/artifacts/ArtifactView
+org/gradle/api/artifacts/ArtifactView$ViewConfiguration
 org/gradle/api/artifacts/CacheableRule
 org/gradle/api/artifacts/CapabilitiesResolution
 org/gradle/api/artifacts/ComponentMetadata
@@ -1741,6 +1742,11 @@ org/gradle/api/internal/artifacts/DependencyManagementValueSnapshotterSerializer
 org/gradle/api/internal/artifacts/DependencyResolutionServices
 org/gradle/api/internal/artifacts/DependencyServices
 org/gradle/api/internal/artifacts/DependencySubstitutionInternal
+org/gradle/api/internal/artifacts/DownloadArtifactBuildOperationType
+org/gradle/api/internal/artifacts/DownloadArtifactBuildOperationType$1
+org/gradle/api/internal/artifacts/DownloadArtifactBuildOperationType$Details
+org/gradle/api/internal/artifacts/DownloadArtifactBuildOperationType$DetailsImpl
+org/gradle/api/internal/artifacts/DownloadArtifactBuildOperationType$Result
 org/gradle/api/internal/artifacts/ExcludeRuleNotationConverter
 org/gradle/api/internal/artifacts/GlobalDependencyResolutionRules
 org/gradle/api/internal/artifacts/GlobalDependencyResolutionRules$CompositeSubstitutionRules
@@ -1766,6 +1772,8 @@ org/gradle/api/internal/artifacts/NamedVariantIdentifier
 org/gradle/api/internal/artifacts/ProjectBackedModule
 org/gradle/api/internal/artifacts/ProjectComponentIdentifierInternal
 org/gradle/api/internal/artifacts/RepositoriesSupplier
+org/gradle/api/internal/artifacts/ResolveArtifactsBuildOperationType$Details
+org/gradle/api/internal/artifacts/ResolveArtifactsBuildOperationType$Result
 org/gradle/api/internal/artifacts/ResolveExceptionMapper
 org/gradle/api/internal/artifacts/ResolvedVersionConstraint
 org/gradle/api/internal/artifacts/ResolverResults
@@ -1782,6 +1790,7 @@ org/gradle/api/internal/artifacts/capability/CapabilitySelectorSerializer
 org/gradle/api/internal/artifacts/capability/DefaultSpecificCapabilitySelector
 org/gradle/api/internal/artifacts/capability/SpecificCapabilitySelector
 org/gradle/api/internal/artifacts/component/ComponentSelectorInternal
+org/gradle/api/internal/artifacts/configurations/ArtifactCollectionInternal
 org/gradle/api/internal/artifacts/configurations/CachePolicy
 org/gradle/api/internal/artifacts/configurations/ConfigurationContainerInternal
 org/gradle/api/internal/artifacts/configurations/ConfigurationInternal
@@ -1792,6 +1801,8 @@ org/gradle/api/internal/artifacts/configurations/ConfigurationRoles
 org/gradle/api/internal/artifacts/configurations/Configurations
 org/gradle/api/internal/artifacts/configurations/ConfigurationsProvider
 org/gradle/api/internal/artifacts/configurations/ConflictResolution
+org/gradle/api/internal/artifacts/configurations/DefaultArtifactCollection
+org/gradle/api/internal/artifacts/configurations/DefaultArtifactCollection$ArtifactSetResult
 org/gradle/api/internal/artifacts/configurations/DefaultConfiguration
 org/gradle/api/internal/artifacts/configurations/DefaultConfiguration$1
 org/gradle/api/internal/artifacts/configurations/DefaultConfiguration$AllArtifactsProvider
@@ -1827,6 +1838,8 @@ org/gradle/api/internal/artifacts/configurations/ProjectComponentObservationList
 org/gradle/api/internal/artifacts/configurations/PublishArtifactSetProvider
 org/gradle/api/internal/artifacts/configurations/ResolutionHost
 org/gradle/api/internal/artifacts/configurations/ResolutionResultProvider
+org/gradle/api/internal/artifacts/configurations/ResolutionResultProvider$1
+org/gradle/api/internal/artifacts/configurations/ResolutionResultProviderBackedSelectedArtifactSet
 org/gradle/api/internal/artifacts/configurations/ResolutionStrategyFactory
 org/gradle/api/internal/artifacts/configurations/ResolutionStrategyInternal
 org/gradle/api/internal/artifacts/configurations/ResolveConfigurationDependenciesBuildOperationType$Details
@@ -1962,6 +1975,7 @@ org/gradle/api/internal/artifacts/ivyservice/ResolutionParameters
 org/gradle/api/internal/artifacts/ivyservice/ResolutionParameters$FailureResolutions
 org/gradle/api/internal/artifacts/ivyservice/ResolutionParameters$ModuleVersionLock
 org/gradle/api/internal/artifacts/ivyservice/ResolutionParameters$SortOrder
+org/gradle/api/internal/artifacts/ivyservice/ResolvedArtifactCollectingVisitor
 org/gradle/api/internal/artifacts/ivyservice/ShortCircuitingResolutionExecutor
 org/gradle/api/internal/artifacts/ivyservice/ShortCircuitingResolutionExecutor$EmptyLenientConfiguration
 org/gradle/api/internal/artifacts/ivyservice/ShortCircuitingResolutionExecutor$EmptyResults
@@ -2189,6 +2203,7 @@ org/gradle/api/internal/artifacts/ivyservice/resolveengine/ModuleConflictResolve
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/VirtualComponentMetadataResolver
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/AbstractFailedResolvedArtifactSet
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ArtifactBackedResolvedVariant
+org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ArtifactBackedResolvedVariant$DownloadArtifactFile
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ArtifactBackedResolvedVariant$SingleArtifactSet
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ArtifactSelectionServices
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ArtifactSelectionSpec
@@ -2198,15 +2213,22 @@ org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ArtifactVisi
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/CompositeArtifactSet
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/CompositeResolvedArtifactSet
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/DefaultResolvedVariantSet
+org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/DefaultSelectedArtifactSet
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/DefaultVisitedArtifactResults
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/DefaultVisitedArtifactResults$DefaultSelectedArtifactResults
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/DefaultVisitedArtifactSet
+org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ParallelResolveArtifactSet
+org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ParallelResolveArtifactSet$1
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvableArtifact
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedArtifactSet
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedArtifactSet$1
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedArtifactSet$Artifacts
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedArtifactSet$TransformSourceVisitor
+org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedArtifactSet$Visitor
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedArtifactSetResolver
+org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedArtifactSetResolver$1
+org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedArtifactSetResolver$1$1
+org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedArtifactSetResolver$1$2
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedArtifactsGraphVisitor
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedVariant
 org/gradle/api/internal/artifacts/ivyservice/resolveengine/artifact/ResolvedVariantSet
@@ -2484,10 +2506,13 @@ org/gradle/api/internal/artifacts/repositories/resolver/ResourceVersionLister
 org/gradle/api/internal/artifacts/repositories/resolver/VersionLister
 org/gradle/api/internal/artifacts/repositories/transport/NetworkingIssueVerifier
 org/gradle/api/internal/artifacts/resolver/DefaultResolutionOutputs
+org/gradle/api/internal/artifacts/resolver/DefaultResolutionOutputs$DefaultArtifactView
+org/gradle/api/internal/artifacts/resolver/DefaultResolutionOutputs$DefaultArtifactViewConfiguration
 org/gradle/api/internal/artifacts/resolver/ResolutionAccess
 org/gradle/api/internal/artifacts/resolver/ResolutionOutputs
 org/gradle/api/internal/artifacts/resolver/ResolutionOutputsInternal
 org/gradle/api/internal/artifacts/result/DefaultResolutionResult
+org/gradle/api/internal/artifacts/result/DefaultResolvedArtifactResult
 org/gradle/api/internal/artifacts/result/DefaultResolvedComponentResult
 org/gradle/api/internal/artifacts/result/ResolvedComponentResultInternal
 org/gradle/api/internal/artifacts/result/ResolvedGraphResult
@@ -5229,6 +5254,7 @@ org/gradle/internal/operations/BuildOperationQueueFactory
 org/gradle/internal/operations/BuildOperationRef
 org/gradle/internal/operations/BuildOperationRunner
 org/gradle/internal/operations/BuildOperationState
+org/gradle/internal/operations/BuildOperationType
 org/gradle/internal/operations/BuildOperationWorker
 org/gradle/internal/operations/BuildOperationsParameters
 org/gradle/internal/operations/CallableBuildOperation
@@ -6052,6 +6078,7 @@ org/gradle/internal/work/Synchronizer
 org/gradle/internal/work/WorkerCounter
 org/gradle/internal/work/WorkerCounter$WorkerCountState
 org/gradle/internal/work/WorkerLeaseQueueProcessor
+org/gradle/internal/work/WorkerLeaseQueueProcessor$QueueConsumer
 org/gradle/internal/work/WorkerLeaseQueueProcessor$SubmissionQueueImpl
 org/gradle/internal/work/WorkerLeaseRegistry
 org/gradle/internal/work/WorkerLeaseRegistry$WorkerLease
