@@ -87,6 +87,30 @@ public class CompositeMavenPomCache implements MavenPomCache {
     }
 
     @Override
+    public void putMissingPom(ResolvedGroupArtifactVersion gav, int responseCode) {
+        l1.putMissingPom(gav, responseCode);
+        l2.putMissingPom(gav, responseCode);
+    }
+
+    @Override
+    public @Nullable Integer getMissingPomResponseCode(ResolvedGroupArtifactVersion gav) {
+        Integer responseCode = l1.getMissingPomResponseCode(gav);
+        return responseCode != null ? responseCode : l2.getMissingPomResponseCode(gav);
+    }
+
+    @Override
+    public void putJarResponseCode(ResolvedGroupArtifactVersion gav, int responseCode) {
+        l1.putJarResponseCode(gav, responseCode);
+        l2.putJarResponseCode(gav, responseCode);
+    }
+
+    @Override
+    public @Nullable Integer getJarResponseCode(ResolvedGroupArtifactVersion gav) {
+        Integer responseCode = l1.getJarResponseCode(gav);
+        return responseCode != null ? responseCode : l2.getJarResponseCode(gav);
+    }
+
+    @Override
     public @Nullable Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
         Optional<byte[]> l1b = l1.getPomBytes(gav);
         if (l1b != null) {

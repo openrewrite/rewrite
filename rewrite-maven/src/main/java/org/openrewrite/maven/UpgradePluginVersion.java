@@ -22,23 +22,21 @@ import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.search.FindPlugin;
 import org.openrewrite.maven.table.MavenMetadataFailures;
-import org.openrewrite.maven.tree.MavenMetadata;
+import org.openrewrite.maven.tree.GroupArtifact;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Plugin;
 import org.openrewrite.maven.tree.Profile;
 import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.tree.Xml;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static java.util.Objects.requireNonNull;
 
 /**
  * Upgrade the version of a plugin using Node Semver
@@ -115,7 +113,6 @@ public class UpgradePluginVersion extends Recipe {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
-        VersionComparator versionComparator = requireNonNull(Semver.validate(newVersion, versionPattern).getValue());
         return Preconditions.check(new FindPlugin(groupId, artifactId), new MavenVisitor<ExecutionContext>() {
             @Override
             public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
@@ -144,8 +141,8 @@ public class UpgradePluginVersion extends Recipe {
                                 if (managedVersion != null && !overrideInheritedVersion) {
                                     return tag;
                                 }
-                                versionLookup = managedVersion == null ? "0.0.0" : resolvedPom.getValue(managedVersion);
-                                if (versionLookup == null) {
+                                versionLookup = resolvedPom.getValue(managedVersion);
+                                if (managedVersion != null && versionLookup == null) {
                                     return tag;
                                 }
                             }
@@ -164,15 +161,12 @@ public class UpgradePluginVersion extends Recipe {
             }
 
             private Optional<String> findNewerDependencyVersion(String groupId, String artifactId,
-                                                                String currentVersion, ExecutionContext ctx) throws MavenDownloadingException {
-                MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> downloadPluginMetadata(groupId, artifactId, ctx));
-                Collection<String> availableVersions = new ArrayList<>();
-                for (String v : mavenMetadata.getVersioning().getVersions()) {
-                    if (versionComparator.isValid(currentVersion, v)) {
-                        availableVersions.add(v);
-                    }
-                }
-                return versionComparator.upgrade(currentVersion, availableVersions);
+                                                                @Nullable String currentVersion, ExecutionContext ctx) throws MavenDownloadingException {
+                VersionSelector versions = VersionSelector.of(newVersion, versionPattern, metadataFailures);
+                List<MavenRepository> repositories = getResolutionResult().getPom().getPluginRepositories();
+                return Optional.ofNullable(currentVersion == null ?
+                        versions.select(new GroupArtifact(groupId, artifactId), null, pomDownloader(ctx), repositories, ctx) :
+                        versions.upgrade(new GroupArtifactVersion(groupId, artifactId, currentVersion), pomDownloader(ctx), repositories, ctx));
             }
         });
     }

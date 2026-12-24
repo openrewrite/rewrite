@@ -43,7 +43,6 @@ import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 import static java.util.Objects.requireNonNull;
-import static java.util.Optional.ofNullable;
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
 
@@ -136,8 +135,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator accumulator) {
         MavenIsoVisitor<ExecutionContext> mavenScanner = new MavenIsoVisitor<ExecutionContext>() {
-            private final VersionComparator versionComparator =
-                    requireNonNull(Semver.validate(newVersion, versionPattern).getValue());
+            private final VersionSelector versions = VersionSelector.of(newVersion, versionPattern, metadataFailures);
 
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
@@ -192,8 +190,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                     String newerVersion;
                     try {
-                        newerVersion = MavenDependency.findNewerVersion(bom.getGroupId(), bom.getArtifactId(),
-                                bom.getVersion(), getResolutionResult(), metadataFailures, versionComparator, ctx);
+                        newerVersion = versions.upgrade(new GroupArtifactVersion(bom.getGroupId(), bom.getArtifactId(),
+                                bom.getVersion()), pomDownloader(ctx),
+                                        getResolutionResult().getPom().getRepositories(), ctx);
                     } catch (MavenDownloadingException ignored) {
                         // Already recorded in the MavenMetadataFailures data table. A scanner cannot
                         // mark the LST, since edits made here are discarded.
@@ -220,8 +219,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                 Path declaringPom = findParentPomDeclaringProperty(getResolutionResult().getParent(), propertyName);
                                 if (declaringPom != null) {
                                     try {
-                                        String newerVersion = MavenDependency.findNewerVersion(d.getGroupId(), d.getArtifactId(), d.getVersion(), getResolutionResult(), metadataFailures,
-                                                versionComparator, ctx);
+                                        String newerVersion = versions.upgrade(new GroupArtifactVersion(d.getGroupId(), d.getArtifactId(), d.getVersion()), pomDownloader(ctx),
+                                        getResolutionResult().getPom().getRepositories(), ctx);
                                         if (newerVersion != null) {
                                             accumulator.upgradeProperty(declaringPom, propertyName, newerVersion);
                                         } else if (d.getVersion() != null) {
@@ -271,7 +270,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator accumulator) {
         return new MavenIsoVisitor<ExecutionContext>() {
-            private final VersionComparator versionComparator = requireNonNull(Semver.validate(newVersion, versionPattern).getValue());
+            private final VersionSelector versions = VersionSelector.of(newVersion, versionPattern, metadataFailures);
             private final MavenProperty.Matcher properties = new MavenProperty.Matcher().matchProfiles(false);
             private final MavenDependency.Matcher dependencies = new MavenDependency.Matcher()
                     .groupId(groupId).artifactId(artifactId).pluginDependencies().annotationProcessorPaths();
@@ -643,31 +642,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // Asked once, so that poms with different repositories agree on whether a property can change
                 Boolean published = accumulator.published.get(gav);
                 if (published == null) {
-                    published = findPublished(ga, gav, ctx);
+                    published = VersionSelector.isPublished(gav, pomDownloader(ctx), getResolutionResult().getPom().getRepositories());
                     Boolean first = accumulator.published.putIfAbsent(gav, published);
                     published = first == null ? published : first;
                 }
                 return published;
-            }
-
-            private boolean findPublished(GroupArtifact ga, GroupArtifactVersion gav, ExecutionContext ctx) {
-                MavenPomDownloader downloader = pomDownloader(ctx);
-                List<MavenRepository> repositories = getResolutionResult().getPom().getRepositories();
-                try {
-                    if (metadataFailures.insertRows(ctx, () -> downloader.downloadMetadata(ga, null, repositories))
-                            .getVersioning().getVersions().contains(gav.getVersion())) {
-                        return true;
-                    }
-                } catch (MavenDownloadingException ignored) {
-                    // The pom can still be there
-                }
-                try {
-                    // Metadata doesn't always list every version
-                    downloader.download(gav, null, null, repositories);
-                    return true;
-                } catch (MavenDownloadingException e) {
-                    return false;
-                }
             }
 
             private boolean isManagedEntryInRepository(String groupId, String artifactId) {
@@ -724,8 +703,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             private @Nullable TreeVisitor<Xml, ExecutionContext> upgradeVersion(ExecutionContext ctx, MavenResolutionResult mrr, Xml.Tag tag, @Nullable String requestedVersion, String groupId, String artifactId, String version2) throws MavenDownloadingException {
-                String newerVersion = MavenDependency.findNewerVersion(groupId, artifactId, version2, mrr, metadataFailures,
-                        versionComparator, ctx);
+                String newerVersion = versions.upgrade(new GroupArtifactVersion(groupId, artifactId, version2),
+                        MavenPomDownloader.of(mrr, ctx), mrr.getPom().getRepositories(), ctx);
                 if (newerVersion == null) {
                     return null;
                 } else if (isProperty(requestedVersion) && !mustLeaveProperty(requestedVersion, newerVersion, ctx)) {
@@ -744,8 +723,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
             private @Nullable String findNewerVersion(String groupId, String artifactId, String version, ExecutionContext ctx)
                     throws MavenDownloadingException {
-                return MavenDependency.findNewerVersion(groupId, artifactId, version, getResolutionResult(), metadataFailures,
-                        versionComparator, ctx);
+                return versions.upgrade(new GroupArtifactVersion(groupId, artifactId, version), pomDownloader(ctx),
+                                        getResolutionResult().getPom().getRepositories(), ctx);
             }
 
             private Xml.Document attemptBomUpgrade(Xml.Document document, ResolvedManagedDependency managedDep,
@@ -789,10 +768,19 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 List<String> bomVersions = getAvailableBomVersions(bomGroupId, bomArtifactId, currentBomVersion, ctx);
 
                 for (String bomVersion : bomVersions) {
-                    String managedVersion = getDependencyVersionFromBom(
-                            bomGroupId, bomArtifactId, bomVersion,
-                            dependencyGroupId, dependencyArtifactId, ctx
-                    );
+                    String managedVersion;
+                    try {
+                        managedVersion = getDependencyVersionFromBom(
+                                bomGroupId, bomArtifactId, bomVersion,
+                                dependencyGroupId, dependencyArtifactId, ctx
+                        );
+                    } catch (MavenDownloadingException e) {
+                        if (e.isRefused()) {
+                            // The metadata can list a version that the repository won't serve
+                            continue;
+                        }
+                        throw e;
+                    }
 
                     if (targetDependencyVersion.equals(managedVersion)) {
                         return bomVersion;
@@ -800,17 +788,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
 
                 return null;
-            }
-
-            private MavenPomDownloader pomDownloader(ExecutionContext ctx) {
-                MavenSettings settings = MavenExecutionContextView.view(ctx).effectiveSettings(getResolutionResult());
-                return new MavenPomDownloader(
-                        emptyMap(), ctx, settings,
-                        ofNullable(settings)
-                                .map(MavenSettings::getActiveProfiles)
-                                .map(MavenSettings.ActiveProfiles::getActiveProfiles)
-                                .orElse(null)
-                );
             }
 
             private List<String> getAvailableBomVersions(String groupId, String artifactId, String currentVersion, ExecutionContext ctx)
