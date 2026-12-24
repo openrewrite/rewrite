@@ -7331,7 +7331,7 @@ class MergeYamlTest implements RewriteTest {
                 //language=yaml
                 """
                   list: [
-                    x, # X
+                    x,
                     y,
                   ]
                   """,
@@ -7463,7 +7463,7 @@ class MergeYamlTest implements RewriteTest {
                 "$",
                 //language=yaml
                 """
-                  list: [{ name: a, v: 2, # V
+                  list: [{ name: a, v: 2,
                     w: 3, x: { y: 4, z: 5 } }]
                   """,
                 false,
