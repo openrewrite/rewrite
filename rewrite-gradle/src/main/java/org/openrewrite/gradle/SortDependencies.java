@@ -34,6 +34,7 @@ import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.DependencyNotation;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -100,11 +101,30 @@ public class SortDependencies extends Recipe {
                 trailing[n - 1] = split[0];
                 Space endRest = split[1];
 
-                // Blank lines split the block into groups the author chose. Sort within each group only.
+                // Statements that share a line can't be reordered without also moving their separators, and a comment
+                // moved in front of a closing brace on the last statement's line would comment out that brace.
+                for (int i = 1; i < n; i++) {
+                    if (!startsOnNewLine(leading[i])) {
+                        return m;
+                    }
+                }
+                if (!startsOnNewLine(endRest)) {
+                    return m;
+                }
+
+                // Blank lines split the block into groups the author chose. Sort within each group only, and never
+                // across a statement that isn't a dependency, such as a variable the next ones use.
                 List<Integer> order = new ArrayList<>(n);
+                Space[] detachedHeaders = new Space[n];
+                Arrays.fill(detachedHeaders, Space.EMPTY);
                 int groupStart = 0;
                 for (int i = 1; i <= n; i++) {
-                    if (i == n || hasBlankLine(leading[i])) {
+                    if (i == n || hasBlankLine(leading[i]) ||
+                        extractMethodInvocation(statements.get(i - 1)) == null ||
+                        extractMethodInvocation(statements.get(i)) == null) {
+                        split = splitDetachedHeader(leading[groupStart]);
+                        detachedHeaders[groupStart] = split[0];
+                        leading[groupStart] = split[1];
                         order.addAll(sortGroup(statements, leading, groupStart, i));
                         groupStart = i;
                     }
@@ -123,8 +143,10 @@ public class SortDependencies extends Recipe {
 
                 List<Statement> reordered = new ArrayList<>(n);
                 Space previousTrailing = openingTrailing;
-                for (int i : order) {
-                    reordered.add(statements.get(i).withPrefix(concat(previousTrailing, leading[i])));
+                for (int position = 0; position < n; position++) {
+                    int i = order.get(position);
+                    Space before = concat(previousTrailing, detachedHeaders[position]);
+                    reordered.add(statements.get(i).withPrefix(concat(before, leading[i])));
                     previousTrailing = trailing[i];
                 }
                 body = body.withStatements(reordered).withEnd(concat(previousTrailing, endRest));
@@ -186,6 +208,10 @@ public class SortDependencies extends Recipe {
         return false;
     }
 
+    private static boolean startsOnNewLine(Space afterTrailingComments) {
+        return afterTrailingComments.getWhitespace().contains("\n");
+    }
+
     private static boolean isBlankLine(String whitespace) {
         int first = whitespace.indexOf('\n');
         return first >= 0 && whitespace.indexOf('\n', first + 1) > first;
@@ -231,11 +257,29 @@ public class SortDependencies extends Recipe {
         while (count < comments.size() && !comments.get(count - 1).getSuffix().contains("\n")) {
             count++;
         }
+        return splitAfter(space, count);
+    }
+
+    /**
+     * Split off the comments that a blank line separates from the statement, which head a section rather than describe
+     * that statement.
+     */
+    private static Space[] splitDetachedHeader(Space space) {
+        List<Comment> comments = space.getComments();
+        int count = comments.size();
+        while (count > 0 && !isBlankLine(comments.get(count - 1).getSuffix())) {
+            count--;
+        }
+        return count == 0 ? new Space[]{Space.EMPTY, space} : splitAfter(space, count);
+    }
+
+    private static Space[] splitAfter(Space space, int count) {
+        List<Comment> comments = space.getComments();
         Comment last = comments.get(count - 1);
-        List<Comment> trailingComments = new ArrayList<>(comments.subList(0, count));
-        trailingComments.set(count - 1, last.withSuffix(""));
+        List<Comment> before = new ArrayList<>(comments.subList(0, count));
+        before.set(count - 1, last.withSuffix(""));
         return new Space[]{
-                Space.build(space.getWhitespace(), trailingComments),
+                Space.build(space.getWhitespace(), before),
                 Space.build(last.getSuffix(), new ArrayList<>(comments.subList(count, comments.size())))
         };
     }
@@ -268,14 +312,8 @@ public class SortDependencies extends Recipe {
         J.MethodInvocation d1 = extractMethodInvocation(s1);
         J.MethodInvocation d2 = extractMethodInvocation(s2);
 
-        if (d1 == null && d2 == null) {
+        if (d1 == null || d2 == null) {
             return 0;
-        }
-        if (d1 == null) {
-            return 1;
-        }
-        if (d2 == null) {
-            return -1;
         }
 
         String config1 = d1.getSimpleName();

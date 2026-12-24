@@ -15,6 +15,7 @@
  */
 package org.openrewrite.gradle;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
@@ -303,7 +304,6 @@ class SortDependenciesTest implements RewriteTest {
         );
     }
 
-    /// Blank lines split a block into groups the author chose, so each stays where it is.
     @Test
     void keepsBlankLineSeparatedGroupsInPlace() {
         rewriteRun(
@@ -332,8 +332,6 @@ class SortDependenciesTest implements RewriteTest {
         );
     }
 
-    /// Dependencies are sorted within each blank-line-separated group. A comment over a group whose other
-    /// dependencies have none heads the whole group, and stays at its top.
     @Test
     void sortsWithinEachGroupAndKeepsSectionComments() {
         rewriteRun(
@@ -390,8 +388,6 @@ class SortDependenciesTest implements RewriteTest {
         );
     }
 
-    /// A comment at the end of a dependency's line is parsed onto the next statement's prefix,
-    /// but it belongs to the dependency it follows and has to move with it.
     @Test
     void trailingCommentMovesWithItsDependencyKotlinDsl() {
         rewriteRun(
@@ -430,7 +426,6 @@ class SortDependenciesTest implements RewriteTest {
         );
     }
 
-    /// The last dependency's trailing comment is parsed onto the end of the block.
     @Test
     void trailingCommentOnLastDependencyMovesWithIt() {
         rewriteRun(
@@ -467,8 +462,6 @@ class SortDependenciesTest implements RewriteTest {
         );
     }
 
-    /// A comment at a different indentation over the first dependency heads the group and stays first,
-    /// while the dependency that moves up keeps its own indentation.
     @Test
     void keepsIndentationWhenFirstDependencyHadUnindentedComments() {
         rewriteRun(
@@ -505,5 +498,115 @@ class SortDependenciesTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void detachedSectionHeaderStaysAboveItsSection() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  // Shared libraries
+
+                  // File helpers
+                  implementation("commons-io:commons-io:2.16.1")
+                  // Collection helpers
+                  implementation("com.google.guava:guava:33.0.0-jre")
+              }
+              """,
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  // Shared libraries
+
+                  // Collection helpers
+                  implementation("com.google.guava:guava:33.0.0-jre")
+                  // File helpers
+                  implementation("commons-io:commons-io:2.16.1")
+              }
+              """
+          )
+        );
+    }
+
+    @Nested
+    class NoChange {
+
+        @Test
+        void variableDeclaredBeforeItsUse() {
+            rewriteRun(
+              buildGradleKts(
+                """
+                  plugins {
+                      `java-library`
+                  }
+
+                  repositories {
+                      mavenCentral()
+                  }
+
+                  dependencies {
+                      val ioVersion = "2.16.1"
+                      implementation("commons-io:commons-io:$ioVersion")
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void trailingCommentWouldSwallowTheClosingBrace() {
+            rewriteRun(
+              buildGradleKts(
+                """
+                  plugins {
+                      `java-library`
+                  }
+
+                  repositories {
+                      mavenCentral()
+                  }
+
+                  dependencies {
+                      implementation("commons-io:commons-io:2.16.1") // file helpers
+                      implementation("com.google.guava:guava:33.0.0-jre") }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void dependenciesOnOneLine() {
+            rewriteRun(
+              buildGradleKts(
+                """
+                  plugins {
+                      `java-library`
+                  }
+
+                  repositories {
+                      mavenCentral()
+                  }
+
+                  dependencies { implementation("commons-io:commons-io:2.16.1"); implementation("com.google.guava:guava:33.0.0-jre") }
+                  """
+              )
+            );
+        }
     }
 }
