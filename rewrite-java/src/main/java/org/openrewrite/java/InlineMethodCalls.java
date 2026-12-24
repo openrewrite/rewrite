@@ -501,7 +501,7 @@ public class InlineMethodCalls extends Recipe {
                             !parameterNames.contains(name) &&
                             !template.startsWith("::", matcher.start() - 2) &&
                             !template.startsWith("(", skipWhitespace(template, matcher.end())) &&
-                            (staticImports == null || staticImports.stream().noneMatch(i -> i.endsWith("." + name)))) {
+                            !isStaticallyImported(name)) {
                         return true;
                     }
                 }
@@ -510,8 +510,11 @@ public class InlineMethodCalls extends Recipe {
 
             private boolean isBareCallOnReceiver() {
                 Matcher bareCall = BARE_METHOD_CALL.matcher(replacement);
-                return bareCall.find() && (staticImports == null ||
-                        staticImports.stream().noneMatch(i -> i.endsWith("." + bareCall.group(1))));
+                return bareCall.find() && !isStaticallyImported(bareCall.group(1));
+            }
+
+            private boolean isStaticallyImported(String name) {
+                return staticImports != null && staticImports.stream().anyMatch(i -> i.endsWith("." + name));
             }
 
             private Object[] createParameters(String templateString, MethodCall original, JavaType.Method methodType,
