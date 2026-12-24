@@ -90,7 +90,15 @@ public final class GradleProjectBuilder {
                         GradleProjectBuilder.dependencyConfigurations(project.getBuildscript().getConfigurations())
                 ),
                 springDependencyManagementPlugin(project),
-                buildFilePath(project));
+                buildFilePath(project),
+                publication(project));
+    }
+
+    /**
+     * The coordinate the project is published under, or null when it publishes nothing or has no main publication.
+     */
+    public static @Nullable GroupArtifactVersion publication(Project project) {
+        return PublishedCoordinate.of(project);
     }
 
     /**

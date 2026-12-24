@@ -118,6 +118,14 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
     @Nullable
     String buildFilePath;
 
+    /**
+     * The coordinate the build publishes this project under, which may differ from its {@link #group} and
+     * {@link #name}. Null when it publishes nothing, or several things with none of them the main one.
+     */
+    @With
+    @Nullable
+    GroupArtifactVersion publication;
+
     public GradleBuildscript getBuildscript() {
         // Temporary workaround for better compatibility with old LSTs that don't have a buildscript field yet.
         //noinspection ConstantValue
@@ -234,7 +242,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 configurations,
                 buildscript,
                 springDependencyManagementPlugin,
-                buildFilePath
+                buildFilePath,
+                publication
         );
     }
 
@@ -346,7 +355,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 updateExtendsFrom(updatedConfigurations, untouchedConfigurations),
                 buildscript,
                 springDependencyManagementPlugin,
-                buildFilePath
+                buildFilePath,
+                publication
         );
 
         updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
@@ -394,7 +404,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 updateExtendsFrom(copies, new HashMap<>()),
                 buildscript,
                 plugin,
-                buildFilePath
+                buildFilePath,
+                publication
         );
         ProjectResolution resolution = ProjectResolution.of(result, ctx);
         for (GradleDependencyConfiguration configuration : result.getNameToConfiguration().values()) {
