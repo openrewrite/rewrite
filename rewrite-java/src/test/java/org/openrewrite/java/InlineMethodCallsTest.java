@@ -16,6 +16,8 @@
 package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
@@ -1055,6 +1057,148 @@ class InlineMethodCallsTest implements RewriteTest {
                   }
 
                   public Visitor(String style, Integer initPad, Integer iterPad, Locale locale, Object stopAfter) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" this(name, 0)", "this (name, 0)"})
+    void constructorDelegationSpacedDifferently(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib <constructor>(java.lang.String)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              class Lib {
+                  Lib(String name) {
+                  }
+
+                  Lib(String name, int depth) {
+                  }
+
+                  static Lib usage() {
+                      return new Lib("a");
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  Lib(String name) {
+                  }
+
+                  Lib(String name, int depth) {
+                  }
+
+                  static Lib usage() {
+                      return new Lib("a", 0);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" replacement(name, 0)", "replacement (name, 0)"})
+    void bareMethodCallSpacedDifferentlyKeepsSelect(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old(java.lang.String)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              class Lib {
+                  void old(String name) {
+                  }
+
+                  void replacement(String name, int depth) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.old("a");
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  void old(String name) {
+                  }
+
+                  void replacement(String name, int depth) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.replacement("a", 0);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"execute(command)", "execute(#{command:any()})"})
+    void libraryWithoutParameterNamesIsSkipped(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.concurrent.Executor execute(java.lang.Runnable)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              import java.util.concurrent.Executor;
+
+              class Test {
+                  void usage(Executor executor, Runnable runnable) {
+                      executor.execute(runnable);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void replacementWithoutParametersNeedsNoParameterNames() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.List get(int)",
+            "getFirst()",
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              import java.util.List;
+
+              class Test {
+                  String usage(List<String> list) {
+                      return list.get(0);
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+
+              class Test {
+                  String usage(List<String> list) {
+                      return list.getFirst();
                   }
               }
               """

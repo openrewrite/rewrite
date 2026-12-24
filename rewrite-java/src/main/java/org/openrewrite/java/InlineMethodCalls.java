@@ -24,6 +24,7 @@ import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.SearchResult;
 
+import javax.lang.model.SourceVersion;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -37,7 +38,8 @@ import static java.util.Objects.requireNonNull;
 @Value
 public class InlineMethodCalls extends Recipe {
     private static final String IDENTIFIER = "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*";
-    private static final Pattern BARE_METHOD_CALL = Pattern.compile("^(" + IDENTIFIER + ")\\(");
+    private static final Pattern BARE_METHOD_CALL = Pattern.compile("^\\s*(" + IDENTIFIER + ")\\s*\\(");
+    private static final Pattern CONSTRUCTOR_DELEGATION = Pattern.compile("^\\s*this\\s*(?=\\()");
     /// Shared by substitution and argument collection so both agree on which placeholders exist. Literals and member
     /// selects like `other.name` are consumed without a group, so a parameter's name inside them is left alone.
     private static final Pattern TEMPLATE_TOKEN = Pattern.compile(
@@ -133,6 +135,9 @@ public class InlineMethodCalls extends Recipe {
                 List<Expression> arguments = withoutEmpty(methodCall.getArguments());
                 int spreadVarargs = spreadVarargsCount(methodType, arguments);
                 if (spreadVarargs < 0 && arguments.size() != methodType.getParameterNames().size()) {
+                    return null;
+                }
+                if (lacksParameterNames(methodType) && refersToUnknownName(methodType.getParameterNames())) {
                     return null;
                 }
                 String templateString = createTemplateString(methodCall, methodType, spreadVarargs);
@@ -327,7 +332,7 @@ public class InlineMethodCalls extends Recipe {
             }
 
             private boolean isConstructorToConstructor(MethodCall original) {
-                return original instanceof J.NewClass && replacement.startsWith("this(");
+                return original instanceof J.NewClass && CONSTRUCTOR_DELEGATION.matcher(replacement).find();
             }
 
             /// The template spells the constructed class as the original call does, so the type that spelling starts
@@ -451,16 +456,16 @@ public class InlineMethodCalls extends Recipe {
                     // Spelled as the original call does to keep its type arguments or diamond
                     TypeTree clazz = ((J.NewClass) original).getClazz();
                     String className = clazz == null ? methodType.getDeclaringType().getClassName() : clazz.printTrimmed(getCursor());
-                    templateString = "new " + className + replacement.substring(4);
+                    templateString = "new " + className + CONSTRUCTOR_DELEGATION.matcher(replacement).replaceFirst("");
                 } else if (original instanceof J.MethodInvocation &&
                         ((J.MethodInvocation) original).getSelect() == null &&
-                        replacement.startsWith("this.")) {
-                    templateString = replacement.substring(5);
+                        replacement.trim().startsWith("this.")) {
+                    templateString = replacement.trim().substring(5);
                 } else if (original instanceof J.MethodInvocation &&
                         ((J.MethodInvocation) original).getSelect() != null &&
                         isBareCallOnReceiver()) {
                     // Original had a select but replacement is a bare method call; preserve the select
-                    templateString = "#{this:any()}." + replacement;
+                    templateString = "#{this:any()}." + replacement.trim();
                 } else {
                     templateString = replacement;
                     if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null) {
@@ -470,6 +475,36 @@ public class InlineMethodCalls extends Recipe {
                 List<String> parameterNames = methodType.getParameterNames();
                 String varargsName = spreadVarargs < 0 ? null : parameterNames.get(parameterNames.size() - 1);
                 return substituteParameters(templateString, placeholders, varargsName, spreadVarargs);
+            }
+
+            /// The replacement refers to parameters by the names in the library's source, which its class files only hold
+            /// when compiled with `-parameters` or `-g`. The compiler otherwise makes up `arg0`, `arg1`, and so on.
+            private boolean lacksParameterNames(JavaType.Method methodType) {
+                List<String> parameterNames = methodType.getParameterNames();
+                for (int i = 0; i < parameterNames.size(); i++) {
+                    if (!("arg" + i).equals(parameterNames.get(i))) {
+                        return false;
+                    }
+                }
+                return !parameterNames.isEmpty();
+            }
+
+            private boolean refersToUnknownName(List<String> parameterNames) {
+                String template = PACKAGE_QUALIFIER.matcher(replacement).replaceAll("");
+                Matcher matcher = TEMPLATE_TOKEN.matcher(template);
+                while (matcher.find()) {
+                    String declared = matcher.group("declared");
+                    String name = declared == null ? matcher.group("reference") : declared;
+                    if (name != null && Character.isLowerCase(name.charAt(0)) &&
+                            !SourceVersion.isKeyword(name) &&
+                            !parameterNames.contains(name) &&
+                            !template.startsWith("::", matcher.start() - 2) &&
+                            !template.startsWith("(", skipWhitespace(template, matcher.end())) &&
+                            (staticImports == null || staticImports.stream().noneMatch(i -> i.endsWith("." + name)))) {
+                        return true;
+                    }
+                }
+                return false;
             }
 
             private boolean isBareCallOnReceiver() {
