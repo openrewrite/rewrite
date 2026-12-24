@@ -484,26 +484,24 @@ public class InlineMethodCalls extends Recipe {
             /// compiler makes up `arg0`, `arg1`, and so on. That leaves a parameter unused, next to a name nothing declares.
             private boolean parameterNamesDiffer(List<String> parameterNames) {
                 String template = PACKAGE_QUALIFIER.matcher(replacement).replaceAll("");
-                Set<String> lambdaParameters = lambdaParameters(template);
                 Set<String> unused = new HashSet<>(parameterNames);
-                boolean unknownName = false;
+                Set<String> unknown = new HashSet<>();
                 Matcher matcher = TEMPLATE_TOKEN.matcher(template);
                 while (matcher.find()) {
                     String declared = matcher.group("declared");
                     String name = declared == null ? matcher.group("reference") : declared;
-                    if (name == null) {
-                        continue;
-                    }
-                    unused.remove(name);
-                    unknownName |= !Character.isUpperCase(name.charAt(0)) &&
+                    if (parameterNames.contains(name)) {
+                        unused.remove(name);
+                    } else if (name != null && !Character.isUpperCase(name.charAt(0)) &&
                             !SourceVersion.isKeyword(name) &&
-                            !parameterNames.contains(name) &&
-                            !lambdaParameters.contains(name) &&
                             !template.startsWith("::", matcher.start() - 2) &&
                             !template.startsWith("(", skipWhitespace(template, matcher.end())) &&
-                            !isStaticallyImported(name);
+                            !isStaticallyImported(name)) {
+                        unknown.add(name);
+                    }
                 }
-                return unknownName && !unused.isEmpty();
+                unknown.removeAll(lambdaParameters(template));
+                return !unknown.isEmpty() && !unused.isEmpty();
             }
 
             private Set<String> lambdaParameters(String template) {
