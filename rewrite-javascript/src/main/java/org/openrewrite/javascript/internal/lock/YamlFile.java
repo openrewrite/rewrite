@@ -21,6 +21,9 @@ import org.openrewrite.yaml.marker.TagBeforeAnchor;
 import org.openrewrite.yaml.tree.Yaml;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -31,6 +34,19 @@ import java.util.function.Function;
 public final class YamlFile implements ConfigFile {
 
     private static final String REJECTED = "{";
+
+    private static final Function<String, @Nullable Object> PNPM = JsYaml::load;
+    // Yarn's parseSyml: js-yaml 3's before 4.18.0 and js-yaml 4's since, where a repeated key overrides the earlier one
+    private static final List<Function<String, @Nullable Object>> YARN = Arrays.asList(
+            yarn(JsYaml.Release.V3_14_1), yarn(JsYaml.Release.ZKOCHAN_0_0_11));
+
+    private static Function<String, @Nullable Object> yarn(JsYaml.Release release) {
+        JsYaml.Options options = new JsYaml.Options(release, true, LinkedHashMap::new);
+        return text -> JsYaml.safeLoadFailsafe(text, options);
+    }
+
+    // in place of the values of a file a release rejects
+    private static final Object UNREADABLE = new Object();
 
     private final List<Node> nodes;
     // the values alone of a file whose nodes do not print to them; null for one of nodes, or rejected
@@ -45,11 +61,27 @@ public final class YamlFile implements ConfigFile {
      * The file {@code text} holds, whose documents {@code parser} parses.
      */
     public static YamlFile parse(String text, Function<String, Yaml.@Nullable Documents> parser) {
+        return parse(text, parser, Collections.singletonList(PNPM));
+    }
+
+    /**
+     * A .yarnrc.yml, as each release of Yarn Berry reads it.
+     */
+    public static YamlFile parseYarnrc(String text, Function<String, Yaml.@Nullable Documents> parser) {
+        return parse(text, parser, YARN);
+    }
+
+    private static YamlFile parse(String text, Function<String, Yaml.@Nullable Documents> parser,
+                                  List<Function<String, @Nullable Object>> releases) {
         String lines = text.replace("\r\n", "\n");
-        Object values;
-        try {
-            values = JsYaml.load(lines);
-        } catch (RuntimeException e) {
+        List<@Nullable Object> read = new ArrayList<>();
+        Object values = UNREADABLE;
+        for (Function<String, @Nullable Object> release : releases) {
+            Object value = read(release, lines);
+            read.add(value);
+            values = values == UNREADABLE ? value : values;
+        }
+        if (values == UNREADABLE) {
             return new YamlFile(new ArrayList<>(), null);
         }
         Yaml.Documents documents = parser.apply(lines);
@@ -59,19 +91,29 @@ public final class YamlFile implements ConfigFile {
                 reader.document(document);
             }
             YamlFile file = new YamlFile(reader.nodes, null);
-            if (file.holds(values)) {
+            if (file.holds(read, releases)) {
                 return file;
             }
         }
         YamlFile file = new YamlFile(new ArrayList<>(), values);
-        return file.holds(values) ? file : new YamlFile(new ArrayList<>(), null);
+        return file.holds(read, releases) ? file : new YamlFile(new ArrayList<>(), null);
     }
 
-    private boolean holds(@Nullable Object values) {
+    private boolean holds(List<@Nullable Object> read, List<Function<String, @Nullable Object>> releases) {
+        String printed = print();
+        for (int i = 0; i < releases.size(); i++) {
+            if (!Objects.equals(read.get(i), read(releases.get(i), printed))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static @Nullable Object read(Function<String, @Nullable Object> release, String text) {
         try {
-            return Objects.equals(values, JsYaml.load(print()));
+            return release.apply(text);
         } catch (RuntimeException e) {
-            return false;
+            return UNREADABLE;
         }
     }
 

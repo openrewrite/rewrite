@@ -135,6 +135,19 @@ class PackageJsonHelperTest {
     }
 
     @Test
+    void addDependencyToAnEmptyManifest() {
+        assertThat(PackageJsonHelper.addDependency(parsePackageJson("{}"), "a", "^1.0.0", "dependencies").printAll())
+                .isEqualTo("{\n  \"dependencies\": {\n    \"a\": \"^1.0.0\"\n  }\n}");
+    }
+
+    @Test
+    void addDependencyToTheScopeJsonParseReads() {
+        assertThat(PackageJsonHelper.addDependency(parsePackageJson(
+                "{\"dependencies\": {\"a\": \"1\"}, \"dependencies\": {\"b\": \"1\"}}"), "c", "1", "dependencies").printAll())
+                .isEqualTo("{\"dependencies\": {\"a\": \"1\"}, \"dependencies\": {\"b\": \"1\",\"c\": \"1\"}}");
+    }
+
+    @Test
     void removeDependencyRemovesEmptyScope() {
         Json.Document doc = parsePackageJson(
                 "{\n" +

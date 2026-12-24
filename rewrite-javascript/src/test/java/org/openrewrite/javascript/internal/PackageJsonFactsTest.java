@@ -20,6 +20,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.javascript.internal.lock.EcmaScript;
 import org.openrewrite.json.JsonParser;
+import org.openrewrite.json.tree.Json;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -65,6 +66,14 @@ class PackageJsonFactsTest {
                 .isEqualTo("{\r\n\r\n\t\"workspaces\": [\r\n\t\t\"a\"\r\n\t]\r\n}\r\n");
         assertThat(facts("{\"name\":\"app\",\"version\":\"1.0.0\"}").toJson())
                 .isEqualTo("{\"name\":\"app\",\"version\":\"1.0.0\"}");
+    }
+
+    @Test
+    void anEditOfAnObjectOfNothingReadIsAFact() {
+        PackageJsonFacts facts = facts("{\n    \"type\": \"module\"\n}\n");
+        Json.Document edited = PackageJsonHelper.addDependency((Json.Document) parse(facts.toJson()), "a", "^1.0.0", "dependencies");
+        assertThat(facts.with(edited).toJson())
+                .isEqualTo("{\n    \"dependencies\": {\n        \"a\": \"^1.0.0\"\n    }\n}\n");
     }
 
     @Test

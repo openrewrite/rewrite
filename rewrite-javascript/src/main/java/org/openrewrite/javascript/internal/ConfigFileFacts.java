@@ -60,6 +60,9 @@ final class ConfigFileFacts {
         if (name.endsWith(".patch")) {
             return PatchFile.parse(text);
         }
+        if (".yarnrc.yml".equals(name)) {
+            return YamlFile.parseYarnrc(text, yaml -> PackageJsonHelper.parseYaml(path, yaml));
+        }
         if (name.endsWith(".yml") || name.endsWith(".yaml")) {
             return YamlFile.parse(text, yaml -> PackageJsonHelper.parseYaml(path, yaml));
         }

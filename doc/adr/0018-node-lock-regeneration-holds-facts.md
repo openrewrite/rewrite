@@ -5,7 +5,8 @@ Date: 2026-12-22
 ## Status
 
 Proposed. Amends [ADR 0013](0013-lock-regeneration-follows-each-package-manager.md) on what the dependency recipes keep
-between the scan and the visit. The ports and what they are given (`LockDirectory`) do not change.
+between the scan and the visit. The ports still read files' text, printed from what is kept, except for a file beside
+the lock that they rewrite, which they are given as parsed (`LockDirectory.read`).
 
 ## Context
 
@@ -35,7 +36,7 @@ Each port was traced for what it reads (`NpmInputs`, `PnpmInputs`, `YarnClassicI
 |---|---|---|
 | package.json (and pnpm's package.yaml/json5) | Its **facts** (`PackageJsonFacts`): the members some port or decider reads, as `JSON.parse` values, and the layout npm detects (the newlines and indent after `{`, the ending, a BOM). For a file `JSON.parse` rejects, only why. | Ports parse JSON and read named fields. `toJson()` writes the values out again, so a port parses the same values in the same key order, and npm writes the lock in the root's indent and newline. No source text is kept. |
 | A lock | Path, package managers that write one of its name, a digest. **No text.** | The lock in hand is the base at its visit. |
-| `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`, `.env*`, `pnpm-workspace.yaml` | What its parser reads (`ConfigFileFacts`) and a digest of that, refreshed at its visit: settings and values, or for YAML its nodes with their styles and indents. **No text**, comments or blank lines. | Ports read nearly every key, and take a file printed from these. An edit is made to the file in hand, and only the styles and indents of the others decide whether it can be. |
+| `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`, `.env*`, `pnpm-workspace.yaml` | What its parser reads (`ConfigFileFacts`) and a digest of that, refreshed at its visit: settings and values, or for YAML its nodes with their styles and indents. **No text**, comments or blank lines. | Ports read nearly every key, and take a file printed from these. An edit is made to the file in hand, and only the styles and indents of the others decide whether it can be. A `bunfig.toml` or `.env*` that Bun 1.3 and 1.4 read differently is unknown, so its lock is `CANNOT_KNOW`. |
 | `*.patch` | The SHA-256 pnpm records of it (`PatchDigest`), and where the repository has a Yarn Berry lock its parsed effects (`PatchFile`). | Berry hashes and applies the effects to compute a checksum; pnpm and Bun read the patch's hash or existence. |
 | Paths | Every path the scan saw. | Workspace globs, corepack and install-root walks read existence. |
 
@@ -79,12 +80,20 @@ instead, and the scan records it: scan order and visit order are the same.
   lock of a workspace member beside the root lock of another package manager that installs the member too.
 - A verdict is keyed by a digest of what the regeneration read (below), the package manager, npmrc settings and Node
   runtime of the project's markers included, and used only when the next cycle reads the
-  same. A manifest that waits a second time on the same inputs is `CANNOT_KNOW`, so no run waits forever. One that
-  waits on new inputs (a plain recipe changed it after its lock's visit) waits once more.
+  same. A manifest may wait again in the second cycle. In a later cycle, one that waits a second time on the same inputs
+  is `CANNOT_KNOW`, so no run waits forever, and one that waits on new inputs (a plain recipe changed it after its lock's
+  visit) waits once more.
+- A recipe decides again, at the lock's visit, each manifest that an earlier recipe holds back, since that recipe's edit
+  may be rejected there.
 - A lock an earlier recipe in the run leaves for the next cycle is left by every later recipe too. The earlier recipe
   hands on the lock its dry run made, for that visit only, so a later recipe tries its own edit from what it will find
   in the next cycle, and a chain of recipes needs no cycle for each. After a rejection it hands on the lock without its
-  edit.
+  edit. A recipe with no edit for that lock still tries it when it edits a manifest the lock's regeneration reads, as
+  the recipes after it wait for that verdict.
+- A lock's visit that times out or throws is discarded, so the lock and its manifests are left to the next cycle, which
+  starts with the registry responses this one fetched. Where that fails too, the row says the visit did not finish.
+- A recipe that two others name can be one instance, which visits each file twice. The second visit does nothing where
+  the file is as the first left it.
 - A verdict keeps what the dry run changed of the lock, not the lock: the entries added, removed and changed of the lock
   as its package manager parses it (`LockDelta`). The next cycle parses the lock in hand, changes those entries and
   prints it as that package manager does (`LockPrinter`), when everything read is as it was. It regenerates otherwise,
@@ -98,7 +107,7 @@ instead, and the scan records it: scan order and visit order are the same.
 ### Cost
 
 - A run that edits a project whose manifest is visited before its lock takes one more cycle. The lock is regenerated
-  once more only when a file it reads changed in between. Tests of those projects expect changes in cycle 2.
+  once more only when a file it reads changed in between, or when no printer makes the dry run's text again. Tests of those projects expect changes in cycle 2.
 - If that second regeneration fails once the manifest is written (a registry stopped answering between the cycles), the
   lock takes the dry run's change, so the two stay one change. Without one, the row for the manifest is `CANNOT_KNOW` and
   the lock is warned.
@@ -112,13 +121,16 @@ instead, and the scan records it: scan order and visit order are the same.
   in hand is kept for the run, a verdict is keyed by each file as read with this cycle's edits, and manifests another
   lock decides, those above it included, are left out of the key. So a reader's verdict still matches once those locks
   decide.
+- The registry client keeps each response for the run, deflated, for every regeneration of every package manager.
 - A lock's importers that install alike share one regeneration, so a large workspace stays within one file's time limit.
 - `generate`'s decisions see facts. A decision that depended on a dropped member would differ at the visit,
   which decides again from the file in hand; the overturn rules above handle that.
 
 ## Consequences
 
-The accumulator grows with the number and size of manifests' facts and small configuration files, not with lock size. The
+The accumulator grows with the number and size of manifests' facts and small configuration files, not with lock size.
+What a run keeps for the next cycle does grow with the lock: a verdict's changed entries and the packages it resolves for
+the manifest's marker, until the lock is written. The
 lock written is always the lock in hand regenerated, so earlier recipes' lock and configuration edits survive. The
 change lands in steps, each byte-identical on real repositories apart from the stale-content fixes:
 

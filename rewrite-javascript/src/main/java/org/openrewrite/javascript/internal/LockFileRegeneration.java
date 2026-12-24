@@ -406,16 +406,21 @@ public final class LockFileRegeneration {
     /**
      * Regenerate a lock for a recipe, including npm's normalization on subsequent installs. Each candidate must
      * still pass the port's unchanged-install check. Rejections, missing inputs, cycles and a bounded failure to
-     * converge retain their original diagnostics.
+     * converge retain their original diagnostics, without the lock that failed.
+     *
+     * @param reconcileNpmPeerDependencies only opted-in coordinated updates may recover a peer conflict caused by a
+     *                                     stale npm lock
      */
-    public Result regenerateStable(Request request, ExecutionContext ctx) {
-        return regenerateStable(request, ctx, false);
+    public Result regenerateStable(Request request, ExecutionContext ctx, boolean reconcileNpmPeerDependencies) {
+        return withoutWritten(pm == PackageManager.Npm ? stabilize(request,
+                r -> NativeLockEngine.regenerate(port, r, ctx, reconcileNpmPeerDependencies)) : regenerate(request, ctx));
     }
 
-    /** Only opted-in coordinated updates may recover a peer conflict caused by a stale npm lock. */
-    public Result regenerateStable(Request request, ExecutionContext ctx, boolean reconcileNpmPeerDependencies) {
-        return pm == PackageManager.Npm ? stabilize(request,
-                r -> NativeLockEngine.regenerate(port, r, ctx, reconcileNpmPeerDependencies)) : regenerate(request, ctx);
+    // callers keep the failure for the run, which holds no lock's text
+    static Result withoutWritten(Result result) {
+        Failure failure = result.failure;
+        return failure == null || failure.written == null ? result : Result.failure(
+                new Failure(failure.kind, failure.reason, failure.packageName, failure.detail));
     }
 
     static Result stabilize(Request request, Function<Request, Result> regenerate) {

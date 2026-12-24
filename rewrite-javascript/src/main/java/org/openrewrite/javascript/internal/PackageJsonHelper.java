@@ -371,6 +371,7 @@ public class PackageJsonHelper {
         return overrides;
     }
 
+    // the last of repeated members, as JSON.parse reads them
     private static @Nullable Json memberValue(Json.JsonObject object, String name) {
         Json value = null;
         for (Json m : object.getMembers()) {
@@ -580,16 +581,8 @@ public class PackageJsonHelper {
     }
 
     private static Json.@Nullable JsonObject findObjectMember(Json.JsonObject obj, String name) {
-        for (Json m : obj.getMembers()) {
-            if (m instanceof Json.Member) {
-                Json.Member member = (Json.Member) m;
-                if (name.equals(literalString(member.getKey()))
-                        && member.getValue() instanceof Json.JsonObject) {
-                    return (Json.JsonObject) member.getValue();
-                }
-            }
-        }
-        return null;
+        Json value = memberValue(obj, name);
+        return value instanceof Json.JsonObject ? (Json.JsonObject) value : null;
     }
 
     private static @Nullable String literalString(@Nullable Object node) {
@@ -902,9 +895,11 @@ public class PackageJsonHelper {
     /** Append {@code newMember} to {@code obj}, moving the trailing space so the closing brace keeps its indent. */
     private static Json.JsonObject appendMember(Json.JsonObject obj, Json.Member newMember) {
         List<JsonRightPadded<Json>> members = new ArrayList<>(obj.getPadding().getMembers());
-        if (members.isEmpty()) {
-            // Empty scope: use the object's own first-member indent (fallback).
-            members.add(JsonRightPadded.build((Json) newMember));
+        // {} parses as a single Json.Empty member, which an append would print as {,}
+        if (members.stream().allMatch(m -> m.getElement() instanceof Json.Empty)) {
+            members.clear();
+            members.add(JsonRightPadded.build((Json) newMember.withPrefix(
+                    Space.build("\n" + detectIndentUnit(obj), emptyList()))).withAfter(Space.build("\n", emptyList())));
         } else {
             int prevLastIdx = members.size() - 1;
             JsonRightPadded<Json> prevLast = members.get(prevLastIdx);
@@ -935,7 +930,8 @@ public class PackageJsonHelper {
 
     private static Json.JsonObject replaceMember(Json.JsonObject root, String key, JsonValue newValue) {
         List<JsonRightPadded<Json>> members = new ArrayList<>(root.getPadding().getMembers());
-        for (int i = 0; i < members.size(); i++) {
+        // the last of repeated members, as JSON.parse reads them
+        for (int i = members.size() - 1; i >= 0; i--) {
             Json elem = members.get(i).getElement();
             if (elem instanceof Json.Member &&
                     key.equals(literalString(((Json.Member) elem).getKey()))) {
@@ -1053,12 +1049,8 @@ public class PackageJsonHelper {
         if (!(doc.getValue() instanceof Json.JsonObject)) {
             return false;
         }
-        for (Json m : ((Json.JsonObject) doc.getValue()).getMembers()) {
-            if (m instanceof Json.Member && key.equals(literalString(((Json.Member) m).getKey()))) {
-                return !(((Json.Member) m).getValue() instanceof Json.JsonObject);
-            }
-        }
-        return false;
+        Json value = memberValue((Json.JsonObject) doc.getValue(), key);
+        return value != null && !(value instanceof Json.JsonObject);
     }
 
     /**

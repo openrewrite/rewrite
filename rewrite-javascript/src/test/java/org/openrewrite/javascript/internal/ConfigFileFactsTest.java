@@ -24,6 +24,7 @@ import org.openrewrite.javascript.internal.lock.PatchDigest;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.LinkedHashMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -95,6 +96,36 @@ class ConfigFileFactsTest {
     @CsvSource({"pnpm-workspace.yaml,'a: [', {", "bunfig.toml,'a = [', =", ".yarnrc,'a \"b', '\"'", "package.json5,'{a', {"})
     void aFileItsPackageManagerRejectsStaysRejected(String file, String text, String rejected) {
         assertThat(ConfigFileFacts.of(Paths.get(file), text).print()).isEqualTo(rejected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "nodeLinker: node-modules\nenableTelemetry: false\nnodeLinker: pnp\n",
+            "catalog:\n  a: 1.10\n  a: 2 # c\n",
+            "a: 010\nb: ~\nc: yes\n",
+            "# c\n",
+            ""
+    })
+    void aYarnrcIsReadAsYarnReadsIt(String text) {
+        Path yarnrc = Paths.get(".yarnrc.yml");
+        String printed = ConfigFileFacts.of(yarnrc, text).print();
+
+        assertThat(printed).doesNotContain("# c");
+        for (JsYaml.Release release : new JsYaml.Release[]{JsYaml.Release.V3_14_1, JsYaml.Release.ZKOCHAN_0_0_11}) {
+            JsYaml.Options yarn = new JsYaml.Options(release, true, LinkedHashMap::new);
+            assertThat(JsYaml.safeLoadFailsafe(printed, yarn)).isEqualTo(JsYaml.safeLoadFailsafe(text, yarn));
+        }
+        assertThat(ConfigFileFacts.of(yarnrc, "a: [").print()).isEqualTo("{");
+    }
+
+    // bun 1.4 rejects both
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "[install.scopes]\n@acme = \"https://r.example.com\"\n",
+            "[install]\nexact = true\n[install]\nfrozenLockfile = false\n"
+    })
+    void aBunfigThatBunReleasesReadDifferentlyIsUnknown(String text) {
+        assertThat(ConfigFileFacts.of(Paths.get("bunfig.toml"), text).print()).isNull();
     }
 
     @Test

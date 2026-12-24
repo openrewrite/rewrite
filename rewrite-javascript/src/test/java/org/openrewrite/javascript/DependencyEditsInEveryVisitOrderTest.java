@@ -38,6 +38,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
 import java.util.*;
 import java.util.function.Consumer;
 
@@ -145,6 +146,176 @@ class DependencyEditsInEveryVisitOrderTest {
         }, REMOVE_LEFT_PAD, REMOVE_IS_NUMBER);
     }
 
+    // the third recipe's edit is made, so the first two decide theirs again in a third cycle
+    @Test
+    void editsRejectedBeforeOneTheLockTakesAreReportedOnce() {
+        Map<String, String> before = workspace();
+        before.compute("package.json", (path, text) -> leftPadForDevelopment(text));
+        before.compute("package-lock.json", (path, text) -> leftPadForDevelopment(text));
+
+        forEveryOrder(before, singleton("packages/b/package.json"), run -> {
+            assertThat(run.files.get("package.json")).contains("is-number").doesNotContain("left-pad");
+            assertThat(run.files.get("package-lock.json")).contains("is-number").doesNotContain("devDependencies");
+            assertThat(run.files.get("packages/b/package.json")).isEqualTo(before.get("packages/b/package.json"));
+            assertThat(run.failures).satisfiesExactlyInAnyOrder(
+                    row -> assertThat(row).startsWith("package.json is-number: ").contains(REJECTED),
+                    row -> assertThat(row).startsWith("packages/b/package.json is-number: ").contains(REJECTED),
+                    row -> assertThat(row).startsWith("packages/b/package.json left-pad: ").contains(REJECTED));
+        }, REMOVE_IS_NUMBER, new RemoveDependency("left-pad", "dependencies", null),
+                new RemoveDependency("left-pad", "devDependencies", null));
+    }
+
+    // the second recipe has nothing to do until the lock rejects the first one's edit
+    @Test
+    void anEditRejectedTwiceLeavesTheNextOneMade() {
+        Map<String, String> before = workspace();
+        before.compute("package.json", (path, text) -> leftPadForDevelopment(text));
+        before.compute("package-lock.json", (path, text) -> leftPadForDevelopment(text));
+
+        forEveryOrder(before, singleton("packages/b/package.json"), run -> {
+            assertThat(run.files.get("package.json")).contains("is-number").doesNotContain("left-pad");
+            assertThat(run.files.get("package-lock.json")).contains("is-number").doesNotContain("devDependencies");
+            assertThat(run.files.get("packages/b/package.json")).isEqualTo(before.get("packages/b/package.json"));
+            assertThat(run.failures).hasSize(4).allSatisfy(row ->
+                    assertThat(row).contains("package.json is-number: ").contains(REJECTED));
+        }, REMOVE_IS_NUMBER, new RemoveDependency("is-number", "dependencies", null),
+                new RemoveDependency("left-pad", "devDependencies", null));
+    }
+
+    // the root's left-pad, the first in a manifest or lock, moved from dependencies to devDependencies
+    private static String leftPadForDevelopment(String text) {
+        return text.replaceFirst("\"\\^6\\.0\\.0\",(\\s*)( {2})(\"left-pad\": \"\\^1\\.3\\.0\")(\\s*)}",
+                "\"^6.0.0\"$4},$4\"devDependencies\": {$1$2$3$4}");
+    }
+
+    // the outer project reads the nested one's manifest, whose rejection leaves the outer lock nothing to install
+    @Test
+    void projectsWhoseLocksRejectEveryEditAreReportedWithTheReason() {
+        Map<String, String> before = new LinkedHashMap<>();
+        for (String directory : new String[]{"", "vendor/a/"}) {
+            before.put(directory + "package.json", BOTH);
+            before.put(directory + "package-lock.json", BOTH_LOCK);
+        }
+
+        forEveryOrder(before, Set.of("package.json", "vendor/a/package.json"), run -> {
+            assertThat(run.files).isEqualTo(before);
+            assertThat(run.failures).hasSize(4).allSatisfy(row -> assertThat(row).contains("npm 6.14.18"));
+        }, REMOVE_LEFT_PAD, new RemoveDependency("is-number", "dependencies", null));
+    }
+
+    // a recipe that two others name is one instance
+    @Test
+    void oneRecipeRunsTwice() {
+        Map<String, String> before = workspace();
+        Run once = new Run(before, new ArrayList<>(before.keySet()), emptySet(), new boolean[1], 1, REMOVE_LEFT_PAD);
+        forEveryOrder(before, emptySet(), run -> {
+            assertThat(run.files).isEqualTo(once.files).isNotEqualTo(before);
+            assertThat(run.failures).isEmpty();
+        }, REMOVE_LEFT_PAD, REMOVE_LEFT_PAD);
+
+        forEveryOrder(before, singleton("package.json"), run -> {
+            assertThat(run.files).isEqualTo(before);
+            assertThat(run.failures).isNotEmpty().allSatisfy(row -> assertThat(row).contains("npm 6.14.18"));
+        }, REMOVE_LEFT_PAD, REMOVE_LEFT_PAD);
+    }
+
+    // the edit of a later recipe is written between the cycles that wait for the first one's
+    @Test
+    void anEditReportedInOneCycleIsNotReportedAgainAsWaiting() {
+        Map<String, String> before = workspace();
+        before.compute("package.json", (path, text) -> leftPadForDevelopment(text));
+        before.compute("package-lock.json", (path, text) -> leftPadForDevelopment(text));
+
+        forEveryOrder(before, singleton("package.json"), run ->
+                        assertThat(run.failures).isNotEmpty().allSatisfy(row -> assertThat(row).contains("npm 6.14.18")),
+                new RemoveDependency("left-pad", null, null), new RemoveDependency("left-pad", null, null),
+                new RemoveDependency("left-pad", "dependencies", null), new RemoveDependency("is-number", "dependencies", null));
+    }
+
+    // the edit another recipe makes in a later cycle is not reported as one the lock rejected
+    @Test
+    void anEditAnotherRecipeMakesLaterIsNotReported() {
+        Map<String, String> before = workspace();
+        before.compute("package.json", (path, text) -> leftPadForDevelopment(text));
+        before.compute("package-lock.json", (path, text) -> leftPadForDevelopment(text));
+
+        forEveryOrder(before, singleton("package.json"), run -> {
+            assertThat(run.files.get("packages/b/package.json")).doesNotContain("left-pad");
+            assertThat(run.failures).isNotEmpty().allSatisfy(row -> assertThat(row).startsWith("package.json "));
+        }, new RemoveDependency("is-number", "devDependencies", null), new RemoveDependency("left-pad", "dependencies", null),
+                new RemoveDependency("left-pad", null, null));
+    }
+
+    // the outer project reads the nested one's manifest, whose edits its own lock takes
+    @Test
+    void aNestedProjectsLockTakesEachEditTheOuterOneRejects() {
+        Map<String, String> before = new LinkedHashMap<>();
+        for (String directory : new String[]{"", "vendor/a/"}) {
+            before.put(directory + "package.json", BOTH);
+            before.put(directory + "package-lock.json", BOTH_LOCK);
+        }
+
+        forEveryOrder(before, singleton("package.json"), run -> {
+            assertThat(run.files.get("package.json")).isEqualTo(before.get("package.json"));
+            assertThat(run.files.get("package-lock.json")).isEqualTo(before.get("package-lock.json"));
+            for (String file : new String[]{"vendor/a/package.json", "vendor/a/package-lock.json"}) {
+                assertThat(run.files.get(file)).doesNotContain("left-pad", "is-number")
+                        .contains("\"leaf\": \"^1.0.0\"", "\"twig\": \"^1.0.0\"");
+            }
+            assertThat(run.failures).hasSize(4).allSatisfy(row -> assertThat(row).contains("npm 6.14.18"));
+        }, REMOVE_LEFT_PAD, new RemoveDependency("is-number", "dependencies", null),
+                new AddDependency("leaf", "^1.0.0", null, null), new AddDependency("twig", "^1.0.0", null, null));
+    }
+
+    // what the first visit fetched of the registry leaves the next cycle's within the limit
+    @Test
+    void aLockThatTakesTooLongIsWrittenWithItsManifestInALaterCycle() {
+        Map<String, String> before = new LinkedHashMap<>();
+        before.put("package.json", fixture("pkg-before"));
+        before.put("package-lock.json", fixture("before"));
+
+        for (List<String> order : orders(new ArrayList<>(before.keySet()))) {
+            ExecutionContext ctx = addLeafRegistry(new boolean[1]);
+            ctx.putMessage(ExecutionContext.SOURCE_FILE_TIMEOUT, Duration.ofSeconds(3));
+            HttpSenderExecutionContextView view = HttpSenderExecutionContextView.view(ctx);
+            HttpSender answers = view.getHttpSender();
+            boolean[] slow = {true};
+            view.setHttpSender(request -> {
+                if (slow[0]) {
+                    slow[0] = false;
+                    try {
+                        Thread.sleep(3_200);
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+                return answers.send(request);
+            });
+
+            Run run = new Run(ctx, before, order, emptySet(), 1, new AddDependency("left-pad", "^1.3.0", null, null));
+
+            assertThat(run.files.get("package.json")).as("%s", order).contains("left-pad");
+            assertThat(run.files.get("package-lock.json")).as("%s", order).contains("left-pad");
+            assertThat(run.failures).as("%s", order).isEmpty();
+        }
+    }
+
+    // an edit decided at a visit, where the same edit of an earlier recipe waits, is none
+    @Test
+    void aManifestIsNotWrittenWithoutItsLock() {
+        Map<String, String> before = workspace();
+        before.compute("package.json", (path, text) -> leftPadForDevelopment(text));
+        before.compute("package-lock.json", (path, text) -> leftPadForDevelopment(text));
+        before.put("vendor/a/package.json", BOTH);
+
+        forEveryOrder(before, singleton("package.json"), run -> {
+            assertThat(run.files.get("package.json")).isEqualTo(before.get("package.json"));
+            assertThat(run.files.get("packages/b/package.json")).contains("is-number").doesNotContain("left-pad");
+            assertThat(run.files.get("package-lock.json")).containsOnlyOnce("\"left-pad\": \"^1.3.0\"");
+        }, REMOVE_LEFT_PAD, new RemoveDependency("is-number", "dependencies", null),
+                new RemoveDependency("left-pad", null, null), new RemoveDependency("left-pad", "dependencies", null));
+    }
+
     @Test
     void bothRecipesEditAProjectBelowOneWhoseLockRejectsThem() {
         Map<String, String> before = new LinkedHashMap<>();
@@ -184,6 +355,10 @@ class DependencyEditsInEveryVisitOrderTest {
                     "vendor/a/package.json RemoveDependency in CompositeRecipe 300",
                     "vendor/a/package-lock.json RemoveDependency in CompositeRecipe 300",
                     "vendor/a/package-lock.json RemoveDependency in CompositeRecipe 300");
+            if (run.minCycles > 1) {
+                // a later cycle has no edit of vendor/a left to install, and warns of the lock
+                run.warned.remove("package-lock.json");
+            }
             assertThat(run.warned).isEqualTo(Map.of("package.json", 1, "packages/b/package.json", 1));
         }, REMOVE_LEFT_PAD, REMOVE_IS_NUMBER);
     }
@@ -389,10 +564,14 @@ class DependencyEditsInEveryVisitOrderTest {
                                       Consumer<Run> check, Recipe... recipes) {
         List<String> failures = new ArrayList<>();
         for (List<String> order : orders(new ArrayList<>(before.keySet()))) {
-            try {
-                check.accept(new Run(before, order, rejected, offline, recipes));
-            } catch (AssertionError e) {
-                failures.add(order + ": " + e.getMessage());
+            // another project in the repository can take a run to its third cycle
+            for (int minCycles : new int[]{1, 3}) {
+                offline[0] = false;
+                try {
+                    check.accept(new Run(before, order, rejected, offline, minCycles, recipes));
+                } catch (AssertionError e) {
+                    failures.add(order + " in at least " + minCycles + ": " + e.getMessage());
+                }
             }
         }
         assertThat(failures).isEmpty();
@@ -404,16 +583,22 @@ class DependencyEditsInEveryVisitOrderTest {
         final List<String> changedBy = new ArrayList<>();
         final List<String> rows = new ArrayList<>();
         final Map<String, Integer> warned = new HashMap<>();
+        final int minCycles;
 
         Run(Map<String, String> before, List<String> order, Set<String> rejected, boolean[] offline,
+            int minCycles, Recipe... recipes) {
+            this(addLeafRegistry(offline), before, order, rejected, minCycles, recipes);
+        }
+
+        Run(ExecutionContext ctx, Map<String, String> before, List<String> order, Set<String> rejected, int minCycles,
             Recipe... recipes) {
-            ExecutionContext ctx = addLeafRegistry(offline);
+            this.minCycles = minCycles;
             List<SourceFile> sources = new ArrayList<>();
             for (String path : order) {
                 sources.add(parse(ctx, path, before.get(path), rejected.contains(path)));
             }
             Recipe recipe = recipes.length == 1 ? recipes[0] : new CompositeRecipe(Arrays.asList(recipes));
-            RecipeRun run = recipe.run(new InMemoryLargeSourceSet(sources), ctx);
+            RecipeRun run = recipe.run(new InMemoryLargeSourceSet(sources), ctx, 3, minCycles);
             files = new LinkedHashMap<>(before);
             for (Result result : run.getChangeset().getAllResults()) {
                 SourceFile sf = Objects.requireNonNull(result.getAfter());
@@ -460,8 +645,18 @@ class DependencyEditsInEveryVisitOrderTest {
         routes.put("https://registry.npmjs.org/left-pad/1.3.0", fixture("http/left-pad-1.3.0"));
         routes.put("https://registry.npmjs.org/is-number", fixture("http/is-number"));
         routes.put("https://registry.npmjs.org/is-number/6.0.0", fixture("http/is-number-6.0.0"));
+        for (String name : new String[]{"leaf", "twig"}) {
+            String version = "{\"name\":\"" + name + "\",\"version\":\"1.0.0\",\"dist\":{\"integrity\":" +
+                             "\"sha512-bGVhZg==\",\"tarball\":\"https://registry.npmjs.org/" + name + "/-/" + name +
+                             "-1.0.0.tgz\"}}";
+            routes.put("https://registry.npmjs.org/" + name + "/1.0.0", version);
+            routes.put("https://registry.npmjs.org/" + name, "{\"name\":\"" + name +
+                    "\",\"dist-tags\":{\"latest\":\"1.0.0\"},\"versions\":{\"1.0.0\":" + version + "}}");
+        }
         ExecutionContext ctx = new InMemoryExecutionContext(t -> {
-            throw new RuntimeException(t);
+            if (!(t.getCause() instanceof SourceFileTimeoutException)) {
+                throw new RuntimeException(t);
+            }
         });
         HttpSenderExecutionContextView.view(ctx).setHttpSender(request -> {
             String body = offline[0] ? null : routes.get(request.getUrl().toString());

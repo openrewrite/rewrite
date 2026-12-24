@@ -30,19 +30,21 @@ public final class BunfigFile implements ConfigFile {
     private static final String REJECTED = "=";
     private static final BunRelease[] GRAMMARS = {BunRelease.PORTED, BunRelease.of("1.4.0")};
 
-    // null for a file bun rejects, or whose values depend on the release that reads it
+    // null for a file every release rejects, or whose values depend on the release that reads it
     private final @Nullable Map<String, @Nullable Object> values;
+    private final boolean dependsOnRelease;
 
-    private BunfigFile(@Nullable Map<String, @Nullable Object> values) {
+    private BunfigFile(@Nullable Map<String, @Nullable Object> values, boolean dependsOnRelease) {
         this.values = values;
+        this.dependsOnRelease = dependsOnRelease;
     }
 
     public static BunfigFile parse(String text) {
-        BunfigFile file = new BunfigFile(read(text, GRAMMARS[0]));
+        BunfigFile file = new BunfigFile(read(text, GRAMMARS[0]), false);
         for (BunRelease release : GRAMMARS) {
             if (!Objects.equals(read(text, release), file.values) ||
                 !Objects.equals(read(file.print(), release), file.values)) {
-                return new BunfigFile(null);
+                return new BunfigFile(null, true);
             }
         }
         return file;
@@ -58,9 +60,9 @@ public final class BunfigFile implements ConfigFile {
     }
 
     @Override
-    public String print() {
+    public @Nullable String print() {
         if (values == null) {
-            return REJECTED;
+            return dependsOnRelease ? null : REJECTED;
         }
         StringBuilder out = new StringBuilder();
         for (Map.Entry<String, @Nullable Object> member : values.entrySet()) {
