@@ -17,6 +17,7 @@ package org.openrewrite.maven;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
@@ -70,8 +71,9 @@ class UseParentInferenceTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/6226")
     @Test
-    void noChangeWithImplicitRelativePath() {
+    void useParentInferenceWithImplicitRelativePath() {
         rewriteRun(
           pomXml(
             """
@@ -93,6 +95,108 @@ class UseParentInferenceTest implements RewriteTest {
                       <groupId>com.example</groupId>
                       <artifactId>parent</artifactId>
                       <version>1.0.0</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent/>
+                  <artifactId>child</artifactId>
+              </project>
+              """,
+            spec -> spec.path("child/pom.xml")
+          )
+        );
+    }
+
+    @Test
+    void useParentInferenceWithRelativePathToThePom() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                  <packaging>pom</packaging>
+              </project>
+              """,
+            spec -> spec.path("pom.xml")
+          ),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                      <groupId>com.example</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0.0</version>
+                      <relativePath>../pom.xml</relativePath>
+                  </parent>
+                  <artifactId>child</artifactId>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent/>
+                  <artifactId>child</artifactId>
+              </project>
+              """,
+            spec -> spec.path("child/pom.xml")
+          )
+        );
+    }
+
+    /**
+     * Found by its coordinates, but not where Maven would infer it from.
+     */
+    @Test
+    void noChangeWithImplicitRelativePathToAParentElsewhere() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                  <packaging>pom</packaging>
+              </project>
+              """,
+            spec -> spec.path("parent/pom.xml")
+          ),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                      <groupId>com.example</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0.0</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+              </project>
+              """,
+            spec -> spec.path("modules/child/pom.xml")
+          )
+        );
+    }
+
+    @Test
+    void noChangeWithImplicitRelativePathToAParentInARepository() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>3.0.0</version>
                   </parent>
                   <artifactId>child</artifactId>
               </project>

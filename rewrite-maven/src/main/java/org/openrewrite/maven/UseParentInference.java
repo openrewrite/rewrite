@@ -19,9 +19,11 @@ import lombok.Getter;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.maven.trait.MavenParent;
+import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.xml.tree.Xml;
 
-import java.util.Optional;
+import java.nio.file.Path;
 
 public class UseParentInference extends Recipe {
 
@@ -38,20 +40,29 @@ public class UseParentInference extends Recipe {
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         return new MavenIsoVisitor<ExecutionContext>() {
+            private final MavenParent.Matcher parents = new MavenParent.Matcher();
+
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 Xml.Tag t = super.visitTag(tag, ctx);
+                return parents.get(getCursor())
+                        .filter(this::isInDefaultLocation)
+                        .map(parent -> Xml.Tag.build("<parent/>").withPrefix(t.getPrefix()))
+                        .orElse(t);
+            }
 
-                if (isParentTag() && tag.getContent() != null && !tag.getContent().isEmpty()) {
-                    // Only process if relativePath is explicitly ".." or not present (which defaults to "..")
-                    Optional<Xml.Tag> relativePathTag = t.getChild("relativePath");
-                    String relativePath = relativePathTag.map(rp -> rp.getValue().orElse("")).orElse(null);
-                    if ("..".equals(relativePath) || "../".equals(relativePath)) {
-                        return Xml.Tag.build("<parent/>").withPrefix(tag.getPrefix());
-                    }
+            /**
+             * Whether Maven finds this parent at {@code ../pom.xml}. A parent from a repository can't be inferred.
+             */
+            private boolean isInDefaultLocation(MavenParent parent) {
+                String relativePath = parent.getRelativePath();
+                if (!"..".equals(relativePath) && !"../".equals(relativePath) && !"../pom.xml".equals(relativePath)) {
+                    return false;
                 }
-
-                return t;
+                MavenResolutionResult parentPom = getResolutionResult().getParent();
+                Path sourcePath = getResolutionResult().getPom().getRequested().getSourcePath();
+                return parentPom != null && sourcePath != null &&
+                       sourcePath.resolveSibling("../pom.xml").normalize().equals(parentPom.getPom().getRequested().getSourcePath());
             }
         };
     }
