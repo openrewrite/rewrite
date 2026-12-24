@@ -172,7 +172,7 @@ public class HtmlXmlLexer extends XMLLexer {
     }
 
     private void closeForStartTag(String name, int end) {
-        String lower = name.toLowerCase();
+        String lower = name.toLowerCase(Locale.ROOT);
         int closing;
         while (!misnested && (closing = closedByStartTag(lower)) > 0) {
             for (int i = 0; i < closing; i++) {
@@ -192,7 +192,7 @@ public class HtmlXmlLexer extends XMLLexer {
                 return 0;
             }
             depth++;
-            Set<String> closers = CLOSED_BY_START_TAG.get(element.toLowerCase());
+            Set<String> closers = CLOSED_BY_START_TAG.get(element.toLowerCase(Locale.ROOT));
             if (closers != null && closers.contains(lowerName)) {
                 return depth;
             }
@@ -235,7 +235,7 @@ public class HtmlXmlLexer extends XMLLexer {
     }
 
     private static boolean isOptionalEndTag(String name) {
-        return OPTIONAL_END_TAG.contains(name.toLowerCase());
+        return OPTIONAL_END_TAG.contains(name.toLowerCase(Locale.ROOT));
     }
 
     /// An end tag without any width, directly after the last thing in the source that belongs to the element.
@@ -281,7 +281,7 @@ public class HtmlXmlLexer extends XMLLexer {
             inStartTag = true;
             pendingStartName = token.getText();
         } else if (type == CLOSE && inStartTag) {
-            String lower = pendingStartName.toLowerCase();
+            String lower = pendingStartName.toLowerCase(Locale.ROOT);
             if (RAW_TEXT_ELEMENTS.contains(lower) || ESCAPABLE_RAW_TEXT_ELEMENTS.contains(lower)) {
                 rawTextElement = pendingStartName;
                 escapableRawText = ESCAPABLE_RAW_TEXT_ELEMENTS.contains(lower);

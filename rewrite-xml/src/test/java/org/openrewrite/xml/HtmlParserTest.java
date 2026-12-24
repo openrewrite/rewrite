@@ -36,6 +36,7 @@ import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -665,6 +666,27 @@ class HtmlParserTest implements RewriteTest {
             "<ul><li>one</li><li>two</li></ul>"
           )
         );
+    }
+
+    @Test
+    void uppercaseTagNamesWithTurkishDefaultLocale() {
+        Locale defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            rewriteRun(
+              html(
+                "<DIV><SCRIPT>go(\"</b>\");</SCRIPT><IMG src=\"a.png\"><UL><LI>one<LI>two</UL></DIV>",
+                spec -> spec.afterRecipe(doc -> {
+                    Xml.Tag div = doc.getRoot();
+                    assertThat(div.getChildren()).extracting(Xml.Tag::getName).containsExactly("SCRIPT", "IMG", "UL");
+                    assertThat(div.getChildren().get(2).getChildren()).extracting(Xml.Tag::getValue)
+                      .containsExactly(Optional.of("one"), Optional.of("two"));
+                })
+              )
+            );
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 
     private void assertImpliedClose(Xml.Tag tag) {
