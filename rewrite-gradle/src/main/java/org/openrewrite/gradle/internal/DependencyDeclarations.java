@@ -254,7 +254,7 @@ public final class DependencyDeclarations {
      * The nearest enclosing block that configures other projects: {@code subprojects}, {@code allprojects}, or the
      * path of the project a {@code project(":path")} block is for.
      */
-    static @Nullable String block(Cursor cursor) {
+    public static @Nullable String block(Cursor cursor) {
         for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
             if (c.getValue() instanceof J.MethodInvocation) {
                 J.MethodInvocation m = c.getValue();
