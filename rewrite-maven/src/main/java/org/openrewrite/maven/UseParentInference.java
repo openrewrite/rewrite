@@ -47,7 +47,10 @@ public class UseParentInference extends Recipe {
                 Xml.Tag t = super.visitTag(tag, ctx);
                 return parents.get(getCursor())
                         .filter(this::isInDefaultLocation)
-                        .map(parent -> Xml.Tag.build("<parent/>").withPrefix(t.getPrefix()))
+                        .map(parent -> {
+                            maybeUpdateModel();
+                            return Xml.Tag.build("<parent/>").withPrefix(t.getPrefix());
+                        })
                         .orElse(t);
             }
 
