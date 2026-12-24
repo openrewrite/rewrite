@@ -25,6 +25,7 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.tree.Comment;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Space;
@@ -54,7 +55,8 @@ public class SortDependencies extends Recipe {
     public String getDescription() {
         return "Sort dependencies in `build.gradle` and `build.gradle.kts` files. " +
                "Dependencies are sorted alphabetically by configuration name (e.g. `api`, `implementation`), " +
-               "then by groupId, then by artifactId.";
+               "then by groupId, then by artifactId. Blank lines separate groups of dependencies, which are each " +
+               "sorted on their own and stay where they are.";
     }
 
     @Override
@@ -81,43 +83,185 @@ public class SortDependencies extends Recipe {
                     return m;
                 }
 
-                List<Statement> sorted = new ArrayList<>(statements);
-                sorted.sort(dependencyComparator);
+                // Keep each statement's leading comments with the statement itself, and also the comment at the end
+                // of its line, which the parser stores on the next statement's prefix (or the block's end).
+                int n = statements.size();
+                Space[] leading = new Space[n];
+                Space[] trailing = new Space[n];
+                Space[] split = splitTrailingComments(statements.get(0).getPrefix());
+                Space openingTrailing = split[0];
+                leading[0] = split[1];
+                for (int i = 1; i < n; i++) {
+                    split = splitTrailingComments(statements.get(i).getPrefix());
+                    trailing[i - 1] = split[0];
+                    leading[i] = split[1];
+                }
+                split = splitTrailingComments(body.getEnd());
+                trailing[n - 1] = split[0];
+                Space endRest = split[1];
 
-                // Check if order actually changed
+                // Blank lines split the block into groups the author chose. Sort within each group only.
+                List<Integer> order = new ArrayList<>(n);
+                int groupStart = 0;
+                for (int i = 1; i <= n; i++) {
+                    if (i == n || hasBlankLine(leading[i])) {
+                        order.addAll(sortGroup(statements, leading, groupStart, i));
+                        groupStart = i;
+                    }
+                }
+
                 boolean changed = false;
-                for (int i = 0; i < statements.size(); i++) {
-                    if (statements.get(i) != sorted.get(i)) {
+                for (int i = 0; i < n; i++) {
+                    if (order.get(i) != i) {
                         changed = true;
                         break;
                     }
                 }
-
                 if (!changed) {
                     return m;
                 }
 
-                // Keep each statement's prefix with the statement itself so that any preceding comments
-                // (which the parser stores on the next statement's prefix) move along with the dependency.
-                // Swap only the leading whitespace of the new first statement with the original first
-                // statement's leading whitespace, to keep the block opening formatting consistent.
-                Space originalFirstPrefix = statements.get(0).getPrefix();
-                Space newFirstPrefix = sorted.get(0).getPrefix();
-                sorted.set(0, sorted.get(0).withPrefix(newFirstPrefix.withWhitespace(originalFirstPrefix.getWhitespace())));
-                // Apply the displaced leading whitespace to whichever sorted statement now follows the
-                // original first statement, to preserve the block-internal blank-line layout.
-                int originalFirstIndex = sorted.indexOf(statements.get(0));
-                if (originalFirstIndex > 0) {
-                    Space displacedPrefix = sorted.get(originalFirstIndex).getPrefix();
-                    sorted.set(originalFirstIndex, sorted.get(originalFirstIndex)
-                      .withPrefix(displacedPrefix.withWhitespace(newFirstPrefix.getWhitespace())));
+                List<Statement> reordered = new ArrayList<>(n);
+                Space previousTrailing = openingTrailing;
+                for (int i : order) {
+                    reordered.add(statements.get(i).withPrefix(concat(previousTrailing, leading[i])));
+                    previousTrailing = trailing[i];
                 }
-
-                body = body.withStatements(sorted);
+                body = body.withStatements(reordered).withEnd(concat(previousTrailing, endRest));
                 lambda = lambda.withBody(body);
                 return m.withArguments(singletonList(lambda));
             }
         });
+    }
+
+    /**
+     * The order of the statements from {@code start} to {@code end}, and the prefix of each, sorted in place.
+     */
+    private static List<Integer> sortGroup(List<Statement> statements, Space[] leading, int start, int end) {
+        List<Integer> group = new ArrayList<>(end - start);
+        for (int i = start; i < end; i++) {
+            group.add(i);
+        }
+        group.sort((i1, i2) -> dependencyComparator.compare(statements.get(i1), statements.get(i2)));
+        int newFirst = group.get(0);
+        if (newFirst == start) {
+            return group;
+        }
+
+        boolean othersCommented = false;
+        for (int i = start + 1; i < end; i++) {
+            if (!leading[i].getComments().isEmpty()) {
+                othersCommented = true;
+                break;
+            }
+        }
+        if (!othersCommented && !leading[start].getComments().isEmpty()) {
+            // The comment over the first statement is the only one in the group, so it heads the group rather than
+            // describing that one statement. It stays at the top, and each statement keeps its own indentation.
+            Space header = leading[start];
+            Space plain = leading[newFirst];
+            leading[start] = withIndentation(plain, indentation(header));
+            leading[newFirst] = withIndentation(header, indentation(plain));
+            return group;
+        }
+
+        // The new first statement takes the line breaks the original first one had, and the original first one
+        // takes the new first one's, so the blank-line layout stays the same. Each keeps its own indentation.
+        String originalFirstWhitespace = leading[start].getWhitespace();
+        String newFirstWhitespace = leading[newFirst].getWhitespace();
+        leading[newFirst] = leading[newFirst].withWhitespace(swapLineBreaks(newFirstWhitespace, originalFirstWhitespace));
+        leading[start] = leading[start].withWhitespace(swapLineBreaks(originalFirstWhitespace, newFirstWhitespace));
+        return group;
+    }
+
+    private static boolean hasBlankLine(Space space) {
+        if (isBlankLine(space.getWhitespace())) {
+            return true;
+        }
+        for (Comment comment : space.getComments()) {
+            if (isBlankLine(comment.getSuffix())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isBlankLine(String whitespace) {
+        int first = whitespace.indexOf('\n');
+        return first >= 0 && whitespace.indexOf('\n', first + 1) > first;
+    }
+
+    /**
+     * The indentation of the line the statement that follows this prefix starts on.
+     */
+    private static String indentation(Space space) {
+        String last = space.getComments().isEmpty() ? space.getWhitespace() :
+                space.getComments().get(space.getComments().size() - 1).getSuffix();
+        return last.substring(last.lastIndexOf('\n') + 1);
+    }
+
+    private static Space withIndentation(Space space, String indentation) {
+        List<Comment> comments = space.getComments();
+        if (comments.isEmpty()) {
+            String ws = space.getWhitespace();
+            int lastNewline = ws.lastIndexOf('\n');
+            return lastNewline < 0 ? space : space.withWhitespace(ws.substring(0, lastNewline + 1) + indentation);
+        }
+        Comment last = comments.get(comments.size() - 1);
+        String suffix = last.getSuffix();
+        int lastNewline = suffix.lastIndexOf('\n');
+        if (lastNewline < 0) {
+            return space;
+        }
+        List<Comment> withLast = new ArrayList<>(comments);
+        withLast.set(withLast.size() - 1, last.withSuffix(suffix.substring(0, lastNewline + 1) + indentation));
+        return space.withComments(withLast);
+    }
+
+    /**
+     * Split a prefix into the comments at the end of the previous line, which belong to the statement before it,
+     * and the rest, which belongs to the statement it precedes.
+     */
+    private static Space[] splitTrailingComments(Space space) {
+        List<Comment> comments = space.getComments();
+        if (comments.isEmpty() || space.getWhitespace().contains("\n")) {
+            return new Space[]{Space.EMPTY, space};
+        }
+        int count = 1;
+        while (count < comments.size() && !comments.get(count - 1).getSuffix().contains("\n")) {
+            count++;
+        }
+        Comment last = comments.get(count - 1);
+        List<Comment> trailingComments = new ArrayList<>(comments.subList(0, count));
+        trailingComments.set(count - 1, last.withSuffix(""));
+        return new Space[]{
+                Space.build(space.getWhitespace(), trailingComments),
+                Space.build(last.getSuffix(), new ArrayList<>(comments.subList(count, comments.size())))
+        };
+    }
+
+    private static Space concat(Space trailing, Space leading) {
+        if (trailing.getComments().isEmpty()) {
+            return trailing.getWhitespace().isEmpty() ? leading :
+                    leading.withWhitespace(trailing.getWhitespace() + leading.getWhitespace());
+        }
+        List<Comment> comments = new ArrayList<>(trailing.getComments());
+        Comment last = comments.get(comments.size() - 1);
+        comments.set(comments.size() - 1, last.withSuffix(last.getSuffix() + leading.getWhitespace()));
+        comments.addAll(leading.getComments());
+        return Space.build(trailing.getWhitespace(), comments);
+    }
+
+    /**
+     * The line breaks of {@code lineBreaksFrom} followed by the indentation of {@code own}.
+     */
+    private static String swapLineBreaks(String own, String lineBreaksFrom) {
+        int ownLast = own.lastIndexOf('\n');
+        int fromLast = lineBreaksFrom.lastIndexOf('\n');
+        if (ownLast < 0 || fromLast < 0) {
+            return lineBreaksFrom;
+        }
+        return lineBreaksFrom.substring(0, fromLast + 1) + own.substring(ownLast + 1);
     }
 
     private static final Comparator<Statement> dependencyComparator = (s1, s2) -> {
