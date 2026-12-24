@@ -339,7 +339,7 @@ public class MavenDependency implements Trait<Xml.Tag> {
                     String reqGroup = pom.getValue(req.getGroupId());
                     if ((reqGroup == null || reqGroup.equals(declaredGroupId)) &&
                         Objects.equals(pom.getValue(req.getArtifactId()), declaredArtifactId) &&
-                        scope == effectiveScope(tag, resolvedDependency, pom)) {
+                        (scope == effectiveScope(tag, resolvedDependency, pom) || declaresNoScope(tag, resolvedDependency))) {
                         known = true;
                         String reqVersion = pom.getValue(req.getVersion());
                         if ((reqVersion == null || reqVersion.equals(declaredVersion)) &&
@@ -386,6 +386,15 @@ public class MavenDependency implements Trait<Xml.Tag> {
                             .scope(tag.getChildValue("scope").orElse(null))
                             .build())
                     .build();
+        }
+
+        /**
+         * A model keeps a dependency in the scope it last resolved in, also after a parent stopped managing that
+         * scope. When neither declares a scope, the entry is for this declaration in whichever scope it is.
+         */
+        private static boolean declaresNoScope(Xml.Tag tag, ResolvedDependency resolvedDependency) {
+            return resolvedDependency.isDirect() && resolvedDependency.getRequested().getScope() == null &&
+                   !tag.getChild("scope").isPresent();
         }
 
         private static Scope effectiveScope(Xml.Tag tag, ResolvedDependency resolvedDependency, ResolvedPom pom) {
