@@ -218,6 +218,12 @@ public class MavenPomDownloader {
      */
     public static @Nullable Pom findLocalParent(Map<Path, Pom> projectPoms, Path pomPath,
                                                 @Nullable String relativePath, String groupId, String artifactId) {
+        Pom parentPom = findPom(projectPoms, pomPath, relativePath);
+        return parentPom != null && parentPom.getGav().getGroupId().equals(groupId) &&
+               parentPom.getGav().getArtifactId().equals(artifactId) ? parentPom : null;
+    }
+
+    static @Nullable Pom findPom(Map<Path, Pom> projectPoms, Path pomPath, @Nullable String relativePath) {
         if (relativePath == null) {
             relativePath = Parent.DEFAULT_RELATIVE_PATH;
         } else if (relativePath.isEmpty()) {
@@ -236,8 +242,7 @@ public class MavenPomDownloader {
         if (parentPom == null) {
             parentPom = projectPoms.get(parentPath.resolve("pom.xml"));
         }
-        return parentPom != null && parentPom.getGav().getGroupId().equals(groupId) &&
-               parentPom.getGav().getArtifactId().equals(artifactId) ? parentPom : null;
+        return parentPom;
     }
 
     /**
