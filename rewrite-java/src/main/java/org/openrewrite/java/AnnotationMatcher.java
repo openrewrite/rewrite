@@ -206,8 +206,8 @@ public class AnnotationMatcher {
         }
 
         List<Expression> arguments = annotation.getArguments();
-        if (arguments == null || arguments.stream().allMatch(J.Empty.class::isInstance)) {
-            return true;
+        if (arguments == null) {
+            return false;
         }
 
         String matchText = match.elementValue().getText();

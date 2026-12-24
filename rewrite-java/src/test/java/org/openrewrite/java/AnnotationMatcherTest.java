@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.java.tree.J;
-import org.openrewrite.java.tree.JContainer;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RewriteTest;
 
@@ -105,23 +104,12 @@ class AnnotationMatcherTest implements RewriteTest {
       @Foo(name = "x", value = "other")         | false
       @Foo(name = "unused", value = "other")    | false
       @Foo(name = "unused")                     | false
-      @Foo()                                    | true
+      @Foo()                                    | false
+      @Foo                                      | false
       """)
     @ParameterizedTest
     void singleValuePatternChecksEveryArgument(String annotation, boolean expected) {
         assertThat(new AnnotationMatcher("@Foo(\"unused\")").matches(parseAnnotation(annotation))).isEqualTo(expected);
-    }
-
-    @Test
-    void singleValuePatternMatchesAnnotationWithoutArguments() {
-        var matcher = new AnnotationMatcher("@Foo(\"unused\")");
-        J.Annotation annotation = parseAnnotation("@Foo");
-        assertThat(annotation.getArguments()).isNull();
-        assertThat(matcher.matches(annotation)).isTrue();
-
-        J.Annotation emptyArguments = annotation.getPadding().withArguments(JContainer.empty());
-        assertThat(emptyArguments.getArguments()).isEmpty();
-        assertThat(matcher.matches(emptyArguments)).isTrue();
     }
 
     private J.Annotation parseAnnotation(String annotation) {
