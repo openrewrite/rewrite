@@ -570,7 +570,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     void upgradeVersionToRelease() {
         rewriteRun(
           spec -> spec.recipe(
-            new UpgradeDependencyVersion("org.springframework.boot", "spring-boot", "3.5.x", null, null, null)
+            new UpgradeDependencyVersion("org.springframework.boot", "spring-boot", "3.1.x", null, null, null)
           ),
           //language=xml
           pomXml(
@@ -580,7 +580,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 <artifactId>my-app</artifactId>
                 <version>1</version>
                 <properties>
-                  <spring-boot.version>3.1.5</spring-boot.version>
+                  <spring-boot.version>3.0.5</spring-boot.version>
                 </properties>
                 <dependencies>
                   <dependency>
@@ -593,7 +593,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               """,
             spec -> spec.after(actual ->
               assertThat(actual)
-                .containsPattern("<spring-boot.version>3.5.\\d+</spring-boot.version>")
+                .containsPattern("<spring-boot.version>3.1.\\d+</spring-boot.version>")
                 .actual()
             )
           )
@@ -2572,7 +2572,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       <dependency>
                           <groupId>com.fasterxml.jackson.core</groupId>
                           <artifactId>jackson-core</artifactId>
-                          <version>2.13.1</version>
+                          <version>2.8.10</version>
                       </dependency>
                   </dependencies>
               </project>
@@ -2606,7 +2606,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                           <dependency>
                               <groupId>com.fasterxml.jackson.core</groupId>
                               <artifactId>jackson-core</artifactId>
-                              <version>2.13.5</version>
+                              <version>2.8.11</version>
                           </dependency>
                       </dependencies>
                   </project>
