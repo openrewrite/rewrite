@@ -51,6 +51,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptySet;
 import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toSet;
@@ -113,6 +114,66 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
          */
         AtomicReference<@Nullable ProjectRepositories> projectRepositories = new AtomicReference<>();
         AtomicReference<@Nullable ProjectRepositories> settingsRepositories = new AtomicReference<>();
+
+        /**
+         * The plugins whose version is written as each variable, whether this recipe targets them or not.
+         */
+        Map<String, Set<String>> pluginIdsByVariable = new HashMap<>();
+
+        /**
+         * The values each property is given in {@code gradle.properties} files.
+         */
+        Map<String, Set<String>> propertyValues = new HashMap<>();
+
+        /**
+         * The versions a settings script gives each targeted plugin.
+         */
+        Map<String, Set<String>> settingsPluginVersions = new HashMap<>();
+
+        /**
+         * The plugins of each version catalog, and the versions selected for them once a build file needs them.
+         */
+        Map<CatalogPlugins, @Nullable Map<String, String>> catalogs = new LinkedHashMap<>();
+    }
+
+    @Value
+    static class CatalogPlugins {
+        Map<String, String> versions;
+        Map<String, String> versionRefs;
+        Set<String> libraryVersionRefs;
+
+        static CatalogPlugins of(VersionCatalog catalog) {
+            Map<String, String> declarations = catalog.getVersionDeclarations();
+            Map<String, String> versions = new LinkedHashMap<>();
+            Map<String, String> versionRefs = new HashMap<>();
+            catalog.getPluginVersions().forEach((id, plugin) -> {
+                String version = plugin.getResolvedVersion(declarations);
+                if (version != null) {
+                    versions.put(id, version);
+                }
+                if (plugin.getVersionRef() != null) {
+                    versionRefs.put(id, plugin.getVersionRef());
+                }
+            });
+            Set<String> libraryVersionRefs = new HashSet<>();
+            for (VersionCatalog.Entry library : catalog.getLibraryVersions().values()) {
+                if (library.getVersionRef() != null) {
+                    libraryVersionRefs.add(library.getVersionRef());
+                }
+            }
+            return new CatalogPlugins(versions, versionRefs, libraryVersionRefs);
+        }
+
+        /**
+         * Whether {@link VersionCatalog#withPluginVersions} moves a plugin, which it doesn't when that would move a
+         * library or a plugin staying behind.
+         */
+        boolean moves(String pluginId, Map<String, String> selected) {
+            String ref = versionRefs.get(pluginId);
+            return ref == null || !libraryVersionRefs.contains(ref) && versionRefs.entrySet().stream()
+                    .allMatch(other -> !ref.equals(other.getValue()) ||
+                                       Objects.equals(selected.get(pluginId), selected.get(other.getKey())));
+        }
     }
 
     @Override
@@ -164,9 +225,20 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
             public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
 
-                GradlePlugin plugin = new GradlePlugin.Matcher().pluginIdPattern(pluginIdPattern).get(getCursor()).orElse(null);
+                GradlePlugin plugin = new GradlePlugin.Matcher().get(getCursor()).orElse(null);
                 if (plugin == null || plugin.getPluginId() == null) {
                     return m;
+                }
+                String variable = plugin.getVersion() == null && !m.getArguments().isEmpty() ?
+                        versionVariable(m.getArguments().get(0)) : null;
+                if (variable != null) {
+                    acc.pluginIdsByVariable.computeIfAbsent(variable, k -> new HashSet<>()).add(plugin.getPluginId());
+                }
+                if (!StringUtils.matchesGlob(plugin.getPluginId(), pluginIdPattern)) {
+                    return m;
+                }
+                if (plugin.getVersion() != null && gradleSettings != null) {
+                    acc.settingsPluginVersions.computeIfAbsent(plugin.getPluginId(), k -> new HashSet<>()).add(plugin.getVersion());
                 }
 
                 String pluginId = plugin.getPluginId();
@@ -217,20 +289,131 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                 return m;
             }
         };
-        return Preconditions.check(Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()), javaVisitor);
+        TreeVisitor<?, ExecutionContext> gradleVisitor =
+                Preconditions.check(Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()), javaVisitor);
+        TreeVisitor<?, ExecutionContext> catalogVisitor = new VersionCatalog.Matcher().asVisitor((catalog, ctx) -> {
+            acc.catalogs.put(CatalogPlugins.of(catalog), null);
+            return catalog.getTree();
+        });
+        return new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+                return isGradleProperties(sourceFile) || catalogVisitor.isAcceptable(sourceFile, ctx) ||
+                        gradleVisitor.isAcceptable(sourceFile, ctx);
+            }
+
+            @Override
+            public @Nullable Tree preVisit(@Nullable Tree tree, ExecutionContext ctx) {
+                stopAfterPreVisit();
+                if (tree instanceof SourceFile) {
+                    SourceFile sourceFile = (SourceFile) tree;
+                    if (isGradleProperties(sourceFile)) {
+                        for (Properties.Content content : ((Properties.File) sourceFile).getContent()) {
+                            if (content instanceof Properties.Entry) {
+                                Properties.Entry entry = (Properties.Entry) content;
+                                acc.propertyValues.computeIfAbsent(entry.getKey(), k -> new HashSet<>()).add(entry.getValue().getText());
+                            }
+                        }
+                    }
+                    if (catalogVisitor.isAcceptable(sourceFile, ctx)) {
+                        catalogVisitor.visit(sourceFile, ctx);
+                    }
+                    if (gradleVisitor.isAcceptable(sourceFile, ctx)) {
+                        gradleVisitor.visit(sourceFile, ctx);
+                    }
+                }
+                return tree;
+            }
+        };
+    }
+
+    private static boolean isGradleProperties(SourceFile sourceFile) {
+        return sourceFile instanceof Properties.File && sourceFile.getSourcePath().endsWith(GRADLE_PROPERTIES_FILE_NAME);
+    }
+
+    private static @Nullable String versionVariable(Expression version) {
+        if (version instanceof G.GString) {
+            List<J> strings = ((G.GString) version).getStrings();
+            return strings.isEmpty() || !(strings.get(0) instanceof G.GString.Value) ? null :
+                    ((G.GString.Value) strings.get(0)).getTree().toString();
+        }
+        return version instanceof J.Identifier ? ((J.Identifier) version).getSimpleName() : null;
+    }
+
+    private DependencyVersionSelector catalogSelector(DependencyVersionState acc) {
+        // A selector given settings resolves from the settings' repositories alone
+        ProjectRepositories settingsRepositories = acc.settingsRepositories.get();
+        ProjectRepositories repositories = settingsRepositories != null ? settingsRepositories :
+                acc.projectRepositories.get();
+        return repositories == null ? new DependencyVersionSelector(metadataFailures, null, null) :
+                repositories.selector(metadataFailures);
+    }
+
+    /**
+     * A plugin's version can be written in {@code gradle.properties}, a catalog or the settings script. The marker of
+     * a build file requesting it follows an upgrade there even when its own text stays the same.
+     */
+    private Tree followVersionsWrittenElsewhere(SourceFile before, Tree after, DependencyVersionState acc, ExecutionContext ctx) {
+        GradleProject was = before.getMarkers().findFirst(GradleProject.class).orElse(null);
+        GradleProject is = after.getMarkers().findFirst(GradleProject.class).orElse(null);
+        if (was == null || is == null) {
+            return after;
+        }
+        Map<String, @Nullable String> moved = new HashMap<>();
+        Map<String, String> requested = PluginClasspath.requestedVersions(was);
+        requested.forEach((pluginId, version) -> {
+            String newVersion = movedElsewhere(pluginId, version, acc, ctx);
+            if (newVersion != null && !newVersion.equals(version)) {
+                moved.put(pluginId, newVersion);
+            }
+        });
+        GradleProject updated = PluginClasspath.upgrade(is, moved, ctx);
+        String boot = moved.get("org.springframework.boot");
+        if (boot != null) {
+            updated = SpringManagedVersions.updateBootVersion(updated, requested.get("org.springframework.boot"), boot, ctx);
+        }
+        return updated == is ? after : after.withMarkers(after.getMarkers().setByType(updated));
+    }
+
+    private @Nullable String movedElsewhere(String pluginId, String version, DependencyVersionState acc, ExecutionContext ctx) {
+        for (Map.Entry<String, Set<String>> variable : acc.pluginIdsByVariable.entrySet()) {
+            if (variable.getValue().contains(pluginId) &&
+                acc.propertyValues.getOrDefault(variable.getKey(), emptySet()).contains(version)) {
+                return upgradedProperty(variable.getKey(), version, acc);
+            }
+        }
+        if (acc.settingsPluginVersions.getOrDefault(pluginId, emptySet()).contains(version)) {
+            return acc.pluginIdToNewVersion.get(pluginId);
+        }
+        for (Map.Entry<CatalogPlugins, @Nullable Map<String, String>> catalog : acc.catalogs.entrySet()) {
+            CatalogPlugins plugins = catalog.getKey();
+            if (version.equals(plugins.getVersions().get(pluginId)) && StringUtils.matchesGlob(pluginId, pluginIdPattern)) {
+                Map<String, String> selected = catalog.getValue();
+                if (selected == null) {
+                    // The catalog itself gets the warnings about failures
+                    selected = selectVersions(plugins.getVersions(), catalogSelector(acc), new ArrayList<>(), ctx);
+                    catalog.setValue(selected);
+                }
+                return plugins.moves(pluginId, selected) ? selected.get(pluginId) : null;
+            }
+        }
+        return null;
+    }
+
+    private @Nullable String upgradedProperty(String property, String currentVersion, DependencyVersionState acc) {
+        String resolvedVersion = acc.pluginIdToNewVersion.get(acc.versionPropNameToPluginId.get(property));
+        if (StringUtils.isBlank(newVersion) || resolvedVersion == null || StringUtils.isBlank(currentVersion)) {
+            return null;
+        }
+        VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
+        return versionComparator == null ? null :
+                versionComparator.upgrade(currentVersion, singletonList(resolvedVersion)).orElse(null);
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(DependencyVersionState acc) {
-        TreeVisitor<?, ExecutionContext> updateVersionCatalog = new VersionCatalog.Matcher().asVisitor((catalog, ctx) -> {
-            // A selector given settings resolves from the settings' repositories alone
-            ProjectRepositories settingsRepositories = acc.settingsRepositories.get();
-            ProjectRepositories repositories = settingsRepositories != null ? settingsRepositories :
-                    acc.projectRepositories.get();
-            return upgradeVersionCatalog(catalog, repositories == null ?
-                    new DependencyVersionSelector(metadataFailures, null, null) :
-                    repositories.selector(metadataFailures), ctx);
-        });
+        TreeVisitor<?, ExecutionContext> updateVersionCatalog = new VersionCatalog.Matcher().asVisitor((catalog, ctx) ->
+                upgradeVersionCatalog(catalog, catalogSelector(acc), ctx));
         PropertiesVisitor<ExecutionContext> propertiesVisitor = new PropertiesVisitor<ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
@@ -240,22 +423,9 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
             @Override
             public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
                 if (acc.versionPropNameToPluginId.containsKey(entry.getKey())) {
-                    String currentVersion = entry.getValue().getText();
-                    String pluginId = acc.versionPropNameToPluginId.get(entry.getKey());
-                    if (!StringUtils.isBlank(newVersion)) {
-                        String resolvedVersion = acc.pluginIdToNewVersion.get(pluginId);
-                        if (resolvedVersion == null || StringUtils.isBlank(currentVersion)) {
-                            return entry;
-                        }
-                        VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
-                        if (versionComparator == null) {
-                            return entry;
-                        }
-
-                        Optional<String> finalVersion = versionComparator.upgrade(currentVersion, singletonList(resolvedVersion));
-                        if (finalVersion.isPresent()) {
-                            return entry.withValue(entry.getValue().withText(finalVersion.get()));
-                        }
+                    String upgraded = upgradedProperty(entry.getKey(), entry.getValue().getText(), acc);
+                    if (upgraded != null) {
+                        return entry.withValue(entry.getValue().withText(upgraded));
                     }
                 }
                 return entry;
@@ -405,6 +575,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     }
                     if (gradleVisitor.isAcceptable(sourceFile, ctx)) {
                         t = gradleVisitor.visitNonNull(t, ctx);
+                        t = followVersionsWrittenElsewhere(sourceFile, t, acc, ctx);
                     }
                 }
                 return t;
@@ -414,18 +585,25 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
 
     private Tree upgradeVersionCatalog(VersionCatalog catalog, DependencyVersionSelector versionSelector,
                                        ExecutionContext ctx) {
-        Map<String, String> declarations = catalog.getVersionDeclarations();
-        Map<String, String> selectedVersions = new LinkedHashMap<>();
         List<MavenDownloadingException> failures = new ArrayList<>();
+        Map<String, String> selectedVersions = selectVersions(CatalogPlugins.of(catalog).getVersions(), versionSelector, failures, ctx);
+        Tree tree = catalog.withPluginVersions(selectedVersions).getTree();
+        if (!tree.getMarkers().findFirst(Markup.Warn.class).isPresent()) {
+            for (MavenDownloadingException failure : failures) {
+                tree = failure.warn(tree);
+            }
+        }
+        return tree;
+    }
 
-        for (Map.Entry<String, VersionCatalog.Entry> plugin : catalog.getPluginVersions().entrySet()) {
+    private Map<String, String> selectVersions(Map<String, String> pluginVersions, DependencyVersionSelector versionSelector,
+                                               List<MavenDownloadingException> failures, ExecutionContext ctx) {
+        Map<String, String> selectedVersions = new LinkedHashMap<>();
+        for (Map.Entry<String, String> plugin : pluginVersions.entrySet()) {
             if (!StringUtils.matchesGlob(plugin.getKey(), pluginIdPattern)) {
                 continue;
             }
-            String currentVersion = plugin.getValue().getResolvedVersion(declarations);
-            if (currentVersion == null) {
-                continue;
-            }
+            String currentVersion = plugin.getValue();
             try {
                 String selectedVersion = versionSelector.select(
                         new GroupArtifactVersion(
@@ -438,14 +616,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                 failures.add(e);
             }
         }
-
-        Tree tree = catalog.withPluginVersions(selectedVersions).getTree();
-        if (!tree.getMarkers().findFirst(Markup.Warn.class).isPresent()) {
-            for (MavenDownloadingException failure : failures) {
-                tree = failure.warn(tree);
-            }
-        }
-        return tree;
+        return selectedVersions;
     }
 
     private @Nullable String literalValue(Expression expr) {

@@ -30,7 +30,9 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.maven.tree.Dependency;
 
 import java.util.*;
+import java.util.function.UnaryOperator;
 
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 
 /**
@@ -51,8 +53,10 @@ public final class DependencyDeclarations {
      * extends, still declares it.
      */
     public static GradleProject update(GradleProject project, JavaSourceFile before, JavaSourceFile after, ExecutionContext ctx) {
-        Map<String, Set<String>> was = of(before);
-        Map<String, Set<String>> is = of(after);
+        return update(project, of(before), of(after), ctx);
+    }
+
+    static GradleProject update(GradleProject project, Map<String, Set<String>> was, Map<String, Set<String>> is, ExecutionContext ctx) {
         Set<String> keys = new LinkedHashSet<>(was.keySet());
         keys.addAll(is.keySet());
         Map<String, Set<String>> affected = new HashMap<>();
@@ -101,6 +105,44 @@ public final class DependencyDeclarations {
                 }
             }
             return requested == conf.getRequested() ? conf :
+                    conf.withRequested(requested).markForReResolution(project.getMavenRepositories(), ctx);
+        }, ctx);
+    }
+
+    /**
+     * The marker of a project after an edit that renames dependencies in some of its configurations. One that extends
+     * both a renamed declaration and one that wasn't requests the old and the new dependency.
+     */
+    static GradleProject rename(GradleProject project, Map<String, Set<String>> was, Map<String, Set<String>> is,
+                                UnaryOperator<Dependency> rename, ExecutionContext ctx) {
+        Map<String, Set<String>> affected = new HashMap<>();
+        was.forEach((key, then) -> {
+            for (String name : then) {
+                GradleDependencyConfiguration conf = is.getOrDefault(key, emptySet()).contains(name) ? null : project.getConfiguration(name);
+                if (conf != null) {
+                    Set<String> names = affected.computeIfAbsent(key, k -> new HashSet<>());
+                    names.add(name);
+                    for (GradleDependencyConfiguration extending : project.configurationsExtendingFrom(conf, true)) {
+                        names.add(extending.getName());
+                    }
+                }
+            }
+        });
+        return affected.isEmpty() ? project : project.mapConfigurations(conf -> {
+            List<Dependency> requested = new ArrayList<>();
+            for (Dependency d : conf.getRequested()) {
+                String key = key(d);
+                Set<String> names = affected.getOrDefault(key, emptySet());
+                if (!names.contains(conf.getName())) {
+                    requested.add(d);
+                    continue;
+                }
+                if (declares(conf, key, is.getOrDefault(key, emptySet()), names)) {
+                    requested.add(d);
+                }
+                requested.add(rename.apply(d));
+            }
+            return requested.equals(conf.getRequested()) ? conf :
                     conf.withRequested(requested).markForReResolution(project.getMavenRepositories(), ctx);
         }, ctx);
     }
@@ -164,32 +206,71 @@ public final class DependencyDeclarations {
 
     /**
      * By dependency, the configurations of its own project the build script declares it in. Declarations for
-     * the build script's classpath, or for subprojects, are left out.
+     * the build script's classpath, or for other projects, are left out.
      */
     static Map<String, Set<String>> of(JavaSourceFile buildScript) {
-        Map<String, Set<String>> declarations = new HashMap<>();
+        Map<String, Map<String, Set<String>>> byBlock = byBlock(buildScript);
+        Map<String, Set<String>> own = new HashMap<>(byBlock.getOrDefault(null, emptyMap()));
+        byBlock.getOrDefault("allprojects", emptyMap()).forEach((dependency, configurations) ->
+                own.merge(dependency, configurations, (a, b) -> {
+                    Set<String> both = new HashSet<>(a);
+                    both.addAll(b);
+                    return both;
+                }));
+        return own;
+    }
+
+    /**
+     * What {@link #of} gives, for each {@link #block} of the script.
+     */
+    static Map<String, Map<String, Set<String>>> byBlock(JavaSourceFile buildScript) {
+        Map<String, Map<String, Set<String>>> byBlock = new HashMap<>();
         new JavaIsoVisitor<Integer>() {
             @Override
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
                 J.MethodInvocation m = super.visitMethodInvocation(method, p);
                 Cursor cursor = getCursor();
-                if (!GradleDependency.isDependencyDeclaration(cursor) || within(cursor, "buildscript") ||
-                    within(cursor, "subprojects")) {
+                if (!GradleDependency.isDependencyDeclaration(cursor) || within(cursor, "buildscript")) {
                     return m;
                 }
                 String configuration = configuration(cursor, m.getSimpleName());
                 String path = projectPath(m);
                 if (path != null) {
-                    declarations.computeIfAbsent(path, k -> new HashSet<>()).add(configuration);
+                    add(path, configuration);
                 } else {
                     GradleMultiDependency.matcher().get(cursor).ifPresent(multi -> multi.forEach(d ->
-                            declarations.computeIfAbsent(d.getGroupId() + ":" + d.getArtifactId(), k -> new HashSet<>())
-                                    .add(configuration)));
+                            add(d.getGroupId() + ":" + d.getArtifactId(), configuration)));
                 }
                 return m;
             }
+
+            private void add(String dependency, String configuration) {
+                byBlock.computeIfAbsent(block(getCursor()), k -> new HashMap<>())
+                        .computeIfAbsent(dependency, k -> new HashSet<>()).add(configuration);
+            }
         }.visit(buildScript, 0);
-        return declarations;
+        return byBlock;
+    }
+
+    /**
+     * The nearest enclosing block that configures other projects: {@code subprojects}, {@code allprojects}, or the
+     * path of the project a {@code project(":path")} block is for.
+     */
+    static @Nullable String block(Cursor cursor) {
+        for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
+            if (c.getValue() instanceof J.MethodInvocation) {
+                J.MethodInvocation m = c.getValue();
+                if ("subprojects".equals(m.getSimpleName()) || "allprojects".equals(m.getSimpleName())) {
+                    return m.getSimpleName();
+                }
+                if ("project".equals(m.getSimpleName()) && m.getArguments().size() > 1 &&
+                    m.getArguments().get(0) instanceof J.Literal &&
+                    ((J.Literal) m.getArguments().get(0)).getValue() instanceof String) {
+                    return (String) ((J.Literal) m.getArguments().get(0)).getValue();
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -230,7 +311,7 @@ public final class DependencyDeclarations {
                 (String) ((J.Literal) path).getValue() : null;
     }
 
-    private static boolean within(Cursor cursor, String block) {
+    static boolean within(Cursor cursor, String block) {
         for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
             if (c.getValue() instanceof J.MethodInvocation && block.equals(((J.MethodInvocation) c.getValue()).getSimpleName())) {
                 return true;

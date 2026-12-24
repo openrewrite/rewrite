@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.ProjectRepositories;
+import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.search.FindGradleProject;
@@ -50,6 +51,7 @@ import org.openrewrite.properties.tree.Properties;
 import org.openrewrite.semver.DependencyMatcher;
 import org.openrewrite.semver.Semver;
 
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -213,6 +215,13 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
          */
         AtomicReference<@Nullable ProjectRepositories> repositories = new AtomicReference<>();
 
+        SharedDeclarations declarations = new SharedDeclarations();
+
+        /**
+         * What the version catalogs declare, which a build file requests by alias.
+         */
+        Set<GroupArtifact> catalogLibraries = new HashSet<>();
+
         /**
          * The repositories of every project but the root, which a root {@code subprojects} or {@code allprojects}
          * block's dependencies resolve from.
@@ -227,6 +236,31 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+        TreeVisitor<?, ExecutionContext> scanCatalog = new VersionCatalog.Matcher().asVisitor((catalog, ctx) -> {
+            acc.catalogLibraries.addAll(catalog.getLibraryVersions().keySet());
+            return catalog.getTree();
+        });
+        TreeVisitor<?, ExecutionContext> scanGradle = scanGradle(acc);
+        return new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+                return scanGradle.isAcceptable(sourceFile, ctx) || scanCatalog.isAcceptable(sourceFile, ctx);
+            }
+
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof SourceFile && scanCatalog.isAcceptable((SourceFile) tree, ctx)) {
+                    scanCatalog.visit(tree, ctx);
+                }
+                if (tree instanceof SourceFile && scanGradle.isAcceptable((SourceFile) tree, ctx)) {
+                    scanGradle.visit(tree, ctx);
+                }
+                return tree;
+            }
+        };
+    }
+
+    private TreeVisitor<?, ExecutionContext> scanGradle(Accumulator acc) {
         return new JavaVisitor<ExecutionContext>() {
             final DependencyMatcher depMatcher = oldDependencyMatcher();
             final DependencyMatcher existingMatcher = newDependencyMatcher();
@@ -247,6 +281,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     if (gradleProject == null) {
                         return (J) tree;
                     }
+                    acc.declarations.record((JavaSourceFile) tree, (JavaSourceFile) tree);
                     if (acc.repositories.get() == null || ":".equals(gradleProject.getPath())) {
                         acc.repositories.set(ProjectRepositories.of(gradleProject));
                     }
@@ -368,6 +403,12 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                             doAfterVisit(new ChangeManagedDependency(oldGroupId, oldArtifactId, newGroupId, newArtifactId, newVersion, versionPattern).getVisitor());
                         }
                         JavaSourceSet.markDirty(ctx, sourceFile);
+                    } else if (sourceFile != null) {
+                        GradleProject followed = followChangesElsewhere(sourceFile.getSourcePath(), ctx);
+                        if (followed != gradleProject) {
+                            sourceFile = sourceFile.withMarkers(sourceFile.getMarkers().setByType(followed));
+                            JavaSourceSet.markDirty(ctx, sourceFile);
+                        }
                     }
 
                     return super.visit(sourceFile, ctx);
@@ -573,7 +614,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 } else if (varName == null) {
                     String declaredVersion = dep.getDeclaredVersion();
                     boolean unmanaged = !StringUtils.isBlank(newVersion) && StringUtils.isBlank(declaredVersion) &&
-                                        !Boolean.TRUE.equals(overrideManagedVersion) && !resolvesWithoutVersion(dep, ctx);
+                                        !Boolean.TRUE.equals(overrideManagedVersion) && !resolvesWithoutVersion(dep.getConfigurationName(),
+                                                newCoordinates(dep.getGroupId(), dep.getArtifactId()), ctx);
                     if (!StringUtils.isBlank(newVersion) && (!StringUtils.isBlank(declaredVersion) ||
                             Boolean.TRUE.equals(overrideManagedVersion) || unmanaged)) {
                         String resolvedVersion;
@@ -602,13 +644,92 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 return updated.getTree();
             }
 
+            private GroupArtifact newCoordinates(String groupId, String artifactId) {
+                return new GroupArtifact(StringUtils.isBlank(newGroupId) ? groupId : newGroupId,
+                        StringUtils.isBlank(newArtifactId) ? artifactId : newArtifactId);
+            }
+
+            /**
+             * The marker of a build file whose old dependency is renamed only in another file, such as a script it applies
+             * or a version catalog.
+             */
+            private GradleProject followChangesElsewhere(Path buildFile, ExecutionContext ctx) {
+                Map<GroupArtifact, Set<String>> elsewhere = acc.declarations.declaredElsewhere(buildFile);
+                elsewhere.keySet().removeIf(ga -> !depMatcher.matches(ga.getGroupId(), ga.getArtifactId()) ||
+                        acc.failedResolutions.contains(ga));
+                Set<GroupArtifact> catalog = new HashSet<>(acc.catalogLibraries);
+                catalog.removeIf(ga -> !depMatcher.matches(ga.getGroupId(), ga.getArtifactId()));
+                if (elsewhere.isEmpty() && catalog.isEmpty()) {
+                    return gradleProject;
+                }
+                GradleProject project = gradleProject;
+                return project.mapConfigurations(c -> followChangesElsewhere(c, elsewhere, catalog, project.getMavenRepositories(), ctx), ctx)
+                        .mapBuildscriptConfigurations(c -> followChangesElsewhere(c, Collections.emptyMap(), catalog,
+                                project.getBuildscript().getMavenRepositories(), ctx), ctx);
+            }
+
+            private GradleDependencyConfiguration followChangesElsewhere(GradleDependencyConfiguration configuration,
+                                                                         Map<GroupArtifact, Set<String>> elsewhere,
+                                                                         Set<GroupArtifact> catalog,
+                                                                         List<MavenRepository> repositories, ExecutionContext ctx) {
+                return configuration.mapDependencies(requested -> {
+                    if (requested.getGroupId() == null || !depMatcher.matches(requested.getGroupId(), requested.getArtifactId())) {
+                        return requested;
+                    }
+                    GroupArtifact old = new GroupArtifact(requested.getGroupId(), requested.getArtifactId());
+                    String declaring = declaringConfiguration(configuration, elsewhere.getOrDefault(old, Collections.emptySet()));
+                    if (declaring == null && !catalog.contains(old)) {
+                        return requested;
+                    }
+                    if (configurationsWithSurvivorUpgrade.contains(configuration.getName())) {
+                        return null;
+                    }
+                    GroupArtifact renamed = newCoordinates(old.getGroupId(), old.getArtifactId());
+                    String version = requested.getVersion();
+                    boolean versionless = StringUtils.isBlank(version);
+                    if (!StringUtils.isBlank(newVersion) && (!versionless || Boolean.TRUE.equals(overrideManagedVersion) ||
+                            declaring != null && !resolvesWithoutVersion(declaring, renamed, ctx))) {
+                        String selected = null;
+                        try {
+                            selected = new DependencyVersionSelector(metadataFailures, gradleProject, null)
+                                    .select(renamed, configuration.getName(), newVersion, versionPattern, ctx);
+                        } catch (MavenDownloadingException e) {
+                            if (declaring != null) {
+                                // The rename was declined. A catalog's isn't.
+                                return requested;
+                            }
+                        }
+                        if (selected == null && versionless && declaring != null) {
+                            return requested;
+                        }
+                        version = selected == null ? version : selected;
+                    }
+                    return requested.withGav(new GroupArtifactVersion(renamed.getGroupId(), renamed.getArtifactId(), version));
+                }, repositories, ctx);
+            }
+
+            /**
+             * Which of the configurations is this one, or one it extends.
+             */
+            private @Nullable String declaringConfiguration(GradleDependencyConfiguration configuration, Set<String> declaring) {
+                if (declaring.contains(configuration.getName())) {
+                    return configuration.getName();
+                }
+                for (GradleDependencyConfiguration parent : configuration.allExtendsFrom()) {
+                    if (declaring.contains(parent.getName())) {
+                        return parent.getName();
+                    }
+                }
+                return null;
+            }
+
             /**
              * Whether the new coordinates resolve with no version of their own, as when a platform or the Spring
              * dependency management plugin manages them, or the build's Spring entry for the old ones moves with them.
              * When nothing resolves the configuration, they count as managed.
              */
-            private boolean resolvesWithoutVersion(GradleDependency dep, ExecutionContext ctx) {
-                GradleDependencyConfiguration declared = gradleProject.getConfiguration(dep.getConfigurationName());
+            private boolean resolvesWithoutVersion(String configuration, GroupArtifact renamedTo, ExecutionContext ctx) {
+                GradleDependencyConfiguration declared = gradleProject.getConfiguration(configuration);
                 if (managementEntryMoves || declared == null) {
                     return true;
                 }
@@ -621,8 +742,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 if (resolvable.isEmpty()) {
                     return true;
                 }
-                String groupId = !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId();
-                String artifactId = !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId();
+                String groupId = renamedTo.getGroupId();
+                String artifactId = renamedTo.getArtifactId();
                 // Each configuration that extends the declaring one requests the dependency too
                 GradleProject renamed = gradleProject.mapConfiguration(declared.getName(), c -> c.mapDependencies(requested ->
                                 depMatcher.matches(requested.getGroupId(), requested.getArtifactId()) ?

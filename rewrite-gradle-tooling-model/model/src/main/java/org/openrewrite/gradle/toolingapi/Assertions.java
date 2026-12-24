@@ -81,8 +81,9 @@ public class Assertions {
 
     /**
      * After a recipe edits a build that {@link #withToolingApi} built, builds the edited sources with the same Gradle and
-     * checks that each edited build file's {@link GradleProject} marker resolves as Gradle does. A run of sources that
-     * {@link #withToolingApi} didn't build is left alone, so a test class can register it in {@code defaults}.
+     * checks that each build file's {@link GradleProject} marker resolves as Gradle does. That includes build files the
+     * recipe left alone, as their versions can come from an edited catalog, {@code gradle.properties} or script. A run of
+     * sources that {@link #withToolingApi} didn't build is left alone, so a test class can register it in {@code defaults}.
      */
     public static UncheckedConsumer<RecipeRun> matchesRealGradle() {
         return run -> {
@@ -131,8 +132,7 @@ public class Assertions {
                 SourceFile ours = afterSources.get(i);
                 Optional<GradleProject> ourProject = ours.getMarkers().findFirst(GradleProject.class);
                 Optional<GradleProject> gradleProject = gradleSources.get(i).getMarkers().findFirst(GradleProject.class);
-                if (!edited.containsValue(ours) && !added.contains(ours) || !isBuildFile(ours.getSourcePath()) ||
-                    !ourProject.isPresent() || !gradleProject.isPresent()) {
+                if (!isBuildFile(ours.getSourcePath()) || !ourProject.isPresent() || !gradleProject.isPresent()) {
                     continue;
                 }
                 compare(ours.getSourcePath() + " ", ourProject.get().getNameToConfiguration(),
@@ -147,13 +147,14 @@ public class Assertions {
     }
 
     /**
-     * Leaves {@link #matchesRealGradle()} out of a test whose edited build real Gradle can't build by design, such as
-     * one that writes a version that doesn't exist. Register it with {@code beforeRecipe}, after {@link #withToolingApi}.
+     * Leaves {@link #matchesRealGradle()} out of a test. One reason is an edited build that real Gradle can't build by
+     * design, such as one that writes a version that doesn't exist. Another is a marker known not to follow the edit yet.
+     * Register it with {@code beforeRecipe}, after {@link #withToolingApi}.
      *
-     * @param reason why Gradle can't build the edited build.
+     * @param reason why the test can't be compared.
      */
     @SuppressWarnings("unused")
-    public static UncheckedConsumer<List<SourceFile>> unbuildableByRealGradle(String reason) {
+    public static UncheckedConsumer<List<SourceFile>> notComparedWithRealGradle(String reason) {
         return sourceFiles -> BUILT.remove();
     }
 

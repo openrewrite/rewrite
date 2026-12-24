@@ -58,12 +58,35 @@ public final class SpringManagedVersions {
      * the same project when the edit changed nothing the plugin reads.
      */
     public static GradleProject update(GradleProject project, @Nullable Tree before, Tree after, ExecutionContext ctx) {
+        return before == after ? project : update(project, before, emptyMap(), after, emptyMap(), ctx);
+    }
+
+    /**
+     * @param variablesBefore the variables the script reads from other files, such as {@code gradle.properties}.
+     * @param variablesAfter  the same variables after the edit.
+     */
+    public static GradleProject update(GradleProject project, @Nullable Tree before, Map<String, String> variablesBefore,
+                                       Tree after, Map<String, String> variablesAfter, ExecutionContext ctx) {
         SpringDependencyManagementPlugin plugin = project.getSpringDependencyManagementPlugin();
-        if (plugin == null || before == after || !(before instanceof JavaSourceFile) || !(after instanceof JavaSourceFile)) {
+        if (plugin == null || !(before instanceof JavaSourceFile) || !(after instanceof JavaSourceFile)) {
             return project;
         }
-        Script was = Script.read((JavaSourceFile) before);
-        Script is = Script.read((JavaSourceFile) after);
+        return update(project, plugin, Script.read((JavaSourceFile) before, variablesBefore),
+                Script.read((JavaSourceFile) after, variablesAfter), ctx);
+    }
+
+    /**
+     * @return the project resolved again after its Spring Boot plugin changed version in a file other than its script.
+     */
+    public static GradleProject updateBootVersion(GradleProject project, String versionBefore, String versionAfter, ExecutionContext ctx) {
+        SpringDependencyManagementPlugin plugin = project.getSpringDependencyManagementPlugin();
+        return plugin == null ? project : update(project, plugin,
+                new Script(emptyMap(), emptyMap(), emptyMap(), versionBefore),
+                new Script(emptyMap(), emptyMap(), emptyMap(), versionAfter), ctx);
+    }
+
+    private static GradleProject update(GradleProject project, SpringDependencyManagementPlugin plugin, Script was, Script is,
+                                        ExecutionContext ctx) {
         if (was.equals(is)) {
             return project;
         }
@@ -214,9 +237,9 @@ public final class SpringManagedVersions {
         @Nullable
         String bootVersion;
 
-        static Script read(JavaSourceFile cu) {
-            Map<String, String> variables = new HashMap<>();
-            Map<String, String> properties = new HashMap<>();
+        static Script read(JavaSourceFile cu, Map<String, String> variablesElsewhere) {
+            Map<String, String> variables = new HashMap<>(variablesElsewhere);
+            Map<String, String> properties = new HashMap<>(variablesElsewhere);
             new ExtraProperty.Matcher().qualifiedNames(true).<Integer>asVisitor((property, p) -> {
                 variables.put(property.getName(), property.getValue());
                 if (property.getSyntax() != ExtraProperty.PropertySyntax.VARIABLE_DECLARATION &&
@@ -238,7 +261,7 @@ public final class SpringManagedVersions {
             }).visit(cu, 0);
 
             Map<String, String> boms = new HashMap<>();
-            for (GroupArtifactVersion bom : SpringBomProperty.importedBoms(cu)) {
+            for (GroupArtifactVersion bom : SpringBomProperty.importedBoms(cu, variablesElsewhere)) {
                 if (bom.getVersion() != null) {
                     boms.put(bom.getGroupId() + ":" + bom.getArtifactId(), bom.getVersion());
                 }
