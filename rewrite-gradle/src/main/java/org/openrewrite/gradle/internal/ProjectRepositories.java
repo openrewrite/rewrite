@@ -16,11 +16,9 @@
 package org.openrewrite.gradle.internal;
 
 import lombok.Value;
-import org.openrewrite.gradle.DependencyVersionSelector;
-import org.openrewrite.gradle.marker.GradleBuildscript;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
-import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.MavenRepository;
 
 import java.util.List;
@@ -38,27 +36,30 @@ public class ProjectRepositories {
      */
     List<MavenRepository> classpathRepositories;
 
+    /**
+     * The repositories a configuration resolves from.
+     */
+    public List<MavenRepository> forConfiguration(@Nullable String configuration) {
+        return "classpath".equals(configuration) ? classpathRepositories : repositories;
+    }
+
+    /**
+     * Settings come first, as a settings script resolves everything from its own buildscript.
+     */
+    public static @Nullable ProjectRepositories of(@Nullable GradleProject gradleProject, @Nullable GradleSettings gradleSettings) {
+        return gradleSettings != null ? of(gradleSettings) : gradleProject != null ? of(gradleProject) : null;
+    }
+
     public static ProjectRepositories of(GradleProject gradleProject) {
         return new ProjectRepositories(gradleProject.getMavenRepositories(),
                 gradleProject.getBuildscript().getMavenRepositories());
     }
 
     /**
-     * The settings script's buildscript repositories, which a selector given settings resolves everything from.
+     * The settings script's buildscript repositories, which it resolves everything from.
      */
     public static ProjectRepositories of(GradleSettings gradleSettings) {
         List<MavenRepository> repositories = gradleSettings.getBuildscript().getMavenRepositories();
         return new ProjectRepositories(repositories, repositories);
-    }
-
-    /**
-     * A selector that downloads metadata from these repositories. It knows no configurations to find a dependency's
-     * current version in.
-     */
-    public DependencyVersionSelector selector(MavenMetadataFailures metadataFailures) {
-        return new DependencyVersionSelector(metadataFailures, GradleProject.builder()
-                .mavenRepositories(repositories)
-                .buildscript(GradleBuildscript.builder().mavenRepositories(classpathRepositories).build())
-                .build(), null);
     }
 }

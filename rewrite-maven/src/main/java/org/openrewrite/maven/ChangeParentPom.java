@@ -27,7 +27,6 @@ import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.trait.MavenParent;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.tree.Xml;
 
@@ -185,38 +184,27 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
         return new Accumulator();
     }
 
-    private Optional<String> findAcceptableVersion(
-            List<String> availableVersions, VersionComparator versionComparator,
-            String groupId, String artifactId, String currentVersion,
-            MavenIsoVisitor<?> visitor, ExecutionContext ctx) throws MavenDownloadingException {
-        String finalCurrentVersion = !Semver.isVersion(currentVersion) ? "0.0.0" : currentVersion;
-
-        if (availableVersions.isEmpty()) {
-            MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> visitor.downloadMetadata(groupId, artifactId, ctx));
-            mavenMetadata.getVersioning().getVersions().stream()
-                    .filter(v -> versionComparator.isValid(finalCurrentVersion, v))
-                    .filter(v -> Boolean.TRUE.equals(allowVersionDowngrades) || versionComparator.compare(null, finalCurrentVersion, v) <= 0)
-                    .forEach(availableVersions::add);
-        }
+    private @Nullable String findAcceptableVersion(String groupId, String artifactId, String currentVersion,
+                                                   MavenResolutionResult mrr, ExecutionContext ctx) throws MavenDownloadingException {
+        VersionSelector versions = VersionSelector.of(newVersion, versionPattern, metadataFailures);
+        MavenPomDownloader downloader = MavenPomDownloader.of(mrr, ctx);
+        List<MavenRepository> repositories = mrr.getPom().getRepositories();
+        GroupArtifactVersion current = new GroupArtifactVersion(groupId, artifactId, currentVersion);
         if (Boolean.TRUE.equals(allowVersionDowngrades)) {
-            return availableVersions.stream()
-                    .max((v1, v2) -> versionComparator.compare(finalCurrentVersion, v1, v2));
+            return versions.select(current.asGroupArtifact(), currentVersion, downloader, repositories, ctx);
         }
-        Optional<String> upgradedVersion = versionComparator.upgrade(finalCurrentVersion, availableVersions);
-        if (upgradedVersion.isPresent()) {
-            return upgradedVersion;
+        String newer = versions.upgrade(current, downloader, repositories, ctx);
+        if (newer == null && versions.getVersionComparator().isValid(currentVersion, currentVersion) &&
+            VersionSelector.isPublished(current, downloader, repositories)) {
+            // The other coordinates or the relative path can still change
+            return currentVersion;
         }
-        return availableVersions.stream().filter(finalCurrentVersion::equals).findFirst();
+        return newer;
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
-        assert versionComparator != null;
-
         return new MavenIsoVisitor<ExecutionContext>() {
-            final List<String> availableVersions = new ArrayList<>();
-
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 if (isProjectTag()) {
@@ -234,10 +222,9 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                     String targetArtifactId = newArtifactId != null ? newArtifactId : parent.getArtifactId();
 
                     try {
-                        Optional<String> targetVersion = findAcceptableVersion(availableVersions, versionComparator,
-                                targetGroupId, targetArtifactId, currentVersion, this, ctx);
-                        if (targetVersion.isPresent()) {
-                            if (!isChange(parent, targetGroupId, targetArtifactId, targetVersion.get())) {
+                        String targetVersion = findAcceptableVersion(targetGroupId, targetArtifactId, currentVersion, mrr, ctx);
+                        if (targetVersion != null) {
+                            if (!isChange(parent, targetGroupId, targetArtifactId, targetVersion)) {
                                 return tag;
                             }
 
@@ -247,7 +234,7 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                             // multiple changed poms - e.g. one root per repository in a multi-repo run - each
                             // propagate independently.
                             Parent updatedParentRef = new Parent(
-                                    new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion.get()),
+                                    new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion),
                                     targetRelativePath(parent));
                             ResolvedPom updatedResolvedPom = resolveAgainst(mrr, updatedParentRef, ctx);
                             acc.newParentByPom.put(mrr.getPom().getGav(), updatedParentRef);
@@ -268,9 +255,6 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
-        assert versionComparator != null;
-
         return Preconditions.check(new MavenVisitor<ExecutionContext>() {
             @Override
             public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
@@ -290,8 +274,6 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                 return document;
             }
         }, new MavenIsoVisitor<ExecutionContext>() {
-            final List<String> availableVersions = new ArrayList<>();
-
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
                 Xml.Document d = super.visitDocument(document, ctx);
@@ -330,10 +312,9 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                     String currentArtifactId = parent.getArtifactId();
                     String targetArtifactId = newArtifactId == null ? currentArtifactId : newArtifactId;
                     try {
-                        Optional<String> targetVersion = findAcceptableVersion(availableVersions, versionComparator,
-                                targetGroupId, targetArtifactId, oldVersion, this, ctx);
-                        if (!targetVersion.isPresent() ||
-                            !isChange(parent, targetGroupId, targetArtifactId, targetVersion.get())) {
+                        String targetVersion = findAcceptableVersion(targetGroupId, targetArtifactId, oldVersion, mrr, ctx);
+                        if (targetVersion == null ||
+                            !isChange(parent, targetGroupId, targetArtifactId, targetVersion)) {
                             return t;
                         }
 
@@ -344,15 +325,15 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                         if (!targetArtifactId.equals(currentArtifactId)) {
                             changed = changed.withDeclaredArtifactId(targetArtifactId);
                         }
-                        if (!targetVersion.get().equals(oldVersion)) {
-                            changed = changed.withDeclaredVersion(targetVersion.get());
+                        if (!targetVersion.equals(oldVersion)) {
+                            changed = changed.withDeclaredVersion(targetVersion);
                         }
 
                         // Retain managed versions from the old parent that are not managed in the new parent
                         MavenPomDownloader mpd = new MavenPomDownloader(mrr.getProjectPoms(), ctx, MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
                         ResolvedPom oldParent = mpd.download(new GroupArtifactVersion(currentGroupId, currentArtifactId, oldVersion), null, resolvedPom, resolvedPom.getRepositories())
                                 .resolve(emptyList(), mpd, ctx);
-                        ResolvedPom newParent = mpd.download(new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion.get()), null, resolvedPom, resolvedPom.getRepositories())
+                        ResolvedPom newParent = mpd.download(new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion), null, resolvedPom, resolvedPom.getRepositories())
                                 .resolve(emptyList(), mpd, ctx);
                         // Inspect this pom plus any descendant modules that inherit from it, so dependency
                         // management dropped by the new parent can be restored in this (local) parent on

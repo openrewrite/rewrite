@@ -19,9 +19,10 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.gradle.DependencyVersionSelector;
 import org.openrewrite.gradle.IsBuildGradle;
 import org.openrewrite.gradle.IsSettingsGradle;
+import org.openrewrite.gradle.internal.ProjectRepositories;
+import org.openrewrite.gradle.internal.RequestedVersion;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
 import org.openrewrite.gradle.util.GradleWrapper;
@@ -35,8 +36,12 @@ import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.marker.BuildTool;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.GroupArtifact;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.properties.PropertiesVisitor;
 import org.openrewrite.properties.search.FindProperties;
 import org.openrewrite.properties.tree.Properties;
@@ -52,6 +57,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static java.util.Objects.requireNonNull;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.gradle.util.GradleWrapper.WRAPPER_PROPERTIES_LOCATION_RELATIVE_PATH;
 
@@ -242,7 +248,7 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
                     GradleSettings gradleSettings = maybeGradleSettings.get();
 
                     try {
-                        String newVersion = findNewerVersion(new DependencyVersionSelector(metadataFailures, null, gradleSettings), ctx);
+                        String newVersion = findNewerVersion(null, gradleSettings, ctx);
                         if (newVersion == null) {
                             return cu;
                         }
@@ -267,7 +273,7 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
                     GradleProject gradleProject = maybeGradleProject.get();
 
                     try {
-                        String newVersion = findNewerVersion(new DependencyVersionSelector(metadataFailures, gradleProject, null), ctx);
+                        String newVersion = findNewerVersion(gradleProject, null, ctx);
                         if (newVersion == null) {
                             return cu;
                         }
@@ -305,7 +311,7 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
                     GradleSettings gradleSettings = maybeGradleSettings.get();
 
                     try {
-                        String newVersion = findNewerVersion(new DependencyVersionSelector(metadataFailures, null, gradleSettings), ctx);
+                        String newVersion = findNewerVersion(null, gradleSettings, ctx);
                         if (newVersion == null) {
                             return cu;
                         }
@@ -330,7 +336,7 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
                     GradleProject gradleProject = maybeGradleProject.get();
 
                     try {
-                        String newVersion = findNewerVersion(new DependencyVersionSelector(metadataFailures, gradleProject, null), ctx);
+                        String newVersion = findNewerVersion(gradleProject, null, ctx);
                         if (newVersion == null) {
                             return cu;
                         }
@@ -344,14 +350,21 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
                 return cu;
             }
 
-            private @Nullable String findNewerVersion(DependencyVersionSelector versionSelector, ExecutionContext ctx) throws MavenDownloadingException {
-                String newVersion = versionSelector
-                        .select(new GroupArtifact("com.gradle.develocity", "com.gradle.develocity.gradle.plugin"), "classpath", version, null, ctx);
-                if (newVersion == null) {
-                    newVersion = versionSelector
-                            .select(new GroupArtifact("com.gradle.enterprise", "com.gradle.enterprise.gradle.plugin"), "classpath", version, null, ctx);
-                }
-                return newVersion;
+            private @Nullable String findNewerVersion(@Nullable GradleProject gradleProject, @Nullable GradleSettings gradleSettings,
+                                                      ExecutionContext ctx) throws MavenDownloadingException {
+                String newVersion = findNewerVersion("com.gradle.develocity", gradleProject, gradleSettings, ctx);
+                return newVersion != null ? newVersion : findNewerVersion("com.gradle.enterprise", gradleProject, gradleSettings, ctx);
+            }
+
+            private @Nullable String findNewerVersion(String pluginId, @Nullable GradleProject gradleProject,
+                                                      @Nullable GradleSettings gradleSettings, ExecutionContext ctx) throws MavenDownloadingException {
+                GroupArtifact plugin = new GroupArtifact(pluginId, pluginId + ".gradle.plugin");
+                VersionSelector versions = VersionSelector.of(version, null, metadataFailures).withExactAsGiven(true);
+                MavenPomDownloader downloader = new MavenPomDownloader(ctx);
+                List<MavenRepository> repositories = requireNonNull(ProjectRepositories.of(gradleProject, gradleSettings)).getClasspathRepositories();
+                String currentVersion = RequestedVersion.find(plugin, "classpath", gradleProject, gradleSettings);
+                return currentVersion == null ? versions.select(plugin, null, downloader, repositories, ctx) :
+                        versions.upgrade(new GroupArtifactVersion(plugin.getGroupId(), plugin.getArtifactId(), currentVersion), downloader, repositories, ctx);
             }
 
             private G.CompilationUnit withPlugin(G.CompilationUnit cu, String pluginId, String newVersion, VersionComparator versionComparator, ExecutionContext ctx) {

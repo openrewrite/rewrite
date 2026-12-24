@@ -34,7 +34,6 @@ import org.openrewrite.xml.tree.Xml;
 import java.nio.file.Path;
 import java.util.*;
 
-import static java.util.Collections.max;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toSet;
 import static org.openrewrite.Validated.required;
@@ -237,20 +236,10 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 return relevantProperties;
             }
 
-            @SuppressWarnings("ConstantConditions")
             private String resolveSemverVersion(ExecutionContext ctx, String groupId, String artifactId, @Nullable String currentVersion) throws MavenDownloadingException {
-                if (versionComparator == null) {
-                    return newVersion;
-                }
-                String finalCurrentVersion = currentVersion != null ? currentVersion : newVersion;
-                List<String> availableVersions = new ArrayList<>();
-                MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> downloadMetadata(groupId, artifactId, ctx));
-                for (String v : mavenMetadata.getVersioning().getVersions()) {
-                    if (versionComparator.isValid(finalCurrentVersion, v)) {
-                        availableVersions.add(v);
-                    }
-                }
-                return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
+                return VersionSelector.of(newVersion, versionPattern, metadataFailures)
+                        .require(new GroupArtifact(groupId, artifactId), getResolutionResult().getPom().getValue(currentVersion),
+                                pomDownloader(ctx), getResolutionResult().getPom().getRepositories(), ctx);
             }
 
             private void storeParentPomProperty(@Nullable MavenResolutionResult parent, String propertyName, String newValue, Accumulator acc) {
@@ -273,9 +262,6 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
         return new MavenVisitor<ExecutionContext>() {
-            @Nullable
-            final VersionComparator versionComparator = newVersion != null ? Semver.validate(newVersion, versionPattern).getValue() : null;
-            private final Map<String, List<String>> availableVersionsByArtifact = new HashMap<>();
             private Set<String> safeVersionPlaceholdersToChange = new HashSet<>();
             private final String effectiveNewGroupId = renamedGroupId(oldGroupId);
             private final String effectiveNewArtifactId = renamedArtifactId(oldArtifactId);
@@ -414,7 +400,6 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     String currentVersion = declaration.getDeclaredVersion();
                     if (newVersion != null) {
                         try {
-                            String resolvedNewVersion = resolveSemverVersion(ctx, groupId, artifactId, currentVersion);
                             Scope scope = Scope.fromName(t.getChildValue("scope").orElse("compile"));
                             // dependencyManagement does not apply to plugin dependencies or annotation processor paths
                             boolean oldDependencyDefinedManaged = isOldDependencyTag && canAffectManagedDependency(getResolutionResult(), scope, oldGroupId, oldArtifactId);
@@ -424,13 +409,13 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                                 if (!configuredToOverrideManagedVersion && newDependencyManaged || (oldDependencyDefinedManaged && configuredToChangeManagedDependency)) {
                                     t = declaration.removeVersion().getTree();
                                 } else if (currentVersion == null || !safeVersionPlaceholdersToChange.contains(currentVersion)) {
-                                    t = declaration.withDeclaredVersion(resolvedNewVersion).getTree();
+                                    t = declaration.withDeclaredVersion(resolveSemverVersion(ctx, groupId, artifactId, currentVersion)).getTree();
                                 } else {
-                                    t = changeChildTagValue(t, "version", resolvedNewVersion, ctx);
+                                    t = changeChildTagValue(t, "version", resolveSemverVersion(ctx, groupId, artifactId, currentVersion), ctx);
                                 }
                             } else if (configuredToOverrideManagedVersion || (!newDependencyManaged && !(oldDependencyDefinedManaged && configuredToChangeManagedDependency))) {
                                 // If the version is not present, add the version if we are explicitly overriding a managed version or if no managed version exists.
-                                t = declaration.withDeclaredVersion(resolvedNewVersion).getTree();
+                                t = declaration.withDeclaredVersion(resolveSemverVersion(ctx, groupId, artifactId, currentVersion)).getTree();
                             }
                         } catch (MavenDownloadingException e) {
                             if (isGlobPattern()) {
@@ -597,26 +582,10 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
             }
 
 
-            @SuppressWarnings("ConstantConditions")
             private String resolveSemverVersion(ExecutionContext ctx, String groupId, String artifactId, @Nullable String currentVersion) throws MavenDownloadingException {
-                if (versionComparator == null) {
-                    return newVersion;
-                }
-                String finalCurrentVersion = currentVersion != null ? currentVersion : newVersion;
-                String key = groupId + ':' + artifactId;
-                List<String> versions = availableVersionsByArtifact.get(key);
-                if (versions == null) {
-                    MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> downloadMetadata(groupId, artifactId, ctx));
-                    versions = mavenMetadata.getVersioning().getVersions();
-                    availableVersionsByArtifact.put(key, versions);
-                }
-                List<String> availableVersions = new ArrayList<>();
-                for (String v : versions) {
-                    if (versionComparator.isValid(finalCurrentVersion, v)) {
-                        availableVersions.add(v);
-                    }
-                }
-                return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
+                return VersionSelector.of(newVersion, versionPattern, metadataFailures)
+                        .require(new GroupArtifact(groupId, artifactId), getResolutionResult().getPom().getValue(currentVersion),
+                                pomDownloader(ctx), getResolutionResult().getPom().getRepositories(), ctx);
             }
         };
     }

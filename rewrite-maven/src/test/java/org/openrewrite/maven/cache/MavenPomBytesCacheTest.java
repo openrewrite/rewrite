@@ -56,6 +56,28 @@ class MavenPomBytesCacheTest {
     }
 
     @Test
+    void remembersResponseCodes(@TempDir Path tempDir) throws Exception {
+        try {
+            MavenPomCache cache = new CompositeMavenPomCache(new InMemoryMavenPomCache(), new RocksdbMavenPomCache(tempDir));
+            assertThat(cache.getMissingPomResponseCode(GAV)).isNull();
+
+            cache.putMissingPom(GAV, 401);
+            assertThat(cache.getPom(GAV)).isNotNull().isEmpty();
+            assertThat(cache.getMissingPomResponseCode(GAV)).isEqualTo(401);
+            cache.putJarResponseCode(GAV, 403);
+            assertThat(cache.getJarResponseCode(GAV)).isEqualTo(403);
+
+            // Not kept between runs, as credentials get fixed and versions get released
+            MavenPomCache nextRun = new CompositeMavenPomCache(new InMemoryMavenPomCache(), new RocksdbMavenPomCache(tempDir));
+            assertThat(nextRun.getPom(GAV)).isNull();
+            assertThat(nextRun.getMissingPomResponseCode(GAV)).isNull();
+            assertThat(nextRun.getJarResponseCode(GAV)).isNull();
+        } finally {
+            RocksdbMavenPomCache.closeCache(tempDir.resolve(".rewrite-cache").toString());
+        }
+    }
+
+    @Test
     void rocksdbPersistsAcrossReopen(@TempDir Path tempDir) throws Exception {
         String pathString = tempDir.resolve(".rewrite-cache").toString();
         byte[] bytes = xml();
