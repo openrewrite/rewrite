@@ -20,6 +20,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.attributes.ProjectAttribute;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -51,10 +52,12 @@ import org.openrewrite.semver.DependencyMatcher;
 import org.openrewrite.semver.Semver;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 
+import static java.util.Collections.emptySet;
 import static java.util.Objects.requireNonNull;
 
 @Value
@@ -218,6 +221,13 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
          * block's dependencies resolve from.
          */
         Set<MavenRepository> subprojectRepositories = Collections.synchronizedSet(new LinkedHashSet<>());
+
+        /**
+         * The dependencies and constraints that each project passes on to those that depend on it, by Gradle path.
+         * Builds of a repository that share a path share an entry.
+         */
+        Map<String, Set<Dependency>> exposedDependencies = new ConcurrentHashMap<>();
+        Map<String, Set<GroupArtifact>> exposedConstraints = new ConcurrentHashMap<>();
     }
 
     @Override
@@ -247,6 +257,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     if (gradleProject == null) {
                         return (J) tree;
                     }
+                    recordExposed(gradleProject);
                     if (acc.repositories.get() == null || ":".equals(gradleProject.getPath())) {
                         acc.repositories.set(ProjectRepositories.of(gradleProject));
                     }
@@ -255,6 +266,17 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     }
                 }
                 return super.visit(tree, ctx);
+            }
+
+            private void recordExposed(GradleProject project) {
+                Set<Dependency> dependencies = acc.exposedDependencies.computeIfAbsent(project.getPath(), p -> ConcurrentHashMap.newKeySet());
+                Set<GroupArtifact> constraints = acc.exposedConstraints.computeIfAbsent(project.getPath(), p -> ConcurrentHashMap.newKeySet());
+                for (GradleDependencyConfiguration c : project.getConfigurations()) {
+                    if (c.isCanBeConsumed() && !c.isCanBeResolved()) {
+                        dependencies.addAll(c.getRequested());
+                        c.getAllConstraints().forEach(k -> constraints.add(new GroupArtifact(k.getGroupId(), k.getArtifactId())));
+                    }
+                }
             }
 
             @Override
@@ -604,7 +626,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
             /**
              * Whether the new coordinates resolve with no version of their own, as when a platform or the Spring
-             * dependency management plugin manages them, or the build's Spring entry for the old ones moves with them.
+             * dependency management plugin manages them, or the build's Spring entry for the old ones moves with them,
+             * or when another project of the build gives them one, which resolution doesn't see.
              * When nothing resolves the configuration, they count as managed.
              */
             private boolean resolvesWithoutVersion(GradleDependency dep, ExecutionContext ctx) {
@@ -633,6 +656,41 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     if (c != null && c.findResolvedDependency(groupId, artifactId) != null) {
                         return true;
                     }
+                }
+                Set<Dependency> requested = new LinkedHashSet<>();
+                for (String name : resolvable) {
+                    requested.addAll(requireNonNull(gradleProject.getConfiguration(name)).getRequested());
+                }
+                return anotherProjectGivesVersion(requested, new GroupArtifact(groupId, artifactId), ctx);
+            }
+
+            /**
+             * Whether a project among these dependencies, or one it depends on, gives the new coordinates a version. One
+             * that declares the old coordinates with a version does, since they change there too.
+             */
+            private boolean anotherProjectGivesVersion(Set<Dependency> requested, GroupArtifact ga, ExecutionContext ctx) {
+                Set<String> seen = new HashSet<>();
+                Deque<Dependency> remaining = new ArrayDeque<>(requested);
+                while (!remaining.isEmpty()) {
+                    String path = remaining.remove().findAttribute(ProjectAttribute.class).map(ProjectAttribute::getPath).orElse(null);
+                    if (path == null || !seen.add(path)) {
+                        continue;
+                    }
+                    if (acc.exposedConstraints.getOrDefault(path, emptySet()).contains(ga)) {
+                        return true;
+                    }
+                    Set<Dependency> exposed = acc.exposedDependencies.getOrDefault(path, emptySet());
+                    for (Dependency d : exposed) {
+                        if (d.getVersion() != null && (ga.equals(d.getGav().asGroupArtifact()) ||
+                                                       depMatcher.matches(d.getGroupId(), d.getArtifactId()))) {
+                            return true;
+                        }
+                    }
+                    if (GradleDependencyConfiguration.builder().requested(new ArrayList<>(exposed)).build()
+                                .getPlatformManagedVersion(ga, gradleProject.getMavenRepositories(), ctx) != null) {
+                        return true;
+                    }
+                    remaining.addAll(exposed);
                 }
                 return false;
             }

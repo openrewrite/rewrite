@@ -15,9 +15,12 @@
  */
 package org.openrewrite.gradle;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.openrewrite.Issue;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -25,9 +28,12 @@ import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.stream.Stream;
+
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
+import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
@@ -187,6 +193,146 @@ class ChangeDependencyManagedVersionTest implements RewriteTest {
               """
           )
         );
+    }
+
+    private static final String PLATFORM = "plugins { id 'java-platform' }\njavaPlatform { allowDependencies() }\n";
+    private static final String LIBRARY = "plugins { id 'java-library' }\nrepositories { mavenCentral() }\n";
+    private static final String CONSTRAINTS = """
+      dependencies {
+          constraints {
+              api 'com.github.ben-manes.caffeine:caffeine:2.9.0'
+              api 'org.apache.commons:commons-pool2:2.11.0'
+          }
+      }
+      """;
+    private static final String OLD_CONSTRAINT = "dependencies { constraints { api 'com.github.ben-manes.caffeine:caffeine:2.9.0' } }\n";
+    private static final String BOM = "dependencies { api platform('org.springframework.boot:spring-boot-dependencies:2.7.18') }\n";
+
+    private static final String APP = """
+      plugins {
+          id 'java'
+      }
+
+      repositories {
+          mavenCentral()
+      }
+
+      dependencies {
+          implementation %s
+          implementation 'com.github.ben-manes.caffeine:caffeine'
+      }
+      """;
+
+    private static Stream<Arguments> projectsThatDoNotManageTheNewCoordinates() {
+        return Stream.of(
+          Arguments.of("platform", PLATFORM + OLD_CONSTRAINT, "platform(project(':shared'))"),
+          Arguments.of("library", LIBRARY + OLD_CONSTRAINT, "project(':shared')")
+        );
+    }
+
+    @MethodSource("projectsThatDoNotManageTheNewCoordinates")
+    @ParameterizedTest(name = "{0}")
+    void pinsVersionThatNoOtherProjectManages(String description, String shared, String dependency) {
+        String app = APP.formatted(dependency);
+        rewriteRun(
+          spec -> spec.recipe(changeToCommonsPool()),
+          settingsGradle("include 'shared', 'app'"),
+          buildGradle(shared, spec -> spec.path("shared/build.gradle")),
+          buildGradle(
+            app,
+            app.replace("com.github.ben-manes.caffeine:caffeine", "org.apache.commons:commons-pool2:2.11.1"),
+            spec -> spec.path("app/build.gradle")
+          )
+        );
+    }
+
+    private static ChangeDependency changeToCommonsPool() {
+        return new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "org.apache.commons", "commons-pool2", "2.11.x", null, null);
+    }
+
+    /**
+     * Without the comparison to real Gradle: the marker of a project whose dependency another project gives a version
+     * doesn't resolve it, since the resolver doesn't see what other projects declare.
+     */
+    @Nested
+    class OtherProjectsGiveVersion implements RewriteTest {
+        static Stream<Arguments> projectsThatManageTheNewCoordinates() {
+            return Stream.of(
+              Arguments.of("platform with constraints", PLATFORM + CONSTRAINTS, "platform(project(':shared'))"),
+              Arguments.of("platform over a BOM", PLATFORM + "repositories { mavenCentral() }\n" + BOM, "platform(project(':shared'))"),
+              Arguments.of("library exposing constraints", LIBRARY + CONSTRAINTS, "project(':shared')"),
+              Arguments.of("library exposing a BOM", LIBRARY + BOM, "project(':shared')"),
+              Arguments.of("library with test fixtures", LIBRARY.replace("' }", "'; id 'java-test-fixtures' }") + BOM, "project(':shared')"),
+              Arguments.of("library declaring the dependency", LIBRARY + "dependencies { api 'org.apache.commons:commons-pool2:2.11.0' }\n", "project(':shared')")
+            );
+        }
+
+        @MethodSource("projectsThatManageTheNewCoordinates")
+        @ParameterizedTest(name = "{0}")
+        void keepsVersionlessDeclarationThatAnotherProjectManages(String description, String shared, String dependency) {
+            String app = APP.formatted(dependency);
+            rewriteRun(
+              spec -> spec.recipe(changeToCommonsPool()).beforeRecipe(withToolingApi()),
+              settingsGradle("include 'shared', 'app'"),
+              buildGradle(shared, spec -> spec.path("shared/build.gradle")),
+              buildGradle(
+                app,
+                app.replace("com.github.ben-manes.caffeine:caffeine", "org.apache.commons:commons-pool2"),
+                spec -> spec.path("app/build.gradle")
+              )
+            );
+        }
+
+        @Test
+        void keepsVersionlessDeclarationWhenAnotherConfigurationRequestsThePlatform() {
+            String app = APP.formatted("platform(project(':shared'))").replace("implementation 'com.github", "runtimeOnly 'com.github");
+            rewriteRun(
+              spec -> spec.recipe(changeToCommonsPool()).beforeRecipe(withToolingApi()),
+              settingsGradle("include 'shared', 'app'"),
+              buildGradle(PLATFORM + CONSTRAINTS, spec -> spec.path("shared/build.gradle")),
+              buildGradle(
+                app,
+                app.replace("com.github.ben-manes.caffeine:caffeine", "org.apache.commons:commons-pool2"),
+                spec -> spec.path("app/build.gradle")
+              )
+            );
+        }
+
+        @Test
+        void keepsVersionlessDeclarationThatAProjectPassesOn() {
+            String app = APP.formatted("project(':library')");
+            rewriteRun(
+              spec -> spec.recipe(changeToCommonsPool()).beforeRecipe(withToolingApi()),
+              settingsGradle("include 'shared', 'library', 'app'"),
+              buildGradle(PLATFORM + CONSTRAINTS, spec -> spec.path("shared/build.gradle")),
+              buildGradle(LIBRARY + "dependencies { api platform(project(':shared')) }", spec -> spec.path("library/build.gradle")),
+              buildGradle(
+                app,
+                app.replace("com.github.ben-manes.caffeine:caffeine", "org.apache.commons:commons-pool2"),
+                spec -> spec.path("app/build.gradle")
+              )
+            );
+        }
+
+        @Test
+        void keepsVersionlessDeclarationWhenTheProjectThatGivesTheVersionChangesToo() {
+            String app = APP.formatted("project(':shared')");
+            String library = LIBRARY + "dependencies { api '%s' }";
+            rewriteRun(
+              spec -> spec.recipe(changeToCommonsPool()).beforeRecipe(withToolingApi()),
+              settingsGradle("include 'shared', 'app'"),
+              buildGradle(
+                library.formatted("com.github.ben-manes.caffeine:caffeine:2.9.0"),
+                library.formatted("org.apache.commons:commons-pool2:2.11.1"),
+                spec -> spec.path("shared/build.gradle")
+              ),
+              buildGradle(
+                app,
+                app.replace("com.github.ben-manes.caffeine:caffeine", "org.apache.commons:commons-pool2"),
+                spec -> spec.path("app/build.gradle")
+              )
+            );
+        }
     }
 
     private static void assertRequestedVersion(GradleProject project, String configurationName, String version) {
