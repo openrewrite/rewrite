@@ -204,8 +204,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                             ResolvedPom platformPom = mpd.download(gav, null, null, gp.getMavenRepositories())
                                                     .resolve(emptyList(), mpd, ctx);
                                             platforms.computeIfAbsent(gradleDependency.getConfigurationName(), k -> new ArrayList<>()).add(platformPom);
-                                        } catch (MavenDownloadingException e) {
-                                            throw new RuntimeException(e);
+                                        } catch (MavenDownloadingException ignored) {
+                                            // The platform may be for subprojects, whose repositories this project can lack
                                         }
                                         return gradleDependency.getTree();
                                     }))

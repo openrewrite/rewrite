@@ -17,10 +17,14 @@ package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.gradle.plugins.UpgradePluginVersion;
+import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.RemoveRedundantDependencyVersions.Comparator.GTE;
@@ -661,7 +665,7 @@ class RemoveRedundantSharedPinsTest implements RewriteTest {
     @Test
     void removesSharedPinThatUpgradeOfSharedPlatformMakesRedundant() {
         rewriteRun(
-          spec -> spec.recipes(
+          spec -> spec.executionContext(withoutMavenCentral()).recipes(
             new UpgradeDependencyVersion("org.springframework.boot", "*", "3.3.3", null),
             new RemoveRedundantDependencyVersions(null, null, GTE)),
           settingsGradle("include 'a', 'b'"),
@@ -719,5 +723,13 @@ class RemoveRedundantSharedPinsTest implements RewriteTest {
             """
           ))
         );
+    }
+
+    /**
+     * The root project has no repositories, so what its {@code subprojects} block declares can't be downloaded for it.
+     */
+    private static ExecutionContext withoutMavenCentral() {
+        return MavenExecutionContextView.view(new InMemoryExecutionContext(t -> fail("Failed to run recipe", t)))
+          .setAddCentralRepository(false);
     }
 }
