@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Heavyweight;
 import org.openrewrite.Tree;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.marker.ProjectIdentity;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.tree.*;
@@ -50,15 +51,13 @@ import static org.openrewrite.gradle.marker.GradleDependencyConfiguration.update
 public class GradleProject implements ProjectIdentity, Heavyweight, Serializable {
 
     /**
-     * Project identity convergence with {@link org.openrewrite.java.marker.JavaProject}: returns
-     * the Gradle subproject {@link #getName() name}, matching the {@code projectName} the Gradle
-     * plugin attaches to Java source files in the same subproject.
+     * The project's {@link #getPath() path}, because two projects of a build can have the same name. It is also the
+     * {@code projectName} of the {@link org.openrewrite.java.marker.JavaProject} on the project's source files.
      */
     @Override
     public String getProjectName() {
-        return name;
+        return StringUtils.isBlank(path) ? name : path;
     }
-
 
     @With
     @Builder.Default
@@ -117,6 +116,14 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
     @With
     @Nullable
     String buildFilePath;
+
+    /**
+     * The coordinate the build publishes this project under, which may differ from its {@link #group} and
+     * {@link #name}. Null when it publishes nothing, or several things with none of them the main one.
+     */
+    @With
+    @Nullable
+    GroupArtifactVersion publication;
 
     public GradleBuildscript getBuildscript() {
         // Temporary workaround for better compatibility with old LSTs that don't have a buildscript field yet.
@@ -234,7 +241,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 configurations,
                 buildscript,
                 springDependencyManagementPlugin,
-                buildFilePath
+                buildFilePath,
+                publication
         );
     }
 
@@ -346,7 +354,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 updateExtendsFrom(updatedConfigurations, untouchedConfigurations),
                 buildscript,
                 springDependencyManagementPlugin,
-                buildFilePath
+                buildFilePath,
+                publication
         );
 
         updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
@@ -394,7 +403,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 updateExtendsFrom(copies, new HashMap<>()),
                 buildscript,
                 plugin,
-                buildFilePath
+                buildFilePath,
+                publication
         );
         ProjectResolution resolution = ProjectResolution.of(result, ctx);
         for (GradleDependencyConfiguration configuration : result.getNameToConfiguration().values()) {
