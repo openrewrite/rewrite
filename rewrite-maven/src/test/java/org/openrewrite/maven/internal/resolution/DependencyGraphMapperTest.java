@@ -233,6 +233,49 @@ class DependencyGraphMapperTest {
     }
 
     @Test
+    void transitiveRequestedKeepsDeclaredScopeAndExclusions(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "direct", "1", project("direct", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>transitive</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>%1$s</groupId><artifactId>excluded-by-direct</artifactId></exclusion>
+                        </exclusions>
+                      </dependency>
+                      %2$s
+                    </dependencies>
+                    """.formatted(G, scoped("runtime-transitive", "1", "runtime"))))
+                    .pom(G, "transitive", "1", project("transitive", "jar",
+                            "<dependencies>" + dep("nested-transitive", "1") + "</dependencies>"))
+                    .pom(G, "nested-transitive", "1", project("nested-transitive", "jar", ""))
+                    .pom(G, "runtime-transitive", "1", project("runtime-transitive", "jar", ""));
+            String rootXml = project("root", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>direct</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>%1$s</groupId><artifactId>excluded-by-root</artifactId></exclusion>
+                        </exclusions>
+                      </dependency>
+                    </dependencies>
+                    """.formatted(G));
+
+            List<ResolvedDependency> runtime = map(server, tmp, ctx(), rootXml).get(Scope.Runtime);
+
+            assertThat(byArtifact(runtime, "runtime-transitive").getRequested().getScope()).isEqualTo("runtime");
+            assertThat(byArtifact(runtime, "transitive").getRequested().getExclusions())
+              .containsExactly(new GroupArtifact(G, "excluded-by-direct"), new GroupArtifact(G, "excluded-by-root"));
+            assertThat(byArtifact(runtime, "nested-transitive").getRequested().getExclusions())
+              .containsExactly(new GroupArtifact(G, "excluded-by-direct"), new GroupArtifact(G, "excluded-by-root"));
+        }
+    }
+
+    @Test
     void effectiveExclusionsNameWhatTheDeclarerPruned(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", "<dependencies>" + dep("b", "1") + "</dependencies>"))

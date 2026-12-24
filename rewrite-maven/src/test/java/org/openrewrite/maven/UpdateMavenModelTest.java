@@ -213,4 +213,60 @@ class UpdateMavenModelTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void removedPropertiesLeaveTheModel() {
+        rewriteRun(
+          // Moving the compiler plugin to <release> resolves the pom again, then each stale property is removed
+          spec -> spec.recipe(new UseMavenCompilerPluginReleaseConfiguration(17)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <maven.compiler.source>1.8</maven.compiler.source>
+                      <maven.compiler.target>1.8</maven.compiler.target>
+                  </properties>
+                  <build>
+                      <plugins>
+                          <plugin>
+                              <groupId>org.apache.maven.plugins</groupId>
+                              <artifactId>maven-compiler-plugin</artifactId>
+                              <version>3.11.0</version>
+                              <configuration>
+                                  <source>${maven.compiler.source}</source>
+                                  <target>${maven.compiler.target}</target>
+                              </configuration>
+                          </plugin>
+                      </plugins>
+                  </build>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <build>
+                      <plugins>
+                          <plugin>
+                              <groupId>org.apache.maven.plugins</groupId>
+                              <artifactId>maven-compiler-plugin</artifactId>
+                              <version>3.11.0</version>
+                              <configuration>
+                                  <release>17</release>
+                              </configuration>
+                          </plugin>
+                      </plugins>
+                  </build>
+              </project>
+              """,
+            spec -> spec.afterRecipe(p -> assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+              .getPom().getProperties())
+              .doesNotContainKeys("maven.compiler.source", "maven.compiler.target"))
+          )
+        );
+    }
 }
