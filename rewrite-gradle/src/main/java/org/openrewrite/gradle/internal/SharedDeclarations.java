@@ -26,11 +26,14 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
+import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * The dependencies each Gradle file of a repository declares, before and after a recipe's edit. A project's marker
@@ -102,19 +105,27 @@ public class SharedDeclarations {
      * The marker of a project after the recipe's edits of its build file, and of whatever else declares its dependencies.
      */
     public GradleProject update(GradleProject project, JavaSourceFile before, JavaSourceFile after, ExecutionContext ctx) {
-        Map<String, Set<String>> was = DependencyDeclarations.of(before);
-        Map<String, Set<String>> is = after == before ? was : DependencyDeclarations.of(after);
-        Path file = before.getSourcePath();
-        List<Declarations> elsewhere = elsewhere(file);
-        if (!elsewhere.isEmpty()) {
-            was = copy(was);
-            is = copy(is);
-            for (Declarations shared : elsewhere) {
-                addAll(was, shared.getBefore());
-                addAll(is, shared.getAfter());
-            }
+        return DependencyDeclarations.update(project, declared(before, before.getSourcePath(), Declarations::getBefore),
+                declared(after, before.getSourcePath(), Declarations::getAfter), ctx);
+    }
+
+    /**
+     * Like {@link #update}, for an edit that renames dependencies in some configurations.
+     */
+    public GradleProject rename(GradleProject project, JavaSourceFile before, JavaSourceFile after,
+                                UnaryOperator<Dependency> rename, ExecutionContext ctx) {
+        return DependencyDeclarations.rename(project, declared(before, before.getSourcePath(), Declarations::getBefore),
+                declared(after, before.getSourcePath(), Declarations::getAfter), rename, ctx);
+    }
+
+    private Map<String, Set<String>> declared(JavaSourceFile buildFile, Path path,
+                                              Function<Declarations, Map<String, Set<String>>> declarations) {
+        Map<String, Set<String>> declared = new HashMap<>();
+        addAll(declared, DependencyDeclarations.of(buildFile));
+        for (Declarations shared : elsewhere(path)) {
+            addAll(declared, declarations.apply(shared));
         }
-        return DependencyDeclarations.update(project, was, is, ctx);
+        return declared;
     }
 
     /**
@@ -220,12 +231,6 @@ public class SharedDeclarations {
     private static Path directory(Path file) {
         Path parent = file.getParent();
         return parent == null ? Paths.get("") : parent;
-    }
-
-    private static Map<String, Set<String>> copy(Map<String, Set<String>> declarations) {
-        Map<String, Set<String>> copy = new HashMap<>();
-        addAll(copy, declarations);
-        return copy;
     }
 
     private static void addAll(Map<String, Set<String>> to, Map<String, Set<String>> from) {

@@ -233,6 +233,74 @@ class DependenciesDeclaredElsewhereTest implements RewriteTest {
         );
     }
 
+    static Stream<Arguments> renamesInImplementation() {
+        return Stream.of(
+          Arguments.of(new ChangeDependencyGroupId("commons-io", "commons-io", "org.apache.commons", "implementation"),
+            "commons-io:commons-io:1.3.2", "org.apache.commons:commons-io:1.3.2"),
+          Arguments.of(new ChangeDependencyArtifactId("org.slf4j", "slf4j-simple", "slf4j-nop", "implementation"),
+            "org.slf4j:slf4j-simple:1.7.36", "org.slf4j:slf4j-nop:1.7.36")
+        );
+    }
+
+    /**
+     * The test classpaths then request both the old dependency and the new one.
+     */
+    @MethodSource("renamesInImplementation")
+    @ParameterizedTest
+    void renamedInOneConfiguration(Recipe rename, String before, String after) {
+        String build = JAVA + """
+          dependencies {
+              implementation '%s'
+              testImplementation '%s'
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(rename),
+          buildGradle(build.formatted(before, before), build.formatted(after, before))
+        );
+    }
+
+    @MethodSource("renamesInImplementation")
+    @ParameterizedTest
+    void renamedInOneConfigurationOfAppliedScript(Recipe rename, String before, String after) {
+        String script = """
+          dependencies {
+              implementation '%s'
+              testImplementation '%s'
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(rename),
+          buildGradle(script.formatted(before, before), script.formatted(after, before), spec -> spec.path("deps.gradle")),
+          buildGradle(JAVA + "apply from: 'deps.gradle'")
+        );
+    }
+
+    @MethodSource("renamesInImplementation")
+    @ParameterizedTest
+    void notRenamedInOtherConfiguration(Recipe rename, String before, String after) {
+        rewriteRun(
+          spec -> spec.recipe(rename),
+          buildGradle(JAVA + "dependencies {\n    runtimeOnly '" + before + "'\n}")
+        );
+    }
+
+    @Test
+    void renamedOnBuildscriptClasspath() {
+        String build = """
+          buildscript {
+              repositories { mavenCentral() }
+              dependencies {
+                  classpath '%s:commons-io:1.3.2'
+              }
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupId("commons-io", "commons-io", "org.apache.commons", null)),
+          buildGradle(build.formatted("commons-io"), build.formatted("org.apache.commons"))
+        );
+    }
+
     @Test
     void renamedInVersionCatalog() {
         rewriteRun(

@@ -30,6 +30,7 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.maven.tree.Dependency;
 
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
@@ -104,6 +105,44 @@ public final class DependencyDeclarations {
                 }
             }
             return requested == conf.getRequested() ? conf :
+                    conf.withRequested(requested).markForReResolution(project.getMavenRepositories(), ctx);
+        }, ctx);
+    }
+
+    /**
+     * The marker of a project after an edit that renames dependencies in some of its configurations. One that extends
+     * both a renamed declaration and one that wasn't requests the old and the new dependency.
+     */
+    static GradleProject rename(GradleProject project, Map<String, Set<String>> was, Map<String, Set<String>> is,
+                                UnaryOperator<Dependency> rename, ExecutionContext ctx) {
+        Map<String, Set<String>> affected = new HashMap<>();
+        was.forEach((key, then) -> {
+            for (String name : then) {
+                GradleDependencyConfiguration conf = is.getOrDefault(key, emptySet()).contains(name) ? null : project.getConfiguration(name);
+                if (conf != null) {
+                    Set<String> names = affected.computeIfAbsent(key, k -> new HashSet<>());
+                    names.add(name);
+                    for (GradleDependencyConfiguration extending : project.configurationsExtendingFrom(conf, true)) {
+                        names.add(extending.getName());
+                    }
+                }
+            }
+        });
+        return affected.isEmpty() ? project : project.mapConfigurations(conf -> {
+            List<Dependency> requested = new ArrayList<>();
+            for (Dependency d : conf.getRequested()) {
+                String key = key(d);
+                Set<String> names = affected.getOrDefault(key, emptySet());
+                if (!names.contains(conf.getName())) {
+                    requested.add(d);
+                    continue;
+                }
+                if (declares(conf, key, is.getOrDefault(key, emptySet()), names)) {
+                    requested.add(d);
+                }
+                requested.add(rename.apply(d));
+            }
+            return requested.equals(conf.getRequested()) ? conf :
                     conf.withRequested(requested).markForReResolution(project.getMavenRepositories(), ctx);
         }, ctx);
     }
