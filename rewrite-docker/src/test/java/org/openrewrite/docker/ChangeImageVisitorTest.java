@@ -35,6 +35,8 @@ class ChangeImageVisitorTest implements RewriteTest {
       "python:3.8-alpine", "python:3.10-alpine",
       "python:3.8-buster", "python:3.8-bookworm",
       "python:3.8@sha256:abc", "python:3.9",
+      "ruby:3.2", "ruby:3.2-dev",
+      "node", "node:22",
       "example.com/openjdk:11", "example.com/eclipse-temurin:11");
 
     @Override
@@ -121,6 +123,26 @@ class ChangeImageVisitorTest implements RewriteTest {
               ARG REGISTRY=example.com
               FROM python:${V}-bookworm
               FROM ${REGISTRY}/eclipse-temurin:11
+              """
+          )
+        );
+    }
+
+    @Test
+    void textIsAddedAfterTheVariable() {
+        rewriteRun(
+          docker(
+            """
+              ARG V=3.2
+              ARG BASE=node
+              FROM ruby:${V}
+              FROM ${BASE}
+              """,
+            """
+              ARG V=3.2
+              ARG BASE=node
+              FROM ruby:${V}-dev
+              FROM ${BASE}:22
               """
           )
         );
