@@ -84,8 +84,9 @@ public class UpdateMavenWrapper extends ScanningRecipe<UpdateMavenWrapper.MavenW
             description = "The distribution of the Maven wrapper to use.\n\n" +
                           "* \"bin\" uses a `maven-wrapper.jar` compiled binary.\n" +
                           "* \"only-script\" uses a lite version of `mvnw`/`mvnw.cmd` using wget/curl or powershell. (required wrapper 3.2.0 or newer)\n" +
-                          "* \"script\" downloads `maven-wrapper.jar` or `MavenWrapperDownloader.java` to then download a full distribution.\n" +
-                          "* \"source\" uses `MavenWrapperDownloader.java` source file.\n\n" +
+                          "* \"script\" downloads `maven-wrapper.jar` or `MavenWrapperDownloader.java` to then download a full distribution. (requires wrapper 3.3.4 or older)\n" +
+                          "* \"source\" uses `MavenWrapperDownloader.java` source file. (requires wrapper 3.3.4 or older)\n\n" +
+                          "Unless the wrapper version is exact, the newest matching version that has the chosen distribution is used. " +
                           "Defaults to \"bin\".",
             valid = {"bin", "only-script", "script", "source"},
             required = false)
@@ -134,7 +135,15 @@ public class UpdateMavenWrapper extends ScanningRecipe<UpdateMavenWrapper.MavenW
     public Validated<Object> validate() {
         Validated<Object> validated = super.validate();
         if (wrapperVersion != null) {
-            validated = validated.and(Semver.validate(wrapperVersion, null));
+            Validated<VersionComparator> selector = Semver.validate(wrapperVersion, null);
+            validated = validated.and(selector);
+            if (!isBlank(wrapperVersion) && selector.isValid()) {
+                validated = validated.and(Validated.test("wrapperVersion",
+                        "has no `" + wrapperDistribution + "` distribution; the `script` and `source` distributions were " +
+                        "removed in Maven wrapper 3.4.0, and `only-script` was added in 3.2.0",
+                        wrapperVersion,
+                        v -> DistributionType.fromName(wrapperDistribution).isAvailableFor(requireNonNull(selector.getValue()))));
+            }
         }
         if (distributionVersion != null) {
             validated = validated.and(Semver.validate(distributionVersion, null));

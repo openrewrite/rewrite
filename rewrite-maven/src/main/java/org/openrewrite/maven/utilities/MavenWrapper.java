@@ -33,6 +33,7 @@ import org.openrewrite.maven.tree.*;
 import org.openrewrite.remote.Remote;
 import org.openrewrite.remote.RemoteExecutionContextView;
 import org.openrewrite.remote.RemoteFile;
+import org.openrewrite.semver.ExactVersion;
 import org.openrewrite.semver.LatestRelease;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
@@ -48,6 +49,7 @@ import java.util.List;
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.toList;
 
 /**
  * The Maven wrapper and distribution to use. The URLs written to {@code maven-wrapper.properties} are always those of
@@ -127,10 +129,7 @@ public class MavenWrapper {
             @Nullable String repositoryUrl,
             ExecutionContext ctx
     ) {
-        DistributionType wrapperDistributionType = Arrays.stream(DistributionType.values())
-                .filter(dt -> dt.classifier.equalsIgnoreCase(wrapperDistributionTypeName))
-                .findAny()
-                .orElse(DistributionType.Bin);
+        DistributionType wrapperDistributionType = DistributionType.fromName(wrapperDistributionTypeName);
 
         MavenPomDownloader pomDownloader = new MavenPomDownloader(emptyMap(), ctx, null, null);
 
@@ -156,8 +155,10 @@ public class MavenWrapper {
                     .getVersions()
                     .stream()
                     .filter(v -> wrapperVersionComparator.isValid(null, v))
+                    .filter(wrapperDistributionType::isPublishedFor)
                     .max((v1, v2) -> wrapperVersionComparator.compare(null, v1, v2))
-                    .orElseThrow(() -> new IllegalStateException("Expected to find at least one Maven wrapper version to select from."));
+                    .orElseThrow(() -> new IllegalStateException("Expected to find at least one Maven wrapper version with a `" +
+                                                                 wrapperDistributionType.classifier + "` distribution to select from."));
             String resolvedWrapperUri = getDownloadUriFor(repository.getUri(), WRAPPER_GROUP_ARTIFACT, resolvedWrapperVersion, null, "jar");
             String resolvedWrapperDistributionUri = getDownloadUriFor(repository.getUri(), WRAPPER_DISTRIBUTION_GROUP_ARTIFACT, resolvedWrapperVersion, wrapperDistributionType.classifier, "zip");
 
@@ -288,15 +289,54 @@ public class MavenWrapper {
     }
 
     public enum DistributionType {
-        Bin("bin"),
-        OnlyScript("only-script"),
-        Script("script"),
-        Source("source");
+        Bin("bin", null, null),
+        OnlyScript("only-script", "3.2.0", null),
+        Script("script", null, "3.4.0"),
+        Source("source", null, "3.4.0");
+
+        private static final List<String> KNOWN_WRAPPER_VERSIONS = Arrays.asList(
+                "3.1.0", "3.1.1", "3.2.0", "3.3.0", "3.3.1", "3.3.2", "3.3.3", "3.3.4", "3.4.0");
 
         private final String classifier;
 
-        DistributionType(String classifier) {
+        @Nullable
+        private final String addedIn;
+
+        @Nullable
+        private final String removedIn;
+
+        DistributionType(String classifier, @Nullable String addedIn, @Nullable String removedIn) {
             this.classifier = classifier;
+            this.addedIn = addedIn;
+            this.removedIn = removedIn;
+        }
+
+        public static DistributionType fromName(@Nullable String name) {
+            return Arrays.stream(values())
+                    .filter(dt -> dt.classifier.equalsIgnoreCase(name))
+                    .findAny()
+                    .orElse(Bin);
+        }
+
+        public boolean isPublishedFor(String wrapperVersion) {
+            VersionComparator comparator = new LatestRelease(null);
+            return (addedIn == null || comparator.compare(null, wrapperVersion, addedIn) >= 0) &&
+                   (removedIn == null || comparator.compare(null, wrapperVersion, removedIn) < 0);
+        }
+
+        /**
+         * Whether the selector can resolve to a wrapper version that has this distribution type, judged without
+         * looking up which versions exist. Wrapper versions newer than the known ones get the benefit of the doubt,
+         * unless this distribution type has been removed.
+         */
+        public boolean isAvailableFor(VersionComparator wrapperVersionSelector) {
+            if (wrapperVersionSelector instanceof ExactVersion) {
+                return isPublishedFor(((ExactVersion) wrapperVersionSelector).getVersion());
+            }
+            List<String> selected = KNOWN_WRAPPER_VERSIONS.stream()
+                    .filter(v -> wrapperVersionSelector.isValid(null, v))
+                    .collect(toList());
+            return selected.isEmpty() ? removedIn == null : selected.stream().anyMatch(this::isPublishedFor);
         }
     }
 }

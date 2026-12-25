@@ -555,6 +555,46 @@ class UpdateMavenWrapperTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @CsvSource(value = {"null", "3.x"}, nullValues = "null")
+    void selectsNewestWrapperThatHasScriptDistribution(@Nullable String wrapperVersion) {
+        rewriteRun(
+          spec -> spec.recipe(new UpdateMavenWrapper(wrapperVersion, "script", "3.8.x", null, null, null)),
+          properties(
+            withLicenseHeader("""
+              distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.8.0/apache-maven-3.8.0-bin.zip
+              wrapperUrl=https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper/3.1.0/maven-wrapper-3.1.0.jar
+              """),
+            withLicenseHeader("""
+              distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.8.9/apache-maven-3.8.9-bin.zip
+              wrapperUrl=https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper/3.3.4/maven-wrapper-3.3.4.jar
+              distributionSha256Sum=e50133ba6d4333bea8f8bae137c13198c8c90ded959466e13252b820b52cb68b
+              """),
+            spec -> spec.path(".mvn/wrapper/maven-wrapper.properties")
+          ),
+          mvnw,
+          mvnwCmd
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({"script,3.4.0", "script,3.4.x", "script,3.5.x", "source,4.x", "source,'[3.4,)'", "only-script,3.1.1", "only-script,3.1.x"})
+    void rejectsWrapperVersionsWithoutTheDistribution(String distributionType, String wrapperVersion) {
+        assertThat(new UpdateMavenWrapper(wrapperVersion, distributionType, null, null, null, null).validate().failures())
+          .singleElement()
+          .satisfies(failure -> {
+              assertThat(failure.getProperty()).isEqualTo("wrapperVersion");
+              assertThat(failure.getMessage()).startsWith("has no `" + distributionType + "` distribution");
+          });
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"script,null", "script,3.x", "script,3.3.4", "script,3.3.4-acme", "source,'[3.1,)'", "source,latest.release",
+      "only-script,null", "only-script,3.x", "only-script,3.4.x", "only-script,4.x", "bin,3.1.x", "bin,4.x", "null,3.4.0"}, nullValues = "null")
+    void acceptsWrapperVersionsThatMayHaveTheDistribution(@Nullable String distributionType, @Nullable String wrapperVersion) {
+        assertThat(new UpdateMavenWrapper(wrapperVersion, distributionType, null, null, null, null).validate().isValid()).isTrue();
+    }
+
     @Test
     void updateVersionUsingOnlyScriptDistribution() {
         rewriteRun(
@@ -1017,7 +1057,7 @@ class UpdateMavenWrapperTest implements RewriteTest {
 
     @Test
     void addsWrapperDownloaderSourceThroughAuthenticatedMirror(@TempDir Path remoteCache) throws IOException {
-        try (Mirror mirror = new Mirror("9.1.4", "9.2.4", "source", Mirror.BASIC_AUTHENTICATION)) {
+        try (Mirror mirror = new Mirror("3.1.4", "9.2.4", "source", Mirror.BASIC_AUTHENTICATION)) {
             rewriteRun(
               spec -> spec.recipe(new UpdateMavenWrapper(null, "source", null, null, null, null))
                 .executionContext(mirror.context(remoteCache, Mirror.CREDENTIALS)),
@@ -1027,7 +1067,7 @@ class UpdateMavenWrapperTest implements RewriteTest {
                 withLicenseHeader("""
                   distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/9.2.4/apache-maven-9.2.4-bin.zip
                   distributionSha256Sum=%s
-                  wrapperUrl=https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper/9.1.4/maven-wrapper-9.1.4.jar
+                  wrapperUrl=https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper/3.1.4/maven-wrapper-3.1.4.jar
                   """.formatted(sha256(mirror.distribution))),
                 spec -> spec.path(WRAPPER_PROPERTIES_LOCATION)
               ),
@@ -1039,7 +1079,7 @@ class UpdateMavenWrapperTest implements RewriteTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"bin,9.1.5,9.2.5", "source,9.1.15,9.2.15"})
+    @CsvSource({"bin,9.1.5,9.2.5", "source,3.1.15,9.2.15"})
     void remotesAreServedFromDiskCacheWhenWrittenOutWithAnotherContext(String distributionType, String wrapperVersion,
                                                                        String mavenVersion, @TempDir Path remoteCache) throws IOException {
         try (Mirror mirror = new Mirror(wrapperVersion, mavenVersion, distributionType, Mirror.BASIC_AUTHENTICATION)) {
@@ -1088,6 +1128,29 @@ class UpdateMavenWrapperTest implements RewriteTest {
               text("mirrored mvnw", spec -> spec.path(WRAPPER_SCRIPT_LOCATION)),
               text("mirrored mvnw.cmd", spec -> spec.path(WRAPPER_BATCH_LOCATION))
             );
+        }
+    }
+
+    @Test
+    void leavesContentsAloneWhenNoWrapperVersionHasTheDistribution(@TempDir Path remoteCache) throws IOException {
+        try (Mirror mirror = new Mirror("9.1.9", "9.2.9", "script", request -> true)) {
+            List<Throwable> errors = new CopyOnWriteArrayList<>();
+            ExecutionContext ctx = mirror.context(remoteCache, "", errors::add);
+            List<SourceFile> sources = List.of(
+              new PropertiesParser().parse(withLicenseHeader("""
+                  distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.8.0/apache-maven-3.8.0-bin.zip
+                  wrapperUrl=https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper/3.1.0/maven-wrapper-3.1.0.jar
+                  """)).findFirst().orElseThrow().withSourcePath(WRAPPER_PROPERTIES_LOCATION),
+              PlainText.builder().text("").sourcePath(WRAPPER_SCRIPT_LOCATION).build(),
+              PlainText.builder().text("").sourcePath(WRAPPER_BATCH_LOCATION).build()
+            );
+
+            RecipeRun run = new UpdateMavenWrapper(null, "script", null, null, null, null).run(new InMemoryLargeSourceSet(sources), ctx);
+
+            assertThat(run.getChangeset().getAllResults())
+              .allSatisfy(result -> assertThat(result.getAfter().printAll()).isEqualTo(result.getBefore().printAll()));
+            assertThat(errors).anySatisfy(error ->
+              assertThat(error).hasMessageContaining("at least one Maven wrapper version with a `script` distribution"));
         }
     }
 
