@@ -20,6 +20,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
@@ -44,6 +45,8 @@ import static org.openrewrite.maven.RemoveRedundantDependencyVersions.Comparator
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator> {
+    private static final String CHANGED_POMS = "org.openrewrite.maven.ChangeParentPom.changedPoms";
+
     transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
     @Option(displayName = "Old group ID",
@@ -166,17 +169,10 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
         final Map<ResolvedGroupArtifactVersion, Parent> newParentByPom = new ConcurrentHashMap<>();
 
         /**
-         * Each changed pom resolved against its new parent, which descendants are re-parented onto in the edit
-         * phase. Held softly and resolved again once collected, as a pom's model is too heavy to pin for the cycle.
+         * The dependency management that the edit phase restores in each changed pom, for resolving its descendants.
+         * Finding it visits every module below the changed pom, so it is kept rather than found again for each.
          */
-        final Map<ResolvedGroupArtifactVersion, SoftReference<ResolvedPom>> updatedByPom = new ConcurrentHashMap<>();
-
-        /**
-         * The same poms as {@link #updatedByPom}, but also declaring the dependency management that the edit
-         * phase restores in the changed pom. Descendants resolve against this view; filled on demand in the edit
-         * phase, as it depends on the new parent's own model.
-         */
-        final Map<ResolvedGroupArtifactVersion, SoftReference<ResolvedPom>> restoredByPom = new ConcurrentHashMap<>();
+        final Map<ResolvedGroupArtifactVersion, List<ManagedDependency>> restoredManagementByPom = new ConcurrentHashMap<>();
     }
 
     @Override
@@ -228,17 +224,12 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                                 return tag;
                             }
 
-                            // Re-resolve this changed pom against its new parent and record it keyed by GAV.
-                            // Only the poms actually being changed are recorded (not every pom in the run);
-                            // descendants are re-parented onto these in the edit phase. Keying by GAV lets
-                            // multiple changed poms - e.g. one root per repository in a multi-repo run - each
-                            // propagate independently.
                             Parent updatedParentRef = new Parent(
                                     new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion),
                                     targetRelativePath(parent));
-                            ResolvedPom updatedResolvedPom = resolveAgainst(mrr, updatedParentRef, ctx);
+                            // Descendants can inherit the change only if this pom resolves against its new parent.
+                            resolveAgainst(mrr, updatedParentRef, emptyList(), acc, ctx);
                             acc.newParentByPom.put(mrr.getPom().getGav(), updatedParentRef);
-                            acc.updatedByPom.put(mrr.getPom().getGav(), new SoftReference<>(updatedResolvedPom));
                         }
                     } catch (MavenDownloadingException e) {
                         // The edit-phase visitor re-attempts the download for the changed pom and surfaces
@@ -444,20 +435,19 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
             return null;
         }
         ResolvedPom updatedParentPom = updatedPom(parent, acc, ctx);
-        MavenResolutionResult updatedParent;
-        if (updatedParentPom == null) {
-            updatedParent = reparentOntoChangedAncestor(parent, acc, ctx);
-            if (updatedParent == null) {
-                return null;
-            }
-        } else {
-            updatedParent = withRestoredManagement(parent, parent.withPom(updatedParentPom), acc, ctx);
+        MavenResolutionResult updatedParent = updatedParentPom == null ?
+                reparentOntoChangedAncestor(parent, acc, ctx) :
+                parent.withPom(updatedParentPom);
+        if (updatedParent == null) {
+            return null;
         }
         return mrr.withParent(updatedParent);
     }
 
     /**
-     * The pom resolved against its new parent, or null when its parent isn't being changed or can't be resolved.
+     * The pom as its descendants need to see it, or null when its parent isn't being changed or can't be resolved.
+     * It is resolved against the new parent and declares the dependency management that the edit phase restores in
+     * it. Without that, a descendant would find no version at all for a dependency it declares without one.
      */
     private static @Nullable ResolvedPom updatedPom(MavenResolutionResult mrr, Accumulator acc, ExecutionContext ctx) {
         ResolvedGroupArtifactVersion gav = mrr.getPom().getGav();
@@ -465,74 +455,75 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
         if (newParent == null || newParent.equals(mrr.getPom().getRequested().getParent())) {
             return null;
         }
-        SoftReference<ResolvedPom> cached = acc.updatedByPom.get(gav);
-        ResolvedPom updated = cached == null ? null : cached.get();
-        if (updated == null) {
-            try {
-                updated = resolveAgainst(mrr, newParent, ctx);
-            } catch (MavenDownloadingException e) {
-                return null;
+        List<ManagedDependency> restored = acc.restoredManagementByPom.get(gav);
+        ResolvedPom updated = null;
+        try {
+            if (restored == null) {
+                updated = resolveAgainst(mrr, newParent, emptyList(), acc, ctx);
+                restored = restoredManagement(mrr, updated, newParent, ctx);
+                acc.restoredManagementByPom.put(gav, restored);
+                if (restored.isEmpty()) {
+                    return updated;
+                }
             }
-            acc.updatedByPom.put(gav, new SoftReference<>(updated));
+            return resolveAgainst(mrr, newParent, restored, acc, ctx);
+        } catch (MavenDownloadingException e) {
+            // The changed pom's own edit reports the failure
+            return updated;
         }
-        return updated;
-    }
-
-    private static ResolvedPom resolveAgainst(MavenResolutionResult mrr, Parent newParent,
-                                              ExecutionContext ctx) throws MavenDownloadingException {
-        return mrr.getPom()
-                .withRequested(mrr.getPom().getRequested().withParent(newParent))
-                .resolve(ctx, new MavenPomDownloader(mrr.getProjectPoms(), ctx,
-                        MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles()));
     }
 
     /**
-     * The changed pom as its descendants need to see it: resolved against the new parent, and declaring the
-     * dependency management that the edit phase restores in it. A descendant resolved against the unrestored
-     * view would find no version at all for a dependency it declares without one.
+     * Every module keeps the returned model in its marker, so modules of the same changed pom get the same instance.
      */
-    private static MavenResolutionResult withRestoredManagement(MavenResolutionResult original, MavenResolutionResult withNewParent,
-                                                                Accumulator acc, ExecutionContext ctx) {
-        ResolvedGroupArtifactVersion gav = withNewParent.getPom().getGav();
-        SoftReference<ResolvedPom> cached = acc.restoredByPom.get(gav);
-        ResolvedPom restored = cached == null ? null : cached.get();
-        if (restored == null) {
-            restored = restoreManagement(original, withNewParent, ctx).getPom();
-            acc.restoredByPom.put(gav, new SoftReference<>(restored));
+    private static ResolvedPom resolveAgainst(MavenResolutionResult mrr, Parent newParent, List<ManagedDependency> restored,
+                                              Accumulator acc, ExecutionContext ctx) throws MavenDownloadingException {
+        Pom requested = mrr.getPom().getRequested();
+        Pom changed = requested
+                .withParent(newParent)
+                .withDependencyManagement(ListUtils.concatAll(requested.getDependencyManagement(), restored));
+        Map<Pom, SoftReference<ResolvedPom>> changedPoms = changedPoms(acc, ctx);
+        SoftReference<ResolvedPom> cached = changedPoms.get(changed);
+        ResolvedPom resolved = cached == null ? null : cached.get();
+        if (resolved == null) {
+            resolved = mrr.getPom().withRequested(changed).resolve(ctx, reactorDownloader(mrr, ctx));
+            changedPoms.put(changed, new SoftReference<>(resolved));
         }
-        return withNewParent.withPom(restored);
+        return resolved;
     }
 
-    private static MavenResolutionResult restoreManagement(MavenResolutionResult original, MavenResolutionResult withNewParent, ExecutionContext ctx) {
-        Parent parentRef = withNewParent.getPom().getRequested().getParent();
-        if (parentRef == null) {
-            return withNewParent;
-        }
+    /**
+     * The models live in the execution context because an accumulator must not hold them.
+     */
+    private static Map<Pom, SoftReference<ResolvedPom>> changedPoms(Accumulator acc, ExecutionContext ctx) {
+        Map<Accumulator, Map<Pom, SoftReference<ResolvedPom>>> byAccumulator = ctx.computeMessageIfAbsent(CHANGED_POMS,
+                k -> Collections.synchronizedMap(new WeakHashMap<>()));
+        return byAccumulator.computeIfAbsent(acc, k -> new ConcurrentHashMap<>());
+    }
 
-        ResolvedPom pom = withNewParent.getPom();
-        MavenPomDownloader downloader = new MavenPomDownloader(withNewParent.getProjectPoms(), ctx, withNewParent.getMavenSettings(), withNewParent.getActiveProfiles());
-        try {
-            ResolvedPom newParent = downloader.download(parentRef.getGav(), null, pom, pom.getRepositories())
-                    .resolve(emptyList(), downloader, ctx);
-            // Read off the original resolution; the one against the new parent no longer holds the dropped entries
-            List<ResolvedManagedDependency> dropped = getDependenciesUnmanagedByNewParent(original, newParent);
-            if (dropped.isEmpty()) {
-                return withNewParent;
-            }
+    /**
+     * Unlike {@link MavenPomDownloader#of}, finds a parent that is itself in the project.
+     */
+    private static MavenPomDownloader reactorDownloader(MavenResolutionResult mrr, ExecutionContext ctx) {
+        return new MavenPomDownloader(mrr.getProjectPoms(), ctx,
+                MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
+    }
 
-            List<ManagedDependency> managed = new ArrayList<>(pom.getRequested().getDependencyManagement());
-            for (ResolvedManagedDependency dep : dropped) {
-                managed.add(new ManagedDependency.Defined(dep.getGav(),
-                        dep.getScope() == null ? null : dep.getScope().toString().toLowerCase(),
-                        dep.getType(), dep.getClassifier(), null));
-            }
-            return withNewParent.withPom(pom
-                    .withRequested(pom.getRequested().withDependencyManagement(managed))
-                    .resolve(ctx, downloader));
-        } catch (MavenDownloadingException e) {
-            // The changed pom's own edit reports the failure; descendants keep the unrestored view
-            return withNewParent;
+    /**
+     * Read off the original resolution, as the one against the new parent no longer holds the dropped entries.
+     */
+    private static List<ManagedDependency> restoredManagement(MavenResolutionResult original, ResolvedPom updated,
+                                                              Parent newParent, ExecutionContext ctx) throws MavenDownloadingException {
+        MavenPomDownloader downloader = reactorDownloader(original, ctx);
+        ResolvedPom newParentPom = downloader.download(newParent.getGav(), null, updated, updated.getRepositories())
+                .resolve(emptyList(), downloader, ctx);
+        List<ManagedDependency> restored = new ArrayList<>();
+        for (ResolvedManagedDependency dep : getDependenciesUnmanagedByNewParent(original, newParentPom)) {
+            restored.add(new ManagedDependency.Defined(dep.getGav(),
+                    dep.getScope() == null ? null : dep.getScope().toString().toLowerCase(),
+                    dep.getType(), dep.getClassifier(), null));
         }
+        return restored;
     }
 
     /**

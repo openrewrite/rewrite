@@ -35,7 +35,6 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.marker.SourceSet;
-import org.openrewrite.scheduling.RecipeRunCycle;
 
 import java.beans.ConstructorProperties;
 import java.io.IOException;
@@ -164,98 +163,6 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
                 .ifPresent(p -> markDirty(ctx, p.getProjectName()));
     }
 
-    private static final String DECLARED_TYPES_CTX_KEY = "org.openrewrite.java.declaredTypeChanges";
-
-    /**
-     * Records that the current recipe may rename types that source files declare, on this file or on one the run comes
-     * to later. A run takes each file through all of its recipes before the next, so a recipe after this one reads
-     * files before the declaring one is renamed. {@link #currentWithPending} tells it of the names that may still come.
-     * <p>
-     * Call it on every source file the recipe is run on, also on those it leaves alone, and before it changes any. A
-     * recipe that starts a rename only on some files gives no sign of it on the files before the first of them.
-     *
-     * @param rename   identifies the rename, with its {@link Object#equals}, among those of the current recipe
-     * @param newNames the new names by old of those that the rename may change among the names a source set lists
-     */
-    @Incubating(since = "8.143.0")
-    public static void startRenamingDeclaredTypes(ExecutionContext ctx, Object rename,
-                                                  Function<NavigableSet<String>, Map<String, String>> newNames) {
-        RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
-        if (cycle != null) {
-            declaredTypeChanges(ctx).start(cycle.getCycle(), cycle.getRecipePosition(), rename, newNames);
-        }
-    }
-
-    /**
-     * Records that the current recipe renamed types that a source file declares. Where a source set lists the types it
-     * declares, the marker of each of its files names every one of them. Renaming one on those markers would change
-     * every file of the source set, and of each that depends on it, so the markers stay as they are, and
-     * {@link #current} gives recipes after this one the new names, on the files they visit from here on.
-     *
-     * @param renamed the new fully qualified names by old one, with those of nested types
-     */
-    @Incubating(since = "8.143.0")
-    public static void renameDeclaredTypes(ExecutionContext ctx, Map<String, String> renamed) {
-        RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
-        if (cycle != null && !renamed.isEmpty()) {
-            declaredTypeChanges(ctx).rename(cycle.getCycle(), cycle.getRecipePosition(), renamed);
-        }
-    }
-
-    /**
-     * Records that the current recipe adds source files that declare types; see {@link #renameDeclaredTypes}. A
-     * generated file isn't in any source set yet, so every source set lists the types from here on.
-     *
-     * @param added the fully qualified names of the types
-     */
-    @Incubating(since = "8.143.0")
-    public static void addDeclaredTypes(ExecutionContext ctx, Collection<String> added) {
-        RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
-        if (cycle != null && !added.isEmpty()) {
-            declaredTypeChanges(ctx).add(cycle.getCycle(), cycle.getRecipePosition(), added);
-        }
-    }
-
-    private static DeclaredTypeChanges declaredTypeChanges(ExecutionContext ctx) {
-        return ctx.computeMessageIfAbsent(DECLARED_TYPES_CTX_KEY, k -> new DeclaredTypeChanges());
-    }
-
-    /**
-     * The source set of a file as far as the run knows it: its {@link JavaSourceSet} marker, with the types that
-     * recipes before the current one renamed or added so far. Read the classpath from here rather than from the
-     * marker, which keeps the names from before the run. The result is for reading, and doesn't belong on a source file.
-     * <p>
-     * A type whose declaring file the run hasn't come to still has its old name here. Where a missing name would make
-     * a change unsafe, use {@link #currentWithPending}.
-     *
-     * @return empty where the source file has no marker
-     */
-    @Incubating(since = "8.143.0")
-    public static Optional<JavaSourceSet> current(SourceFile sourceFile, ExecutionContext ctx) {
-        return current(sourceFile, ctx, false);
-    }
-
-    /**
-     * Like {@link #current}, and lists besides each type the names that a rename started in this run may still give it.
-     * It is for a reader that has to know that no type has a name, such as one that decides whether an import can go
-     * or whether two wildcard imports conflict. A name that is listed may never come to be, so don't conclude from
-     * it that the type exists.
-     *
-     * @return empty where the source file has no marker
-     */
-    @Incubating(since = "8.143.0")
-    public static Optional<JavaSourceSet> currentWithPending(SourceFile sourceFile, ExecutionContext ctx) {
-        return current(sourceFile, ctx, true);
-    }
-
-    private static Optional<JavaSourceSet> current(SourceFile sourceFile, ExecutionContext ctx, boolean withPending) {
-        Optional<JavaSourceSet> sourceSet = sourceFile.getMarkers().findFirst(JavaSourceSet.class);
-        DeclaredTypeChanges changes = ctx.getMessage(DECLARED_TYPES_CTX_KEY);
-        RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
-        return changes == null || cycle == null ? sourceSet :
-                sourceSet.map(s -> changes.read(s, cycle.getCycle(), cycle.getRecipePosition(), withPending));
-    }
-
     /**
      * Add types for the given GAV key to this source set's classpath and gavToTypes mapping.
      *
@@ -344,6 +251,40 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
     }
 
     /**
+     * Rename types on this source set's classpath, as those that the repository itself declares. What a dependency
+     * provides, by the gavToTypes mapping, keeps its name there.
+     *
+     * @param renamed the new fully qualified name by old one, where a nested type has a {@code $} before its own
+     * @return a new JavaSourceSet with the types renamed, or this instance if it lists none of them
+     */
+    @Incubating(since = "8.144.0")
+    public JavaSourceSet renameTypes(Map<String, String> renamed) {
+        if (renamed.isEmpty()) {
+            return this;
+        }
+        List<JavaType.FullyQualified> newClasspath = new ArrayList<>(getClasspath().size());
+        Set<String> kept = new HashSet<>();
+        for (JavaType.FullyQualified type : getClasspath()) {
+            if (!renamed.containsKey(type.getFullyQualifiedName())) {
+                kept.add(type.getFullyQualifiedName());
+            }
+        }
+        boolean changed = false;
+        for (JavaType.FullyQualified type : getClasspath()) {
+            String newName = renamed.get(type.getFullyQualifiedName());
+            if (newName == null) {
+                newClasspath.add(type);
+            } else {
+                changed = true;
+                if (kept.add(newName)) {
+                    newClasspath.add(JavaType.ShallowClass.build(newName));
+                }
+            }
+        }
+        return changed ? withClasspath(newClasspath) : this;
+    }
+
+    /**
      * Apply a transformation to the {@link JavaSourceSet} marker on a source file and replace it if changed.
      *
      * @param sf        the source file to update
@@ -357,7 +298,7 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
         }
         JavaSourceSet updated = transform.apply(maybeSourceSet.get());
         if (updated != maybeSourceSet.get()) {
-            return sf.withMarkers(sf.getMarkers().setByType(updated));
+            return replaceOnSourceFile(sf, maybeSourceSet.get(), updated);
         }
         return sf;
     }
@@ -384,14 +325,20 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
             if (cached == maybeSourceSet.get()) {
                 return sf;
             }
-            return sf.withMarkers(sf.getMarkers().setByType(cached));
+            return replaceOnSourceFile(sf, maybeSourceSet.get(), cached);
         }
         JavaSourceSet updated = transform.apply(maybeSourceSet.get());
         if (updated != maybeSourceSet.get()) {
             cache.put(cacheKey, updated);
-            return sf.withMarkers(sf.getMarkers().setByType(updated));
+            return replaceOnSourceFile(sf, maybeSourceSet.get(), updated);
         }
         return sf;
+    }
+
+    // Not Markers#setByType, which adds a second marker where the two are of different classes, as a marker that reads
+    // its classpath lazily and a copy of it with another classpath may be
+    private static SourceFile replaceOnSourceFile(SourceFile sf, JavaSourceSet current, JavaSourceSet updated) {
+        return sf.withMarkers(sf.getMarkers().map(m -> m == current ? updated : m));
     }
 
     /**

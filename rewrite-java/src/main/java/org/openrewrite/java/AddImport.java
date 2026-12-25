@@ -234,7 +234,7 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
                 layoutStyle = new ImportLayoutStyle(Integer.MAX_VALUE, Integer.MAX_VALUE, layoutStyle.getLayout(), emptyList());
             }
 
-            Optional<JavaSourceSet> sourceSet = currentSourceSet(cu, p);
+            Optional<JavaSourceSet> sourceSet = cu.getMarkers().findFirst(JavaSourceSet.class);
             List<JavaType.FullyQualified> classpath = sourceSet.map(JavaSourceSet::getClasspath).orElse(emptyList());
             boolean classpathDirty = p instanceof ExecutionContext && JavaSourceSet.isDirty((ExecutionContext) p, cu);
 
@@ -313,11 +313,6 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
         return onDemand ? ImportStatus.IMPLICITLY_IMPORTED : ImportStatus.NOT_IMPORTED;
     }
 
-    private Optional<JavaSourceSet> currentSourceSet(JavaSourceFile cu, P p) {
-        return p instanceof ExecutionContext ? JavaSourceSet.currentWithPending(cu, (ExecutionContext) p) :
-                cu.getMarkers().findFirst(JavaSourceSet.class);
-    }
-
     // A class of the same name in the file's package shadows an on-demand import, and another on-demand import or
     // java.lang makes the name ambiguous. A single-type import outranks both.
     private boolean implicitImportIsHidden(JavaSourceFile cu, P p) {
@@ -343,7 +338,7 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
         candidates.add(cu.getPackageDeclaration() == null ? "" : cu.getPackageDeclaration().getPackageName());
         candidates.remove(container);
 
-        Optional<JavaSourceSet> sourceSet = currentSourceSet(cu, p);
+        Optional<JavaSourceSet> sourceSet = cu.getMarkers().findFirst(JavaSourceSet.class);
         if (!sourceSet.isPresent()) {
             return false;
         }

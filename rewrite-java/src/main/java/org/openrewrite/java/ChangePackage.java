@@ -67,36 +67,6 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
         return Boolean.TRUE.equals(recursive);
     }
 
-    private String getNewPackageName(String packageName) {
-        return isRecursive() ? newPackageName + packageName.substring(oldPackageName.length()) : newPackageName;
-    }
-
-    private boolean isTargetRecursivePackageName(String packageName) {
-        return isRecursive() &&
-               packageName.startsWith(oldPackageName + ".") &&
-               !newPackageName.isEmpty() &&
-               !isAlreadyInNewSubpackage(packageName);
-    }
-
-    private boolean isAlreadyInNewSubpackage(String packageName) {
-        return newPackageName.startsWith(oldPackageName + ".") &&
-               (packageName.equals(newPackageName) || packageName.startsWith(newPackageName + "."));
-    }
-
-    /**
-     * The new names of the listed types whose package changes where a file declares them.
-     */
-    private Map<String, String> newNames(NavigableSet<String> listed) {
-        Map<String, String> renamed = new LinkedHashMap<>();
-        for (String name : DeclaredTypeNames.under(oldPackageName, listed)) {
-            String packageName = DeclaredTypeNames.packageOf(name);
-            if (packageName.equals(oldPackageName) || isTargetRecursivePackageName(packageName)) {
-                renamed.put(name, DeclaredTypeNames.inPackage(getNewPackageName(packageName), name));
-            }
-        }
-        return renamed;
-    }
-
     @Override
     public String kindOfName() {
         return ChangeType.JAVA_TYPES_AND_PACKAGES;
@@ -139,7 +109,7 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
-        TreeVisitor<?, ExecutionContext> condition = new TreeVisitor<Tree, ExecutionContext>() {
+        TreeVisitor<?, ExecutionContext> affected = new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree preVisit(@Nullable Tree tree, ExecutionContext ctx) {
                 stopAfterPreVisit();
@@ -147,8 +117,6 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
                 String recursivePackageNamePrefix = oldPackageName + ".";
                 if (tree instanceof JavaSourceFile) {
                     JavaSourceFile cu = (JavaSourceFile) tree;
-                    // on every file, as recipes after this one read files before those that declare the types
-                    JavaSourceSet.startRenamingDeclaredTypes(ctx, ChangePackage.this, ChangePackage.this::newNames);
                     if (cu.getPackageDeclaration() != null) {
                         String original = PackageNameUtils.getPackageName(cu.getPackageDeclaration());
                         if (original.equals(oldPackageName) || recursive && original.startsWith(recursivePackageNamePrefix)) {
@@ -187,6 +155,18 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
             }
         };
 
+        // The source set of a file lists types of the package though the file itself may not name one
+        TreeVisitor<?, ExecutionContext> condition = new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public @Nullable Tree preVisit(@Nullable Tree tree, ExecutionContext ctx) {
+                stopAfterPreVisit();
+                if (tree instanceof JavaSourceFile && renameOnSourceSet((JavaSourceFile) tree, getCursor()) != tree) {
+                    return SearchResult.found(tree);
+                }
+                return affected.visit(tree, ctx);
+            }
+        };
+
         return Preconditions.check(condition, new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
@@ -197,9 +177,11 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
             public @Nullable Tree preVisit(@Nullable Tree tree, ExecutionContext ctx) {
                 stopAfterPreVisit();
                 if (tree instanceof JavaSourceFile) {
-                    J changed = new JavaChangePackageVisitor().visit(tree, ctx, requireNonNull(getCursor().getParent()));
-                    DeclaredTypeNames.recordRenamed((JavaSourceFile) tree, changed, ctx);
-                    return changed;
+                    JavaSourceFile cu = renameOnSourceSet((JavaSourceFile) tree, getCursor());
+                    if (cu != tree && affected.visit(cu, ctx) == cu) {
+                        return cu;
+                    }
+                    return new JavaChangePackageVisitor().visit(cu, ctx, requireNonNull(getCursor().getParent()));
                 } else if (tree instanceof SourceFileWithReferences) {
                     SourceFileWithReferences sourceFile = (SourceFileWithReferences) tree;
                     SourceFileWithReferences.References references = sourceFile.getReferences();
@@ -213,6 +195,42 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
                 return tree;
             }
         });
+    }
+
+    private String getNewPackageName(String packageName) {
+        return isRecursive() ? newPackageName + packageName.substring(oldPackageName.length()) : newPackageName;
+    }
+
+    private boolean isTargetRecursivePackageName(String packageName) {
+        return isRecursive() &&
+               packageName.startsWith(oldPackageName + ".") &&
+               !newPackageName.isEmpty() &&
+               !isAlreadyInNewSubpackage(packageName);
+    }
+
+    private boolean isAlreadyInNewSubpackage(String packageName) {
+        return newPackageName.startsWith(oldPackageName + ".") &&
+               (packageName.equals(newPackageName) || packageName.startsWith(newPackageName + "."));
+    }
+
+    private JavaSourceFile renameOnSourceSet(JavaSourceFile cu, Cursor cursor) {
+        return OwnTypes.rename(cu, cursor, Arrays.asList(oldPackageName, newPackageName, isRecursive()), this::newNames);
+    }
+
+    /**
+     * The new names of the types that the repository declares in the package.
+     */
+    private Map<String, String> newNames(NavigableSet<String> ownTypes) {
+        Map<String, String> renamed = new HashMap<>();
+        for (String name : oldPackageName.isEmpty() ? ownTypes : ownTypes.subSet(oldPackageName + ".", oldPackageName + "/")) {
+            String packageName = OwnTypes.packageOf(name);
+            if (packageName.equals(oldPackageName) || isTargetRecursivePackageName(packageName)) {
+                String newPackage = getNewPackageName(packageName);
+                String className = packageName.isEmpty() ? name : name.substring(packageName.length() + 1);
+                renamed.put(name, newPackage.isEmpty() ? className : newPackage + "." + className);
+            }
+        }
+        return renamed;
     }
 
     private class JavaChangePackageVisitor extends JavaVisitor<ExecutionContext> {
@@ -494,7 +512,7 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
                 // prove non-ambiguity; fall back to the safe path and expand the star.
                 return true;
             }
-            Optional<JavaSourceSet> sourceSet = JavaSourceSet.currentWithPending(sf, ctx);
+            Optional<JavaSourceSet> sourceSet = sf.getMarkers().findFirst(JavaSourceSet.class);
             if (!sourceSet.isPresent()) {
                 return false;
             }
@@ -561,6 +579,7 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
                    (fq.getPackageName().equals(oldPackageName) && !fq.getClassName().isEmpty() ||
                     isTargetRecursivePackageName(fq.getPackageName()));
         }
+
 
     }
 

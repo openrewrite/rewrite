@@ -314,18 +314,11 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                                         .visitNonNull(s, ctx);
                             } else {
                                 s = (JavaSourceFile) new AddDependencyVisitor(groupId, artifactId, version, versionPattern, resolvedConfiguration,
-                                        classifier, extension, metadataFailures, this::isTopLevel, null).visitNonNull(s, ctx);
+                                        classifier, extension, metadataFailures, org.openrewrite.gradle.internal.AddDependencyVisitor::isTopLevel, null).visitNonNull(s, ctx);
                             }
                         }
 
                         return s;
-                    }
-
-                    private boolean isTopLevel(Cursor cursor) {
-                        if (cursor.getValue() instanceof J.Block) {
-                            return cursor.getParentOrThrow().getValue() instanceof JavaSourceFile;
-                        }
-                        return cursor.getParentOrThrow().firstEnclosing(J.MethodInvocation.class) == null;
                     }
 
                     private @Nullable JvmTestSuite maybeJvmTestSuite(String configuration, Set<JvmTestSuite> jvmTestSuites) {
