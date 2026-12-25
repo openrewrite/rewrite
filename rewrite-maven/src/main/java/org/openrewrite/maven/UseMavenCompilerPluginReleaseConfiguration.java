@@ -277,11 +277,15 @@ public class UseMavenCompilerPluginReleaseConfiguration extends ScanningRecipe<U
         Optional<Xml.Tag> args = plugin.getChild("configuration")
                 .flatMap(configuration -> configuration.getChild("compilerArgs"));
         if (args.isPresent()) {
+            String previous = "";
             for (Xml.Tag arg : args.get().getChildren("arg")) {
-                if (arg.getValue().map(String::trim)
-                        .filter(value -> JAVA_OR_JDK_MODULE_EXPORT_PATTERN.matcher(value).matches()).isPresent()) {
+                String value = arg.getValue().map(String::trim).orElse("");
+                // Maven passes each arg to javac separately, so an export may be split over two args
+                String export = "--add-exports".equals(previous) ? previous + "=" + value : value;
+                if (JAVA_OR_JDK_MODULE_EXPORT_PATTERN.matcher(export).matches()) {
                     return true;
                 }
+                previous = value;
             }
         }
         return false;

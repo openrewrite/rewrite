@@ -64,6 +64,41 @@ class UseMavenCompilerPluginReleaseConfigurationExportsTest implements RewriteTe
     }
 
     @Test
+    @Issue("https://github.com/openrewrite/rewrite/issues/9292")
+    void preservesSourceAndTargetForSplitSystemModuleExports() {
+        rewriteRun(
+          //language=xml
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>org.sample</groupId>
+                <artifactId>compiler-exports</artifactId>
+                <version>1.0.0</version>
+                <build>
+                  <plugins>
+                    <plugin>
+                      <groupId>org.apache.maven.plugins</groupId>
+                      <artifactId>maven-compiler-plugin</artifactId>
+                      <version>3.11.0</version>
+                      <configuration>
+                        <source>11</source>
+                        <target>11</target>
+                        <compilerArgs>
+                          <arg>--add-exports</arg>
+                          <arg>java.base/sun.nio.ch=ALL-UNNAMED</arg>
+                        </compilerArgs>
+                      </configuration>
+                    </plugin>
+                  </plugins>
+                </build>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
     void usesReleaseWhenNoModuleExportIsConfigured() {
         rewriteRun(
           //language=xml
@@ -157,6 +192,64 @@ class UseMavenCompilerPluginReleaseConfigurationExportsTest implements RewriteTe
                       <configuration>
                         <compilerArgs>
                           <arg>--add-exports=org.example.library/org.example.internal=ALL-UNNAMED</arg>
+                        </compilerArgs>
+                        <release>11</release>
+                      </configuration>
+                    </plugin>
+                  </plugins>
+                </build>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void doesNotTreatSplitApplicationModuleNameAsJdkModuleName() {
+        rewriteRun(
+          //language=xml
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>org.sample</groupId>
+                <artifactId>compiler-exports</artifactId>
+                <version>1.0.0</version>
+                <build>
+                  <plugins>
+                    <plugin>
+                      <groupId>org.apache.maven.plugins</groupId>
+                      <artifactId>maven-compiler-plugin</artifactId>
+                      <version>3.11.0</version>
+                      <configuration>
+                        <source>11</source>
+                        <target>11</target>
+                        <compilerArgs>
+                          <arg>--add-exports</arg>
+                          <arg>org.example.library/org.example.internal=ALL-UNNAMED</arg>
+                        </compilerArgs>
+                      </configuration>
+                    </plugin>
+                  </plugins>
+                </build>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>org.sample</groupId>
+                <artifactId>compiler-exports</artifactId>
+                <version>1.0.0</version>
+                <build>
+                  <plugins>
+                    <plugin>
+                      <groupId>org.apache.maven.plugins</groupId>
+                      <artifactId>maven-compiler-plugin</artifactId>
+                      <version>3.11.0</version>
+                      <configuration>
+                        <compilerArgs>
+                          <arg>--add-exports</arg>
+                          <arg>org.example.library/org.example.internal=ALL-UNNAMED</arg>
                         </compilerArgs>
                         <release>11</release>
                       </configuration>
