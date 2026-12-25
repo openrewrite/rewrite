@@ -102,7 +102,8 @@ public class ChangeFrom extends Recipe {
     public String getDescription() {
         return "Change the base image in a Dockerfile FROM instruction. " +
                 "Each `*` in an `old*` glob is a positional capture; `$N` in the paired `new*` substitutes capture N. " +
-                "`$0` substitutes the full original value; `\\$` is a literal dollar.";
+                "`$0` substitutes the full original value; `\\$` is a literal dollar. " +
+                "An image given by build arguments is only changed if their default values also match.";
     }
 
     @Override
@@ -156,8 +157,14 @@ public class ChangeFrom extends Recipe {
         return matcher.asVisitor((image, ctx) -> {
             Docker.From f = image.getTree();
 
+            // A variable matches any pattern, so the image it stands for by default has to match as well
+            DockerFrom resolved = image.resolveArgs().orElse(image);
+            if (!matcher.get(resolved.getCursor()).isPresent()) {
+                return f;
+            }
+
             // oldDigest="" matches only FROMs without a digest; leave digest-pinned ones untouched
-            if ("".equals(oldDigest) && image.isDigestPinned()) {
+            if ("".equals(oldDigest) && resolved.isDigestPinned()) {
                 return f;
             }
 
