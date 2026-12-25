@@ -319,9 +319,8 @@ public class MavenWrapper {
         }
 
         public boolean isPublishedFor(String wrapperVersion) {
-            VersionComparator comparator = new LatestRelease(null);
-            return (addedIn == null || comparator.compare(null, wrapperVersion, addedIn) >= 0) &&
-                   (removedIn == null || comparator.compare(null, wrapperVersion, removedIn) < 0);
+            return (addedIn == null || Semver.compare(wrapperVersion, addedIn, Semver.Ecosystem.MAVEN) >= 0) &&
+                   (removedIn == null || Semver.compare(wrapperVersion, removedIn, Semver.Ecosystem.MAVEN) < 0);
         }
 
         /**
