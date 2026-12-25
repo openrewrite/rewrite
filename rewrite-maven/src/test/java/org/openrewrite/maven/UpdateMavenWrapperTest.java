@@ -1401,7 +1401,7 @@ class UpdateMavenWrapperTest implements RewriteTest {
             try (InputStream is = gradleWrapperJar.getInputStream(ctx)) {
                 Files.copy(is, testWrapperJar, StandardCopyOption.REPLACE_EXISTING);
                 try (FileSystem fs = FileSystems.newFileSystem(testWrapperJar)) {
-                    return Files.exists(fs.getPath("org/apache/maven/wrapper/MavenWrapperMain.class"));
+                    return Files.exists(fs.getPath("META-INF/maven/org.apache.maven.wrapper/maven-wrapper/pom.properties"));
                 }
             }
         } catch (IOException e) {
