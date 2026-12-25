@@ -305,34 +305,6 @@ class SortDependenciesTest implements RewriteTest {
     }
 
     @Test
-    void keepsBlankLineSeparatedGroupsInPlace() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  // Enable the Swing console
-                  implementation "org.springframework:spring-web:5.3.23"
-
-                  // Enable Guava
-                  api "com.google.guava:guava:31.1-jre"
-
-                  // Enable JUnit
-                  testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void sortsWithinEachGroupAndKeepsSectionComments() {
         rewriteRun(
           buildGradleKts(
@@ -546,6 +518,34 @@ class SortDependenciesTest implements RewriteTest {
 
     @Nested
     class NoChange {
+
+        @Test
+        void keepsBlankLineSeparatedGroupsInPlace() {
+            rewriteRun(
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+
+                  repositories {
+                      mavenCentral()
+                  }
+
+                  dependencies {
+                      // Enable the Swing console
+                      implementation "org.springframework:spring-web:5.3.23"
+
+                      // Enable Guava
+                      api "com.google.guava:guava:31.1-jre"
+
+                      // Enable JUnit
+                      testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
+                  }
+                  """
+              )
+            );
+        }
 
         @Test
         void variableDeclaredBeforeItsUse() {
