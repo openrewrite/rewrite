@@ -1173,6 +1173,86 @@ class InlineMethodCallsTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"replacement(renamed)", "replacement(#{renamed:any()})", "replacement(() -> renamed)"})
+    void parameterWithAnotherNameIsSkipped(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old(long)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              import java.util.function.LongSupplier;
+
+              class Lib {
+                  void old(long original) {
+                  }
+
+                  void replacement(long value) {
+                  }
+
+                  void replacement(LongSupplier value) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.old(1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"replacement(x -> x + 1)", "replacement((x) -> x + 1)"})
+    void lambdaParameterWhereArgumentIsDropped(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old(long)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              import java.util.function.LongUnaryOperator;
+
+              class Lib {
+                  void old(long ignored) {
+                  }
+
+                  void replacement(LongUnaryOperator operator) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.old(1);
+                  }
+              }
+              """,
+            """
+              import java.util.function.LongUnaryOperator;
+
+              class Lib {
+                  void old(long ignored) {
+                  }
+
+                  void replacement(LongUnaryOperator operator) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.%s;
+                  }
+              }
+              """.formatted(replacement)
+          )
+        );
+    }
+
     @Test
     void replacementWithoutParametersNeedsNoParameterNames() {
         rewriteRun(

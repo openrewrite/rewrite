@@ -15,6 +15,7 @@
  */
 package org.openrewrite.javascript;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
@@ -52,6 +53,28 @@ public class UpgradeDependencyVersions extends ScanningRecipe<NodeDependencyEdit
                     "Defaults to false; genuine peer conflicts leave the dependency edits unapplied.",
             required = false)
     @Nullable Boolean reconcileNpmPeerDependencies;
+
+    @Option(displayName = "Only if declaring",
+            description = "Upgrade only in a `package.json` that itself declares, in any scope, a package matching " +
+                    "one of these glob patterns. Declarations are read as they stand before the recipes in a cycle " +
+                    "edit them. A catalog entry is upgraded when at least one such `package.json` references it, " +
+                    "which moves every other `package.json` referencing the entry too. Leave unset to upgrade in " +
+                    "every `package.json`.",
+            example = "@angular/core",
+            required = false)
+    @Nullable List<String> onlyIfDeclaring;
+
+    public UpgradeDependencyVersions(Map<String, String> versions, @Nullable Boolean reconcileNpmPeerDependencies) {
+        this(versions, reconcileNpmPeerDependencies, null);
+    }
+
+    @JsonCreator
+    public UpgradeDependencyVersions(Map<String, String> versions, @Nullable Boolean reconcileNpmPeerDependencies,
+                                     @Nullable List<String> onlyIfDeclaring) {
+        this.versions = versions;
+        this.reconcileNpmPeerDependencies = reconcileNpmPeerDependencies;
+        this.onlyIfDeclaring = onlyIfDeclaring;
+    }
 
     @Override
     public String getDisplayName() {
@@ -167,6 +190,9 @@ public class UpgradeDependencyVersions extends ScanningRecipe<NodeDependencyEdit
     }
 
     private void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
+        if (!decision.declaresAMatch(onlyIfDeclaring)) {
+            return;
+        }
         for (Map.Entry<String, String> entry : versions.entrySet()) {
             new UpgradeDependencyVersion(null, entry.getKey(), entry.getValue())
                     .decide(decision, ctx, protocolsSkipped);

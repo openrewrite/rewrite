@@ -24,7 +24,6 @@ import org.openrewrite.maven.internal.InsertDependencyComparator;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.ExactVersion;
-import org.openrewrite.semver.LatestRelease;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.AddToTagVisitor;
@@ -248,6 +247,9 @@ public class AddDependencyVisitor extends MavenIsoVisitor<ExecutionContext> {
                         } catch (MavenDownloadingException e) {
                             return e.warn(tag);
                         }
+                        if (versionToUse == null) {
+                            return VersionSelector.noMatch(new GroupArtifact(groupId, artifactId)).warn(tag);
+                        }
                     }
                 } else if (versionComparator != null && !versionComparator.isValid(managedVersion, managedVersion)) {
                     scheduleVersionUpgrade = true;
@@ -307,25 +309,14 @@ public class AddDependencyVisitor extends MavenIsoVisitor<ExecutionContext> {
         }
     }
 
-    private String findVersionToUse(ExecutionContext ctx) throws MavenDownloadingException {
+    private @Nullable String findVersionToUse(ExecutionContext ctx) throws MavenDownloadingException {
         if (resolvedVersion == null) {
             if (versionComparator == null || versionComparator instanceof ExactVersion) {
                 resolvedVersion = version;
             } else {
-                MavenMetadata mavenMetadata = metadataFailures == null ?
-                        downloadMetadata(groupId, artifactId, ctx) :
-                        metadataFailures.insertRows(ctx, () -> downloadMetadata(groupId, artifactId, ctx));
-                // TODO This is hacky, but the class structure of LatestRelease is suboptimal, see https://github.com/openrewrite/rewrite/pull/5029
-                // Fix it when we have a chance to refactor the code.
-                if ("LatestRelease".equals(versionComparator.getClass().getSimpleName()) && mavenMetadata.getVersioning().getRelease() != null) {
-                    return mavenMetadata.getVersioning().getRelease();
-                }
-                LatestRelease latest = new LatestRelease(versionPattern);
-                resolvedVersion = mavenMetadata.getVersioning().getVersions().stream()
-                        .filter(v -> versionComparator.isValid(null, v))
-                        .filter(v -> !Boolean.TRUE.equals(releasesOnly) || latest.isValid(null, v))
-                        .max((v1, v2) -> versionComparator.compare(null, v1, v2))
-                        .orElse(version);
+                resolvedVersion = new VersionSelector(versionComparator, versionPattern, Boolean.TRUE.equals(releasesOnly), false, metadataFailures)
+                        .select(new GroupArtifact(groupId, artifactId), null, pomDownloader(ctx),
+                                getResolutionResult().getPom().getRepositories(), ctx);
             }
         }
 

@@ -368,6 +368,66 @@ class ChangeFromTest implements RewriteTest {
     class EnvironmentVariables implements RewriteTest {
 
         @Test
+        void changesImageWhoseDefaultMatches() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeFrom("ubuntu", "20.04", null, null, null, "22.04", null, null)),
+              docker(
+                """
+                  ARG TAG=20.04
+                  FROM ubuntu:${TAG}
+                  """,
+                """
+                  ARG TAG=22.04
+                  FROM ubuntu:${TAG}
+                  """
+              )
+            );
+        }
+
+        @Test
+        void changesDefaultThatIsTheWholeImage() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeFrom("ubuntu", "20.04", null, null, null, "22.04", null, null)),
+              docker(
+                """
+                  ARG BASE=ubuntu:20.04
+                  FROM ${BASE}
+                  """,
+                """
+                  ARG BASE=ubuntu:22.04
+                  FROM ${BASE}
+                  """
+              )
+            );
+        }
+
+        @Test
+        void leavesImageWhoseDefaultDoesNotMatch() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeFrom("ubuntu", "20.04", null, null, null, "22.04", null, null)),
+              docker(
+                """
+                  ARG TAG=24.04
+                  FROM ubuntu:${TAG}
+                  """
+              )
+            );
+        }
+
+        @Test
+        void leavesImagePinnedByDefaultWhenOnlyMatchingWithoutDigest() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeFrom("ubuntu", null, "", null, null, "22.04", null, null)),
+              docker(
+                """
+                  ARG BASE=ubuntu:20.04@sha256:abc123
+                  FROM ${BASE}
+                  """
+              )
+            );
+        }
+
+        @Test
         void matchesImageWithEnvironmentVariableInTag() {
             rewriteRun(
               spec -> spec.recipe(new ChangeFrom("ubuntu", null, null, null, "ubuntu", "22.04", null, null)),

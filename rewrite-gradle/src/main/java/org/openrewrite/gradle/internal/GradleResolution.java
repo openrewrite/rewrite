@@ -17,10 +17,15 @@ package org.openrewrite.gradle.internal;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.gradle.LibraryClasspath;
 import org.openrewrite.gradle.marker.GradleBuildscript;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.MavenRepository;
 
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -51,6 +56,13 @@ public interface GradleResolution {
      * @return the resolved configurations by name.
      */
     Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx);
+
+    /**
+     * Resolves what a project that depends on a library gets on its runtime classpath, and downloads it.
+     *
+     * @see LibraryClasspath#resolve(GroupArtifactVersion, List, Path, ExecutionContext)
+     */
+    LibraryClasspath resolveLibrary(GroupArtifactVersion library, List<MavenRepository> repositories, Path gradleUserHome, ExecutionContext ctx);
 
     final class Holder {
         private static final @Nullable GradleResolution INSTANCE = load();

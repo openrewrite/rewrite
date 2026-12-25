@@ -6826,4 +6826,970 @@ class MergeYamlTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void alignAddedKeyWithBlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              job:
+                run: |
+                  one
+                  two
+                args: x
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              job:
+                  a: 1
+              other:
+                x: 1
+                y: 1
+                z: 1
+              """,
+            """
+              job:
+                  a: 1
+                  run: |
+                    one
+                    two
+                  args: x
+              other:
+                x: 1
+                y: 1
+                z: 1
+              """
+          )
+        );
+    }
+
+    @Nested
+    class AlignSequenceEntries {
+        @Test
+        void levelWithKey() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: b
+                      run: |
+                        one
+                          two
+                      args:
+                        - x
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                  - name: a
+                  """,
+                """
+                  list:
+                  - name: a
+                  - name: b
+                    run: |
+                      one
+                        two
+                    args:
+                      - x
+                  """
+              )
+            );
+        }
+
+        @Test
+        void levelWithKeyInFileThatIndentsOthers() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: b
+                      v: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                  - name: a
+                  other:
+                    x:
+                      - 1
+                      - 2
+                  """,
+                """
+                  list:
+                  - name: a
+                  - name: b
+                    v: 1
+                  other:
+                    x:
+                      - 1
+                      - 2
+                  """
+              )
+            );
+        }
+
+        @Test
+        void indentedInFileWithOthersLevel() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: b
+                      run: |
+                        one
+                          two
+                      args:
+                        - x
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    - name: a
+                  other:
+                    x:
+                    - 1
+                    - 2
+                  """,
+                """
+                  list:
+                    - name: a
+                    - name: b
+                      run: |
+                        one
+                          two
+                      args:
+                      - x
+                  other:
+                    x:
+                    - 1
+                    - 2
+                  """
+              )
+            );
+        }
+
+        @Test
+        void mergeIntoMatchingEntry() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: a
+                      v: 2
+                      w: 3
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                  - name: a
+                    v: 1
+                  """,
+                """
+                  list:
+                  - name: a
+                    v: 2
+                    w: 3
+                  """
+              )
+            );
+        }
+    }
+
+    @Nested
+    class AlignKeysWithKeyOnDashLine {
+        @Test
+        void indentedDash() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$.list",
+                //language=yaml
+                """
+                  v:
+                    w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                      - name: a
+                  other:
+                  - 1
+                  - 2
+                  """,
+                """
+                  list:
+                      - name: a
+                        v:
+                            w: 1
+                  other:
+                  - 1
+                  - 2
+                  """
+              )
+            );
+        }
+
+        @Test
+        void extraSpacesAfterDash() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$.list",
+                //language=yaml
+                """
+                  v:
+                    w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    -   name: a
+                    -   name: b
+                  """,
+                """
+                  list:
+                    -   name: a
+                        v:
+                          w: 1
+                    -   name: b
+                        v:
+                          w: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void firstKeyIsBlockScalar() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$.list",
+                //language=yaml
+                """
+                  v:
+                    w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    -   run: |
+                          one
+                        name: a
+                  """,
+                """
+                  list:
+                    -   run: |
+                          one
+                        name: a
+                        v:
+                          w: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void mergeIntoMatchingEntry() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: a
+                      v:
+                        w: 1
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    -   name: a
+                  """,
+                """
+                  list:
+                    -   name: a
+                        v:
+                          w: 1
+                  """
+              )
+            );
+        }
+    }
+
+    @Test
+    void addFlowMappingWithSeveralKeys() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              cfg:
+                b: { c: 2, d: 3 }
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              cfg:
+                a: 1
+              """,
+            """
+              cfg:
+                a: 1
+                b: { c: 2, d: 3 }
+              """
+          )
+        );
+    }
+
+    @Nested
+    class InsertFlowSequenceIntoBlockSequence {
+        @Test
+        void appendScalars() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list: [x, "y"]
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    - a # A
+                    # about b
+                    - b # B
+                  other: 1
+                  """,
+                """
+                  list:
+                    - a # A
+                    # about b
+                    - b # B
+                    - x
+                    - "y"
+                  other: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void skipExistingScalars() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list: [b, 'a', x]
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    - a
+                    - b
+                  """,
+                """
+                  list:
+                    - a
+                    - b
+                    - x
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertScalarsBefore() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list: [x, y]
+                  """,
+                false,
+                null,
+                null,
+                MergeYaml.InsertMode.Before,
+                "b",
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    - a
+                    - b
+                  """,
+                """
+                  list:
+                    - a
+                    - x
+                    - y
+                    - b
+                  """
+              )
+            );
+        }
+
+        @Test
+        void scalarsOnSeparateLines() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list: [
+                    x,
+                    y,
+                  ]
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    - a
+                  """,
+                """
+                  list:
+                    - a
+                    - x
+                    - y
+                  """
+              )
+            );
+        }
+
+        @Test
+        void scalarSpanningLines() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list: [x
+                    y]
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    - a
+                  """,
+                """
+                  list:
+                    - a
+                    - x
+                      y
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendMappings() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include: [{ template: B.yml, inputs: { a: 1, b: 2 } }, c.yml]
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include:
+                    # about A
+                    - template: A.yml # A
+                  other: 1
+                  """,
+                """
+                  include:
+                    # about A
+                    - template: A.yml # A
+                    - { template: B.yml, inputs: { a: 1, b: 2 } }
+                    - c.yml
+                  other: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendMappingToUnindentedSequence() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  include: [{ template: B.yml, rules: [] }]
+                  """,
+                false,
+                "template",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  include:
+                  - template: A.yml
+                  other: 1
+                  """,
+                """
+                  include:
+                  - template: A.yml
+                  - { template: B.yml, rules: [] }
+                  other: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void mergeIntoMatchingMapping() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list: [{ name: a, v: 2,
+                    w: 3, x: { y: 4, z: 5 } }]
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    - name: a
+                      v: 1
+                  """,
+                """
+                  list:
+                    - name: a
+                      v: 2
+                      w: 3
+                      x: { y: 4, z: 5 }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendSinglePairWithoutBraces() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list: [name: b]
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    - name: a
+                  """,
+                """
+                  list:
+                    - name: a
+                    - name: b
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendAnchoredAndTaggedCollections() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list: [&x { name: b }, !!map { name: c }, !!map &y { name: d }]
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list:
+                    - name: a
+                  """,
+                """
+                  list:
+                    - name: a
+                    - &x { name: b }
+                    - !!map { name: c }
+                    - !!map &y { name: d }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void appendAtDocumentRoot() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  [x, y]
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  - a
+                  - b
+                  """,
+                """
+                  - a
+                  - b
+                  - x
+                  - y
+                  """
+              )
+            );
+        }
+
+        @Test
+        void insertAtStartOfDocument() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  [x, y]
+                  """,
+                false,
+                null,
+                null,
+                MergeYaml.InsertMode.Before,
+                "a",
+                null
+              )),
+              yaml(
+                """
+                  # header
+                  - a # A
+                  - b
+                  """,
+                """
+                  # header
+                  - x
+                  - y
+                  - a # A
+                  - b
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepWindowsLineEndings() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list: [{ name: b }, c]
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                "list:\r\n  - name: a\r\n",
+                "list:\r\n  - name: a\r\n  - { name: b }\r\n  - c\r\n"
+              )
+            );
+        }
+    }
+
+    @Nested
+    class InsertBlockScalarIntoEmptyFlowSequence {
+        @Test
+        void mappings() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: a
+                      run: |
+                        one
+                          two
+                      v: 1
+                    - name: b
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list: []
+                  other: 1
+                  """,
+                """
+                  list:
+                    - name: a
+                      run: |
+                        one
+                          two
+                      v: 1
+                    - name: b
+                  other: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void scalars() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - |
+                      one
+                        two
+                    - x
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list: []
+                  other: 1
+                  """,
+                """
+                  list:
+                    - |
+                      one
+                        two
+                    - x
+                  other: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepTrailingComment() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  list:
+                    - name: a
+                      run: |
+                        one
+                          two
+                      v: 1
+                    - name: b
+                  """,
+                false,
+                "name",
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  list: [] # about list
+                  other: 1
+                  """,
+                """
+                  list: # about list
+                    - name: a
+                      run: |
+                        one
+                          two
+                      v: 1
+                    - name: b
+                  other: 1
+                  """
+              )
+            );
+        }
+
+        @Test
+        void documentRoot() {
+            rewriteRun(
+              spec -> spec.recipe(new MergeYaml(
+                "$",
+                //language=yaml
+                """
+                  - |
+                    one
+                  - x
+                  """,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null
+              )),
+              yaml(
+                """
+                  []
+                  """,
+                """
+                  - |
+                    one
+                  - x
+                  """
+              )
+            );
+        }
+    }
 }

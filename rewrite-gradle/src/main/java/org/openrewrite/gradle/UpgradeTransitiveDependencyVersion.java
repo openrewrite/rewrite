@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
+import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.SpringBomProperty;
 import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
@@ -43,6 +44,8 @@ import org.openrewrite.marker.Markers;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.DependencyNotation;
@@ -254,7 +257,9 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                     gradleProject = maybeGradleProject.get();
                     acc.updatesPerProject.putIfAbsent(getGradleProjectKey(gradleProject), new HashMap<>());
 
-                    DependencyVersionSelector versionSelector = new DependencyVersionSelector(metadataFailures, gradleProject, null);
+                    VersionSelector versions = VersionSelector.of(version, versionPattern, metadataFailures).withExactAsGiven(true);
+                    MavenPomDownloader downloader = new MavenPomDownloader(ctx);
+                    ProjectRepositories repositories = ProjectRepositories.of(gradleProject);
 
                     // Determine the configurations used to declare dependencies.
                     // Include both configurations with user-declared dependencies (preferred for constraint target)
@@ -282,7 +287,8 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                             // Plugin-provided direct dependencies should use a different mechanism to upgrade.
                             if (resolved.isTransitive() && dependencyMatcher.matches(resolved.getGroupId(), resolved.getArtifactId(), resolved.getVersion())) {
                                 try {
-                                    String selected = versionSelector.select(resolved.getGav(), configuration.getName(), version, versionPattern, ctx);
+                                    String selected = versions.upgrade(resolved.getGav().asGroupArtifactVersion(), downloader,
+                                            repositories.forConfiguration(configuration.getName()), ctx);
                                     if (selected == null || resolved.getVersion().equals(selected)) {
                                         continue;
                                     }

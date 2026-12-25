@@ -17,7 +17,13 @@ package org.openrewrite.docker.trait;
 
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.Cursor;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.docker.DockerParser;
+import org.openrewrite.docker.tree.Docker;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.test.RewriteTest;
 
@@ -670,6 +676,54 @@ class DockerFromTest implements RewriteTest {
                   """
               )
             );
+        }
+    }
+
+    @Nested
+    class ResolveArgs {
+
+        @CsvSource(delimiter = '|', value = {
+          "'FROM python:3.8' | python:3.8",
+          "'ARG V=3.8\nFROM python:${V}-slim' | python:3.8-slim",
+          "'ARG V=3.8\nFROM python:$V' | python:3.8",
+          "'ARG BASE=python:3.8\nFROM ${BASE} AS build' | python:3.8",
+          "'ARG BASE=\"python:3.8\"\nFROM ${BASE}' | python:3.8",
+          "'ARG V=3.8\nFROM \"python:${V}\"' | python:3.8",
+          "'ARG REGISTRY=example.com:5000\nARG DIGEST=sha256:abc\nFROM ${REGISTRY}/python:3.8@${DIGEST}' | example.com:5000/python:3.8@sha256:abc",
+          "'ARG V=3.8\nARG BASE=python:${V}\nFROM ${BASE}' | python:3.8",
+          "'ARG VARIANT=\"\"\nFROM python:3.8${VARIANT}' | python:3.8",
+          "'FROM python:${V:-3.8}' | python:3.8",
+          "'ARG V=3.9\nFROM python:${V:-3.8}' | python:3.9",
+          "'ARG V=\"\"\nFROM python:${V:-3.8}' | python:3.8",
+        })
+        @ParameterizedTest
+        void readsDefaults(String dockerfile, String expected) {
+            DockerFrom image = lastFrom(dockerfile).resolveArgs().orElseThrow();
+            assertThat(image.getImageName().orElseThrow() +
+              image.getTag().map(t -> ":" + t).orElse("") +
+              image.getDigest().map(d -> "@" + d).orElse("")).isEqualTo(expected);
+        }
+
+        @ValueSource(strings = {
+          "FROM python:${V}",
+          "ARG V\nFROM python:${V}",
+          "ARG V=3.8\nARG V\nFROM python:${V}",
+          "ARG V=${OTHER}\nFROM python:${V}",
+          "ARG BASE=\"\"\nFROM ${BASE}",
+          "ARG V=3.8\nFROM python:${V:+3.9}",
+          // An argument of a stage is not visible to the FROM of a later one.
+          "FROM scratch\nARG V=3.8\nFROM python:${V}",
+        })
+        @ParameterizedTest
+        void isEmptyWithoutDefault(String dockerfile) {
+            assertThat(lastFrom(dockerfile).resolveArgs()).isEmpty();
+        }
+
+        private DockerFrom lastFrom(String dockerfile) {
+            Docker.File file = (Docker.File) DockerParser.builder().build().parse(dockerfile).findFirst().orElseThrow();
+            Docker.Stage stage = file.getStages().get(file.getStages().size() - 1);
+            Cursor root = new Cursor(null, Cursor.ROOT_VALUE);
+            return new DockerFrom(new Cursor(new Cursor(new Cursor(root, file), stage), stage.getFrom()));
         }
     }
 }

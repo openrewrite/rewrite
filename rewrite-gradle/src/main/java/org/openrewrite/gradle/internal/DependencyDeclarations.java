@@ -104,8 +104,7 @@ public final class DependencyDeclarations {
                     }
                 }
             }
-            return requested == conf.getRequested() ? conf :
-                    conf.withRequested(requested).markForReResolution(project.getMavenRepositories(), ctx);
+            return requested == conf.getRequested() ? conf : conf.withRequested(requested);
         }, ctx);
     }
 
@@ -142,8 +141,7 @@ public final class DependencyDeclarations {
                 }
                 requested.add(rename.apply(d));
             }
-            return requested.equals(conf.getRequested()) ? conf :
-                    conf.withRequested(requested).markForReResolution(project.getMavenRepositories(), ctx);
+            return requested.equals(conf.getRequested()) ? conf : conf.withRequested(requested);
         }, ctx);
     }
 
@@ -256,7 +254,7 @@ public final class DependencyDeclarations {
      * The nearest enclosing block that configures other projects: {@code subprojects}, {@code allprojects}, or the
      * path of the project a {@code project(":path")} block is for.
      */
-    static @Nullable String block(Cursor cursor) {
+    public static @Nullable String block(Cursor cursor) {
         for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
             if (c.getValue() instanceof J.MethodInvocation) {
                 J.MethodInvocation m = c.getValue();

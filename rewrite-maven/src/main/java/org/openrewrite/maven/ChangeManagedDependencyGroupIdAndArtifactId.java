@@ -31,7 +31,6 @@ import org.openrewrite.xml.tree.Xml;
 
 import java.util.*;
 
-import static java.util.Collections.max;
 import static java.util.stream.Collectors.toSet;
 import static org.openrewrite.Validated.test;
 import static org.openrewrite.internal.StringUtils.isBlank;
@@ -146,7 +145,6 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
         return new MavenIsoVisitor<ExecutionContext>() {
             @Nullable
             final VersionComparator versionComparator = newVersion != null ? Semver.validate(newVersion, versionPattern).getValue() : null;
-            private final Map<String, List<String>> availableVersionsByArtifact = new HashMap<>();
             private final MavenManagedDependency.Matcher oldManagedDependencies = new MavenManagedDependency.Matcher()
                     .groupId(oldGroupId).artifactId(oldArtifactId);
             private Set<String> safeVersionPlaceholdersToChange = new HashSet<>();
@@ -254,7 +252,8 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                     String changedArtifactId = pom.getValue(Optional.ofNullable(managed.getDeclaredArtifactId()).orElse(newArtifactId != null ? newArtifactId : oldArtifactId));
                     t = managed.getTree();
                     String declaredVersion = managed.getDeclaredVersion();
-                    if (newVersion != null && declaredVersion != null) {
+                    if (newVersion != null && declaredVersion != null && !(isManagedAlongside(pom, tag, t) &&
+                            versionIsUnmatched(changedGroupId, changedArtifactId, pom.getValue(declaredVersion), ctx))) {
                         try {
                             String resolvedNewVersion = resolveSemverVersion(ctx, changedGroupId, changedArtifactId, pom.getValue(declaredVersion));
                             renamedVersion = resolvedNewVersion;
@@ -265,7 +264,7 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                             if (isGlobPattern()) {
                                 return tag;
                             }
-                            return e.warn(t);
+                            return e.warn(tag);
                         }
                     }
                     if (t != tag) {
@@ -280,6 +279,30 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                     }
                 }
                 return t;
+            }
+
+            /**
+             * Whether the same dependencies block already manages the new coordinates. That entry then replaces this one.
+             */
+            private boolean isManagedAlongside(ResolvedPom pom, Xml.Tag before, Xml.Tag after) {
+                GroupArtifactClassifierType key = managementKey(pom, after);
+                Object block = getCursor().getParentTreeCursor().getValue();
+                return !key.equals(managementKey(pom, before)) && block instanceof Xml.Tag &&
+                       ((Xml.Tag) block).getChildren("dependency").stream().anyMatch(d -> key.equals(managementKey(pom, d)));
+            }
+
+            private boolean versionIsUnmatched(@Nullable String groupId, @Nullable String artifactId, @Nullable String currentVersion,
+                                               ExecutionContext ctx) {
+                if (newVersion == null || groupId == null || artifactId == null) {
+                    return false;
+                }
+                try {
+                    return VersionSelector.of(newVersion, versionPattern, metadataFailures).select(
+                            new GroupArtifact(groupId, artifactId), currentVersion, pomDownloader(ctx),
+                            getResolutionResult().getPom().getRepositories(), ctx) == null;
+                } catch (MavenDownloadingException e) {
+                    return false;
+                }
             }
 
             private GroupArtifactClassifierType managementKey(ResolvedPom pom, Xml.Tag dependency) {
@@ -366,26 +389,10 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 }
             }
 
-            @SuppressWarnings("ConstantConditions")
             private String resolveSemverVersion(ExecutionContext ctx, String groupId, String artifactId, @Nullable String currentVersion) throws MavenDownloadingException {
-                if (versionComparator == null) {
-                    return newVersion;
-                }
-                String finalCurrentVersion = currentVersion != null ? currentVersion : newVersion;
-                String key = groupId + ':' + artifactId;
-                List<String> versions = availableVersionsByArtifact.get(key);
-                if (versions == null) {
-                    MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> downloadMetadata(groupId, artifactId, ctx));
-                    versions = mavenMetadata.getVersioning().getVersions();
-                    availableVersionsByArtifact.put(key, versions);
-                }
-                List<String> availableVersions = new ArrayList<>();
-                for (String v : versions) {
-                    if (versionComparator.isValid(finalCurrentVersion, v)) {
-                        availableVersions.add(v);
-                    }
-                }
-                return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
+                return VersionSelector.of(newVersion, versionPattern, metadataFailures)
+                        .require(new GroupArtifact(groupId, artifactId), getResolutionResult().getPom().getValue(currentVersion),
+                                pomDownloader(ctx), getResolutionResult().getPom().getRepositories(), ctx);
             }
         };
     }

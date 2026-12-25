@@ -45,6 +45,7 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
     private static final String METHOD_ALL = "all";
     private static final String METHOD_BECAUSE = "because";
     private static final String METHOD_BUILDSCRIPT = "buildscript";
+    private static final String METHOD_CONFIGURE_EACH = "configureEach";
     private static final String METHOD_CONFIGURATIONS = "configurations";
     private static final String METHOD_EACH_DEPENDENCY = "eachDependency";
     private static final String METHOD_NAMED = "named";
@@ -81,12 +82,18 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
         if (after == null || removed.isEmpty() && removedFromBuildscript.isEmpty()) {
             return after;
         }
-        GradleProject updated = withoutPins(project, removed, ctx);
-        if (!removedFromBuildscript.isEmpty()) {
-            updated = updated.withBuildscript(withoutPins(updated.getBuildscript(), removedFromBuildscript, ctx));
-        }
-        J marked = after.withMarkers(after.getMarkers().setByType(updated));
+        J marked = after.withMarkers(after.getMarkers().setByType(update(project, removed, removedFromBuildscript, ctx)));
         return new RemoveEmptyConfigurations().visit(marked, ctx);
+    }
+
+    /**
+     * The marker of the visited file's project once its pins are gone.
+     */
+    protected GradleProject update(GradleProject project, List<GroupArtifactVersion> removed,
+                                   List<GroupArtifactVersion> removedFromBuildscript, ExecutionContext ctx) {
+        GradleProject updated = withoutPins(project, removed, ctx);
+        return removedFromBuildscript.isEmpty() ? updated :
+                updated.withBuildscript(withoutPins(updated.getBuildscript(), removedFromBuildscript, ctx));
     }
 
     @Override
@@ -147,10 +154,9 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
         if (inBuildscript && buildscript == null) {
             return Collections.emptySet();
         }
-        List<GradleDependencyConfiguration> configurations = inBuildscript ? buildscript.getConfigurations() : gp.getConfigurations();
 
         // A rule that names no artifact pins all that the group has
-        Collection<String> names = pins.getNames() == null ? resolvedNames(configurations, pins.getGroup()) : pins.names();
+        Collection<String> names = pins.getNames() == null ? pinnedNames(pins.getGroup(), pins.getVersion(), inBuildscript) : pins.names();
         List<GroupArtifactVersion> candidates = new ArrayList<>();
         for (String name : names) {
             GroupArtifactVersion pin = new GroupArtifactVersion(pins.getGroup(), name, pins.getVersion());
@@ -163,15 +169,7 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
             return Collections.emptySet();
         }
 
-        List<GradleDependencyConfiguration> without = inBuildscript ?
-                withoutPins(buildscript, candidates, ctx).getConfigurations() :
-                withoutPins(gp, candidates, ctx).getConfigurations();
-        List<GroupArtifactVersion> redundant = new ArrayList<>();
-        for (GroupArtifactVersion pin : candidates) {
-            if (isRedundant(pin, versionsWithoutPin(pin, configurations, without))) {
-                redundant.add(pin);
-            }
-        }
+        List<GroupArtifactVersion> redundant = redundantPins(candidates, inBuildscript, ctx);
         if (pins.getNames() == null && redundant.size() < names.size()) {
             return Collections.emptySet();
         }
@@ -181,6 +179,32 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
             redundantNames.add(pin.getArtifactId());
         }
         return redundantNames;
+    }
+
+    /**
+     * The artifacts that a rule for a whole group pins.
+     */
+    protected Collection<String> pinnedNames(String group, String version, boolean inBuildscript) {
+        return resolvedNames(configurations(inBuildscript), group);
+    }
+
+    protected List<GroupArtifactVersion> redundantPins(List<GroupArtifactVersion> candidates, boolean inBuildscript, ExecutionContext ctx) {
+        GradleProject gp = Objects.requireNonNull(project);
+        List<GradleDependencyConfiguration> without = inBuildscript ?
+                withoutPins(gp.getBuildscript(), candidates, ctx).getConfigurations() :
+                withoutPins(gp, candidates, ctx).getConfigurations();
+        List<GroupArtifactVersion> redundant = new ArrayList<>();
+        for (GroupArtifactVersion pin : candidates) {
+            if (isRedundant(pin, versionsWithoutPin(pin, configurations(inBuildscript), without))) {
+                redundant.add(pin);
+            }
+        }
+        return redundant;
+    }
+
+    private List<GradleDependencyConfiguration> configurations(boolean inBuildscript) {
+        GradleProject gp = Objects.requireNonNull(project);
+        return inBuildscript ? gp.getBuildscript().getConfigurations() : gp.getConfigurations();
     }
 
     private static Set<String> resolvedNames(List<GradleDependencyConfiguration> configurations, String group) {
@@ -197,7 +221,7 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
         return names;
     }
 
-    private static List<String> versionsWithoutPin(GroupArtifactVersion pin, List<GradleDependencyConfiguration> before,
+    public static List<String> versionsWithoutPin(GroupArtifactVersion pin, List<GradleDependencyConfiguration> before,
                                                    List<GradleDependencyConfiguration> after) {
         Map<String, GradleDependencyConfiguration> afterByName = new HashMap<>();
         for (GradleDependencyConfiguration conf : after) {
@@ -240,7 +264,7 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
      * The marker records each version a rule picks as a strict constraint. This drops the ones of the given pins, and
      * resolves again each configuration that resolves a pinned version.
      */
-    private static GradleProject withoutPins(GradleProject project, List<GroupArtifactVersion> pins, ExecutionContext ctx) {
+    public static GradleProject withoutPins(GradleProject project, List<GroupArtifactVersion> pins, ExecutionContext ctx) {
         return project.mapConfigurations(conf -> withoutPins(conf, pins, project.getMavenRepositories(), ctx), ctx);
     }
 
@@ -265,10 +289,57 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
         // A rule on one configuration isn't recorded, since a configuration that extends it doesn't run it
         for (GroupArtifactVersion pin : pins) {
             if (resolvesTo(conf, pin)) {
-                return conf.withRequested(new ArrayList<>(conf.getRequested())).markForReResolution(repositories, ctx);
+                // A changed copy, so that the project resolves it again
+                return conf.withRequested(new ArrayList<>(conf.getRequested()));
             }
         }
         return conf;
+    }
+
+    /**
+     * A version that a rule in a block like {@code subprojects} pins for every configuration of the block's projects.
+     */
+    @Value
+    public static class SharedPin {
+        String block;
+        String group;
+
+        /**
+         * Null when the rule is for the whole group.
+         */
+        @Nullable
+        Set<String> names;
+
+        String version;
+    }
+
+    /**
+     * The pins in a build file that apply to other projects. Pins with a reason, and those a later rule would replace
+     * once they are gone, are left out.
+     */
+    public static List<SharedPin> sharedPins(JavaSourceFile buildFile) {
+        List<SharedPin> shared = new ArrayList<>();
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.If visitIf(J.If rule, Integer p) {
+                String block = DependencyDeclarations.block(getCursor());
+                Pins pins = block == null || !isInside(getCursor(), METHOD_EACH_DEPENDENCY) || isInside(getCursor(), METHOD_BUILDSCRIPT) ||
+                            !isInside(getCursor(), METHOD_ALL) && !isInside(getCursor(), METHOD_CONFIGURE_EACH) ? null : Pins.of(rule);
+                if (pins != null && pins.getBecause() == null) {
+                    if (pins.getNames() == null) {
+                        if (rule.getElsePart() == null) {
+                            shared.add(new SharedPin(block, pins.getGroup(), null, pins.getVersion()));
+                        }
+                    } else {
+                        Set<String> names = pins.names();
+                        names.removeIf(name -> mayMatch(rule.getElsePart(), new GroupArtifactVersion(pins.getGroup(), name, pins.getVersion())));
+                        shared.add(new SharedPin(block, pins.getGroup(), names, pins.getVersion()));
+                    }
+                }
+                return super.visitIf(rule, p);
+            }
+        }.visit(buildFile, 0);
+        return shared;
     }
 
     /**
@@ -480,11 +551,13 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
         public J.@Nullable MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
             // Track original statement count for configurations { } blocks
             int originalSize = -1;
-            if (METHOD_CONFIGURATIONS.equals(method.getSimpleName()) &&
-                method.getArguments().size() == 1 &&
-                method.getArguments().get(0) instanceof J.Lambda) {
+            boolean shared = "subprojects".equals(method.getSimpleName()) || "allprojects".equals(method.getSimpleName()) ||
+                             "project".equals(method.getSimpleName()) && method.getSelect() == null;
+            int body = method.getArguments().size() - 1;
+            if ((METHOD_CONFIGURATIONS.equals(method.getSimpleName()) || shared) &&
+                (shared ? body >= 0 : body == 0) && method.getArguments().get(body) instanceof J.Lambda) {
 
-                J.Lambda lambda = (J.Lambda) method.getArguments().get(0);
+                J.Lambda lambda = (J.Lambda) method.getArguments().get(body);
                 if (lambda.getBody() instanceof J.Block) {
                     originalSize = ((J.Block) lambda.getBody()).getStatements().size();
                 }
@@ -505,12 +578,21 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
                 return null;
             }
 
-            // For configurations { }, clean up whitespace if statements were removed
-            if (originalSize > 0 &&
-                m.getArguments().size() == 1 &&
-                m.getArguments().get(0) instanceof J.Lambda) {
+            if (shared && originalSize > 0 && m != method) {
+                J.Block remaining = getBlockFromLambdaArg(m, body);
+                if (remaining == null || isEmpty(remaining)) {
+                    return null;
+                }
+                // What is left of a last statement, which a closure returns
+                J.Block nonEmpty = remaining.withStatements(ListUtils.map(remaining.getStatements(), s ->
+                        s instanceof J.Return && ((J.Return) s).getExpression() == null ? null : s));
+                m = m.withArguments(ListUtils.mapLast(m.getArguments(), a -> ((J.Lambda) a).withBody(nonEmpty)));
+            }
 
-                J.Lambda newLambda = (J.Lambda) m.getArguments().get(0);
+            // For configurations { }, clean up whitespace if statements were removed
+            if (originalSize > 0 && m.getArguments().get(body) instanceof J.Lambda) {
+
+                J.Lambda newLambda = (J.Lambda) m.getArguments().get(body);
                 if (newLambda.getBody() instanceof J.Block) {
                     J.Block newBlock = (J.Block) newLambda.getBody();
                     int newSize = newBlock.getStatements().size();
@@ -518,8 +600,8 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
                     if (newSize < originalSize && newSize > 0) {
                         // Statements were removed - clean up whitespace
                         newBlock = cleanupBlockWhitespace(newBlock);
-                        newLambda = newLambda.withBody(newBlock);
-                        m = m.withArguments(singletonList(newLambda));
+                        J.Lambda cleaned = newLambda.withBody(newBlock);
+                        m = m.withArguments(ListUtils.mapLast(m.getArguments(), a -> cleaned));
                     }
                 }
             }
