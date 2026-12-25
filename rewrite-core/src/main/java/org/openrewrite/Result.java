@@ -37,7 +37,6 @@ import static java.util.Collections.emptyList;
 import static java.util.Collections.emptySet;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
-import static org.openrewrite.Tree.randomId;
 
 public class Result {
     /**
@@ -85,16 +84,18 @@ public class Result {
     }
 
     public Result(@Nullable SourceFile before, SourceFile after) {
-        this(before, after, after.getMarkers()
-                .findFirst(RecipesThatMadeChanges.class)
-                .orElseGet(() -> after.getMarkers()
-                        .findFirst(DeserializationError.class)
-                        .map(m -> new RecipesThatMadeChanges(randomId(), emptyList()))
-                        .orElseThrow(() -> new UnknownSourceFileChangeException(
-                                after,
-                                explainWhatChanged(before, after)
-                        )))
-                .getRecipes());
+        this(before, after, recipesThatMadeChanges(before, after));
+    }
+
+    private static Collection<List<Recipe>> recipesThatMadeChanges(@Nullable SourceFile before, SourceFile after) {
+        Optional<RecipesThatMadeChanges> recipes = after.getMarkers().findFirst(RecipesThatMadeChanges.class);
+        if (recipes.isPresent()) {
+            return recipes.get().getRecipes();
+        }
+        if (after.getMarkers().findFirst(DeserializationError.class).isPresent() || onlyUpdatesSourceSet(before, after)) {
+            return emptyList();
+        }
+        throw new UnknownSourceFileChangeException(after, explainWhatChanged(before, after));
     }
 
     private static String explainWhatChanged(@Nullable SourceFile before, SourceFile after) {

@@ -35,6 +35,7 @@ import java.util.function.UnaryOperator;
 
 import static java.util.stream.Collectors.toList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -135,6 +136,16 @@ class SourceSetUpdateTest {
         assertThat(result.getAfter().getMarkers().findFirst(SourceSet.class).orElseThrow().getName()).isEqualTo("new");
         assertThat(result.getAfter().getMarkers().findFirst(RecipesThatMadeChanges.class).orElseThrow().getRecipes())
           .as("the recipe that updated the marker didn't change the file").hasSize(1);
+    }
+
+    @Test
+    void aResultMadeOfAnUpdateNamesNoRecipe() {
+        // As a source set does that keeps every edited file, not only those that changed
+        PlainText before = sourceSetFile("a.txt");
+        PlainText after = updateSourceSet(before);
+        assertThat(new Result(before, after).getRecipes()).isEmpty();
+        assertThatExceptionOfType(UnknownSourceFileChangeException.class)
+          .isThrownBy(() -> new Result(before, after.withText("changed")));
     }
 
     @Test
