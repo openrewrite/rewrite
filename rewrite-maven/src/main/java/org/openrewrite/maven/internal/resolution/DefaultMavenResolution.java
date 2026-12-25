@@ -280,6 +280,7 @@ public final class DefaultMavenResolution implements MavenResolution {
         boolean knownToExist;
         @Nullable
         String username;
+        @lombok.ToString.Exclude
         @Nullable
         String password;
 
@@ -343,6 +344,7 @@ public final class DefaultMavenResolution implements MavenResolution {
         String id;
         @Nullable
         String username;
+        @lombok.ToString.Exclude
         @Nullable
         String password;
         @Nullable
@@ -354,6 +356,7 @@ public final class DefaultMavenResolution implements MavenResolution {
     private static class HeaderKey {
         @Nullable
         String name;
+        @lombok.ToString.Exclude
         @Nullable
         String value;
     }
@@ -372,6 +375,7 @@ public final class DefaultMavenResolution implements MavenResolution {
         Integer port;
         @Nullable
         String username;
+        @lombok.ToString.Exclude
         @Nullable
         String password;
         @Nullable

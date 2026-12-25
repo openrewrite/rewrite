@@ -38,7 +38,7 @@ class AutodetectTest implements RewriteTest {
             """
               if 1 > 0:
                print("This one-space indent will be effectively ignored")
-              
+
               for i in range(1, 24):
                 print(i)
                 for j in range(1, i):
@@ -57,7 +57,7 @@ class AutodetectTest implements RewriteTest {
             """
               if 1 > 0:
                print("This one-space indent will be effectively ignored")
-              
+
               for i in range(1, 24):
                   print(i)
                   for j in range(1, i):
@@ -129,7 +129,7 @@ class AutodetectTest implements RewriteTest {
             """
               def test ( x, y ):
                   return x + y
-              
+
               result = test ( 1, 2 )
               """
           )
@@ -147,7 +147,7 @@ class AutodetectTest implements RewriteTest {
             """
               def calculate(x : int, y : float) -> float:
                   return x + y
-              
+
               result : float = calculate(1, 2.0)
               """
           )
@@ -286,7 +286,7 @@ class AutodetectTest implements RewriteTest {
           python("""
             def test(%s):
                 return x + y
-            
+
             result = test(%s)
             """.formatted(params, params))
         );

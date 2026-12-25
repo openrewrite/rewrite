@@ -749,7 +749,7 @@ class JavaTemplateSubstitutionsTest implements RewriteTest {
             """
               import java.util.List;
               import java.util.stream.Stream;
-              
+
               class Example {
                   List<String> test() {
                       return Stream.of("a", "b", "c").toList();
@@ -758,7 +758,7 @@ class JavaTemplateSubstitutionsTest implements RewriteTest {
               """,
             """
               import java.util.List;
-              
+
               class Example {
                   List<String> test() {
                       return java.util.Arrays.asList("a", "b", "c");

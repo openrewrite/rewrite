@@ -18,6 +18,7 @@ package org.openrewrite.maven.internal.resolution;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Checksum;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
@@ -40,11 +41,15 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -67,6 +72,7 @@ class RegionMetadataResolver implements MetadataResolver {
     // repository, so other threads see a refusal before they send their own request.
     private final Set<String> derivationDisabled = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, Object> derivationLocks = new ConcurrentHashMap<>();
+    private final Map<Path, File> materialized = new ConcurrentHashMap<>();
 
     @Override
     public List<MetadataResult> resolveMetadata(RepositorySystemSession session,
@@ -263,20 +269,43 @@ class RegionMetadataResolver implements MetadataResolver {
                 version == null || version.isEmpty() ? null : version);
     }
 
-    private static File materialize(Path scratch, MetadataRequest request, byte[] bytes) {
+    // Collector threads read these files while others materialize the same metadata. Each path is written once, by
+    // an atomic move, and never replaced: on Windows, opening a file while it is being replaced fails.
+    private File materialize(Path scratch, MetadataRequest request, byte[] bytes) {
         Metadata m = request.getMetadata();
         String repoId = request.getRepository() == null ? "local" : request.getRepository().getId();
-        Path file = scratch.resolve("metadata").resolve(repoId)
+        Path dir = scratch.resolve("metadata").resolve(repoId)
                 .resolve(m.getGroupId()).resolve(m.getArtifactId())
-                .resolve(m.getVersion() == null || m.getVersion().isEmpty() ? "" : m.getVersion())
-                .resolve("maven-metadata.xml");
+                .resolve(m.getVersion() == null || m.getVersion().isEmpty() ? "" : m.getVersion());
+        Path file = dir.resolve("maven-metadata-" + contentHash(bytes) + ".xml");
+        return materialized.computeIfAbsent(file, f -> {
+            if (Files.isRegularFile(f)) {
+                return f.toFile();
+            }
+            try {
+                Files.createDirectories(dir);
+                Path tmp = Files.createTempFile(dir, "maven-metadata", ".tmp");
+                try {
+                    Files.write(tmp, bytes);
+                    Files.move(tmp, f, StandardCopyOption.ATOMIC_MOVE);
+                } finally {
+                    tmp.toFile().delete();
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return f.toFile();
+        });
+    }
+
+    // 64 bits are plenty for the few contents one directory sees, and keep the path short on Windows
+    private static String contentHash(byte[] bytes) {
         try {
-            Files.createDirectories(file.getParent());
-            Files.write(file, bytes);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+            return new Checksum("SHA-256", digest).getHexValue().substring(0, 16);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
-        return file.toFile();
     }
 
     // Writes a small maven-metadata.xml with only the fields the version resolver reads.

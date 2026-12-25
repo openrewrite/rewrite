@@ -60,7 +60,7 @@ describe('import type mapping', () => {
                          static UtilityName = "Helper";
                      };
                  }
- 
+
                  // main.ts
                  type UtilityNameType = import("./module")/*a*/./*b*/default/*c*/./*d*/Tools/*e*/./*f*/UtilityName;
              `)
@@ -92,7 +92,7 @@ describe('import type mapping', () => {
                      export type Box<T> = { value: T; size: number };
                      export type Circle = { radius: number };
                  }
- 
+
                  // main.ts
                  type CircleBox = import("./shapes").Shapes.Box<import("./shapes").Shapes.Circle>;
              `)
@@ -108,7 +108,7 @@ describe('import type mapping', () => {
                          data: T;
                      };
                  }
- 
+
                  // main.ts
                  type UserResponse = import(/*a*/"./library"/*b*/).Models.Response<{ id: string; name: string }>;
              `)
@@ -137,7 +137,7 @@ describe('import type mapping', () => {
                  export type LocalInterface =
                      & import("pkg", { with: {"resolution-mode": "require"} }).RequireInterface
                      & import("pkg", { with: {"resolution-mode": "import"} }).ImportInterface;
- 
+
                  export const a = (null as any as import("pkg", { with: {"resolution-mode": "require"} }).RequireInterface);
                  export const b = (null as any as import("pkg", { with: {"resolution-mode": "import"} }).ImportInterface);
              `)

@@ -44,6 +44,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 
 /**
@@ -72,7 +73,14 @@ public class SpringBomProperty {
      * order. A version given as a script property is resolved; one that cannot be determined is skipped.
      */
     public static List<GroupArtifactVersion> importedBoms(JavaSourceFile cu) {
-        Map<String, String> properties = new HashMap<>();
+        return importedBoms(cu, emptyMap());
+    }
+
+    /**
+     * @param variablesElsewhere the variables the script reads from other files, such as {@code gradle.properties}.
+     */
+    static List<GroupArtifactVersion> importedBoms(JavaSourceFile cu, Map<String, String> variablesElsewhere) {
+        Map<String, String> properties = new HashMap<>(variablesElsewhere);
         new ExtraProperty.Matcher().qualifiedNames(true).<Integer>asVisitor((property, p) -> {
             properties.put(property.getName(), property.getValue());
             return property.getTree();

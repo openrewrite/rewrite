@@ -106,7 +106,7 @@ public class ChangeTagValue extends Recipe {
      */
     @Value
     @EqualsAndHashCode(callSuper = false)
-    static class RegexReplaceVisitor<P> extends XmlVisitor<P> {
+    public static class RegexReplaceVisitor<P> extends XmlVisitor<P> {
 
         Xml.Tag scope;
         String oldValue;

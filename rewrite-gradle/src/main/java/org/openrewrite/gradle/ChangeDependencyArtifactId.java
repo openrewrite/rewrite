@@ -19,12 +19,14 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
+import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.semver.DependencyMatcher;
 
 import java.util.Optional;
@@ -33,7 +35,7 @@ import static java.util.Objects.requireNonNull;
 
 @EqualsAndHashCode(callSuper = false)
 @Value
-public class ChangeDependencyArtifactId extends Recipe {
+public class ChangeDependencyArtifactId extends ScanningRecipe<SharedDeclarations> {
     @Option(displayName = "Group",
             description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
             example = "com.fasterxml.jackson*")
@@ -71,66 +73,80 @@ public class ChangeDependencyArtifactId extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
+    public SharedDeclarations getInitialValue(ExecutionContext ctx) {
+        return new SharedDeclarations();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(SharedDeclarations acc) {
+        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof JavaSourceFile && tree.getMarkers().findFirst(GradleProject.class).isPresent()) {
+                    acc.record((JavaSourceFile) tree, (JavaSourceFile) renameDeclarations().visitNonNull(tree, ctx));
+                }
+                return tree;
+            }
+        });
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(SharedDeclarations acc) {
+        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
             final DependencyMatcher depMatcher = requireNonNull(DependencyMatcher.build(groupId + ":" + artifactId).getValue());
 
-            @SuppressWarnings("NotNullFieldNotInitialized")
-            GradleProject gradleProject;
-
             @Override
-            public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof JavaSourceFile) {
-                    JavaSourceFile sf = (JavaSourceFile) tree;
-                    Optional<GradleProject> maybeGp = sf.getMarkers().findFirst(GradleProject.class);
-                    if (maybeGp.isPresent()) {
-                        gradleProject = maybeGp.get();
-                        J result = super.visit(tree, ctx);
-                        if (result != tree && result instanceof JavaSourceFile) {
-                            JavaSourceFile updated = (JavaSourceFile) result;
-                            return updated.withMarkers(updated.getMarkers().setByType(updateGradleModel(gradleProject, ctx)));
-                        }
-                    }
-                    return sf;
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                Optional<GradleProject> project = tree instanceof JavaSourceFile ?
+                        tree.getMarkers().findFirst(GradleProject.class) : Optional.empty();
+                if (!project.isPresent()) {
+                    return tree;
                 }
-                return super.visit(tree, ctx);
+                JavaSourceFile before = (JavaSourceFile) tree;
+                JavaSourceFile after = (JavaSourceFile) renameDeclarations().visitNonNull(before, ctx);
+                GradleProject updated = updateGradleModel(project.get(), before, after, ctx);
+                return updated == project.get() ? after : after.withMarkers(after.getMarkers().setByType(updated));
             }
 
+            private boolean isChangedElsewhere(JavaSourceFile buildFile) {
+                return acc.declaredElsewhere(buildFile.getSourcePath()).keySet().stream()
+                        .anyMatch(ga -> depMatcher.matches(ga.getGroupId(), ga.getArtifactId()));
+            }
+
+            private GradleProject updateGradleModel(GradleProject gp, JavaSourceFile before, JavaSourceFile after, ExecutionContext ctx) {
+                GradleProject project = gp;
+                if (after != before && (StringUtils.isBlank(configuration) || "classpath".equals(configuration))) {
+                    project = project.mapBuildscriptConfigurations(
+                            conf -> conf.mapDependencies(this::rename, gp.getBuildscript().getMavenRepositories(), ctx), ctx);
+                }
+                if (!StringUtils.isBlank(configuration)) {
+                    return acc.rename(project, before, after, this::rename, ctx);
+                }
+                return after == before && !isChangedElsewhere(before) ? project : project.mapConfigurations(
+                        conf -> conf.mapDependencies(this::rename, gp.getMavenRepositories(), ctx), ctx);
+            }
+
+            private Dependency rename(Dependency requested) {
+                return depMatcher.matches(requested.getGroupId(), requested.getArtifactId()) ?
+                        requested.withGav(requested.getGav().withArtifactId(newArtifactId)) : requested;
+            }
+        });
+    }
+
+    private JavaIsoVisitor<ExecutionContext> renameDeclarations() {
+        return new JavaIsoVisitor<ExecutionContext>() {
             @Override
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
 
                 return GradleMultiDependency.matcher()
+                        .configuration(configuration)
                         .groupId(groupId)
                         .artifactId(artifactId)
                         .get(getCursor())
                         .map(gmd -> gmd.map(gd -> gd.withDeclaredArtifactId(newArtifactId).getTree()))
                         .orElse(m);
             }
-
-            private GradleProject updateGradleModel(GradleProject gp, ExecutionContext ctx) {
-                if (!StringUtils.isBlank(configuration)) {
-                    if (gp.getConfiguration(configuration) == null) {
-                        return gp;
-                    }
-                    return gp.mapConfiguration(configuration,
-                            conf -> conf.mapDependencies(requested -> {
-                                if (depMatcher.matches(requested.getGroupId(), requested.getArtifactId())) {
-                                    return requested.withGav(requested.getGav().withArtifactId(newArtifactId));
-                                }
-                                return requested;
-                            }, gp.getMavenRepositories(), ctx),
-                            ctx);
-                }
-                return gp.mapConfigurations(
-                        conf -> conf.mapDependencies(requested -> {
-                            if (depMatcher.matches(requested.getGroupId(), requested.getArtifactId())) {
-                                return requested.withGav(requested.getGav().withArtifactId(newArtifactId));
-                            }
-                            return requested;
-                        }, gp.getMavenRepositories(), ctx),
-                        ctx);
-            }
-        });
+        };
     }
 }

@@ -57,10 +57,10 @@ describe('type-query operator mapping', () => {
             typescript(`
                  function greet(name: string) {
                  }
- 
+
                  function hello() {
                  }
- 
+
                  const sayHello: typeof greet = (name) => name | hello;
              `)
         ));
@@ -70,7 +70,7 @@ describe('type-query operator mapping', () => {
             //language=typescript
             typescript(`
                  const numbers = [];
- 
+
                  const moreNumbers: typeof numbers = [4, 5, 6];
              `)
         ));
@@ -81,7 +81,7 @@ describe('type-query operator mapping', () => {
             typescript(`
                  const obj1 = { type: "type1", value: 42 };
                  const obj2 = { type: "type2", description: "TypeScript is awesome" };
- 
+
                  const un: typeof obj1 | typeof obj2;
              `)
         ));
@@ -112,7 +112,7 @@ describe('type-query operator mapping', () => {
                          age: number;
                      }[];
                  }
- 
+
                  type EmployeeNameType = Company["employees"][number]["name"]; // Result: string
              `)
         ));

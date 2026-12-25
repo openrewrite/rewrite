@@ -105,10 +105,6 @@ public class Find extends Recipe {
 
     transient TextMatches textMatches = new TextMatches(this);
 
-    private String dataTableInstanceName() {
-        return "Text matches for `" + find + "`";
-    }
-
     @Override
     public String getInstanceName() {
         return String.format("Find text `%s`", find);

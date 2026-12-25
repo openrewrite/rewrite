@@ -91,6 +91,8 @@ export interface UpgradeDependencyVersionsOptions {
     versions: Record<string, string>;
     /** Verify the upgraded manifest before recovering from stale npm lock peer conflicts. Defaults to false. */
     reconcileNpmPeerDependencies?: boolean;
+    /** Upgrade only in a `package.json` that declared a package matching one of these globs before the cycle's edits. */
+    onlyIfDeclaring?: string[];
 }
 
 /**

@@ -23,9 +23,7 @@ class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
     protected async visitDocument(document: Xml.Document, p: PrintOutputCapture): Promise<Xml | undefined> {
         this.beforeSyntax(document, p);
         await this.visit(document.prolog, p);
-        if (document.root) {
-            await this.visit(document.root, p);
-        }
+        await this.visitAll(document.roots, p);
         this.afterSyntax(document, p);
         p.append(document.eof);
         return document;

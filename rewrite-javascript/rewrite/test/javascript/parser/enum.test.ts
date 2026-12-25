@@ -172,7 +172,7 @@ describe('enum mapping', () => {
             //language=typescript
             typescript(`
                const baseValue = 10;
- 
+
                const enum MathConstants {
                    Pi = 3.14,
                    E = Math.E,

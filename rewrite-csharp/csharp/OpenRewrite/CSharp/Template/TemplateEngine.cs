@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using System.Text.RegularExpressions;
 using OpenRewrite.Core;
 using OpenRewrite.CSharp.Format;
 using OpenRewrite.Java;
@@ -675,9 +676,135 @@ internal static class TemplateEngine
     /// </summary>
     internal static J ApplySubstitutions(J tree, MatchResult values)
     {
-        var visitor = new SubstitutionVisitor(values);
+        return ApplySubstitutions(tree, values, new HashSet<string>());
+    }
+
+    private static J ApplySubstitutions(J tree, MatchResult values, IReadOnlySet<string> ownPrefix)
+    {
+        var visitor = new SubstitutionVisitor(values, ownPrefix);
         visitor.Cursor = new Cursor(null, Cursor.ROOT_VALUE);
         return visitor.VisitNonNull(tree, 0);
+    }
+
+    /// <summary>
+    /// Parse the template with each bound variadic expression capture spelled out as one placeholder per captured
+    /// element, declared with that element's type, and substitute the captured values. Roslyn then binds the
+    /// overload the result calls, where a single placeholder standing for the whole list binds none.
+    /// Returns null when the template has no variadic expression capture bound in <paramref name="values"/>.
+    /// </summary>
+    internal static J? ParseWithVariadicsExpanded(string code, IReadOnlyDictionary<string, object> captures,
+        IReadOnlyList<string> usings, IReadOnlyList<string> context,
+        IReadOnlyDictionary<string, string> dependencies, ScaffoldKind scaffoldKind, MatchResult values)
+    {
+        Dictionary<string, object>? expandedCaptures = null;
+        Dictionary<string, object>? expandedValues = null;
+        var ownPrefix = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var (name, capture) in captures)
+        {
+            if (capture is not Capture<Expression> { IsVariadic: true, Kind: CaptureKind.Expression } variadic ||
+                !values.Has(name))
+            {
+                continue;
+            }
+
+            expandedCaptures ??= new Dictionary<string, object>(captures, StringComparer.Ordinal);
+            expandedValues ??= new Dictionary<string, object>(values.AsDict(), StringComparer.Ordinal);
+            expandedCaptures.Remove(name);
+            expandedValues.Remove(name);
+
+            var elements = values.GetList<Expression>(name);
+            var placeholders = new List<string>(elements.Count);
+            for (var i = 0; i < elements.Count; i++)
+            {
+                var elementName = $"{name}__{i}";
+                var type = variadic.Type ?? SourceTypeName(TypeUtils.GetType(elements[i]), dependencies);
+                expandedCaptures[elementName] = new Capture<Expression>(elementName, type,
+                    variadic.Type != null ? variadic.TypeParameters : null);
+                expandedValues[elementName] = elements[i];
+                if (i > 0)
+                    ownPrefix.Add(elementName);
+                placeholders.Add(Placeholder.ToPlaceholder(elementName));
+            }
+
+            var placeholder = Regex.Escape(Placeholder.ToPlaceholder(name));
+            code = placeholders.Count == 0
+                ? Regex.Replace(code, $@"\s*,\s*{placeholder}|{placeholder}\s*,\s*|{placeholder}", "")
+                : code.Replace(Placeholder.ToPlaceholder(name), string.Join(", ", placeholders), StringComparison.Ordinal);
+        }
+
+        if (expandedCaptures == null)
+            return null;
+
+        var tree = Parse(code, expandedCaptures, usings, context, dependencies, scaffoldKind);
+        return ApplySubstitutions(tree, values.WithCaptures(expandedValues!), ownPrefix);
+    }
+
+    /// <summary>
+    /// The C# spelling of <paramref name="type"/> for a scaffold field, or null when it has none there,
+    /// as for a type variable, an anonymous type, the <c>null</c> literal or a type the template's
+    /// <paramref name="dependencies"/> don't define.
+    /// </summary>
+    private static string? SourceTypeName(JavaType? type, IReadOnlyDictionary<string, string> dependencies) =>
+        type switch
+    {
+        JavaType.Primitive primitive => primitive.Kind switch
+        {
+            JavaType.PrimitiveKind.Boolean => "bool",
+            JavaType.PrimitiveKind.Byte => "byte",
+            JavaType.PrimitiveKind.Char => "char",
+            JavaType.PrimitiveKind.Double => "double",
+            JavaType.PrimitiveKind.Float => "float",
+            JavaType.PrimitiveKind.Int => "int",
+            JavaType.PrimitiveKind.Long => "long",
+            JavaType.PrimitiveKind.Short => "short",
+            JavaType.PrimitiveKind.String => "string",
+            _ => null
+        },
+        JavaType.Parameterized { Type: JavaType.Class generic, TypeParameters: { Count: > 0 } arguments } =>
+            GenericSourceTypeName(generic.FullyQualifiedName, arguments, dependencies),
+        JavaType.Class cls when !cls.FullyQualifiedName.Contains('`') =>
+            SourceClassName(cls.FullyQualifiedName, dependencies),
+        JavaType.Array { ElemType: var element } =>
+            SourceTypeName(element, dependencies) is { } name ? name + "[]" : null,
+        _ => null
+    };
+
+    private static string? GenericSourceTypeName(string fullyQualifiedName, IList<JavaType> arguments,
+        IReadOnlyDictionary<string, string> dependencies)
+    {
+        var tick = fullyQualifiedName.LastIndexOf('`');
+        if (tick < 0 || fullyQualifiedName.IndexOf('`') != tick ||
+            !int.TryParse(fullyQualifiedName[(tick + 1)..], out var arity) || arity != arguments.Count)
+        {
+            return null;
+        }
+
+        var spelled = new List<string>(arguments.Count);
+        foreach (var argument in arguments)
+        {
+            if (SourceTypeName(argument, dependencies) is not { } name)
+                return null;
+            spelled.Add(name);
+        }
+
+        return SourceClassName(fullyQualifiedName, dependencies) is { } generic
+            ? $"{generic}<{string.Join(", ", spelled)}>"
+            : null;
+    }
+
+    /// <summary>
+    /// The <c>global::</c> spelling of a class named as <see cref="CSharpTypeMapping"/> names it, nested types after
+    /// <c>$</c> and a generic's arity after a backtick, which the spelling leaves out.
+    /// </summary>
+    private static string? SourceClassName(string fullyQualifiedName, IReadOnlyDictionary<string, string> dependencies)
+    {
+        var tick = fullyQualifiedName.IndexOf('`');
+        var segments = (tick < 0 ? fullyQualifiedName : fullyQualifiedName[..tick]).Split('.', '$');
+        return segments.All(Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier) &&
+               DependencyWorkspace.DefinesType(fullyQualifiedName.Replace('$', '+'), dependencies)
+            ? "global::" + string.Join('.', segments)
+            : null;
     }
 
     /// <summary>
@@ -790,10 +917,14 @@ internal static class TemplateEngine
 internal class SubstitutionVisitor : CSharpVisitor<int>
 {
     private readonly MatchResult _values;
+    private readonly IReadOnlySet<string> _ownPrefix;
 
-    public SubstitutionVisitor(MatchResult values)
+    /// <param name="ownPrefix">Captures that keep their own prefix rather than the placeholder's: the elements
+    /// after the first of a variadic capture, so that they stay where they were in the matched list.</param>
+    public SubstitutionVisitor(MatchResult values, IReadOnlySet<string> ownPrefix)
     {
         _values = values;
+        _ownPrefix = ownPrefix;
     }
 
     public override J VisitIdentifier(Identifier identifier, int p)
@@ -804,6 +935,8 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
             var captured = _values.Get<J>(captureName);
             if (captured != null)
             {
+                if (_ownPrefix.Contains(captureName))
+                    return captured;
                 // Preserve the placeholder's prefix on the captured node
                 return J.SetPrefix(captured, identifier.Prefix);
             }

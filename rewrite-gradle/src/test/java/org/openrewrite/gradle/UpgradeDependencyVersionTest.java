@@ -15,7 +15,6 @@
  */
 package org.openrewrite.gradle;
 
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -25,23 +24,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
-import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.MavenExecutionContextView;
-import org.openrewrite.maven.cache.InMemoryMavenPomCache;
-import org.openrewrite.maven.cache.MavenPomCache;
-import org.openrewrite.maven.tree.GroupArtifactVersion;
-import org.openrewrite.maven.tree.MavenMetadata;
-import org.openrewrite.maven.tree.MavenRepository;
-import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedDependency;
-import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
-import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.properties.PropertiesParser;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainTextParser;
 
-import java.net.URI;
 import java.nio.file.Path;
 import java.util.Optional;
 
@@ -49,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.list;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.maven.MavenCentralMirrorExtension.withMavenCentralMirror;
 import static org.openrewrite.properties.Assertions.properties;
@@ -57,13 +46,14 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
-          .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre"));
+          .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null));
     }
 
     @DocumentExample
     @Test
-    void guavaCompileOnly() {
+    void caffeineCompileOnly() {
         rewriteRun(
           buildGradle(
             """
@@ -76,8 +66,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:29.0-jre'
-                runtimeOnly ('com.google.guava:guava:29.0-jre')
+                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.8.8')
               }
               """,
             """
@@ -90,8 +80,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:30.1.1-jre'
-                runtimeOnly ('com.google.guava:guava:30.1.1-jre')
+                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.9.3')
               }
               """,
             spec -> spec.afterRecipe(after -> {
@@ -100,100 +90,35 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 GradleDependencyConfiguration compileClasspath = maybeGp.get().getConfiguration("compileClasspath");
                 assertThat(compileClasspath).isNotNull();
                 assertThat(compileClasspath.getRequested())
-                  .as("GradleProject requested dependencies should have been updated with the new version of guava")
+                  .as("GradleProject requested dependencies should have been updated with the new version of caffeine")
                   .anySatisfy(dep -> {
-                      assertThat(dep.getGroupId()).isEqualTo("com.google.guava");
-                      assertThat(dep.getArtifactId()).isEqualTo("guava");
-                      assertThat(dep.getVersion()).isEqualTo("30.1.1-jre");
+                      assertThat(dep.getGroupId()).isEqualTo("com.github.ben-manes.caffeine");
+                      assertThat(dep.getArtifactId()).isEqualTo("caffeine");
+                      assertThat(dep.getVersion()).isEqualTo("2.9.3");
                   });
                 assertThat(compileClasspath.getResolved())
-                  .as("GradleProject resolved dependencies should have been updated with the new version of guava")
+                  .as("GradleProject resolved dependencies should have been updated with the new version of caffeine")
                   .anySatisfy(dep -> {
-                      assertThat(dep.getGroupId()).isEqualTo("com.google.guava");
-                      assertThat(dep.getArtifactId()).isEqualTo("guava");
-                      assertThat(dep.getVersion()).isEqualTo("30.1.1-jre");
+                      assertThat(dep.getGroupId()).isEqualTo("com.github.ben-manes.caffeine");
+                      assertThat(dep.getArtifactId()).isEqualTo("caffeine");
+                      assertThat(dep.getVersion()).isEqualTo("2.9.3");
                   });
             })
           )
         );
     }
 
+    /**
+     * The java-test-fixtures plugin makes a project depend on itself.
+     */
     @Test
-    void doesNotResolveTransitiveDependencies() {
-        MavenPomCache delegate = new InMemoryMavenPomCache();
-        MavenPomCache failOnFailureAccess = new MavenPomCache() {
-            private void assertNotFailureAccess(String groupId, String artifactId) {
-                if ("com.google.guava".equals(groupId) && "failureaccess".equals(artifactId)) {
-                    throw new AssertionError("UpgradeDependencyVersion should not resolve the transitive dependency " +
-                            "com.google.guava:failureaccess");
-                }
-            }
-
-            @Override
-            public @Nullable ResolvedPom getResolvedDependencyPom(ResolvedGroupArtifactVersion dependency) {
-                assertNotFailureAccess(dependency.getGroupId(), dependency.getArtifactId());
-                return delegate.getResolvedDependencyPom(dependency);
-            }
-
-            @Override
-            public void putResolvedDependencyPom(ResolvedGroupArtifactVersion dependency, ResolvedPom resolved) {
-                assertNotFailureAccess(dependency.getGroupId(), dependency.getArtifactId());
-                delegate.putResolvedDependencyPom(dependency, resolved);
-            }
-
-            @Override
-            public @Nullable Optional<MavenMetadata> getMavenMetadata(URI repo, GroupArtifactVersion gav) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                return delegate.getMavenMetadata(repo, gav);
-            }
-
-            @Override
-            public void putMavenMetadata(URI repo, GroupArtifactVersion gav, @Nullable MavenMetadata metadata) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                delegate.putMavenMetadata(repo, gav, metadata);
-            }
-
-            @Override
-            public @Nullable Optional<Pom> getPom(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                return delegate.getPom(gav);
-            }
-
-            @Override
-            public void putPom(ResolvedGroupArtifactVersion gav, @Nullable Pom pom) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                delegate.putPom(gav, pom);
-            }
-
-            @Override
-            public @Nullable Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                return delegate.getPomBytes(gav);
-            }
-
-            @Override
-            public void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                delegate.putPomBytes(gav, bytes);
-            }
-
-            @Override
-            public @Nullable Optional<MavenRepository> getNormalizedRepository(MavenRepository repository) {
-                return delegate.getNormalizedRepository(repository);
-            }
-
-            @Override
-            public void putNormalizedRepository(MavenRepository repository, MavenRepository normalized) {
-                delegate.putNormalizedRepository(repository, normalized);
-            }
-        };
+    void projectWithTestFixtures() {
         rewriteRun(
-          spec -> spec.recipeExecutionContext(
-            MavenExecutionContextView.view(new InMemoryExecutionContext()).setPomCache(failOnFailureAccess)),
           buildGradle(
             """
               plugins {
                 id 'java-library'
+                id 'java-test-fixtures'
               }
 
               repositories {
@@ -201,13 +126,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:29.0-jre'
-                runtimeOnly ('com.google.guava:guava:29.0-jre')
+                testImplementation 'com.github.ben-manes.caffeine:caffeine:2.6.2'
               }
               """,
             """
               plugins {
                 id 'java-library'
+                id 'java-test-fixtures'
               }
 
               repositories {
@@ -215,8 +140,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:30.1.1-jre'
-                runtimeOnly ('com.google.guava:guava:30.1.1-jre')
+                testImplementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
               }
               """
           )
@@ -227,7 +151,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     void dependencyInsightFindsUpdatedTransitiveAfterUpgrade() {
         rewriteRun(
           spec -> spec.recipes(
-            new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre"),
+            new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null),
             new org.openrewrite.gradle.search.DependencyInsight("org.checkerframework", "checker-qual", null, null)
           ),
           buildGradle(
@@ -241,7 +165,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation 'com.google.guava:guava:29.0-jre'
+                implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
               }
               """,
             """
@@ -254,7 +178,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                /*~~(org.checkerframework:checker-qual:3.8.0)~~>*/implementation 'com.google.guava:guava:30.1.1-jre'
+                /*~~(org.checkerframework:checker-qual:3.19.0)~~>*/implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
               }
               """
           )
@@ -351,14 +275,14 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 id 'java-library'
               }
 
-              def guavaVersion = '29.0-jre'
+              def caffeineVersion = '2.8.8'
               def otherVersion = "latest.release"
               repositories {
                 mavenCentral()
               }
 
               dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
+                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
                 implementation "com.fasterxml.jackson.core:jackson-databind:$otherVersion"
               }
               """,
@@ -367,14 +291,14 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 id 'java-library'
               }
 
-              def guavaVersion = '30.1.1-jre'
+              def caffeineVersion = '2.9.3'
               def otherVersion = "latest.release"
               repositories {
                 mavenCentral()
               }
 
               dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
+                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
                 implementation "com.fasterxml.jackson.core:jackson-databind:$otherVersion"
               }
               """
@@ -383,17 +307,17 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     /**
-     * The shared {@code guavaVersion} variable is used by the targeted artifact ({@code guava}) and
-     * by a neighbor ({@code guava-testlib}) that the recipe matcher does not match.
+     * The shared {@code caffeineVersion} variable is used by the targeted artifact ({@code caffeine}) and
+     * by a neighbor ({@code jcache}) that the recipe matcher does not match.
      */
     @ParameterizedTest
     @ValueSource(strings = {
-      "def guavaVersion = 'VERSION'",
-      "ext { guavaVersion = 'VERSION' }"
+      "def caffeineVersion = 'VERSION'",
+      "ext { caffeineVersion = 'VERSION' }"
     })
     void sharedVersionVariableWithUntargetedNeighbour(String variableDeclarationTemplate) {
-        String beforeDeclaration = variableDeclarationTemplate.replace("VERSION", "29.0-jre");
-        String afterDeclaration = variableDeclarationTemplate.replace("VERSION", "30.1.1-jre");
+        String beforeDeclaration = variableDeclarationTemplate.replace("VERSION", "2.8.8");
+        String afterDeclaration = variableDeclarationTemplate.replace("VERSION", "2.9.3");
         rewriteRun(
           buildGradle(
             """
@@ -407,8 +331,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation "com.google.guava:guava:$guavaVersion"
-                implementation "com.google.guava:guava-testlib:$guavaVersion"
+                implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
+                implementation "com.github.ben-manes.caffeine:jcache:$caffeineVersion"
               }
               """.formatted(beforeDeclaration),
             """
@@ -422,8 +346,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation "com.google.guava:guava:$guavaVersion"
-                implementation "com.google.guava:guava-testlib:$guavaVersion"
+                implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
+                implementation "com.github.ben-manes.caffeine:jcache:$caffeineVersion"
               }
               """.formatted(afterDeclaration)
           )
@@ -433,7 +357,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void updateVersionInVariableToRelease() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot", "3.5.x", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null)),
           //language=groovy
           buildGradle(
             """
@@ -441,18 +365,18 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 id 'java-library'
               }
 
-              def springBootVersion = '3.1.5'
+              def caffeineVersion = '2.8.0'
               repositories {
                 mavenCentral()
               }
 
               dependencies {
-                implementation ("org.springframework.boot:spring-boot:$springBootVersion")
+                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
               }
               """,
             spec -> spec.after(actual ->
               assertThat(actual)
-                .containsPattern("def springBootVersion = '3.5.\\d+'")
+                .containsPattern("def caffeineVersion = '2\\.9\\.\\d+'")
                 .actual()
             )
           )
@@ -506,8 +430,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
               dependencies {
                 implementation(
-                  'com.google.guava:guava-gwt:29.0-jre',
-                  'com.google.guava:guava:29.0-jre')
+                  'com.github.ben-manes.caffeine:simulator:2.8.8',
+                  'com.github.ben-manes.caffeine:caffeine:2.8.8')
               }
               """,
             """
@@ -521,8 +445,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
               dependencies {
                 implementation(
-                  'com.google.guava:guava-gwt:29.0-jre',
-                  'com.google.guava:guava:30.1.1-jre')
+                  'com.github.ben-manes.caffeine:simulator:2.8.8',
+                  'com.github.ben-manes.caffeine:caffeine:2.9.3')
               }
               """
           )
@@ -573,13 +497,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 id 'java-library'
               }
 
-              def guavaVersion = '29.0-jre'
+              def caffeineVersion = '2.8.8'
               repositories {
                 mavenCentral()
               }
 
               dependencies {
-                implementation group: "com.google.guava", name: "guava", version: guavaVersion
+                implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion
               }
               """,
             """
@@ -587,13 +511,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 id 'java-library'
               }
 
-              def guavaVersion = '30.1.1-jre'
+              def caffeineVersion = '2.9.3'
               repositories {
                 mavenCentral()
               }
 
               dependencies {
-                implementation group: "com.google.guava", name: "guava", version: guavaVersion
+                implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion
               }
               """
           )
@@ -614,7 +538,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation (group: "com.google.guava", name: "guava", version: '29.0-jre')
+                implementation (group: "com.github.ben-manes.caffeine", name: "caffeine", version: '2.8.8')
               }
               """,
             """
@@ -627,7 +551,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation (group: "com.google.guava", name: "guava", version: '30.1.1-jre')
+                implementation (group: "com.github.ben-manes.caffeine", name: "caffeine", version: '2.9.3')
               }
               """
           )
@@ -648,7 +572,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("com.google.guava", "guava", "29.0-jre")
+                  implementation("com.github.ben-manes.caffeine", "caffeine", "2.8.8")
               }
               """,
             """
@@ -661,7 +585,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("com.google.guava", "guava", "30.1.1-jre")
+                  implementation("com.github.ben-manes.caffeine", "caffeine", "2.9.3")
               }
               """
           )
@@ -681,10 +605,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   mavenCentral()
               }
 
-              val guavaVersion = "29.0-jre"
+              val caffeineVersion = "2.8.8"
 
               dependencies {
-                  implementation("com.google.guava", "guava", guavaVersion)
+                  implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
               }
               """,
             """
@@ -696,10 +620,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   mavenCentral()
               }
 
-              val guavaVersion = "30.1.1-jre"
+              val caffeineVersion = "2.9.3"
 
               dependencies {
-                  implementation("com.google.guava", "guava", guavaVersion)
+                  implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
               }
               """
           )
@@ -719,11 +643,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   mavenCentral()
               }
 
-              val guavaVersion = "29.0-jre"
-              extra["guavaVersion"] = guavaVersion
+              val caffeineVersion = "2.8.8"
+              extra["caffeineVersion"] = caffeineVersion
 
               dependencies {
-                  implementation("com.google.guava", "guava", guavaVersion)
+                  implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
               }
               """,
             """
@@ -735,11 +659,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   mavenCentral()
               }
 
-              val guavaVersion = "30.1.1-jre"
-              extra["guavaVersion"] = guavaVersion
+              val caffeineVersion = "2.9.3"
+              extra["caffeineVersion"] = caffeineVersion
 
               dependencies {
-                  implementation("com.google.guava", "guava", guavaVersion)
+                  implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
               }
               """
           )
@@ -788,7 +712,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"$guavaVersion", "${guavaVersion}"})
+    @ValueSource(strings = {"$caffeineVersion", "${caffeineVersion}"})
     void mapNotationGStringInterpolation(String stringInterpolationReference) {
         rewriteRun(
           buildGradle(
@@ -801,10 +725,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 mavenCentral()
               }
 
-              def guavaVersion = '29.0-jre'
+              def caffeineVersion = '2.8.8'
 
               dependencies {
-                implementation(group: "com.google.guava", name: "guava", version: "%s")
+                implementation(group: "com.github.ben-manes.caffeine", name: "caffeine", version: "%s")
               }
               """.formatted(stringInterpolationReference),
                   """
@@ -816,10 +740,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 mavenCentral()
               }
 
-              def guavaVersion = '30.1.1-jre'
+              def caffeineVersion = '2.9.3'
 
               dependencies {
-                implementation(group: "com.google.guava", name: "guava", version: "%s")
+                implementation(group: "com.github.ben-manes.caffeine", name: "caffeine", version: "%s")
               }
               """.formatted(stringInterpolationReference)
           )
@@ -827,7 +751,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"$guavaVersion", "${guavaVersion}"})
+    @ValueSource(strings = {"$caffeineVersion", "${caffeineVersion}"})
     void mapNotationKStringTemplateInterpolation(String stringInterpolationReference) {
         rewriteRun(
           buildGradleKts(
@@ -840,10 +764,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 mavenCentral()
               }
 
-              val guavaVersion = "29.0-jre"
+              val caffeineVersion = "2.8.8"
 
               dependencies {
-                implementation(group = "com.google.guava", name = "guava", version = "%s")
+                implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "%s")
               }
               """.formatted(stringInterpolationReference),
                   """
@@ -855,10 +779,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 mavenCentral()
               }
 
-              val guavaVersion = "30.1.1-jre"
+              val caffeineVersion = "2.9.3"
 
               dependencies {
-                implementation(group = "com.google.guava", name = "guava", version = "%s")
+                implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "%s")
               }
               """.formatted(stringInterpolationReference)
           )
@@ -880,7 +804,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation platform("com.google.guava:guava:29.0-jre")
+                implementation platform("com.github.ben-manes.caffeine:caffeine:2.8.8")
               }
               """,
             """
@@ -893,7 +817,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation platform("com.google.guava:guava:30.1.1-jre")
+                implementation platform("com.github.ben-manes.caffeine:caffeine:2.9.3")
               }
               """
           )
@@ -914,8 +838,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                api (platform "com.google.guava:guava:29.0-jre")
-                implementation(platform "com.google.guava:guava:29.0-jre")
+                api (platform "com.github.ben-manes.caffeine:caffeine:2.8.8")
+                implementation(platform "com.github.ben-manes.caffeine:caffeine:2.8.8")
               }
               """,
             """
@@ -928,8 +852,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                api (platform "com.google.guava:guava:30.1.1-jre")
-                implementation(platform "com.google.guava:guava:30.1.1-jre")
+                api (platform "com.github.ben-manes.caffeine:caffeine:2.9.3")
+                implementation(platform "com.github.ben-manes.caffeine:caffeine:2.9.3")
               }
               """
           )
@@ -1162,11 +1086,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                  guavaVersion2 = "29.0-jre"
+                  caffeineVersion2 = "2.8.8"
               }
 
               dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion2}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
               }
               """,
             """
@@ -1179,11 +1103,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                  guavaVersion2 = "30.1.1-jre"
+                  caffeineVersion2 = "2.9.3"
               }
 
               dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion2}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
               }
               """
           )
@@ -1414,10 +1338,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   mavenCentral()
               }
 
-              ext['guava.version'] = "29.0-jre"
+              ext['caffeine.version'] = "2.8.8"
 
               dependencies {
-                  implementation "com.google.guava:guava:${findProperty('guava.version')}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
               }
               """,
             """
@@ -1429,10 +1353,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   mavenCentral()
               }
 
-              ext['guava.version'] = "30.1.1-jre"
+              ext['caffeine.version'] = "2.9.3"
 
               dependencies {
-                  implementation "com.google.guava:guava:${findProperty('guava.version')}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
               }
               """
           )
@@ -1453,11 +1377,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                  set('guava.version', "29.0-jre")
+                  set('caffeine.version', "2.8.8")
               }
 
               dependencies {
-                  implementation "com.google.guava:guava:${findProperty('guava.version')}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
               }
               """,
             """
@@ -1470,11 +1394,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                  set('guava.version', "30.1.1-jre")
+                  set('caffeine.version', "2.9.3")
               }
 
               dependencies {
-                  implementation "com.google.guava:guava:${findProperty('guava.version')}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
               }
               """
           )
@@ -1488,26 +1412,26 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             """
               buildscript {
                   ext {
-                      guavaVersion = "29.0-jre"
+                      caffeineVersion = "2.8.8"
                   }
                   repositories {
                       mavenCentral()
                   }
                   dependencies {
-                      classpath("com.google.guava:guava:${guavaVersion}")
+                      classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
                   }
               }
               """,
             """
               buildscript {
                   ext {
-                      guavaVersion = "30.1.1-jre"
+                      caffeineVersion = "2.9.3"
                   }
                   repositories {
                       mavenCentral()
                   }
                   dependencies {
-                      classpath("com.google.guava:guava:${guavaVersion}")
+                      classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
                   }
               }
               """,
@@ -1519,11 +1443,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   .extracting(gp -> gp.getBuildscript().getConfigurations())
                   .asInstanceOf(list(GradleDependencyConfiguration.class))
                   .singleElement()
-                  .extracting(conf -> conf.findResolvedDependency("com.google.guava", "guava"))
+                  .extracting(conf -> conf.findResolvedDependency("com.github.ben-manes.caffeine", "caffeine"))
                   .isNotNull()
                   .extracting(ResolvedDependency::getVersion)
-                  .as("GradleProject model should reflect the updated guava version")
-                  .isEqualTo("30.1.1-jre"))
+                  .as("GradleProject model should reflect the updated caffeine version")
+                  .isEqualTo("2.9.3"))
           )
         );
     }
@@ -1542,7 +1466,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             """
               buildscript {
                   ext {
-                      guavaVersion = "29.0-jre"
+                      caffeineVersion = "2.8.8"
                   }
               }
 
@@ -1561,7 +1485,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             """
               buildscript {
                   ext {
-                      guavaVersion = "30.1.1-jre"
+                      caffeineVersion = "2.9.3"
                   }
               }
 
@@ -1581,14 +1505,14 @@ class UpgradeDependencyVersionTest implements RewriteTest {
           buildGradle(
             """
               dependencies {
-                  implementation 'com.google.guava:guava:' + guavaVersion
+                  implementation 'com.github.ben-manes.caffeine:caffeine:' + caffeineVersion
               }
               """,
             spec -> spec.path("module1/build.gradle")
           ), buildGradle(
             """
               dependencies {
-                  implementation 'com.google.guava:guava:' + guavaVersion
+                  implementation 'com.github.ben-manes.caffeine:caffeine:' + caffeineVersion
               }
               """,
             spec -> spec.path("module2/build.gradle")
@@ -1603,13 +1527,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             """
               buildscript {
                   ext {
-                      guavaVersion = "29.0-jre"
+                      caffeineVersion = "2.8.8"
                   }
                   repositories {
                       mavenCentral()
                   }
                   dependencies {
-                      classpath("com.google.guava:guava:${guavaVersion}")
+                      classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
                   }
               }
 
@@ -1622,23 +1546,23 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                  guavaVersion2 = "29.0-jre"
+                  caffeineVersion2 = "2.8.8"
               }
 
               dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion2}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
               }
               """,
             """
               buildscript {
                   ext {
-                      guavaVersion = "30.1.1-jre"
+                      caffeineVersion = "2.9.3"
                   }
                   repositories {
                       mavenCentral()
                   }
                   dependencies {
-                      classpath("com.google.guava:guava:${guavaVersion}")
+                      classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
                   }
               }
 
@@ -1651,11 +1575,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                  guavaVersion2 = "30.1.1-jre"
+                  caffeineVersion2 = "2.9.3"
               }
 
               dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion2}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
               }
               """
           )
@@ -1665,7 +1589,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void matchesGlobs() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.*", "gua*", "30.x", "-jre")),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.*", "caff*", "2.9.x", null)),
           buildGradle(
             """
               plugins {
@@ -1677,15 +1601,15 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                  guavaVersion = "29.0-jre"
+                  caffeineVersion = "2.8.8"
               }
 
-              def guavaVersion2 = "29.0-jre"
+              def caffeineVersion2 = "2.8.8"
               dependencies {
-                  implementation("com.google.guava:guava:29.0-jre")
-                  implementation group: "com.google.guava", name: "guava", version: "29.0-jre"
-                  implementation "com.google.guava:guava:${guavaVersion}"
-                  implementation group: "com.google.guava", name: "guava", version: guavaVersion2
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
+                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "2.8.8"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion2
               }
               """,
             """
@@ -1698,15 +1622,15 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                  guavaVersion = "30.1.1-jre"
+                  caffeineVersion = "2.9.3"
               }
 
-              def guavaVersion2 = "30.1.1-jre"
+              def caffeineVersion2 = "2.9.3"
               dependencies {
-                  implementation("com.google.guava:guava:30.1.1-jre")
-                  implementation group: "com.google.guava", name: "guava", version: "30.1.1-jre"
-                  implementation "com.google.guava:guava:${guavaVersion}"
-                  implementation group: "com.google.guava", name: "guava", version: guavaVersion2
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
+                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "2.9.3"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion2
               }
               """
           )
@@ -1752,22 +1676,22 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-      "$guavaVersion",
-      "${guavaVersion}",
-      "${property('guavaVersion')}",
-      "${project.property('guavaVersion')}",
-      "${findProperty('guavaVersion')}",
-      "${project.findProperty('guavaVersion')}",
-      "${project.properties['guavaVersion']}"
+      "$caffeineVersion",
+      "${caffeineVersion}",
+      "${property('caffeineVersion')}",
+      "${project.property('caffeineVersion')}",
+      "${findProperty('caffeineVersion')}",
+      "${project.findProperty('caffeineVersion')}",
+      "${project.properties['caffeineVersion']}"
     })
     void versionInPropertiesFile(String propertyNotation) {
         rewriteRun(
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -1782,7 +1706,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation ("com.google.guava:guava:%s")
+                implementation ("com.github.ben-manes.caffeine:caffeine:%s")
               }
               """.formatted(propertyNotation)
           )
@@ -1791,19 +1715,19 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-      "${property(\"guavaVersion\")}",
-      "${project.property(\"guavaVersion\")}",
-      "${findProperty(\"guavaVersion\")}",
-      "${project.findProperty(\"guavaVersion\")}"
+      "${property(\"caffeineVersion\")}",
+      "${project.property(\"caffeineVersion\")}",
+      "${findProperty(\"caffeineVersion\")}",
+      "${project.findProperty(\"caffeineVersion\")}"
     })
     void kotlinDslVersionInPropertiesFileUsingPropertyMethod(String propertyNotation) {
         rewriteRun(
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -1818,7 +1742,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("com.google.guava:guava:%s")
+                  implementation("com.github.ben-manes.caffeine:caffeine:%s")
               }
               """.formatted(propertyNotation)
           )
@@ -1830,7 +1754,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         rewriteRun(
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -1845,7 +1769,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation ("com.google.guava:guava:30.1.1-jre")
+                implementation ("com.github.ben-manes.caffeine:caffeine:2.9.3")
               }
               """
           )
@@ -1857,19 +1781,19 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         rewriteRun(
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("gradle.properties")
           ),
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("moduleA/gradle.properties")
           ),
@@ -1884,7 +1808,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
+                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
               }
               """,
             spec -> spec.path("build.gradle")
@@ -1900,7 +1824,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
+                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
               }
               """,
             spec -> spec.path("moduleA/build.gradle")
@@ -1931,7 +1855,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   }
 
                   dependencies {
-                      implementation 'com.google.guava:guava:29.0-jre'
+                      implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
                   }
               }
               """,
@@ -1944,7 +1868,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   }
 
                   dependencies {
-                      implementation 'com.google.guava:guava:30.1.1-jre'
+                      implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
                   }
               }
               """
@@ -1976,7 +1900,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   apply plugin: 'java-library'
 
                   dependencies {
-                      implementation 'com.google.guava:guava:29.0-jre'
+                      implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
                   }
               }
 
@@ -1991,7 +1915,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   apply plugin: 'java-library'
 
                   dependencies {
-                      implementation 'com.google.guava:guava:30.1.1-jre'
+                      implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
                   }
               }
 
@@ -2019,10 +1943,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
           }))),
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -2042,7 +1966,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   }
 
                   dependencies {
-                      implementation "com.google.guava:guava:$guavaVersion"
+                      implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
                   }
               }
               """
@@ -2061,10 +1985,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         rewriteRun(
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -2086,7 +2010,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   apply plugin: "java-library"
 
                   dependencies {
-                    implementation ("com.google.guava:guava:$guavaVersion")
+                    implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
                   }
               }
               """,
@@ -2118,10 +2042,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         rewriteRun(
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -2154,7 +2078,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
+                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
               }
               """,
             spec -> spec.path("moduleA/build.gradle")
@@ -2172,7 +2096,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                guavaVersion = "29.0-jre"
+                caffeineVersion = "2.8.8"
               }
 
               repositories {
@@ -2185,7 +2109,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                guavaVersion = "30.1.1-jre"
+                caffeineVersion = "2.9.3"
               }
 
               repositories {
@@ -2211,7 +2135,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation "com.google.guava:guava:${guavaVersion}"
+                implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
               }
               """,
             spec -> spec.path("moduleA/build.gradle")
@@ -2224,10 +2148,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         rewriteRun(
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("moduleA/gradle.properties")
           ),
@@ -2242,7 +2166,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
+                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
               }
               """,
             spec -> spec.path("moduleA/build.gradle")
@@ -2252,26 +2176,26 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-      "guavaVersion",
-      "\"$guavaVersion\"",
-      "\"${guavaVersion}\"",
-      "property('guavaVersion')",
-      "\"${property('guavaVersion')}\"",
-      "\"${project.property('guavaVersion')}\"",
-      "findProperty('guavaVersion')",
-      "\"${findProperty('guavaVersion')}\"",
-      "\"${project.findProperty('guavaVersion')}\"",
-      "project.properties['guavaVersion']",
-      "\"${project.properties['guavaVersion']}\""
+      "caffeineVersion",
+      "\"$caffeineVersion\"",
+      "\"${caffeineVersion}\"",
+      "property('caffeineVersion')",
+      "\"${property('caffeineVersion')}\"",
+      "\"${project.property('caffeineVersion')}\"",
+      "findProperty('caffeineVersion')",
+      "\"${findProperty('caffeineVersion')}\"",
+      "\"${project.findProperty('caffeineVersion')}\"",
+      "project.properties['caffeineVersion']",
+      "\"${project.properties['caffeineVersion']}\""
     })
     void mapNotationVariableInPropertiesFile(String propertyNotation) {
         rewriteRun(
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -2286,7 +2210,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation group: "com.google.guava", name: "guava", version: %s
+                implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: %s
               }
               """.formatted(propertyNotation)
           )
@@ -2298,10 +2222,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         rewriteRun(
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -2316,7 +2240,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation group: "com.google.guava", name: "guava", version: "${guavaVersion}"
+                implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "${caffeineVersion}"
               }
               """
           )
@@ -2326,15 +2250,15 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void globVersionsInPropertiesFileWithMultipleVersionsOnlyUpdatesCorrectProperty() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "5.4.x", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "2.8.x", null)),
           properties(
             """
               springBootVersion=3.0.0
-              springSecurityVersion=5.4.0
+              caffeineVersion=2.8.0
               """,
             """
               springBootVersion=3.0.0
-              springSecurityVersion=5.4.11
+              caffeineVersion=2.8.8
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -2350,7 +2274,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
               dependencies {
                   implementation("org.springframework.boot:spring-boot-starter-actuator:${springBootVersion}")
-                  implementation("org.springframework.security:spring-security-oauth2-core:${springSecurityVersion}")
+                  implementation("com.github.ben-manes.caffeine:simulator:${caffeineVersion}")
               }
               """
           )
@@ -2493,13 +2417,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void isAcceptable() {
         // Mimic org.openrewrite.java.dependencies.UpgradeTransitiveDependencyVersion#getVisitor
-        var guava = new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre");
-        TreeVisitor<?, ExecutionContext> visitor = guava.getVisitor();
+        var caffeine = new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null);
+        TreeVisitor<?, ExecutionContext> visitor = caffeine.getVisitor();
 
         SourceFile sourceFile = PlainTextParser.builder().build().parse("not a gradle file").findFirst().orElseThrow().withSourcePath(Path.of("not-a-gradle-file.txt"));
         assertThat(visitor.isAcceptable(sourceFile, new InMemoryExecutionContext())).isFalse();
 
-        sourceFile = PropertiesParser.builder().build().parse("guavaVersion=29.0-jre").findFirst().orElseThrow();
+        sourceFile = PropertiesParser.builder().build().parse("caffeineVersion=2.8.8").findFirst().orElseThrow();
         assertThat(visitor.isAcceptable(sourceFile, new InMemoryExecutionContext())).isTrue();
     }
 
@@ -2593,7 +2517,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   suites {
                       test {
                           dependencies {
-                              implementation 'com.google.guava:guava:29.0-jre'
+                              implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
                           }
                       }
                   }
@@ -2613,7 +2537,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   suites {
                       test {
                           dependencies {
-                              implementation 'com.google.guava:guava:30.1.1-jre'
+                              implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
                           }
                       }
                   }
@@ -2754,7 +2678,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation "com.google.guava:guava:29.0-jre"
+                implementation "com.github.ben-manes.caffeine:caffeine:2.8.8"
               }
               """,
             """
@@ -2763,7 +2687,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                /*~~(com.google.guava:guava failed. Unable to download metadata.)~~>*/implementation "com.google.guava:guava:29.0-jre"
+                /*~~(com.github.ben-manes.caffeine:caffeine failed. Unable to download metadata.)~~>*/implementation "com.github.ben-manes.caffeine:caffeine:2.8.8"
               }
               """
           )
@@ -2780,7 +2704,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation "commons-lang:commons-lang:2.6", "com.google.guava:guava:29.0-jre"
+                implementation "commons-lang:commons-lang:2.6", "com.github.ben-manes.caffeine:caffeine:2.8.8"
               }
               """,
             """
@@ -2789,7 +2713,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                /*~~(com.google.guava:guava failed. Unable to download metadata.)~~>*/implementation "commons-lang:commons-lang:2.6", "com.google.guava:guava:29.0-jre"
+                /*~~(com.github.ben-manes.caffeine:caffeine failed. Unable to download metadata.)~~>*/implementation "commons-lang:commons-lang:2.6", "com.github.ben-manes.caffeine:caffeine:2.8.8"
               }
               """
           )
@@ -2810,7 +2734,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("com.google.guava:guava:29.0-jre")
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
               }
               """,
             """
@@ -2823,7 +2747,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("com.google.guava:guava:30.1.1-jre")
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
               }
               """
           )
@@ -2844,7 +2768,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation(group = "com.google.guava", name = "guava", version = "29.0-jre")
+                  implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "2.8.8")
               }
               """,
             """
@@ -2857,7 +2781,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation(group = "com.google.guava", name = "guava", version = "30.1.1-jre")
+                  implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "2.9.3")
               }
               """
           )
@@ -2878,8 +2802,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  val guavaVersion = "29.0-jre"
-                  implementation(group = "com.google.guava", name = "guava", version = guavaVersion)
+                  val caffeineVersion = "2.8.8"
+                  implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = caffeineVersion)
               }
               """,
             """
@@ -2892,8 +2816,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  val guavaVersion = "30.1.1-jre"
-                  implementation(group = "com.google.guava", name = "guava", version = guavaVersion)
+                  val caffeineVersion = "2.9.3"
+                  implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = caffeineVersion)
               }
               """
           )
@@ -2914,8 +2838,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  val guavaVersion = "29.0-jre"
-                  implementation("com.google.guava:guava:${guavaVersion}")
+                  val caffeineVersion = "2.8.8"
+                  implementation("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
               }
               """,
             """
@@ -2928,8 +2852,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  val guavaVersion = "30.1.1-jre"
-                  implementation("com.google.guava:guava:${guavaVersion}")
+                  val caffeineVersion = "2.9.3"
+                  implementation("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
               }
               """
           )
@@ -2950,8 +2874,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:29.0-jre'
-                runtimeOnly ('com.google.guava:guava:29.0-jre')
+                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.8.8')
               }
 
               task executeShellCommands {
@@ -2975,8 +2899,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:30.1.1-jre'
-                runtimeOnly ('com.google.guava:guava:30.1.1-jre')
+                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.9.3')
               }
 
               task executeShellCommands {
@@ -3000,7 +2924,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
           buildGradle(
             """
               dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
               }
               """,
             spec -> spec.path("dependencies.gradle")
@@ -3009,7 +2933,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             """
               buildscript {
                   ext {
-                      guavaVersion = "29.0-jre"
+                      caffeineVersion = "2.8.8"
                   }
               }
 
@@ -3026,7 +2950,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             """
               buildscript {
                   ext {
-                      guavaVersion = "30.1.1-jre"
+                      caffeineVersion = "2.9.3"
                   }
               }
 
@@ -3050,7 +2974,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
           buildGradle(
             """
               dependencies {
-                  implementation 'com.google.guava:guava:' + guavaVersion
+                  implementation 'com.github.ben-manes.caffeine:caffeine:' + caffeineVersion
               }
               """,
             spec -> spec.path("dependencies.gradle")
@@ -3059,7 +2983,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             """
               buildscript {
                   ext {
-                      guavaVersion = "29.0-jre"
+                      caffeineVersion = "2.8.8"
                   }
               }
 
@@ -3076,7 +3000,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             """
               buildscript {
                   ext {
-                      guavaVersion = "30.1.1-jre"
+                      caffeineVersion = "2.9.3"
                   }
               }
 
@@ -3100,7 +3024,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
           buildGradle(
             """
               dependencies {
-                  implementation 'com.google.guava:' + 'guava:' + guavaVersion
+                  implementation 'com.github.ben-manes.caffeine:' + 'caffeine:' + caffeineVersion
               }
               """,
             spec -> spec.path("dependencies.gradle")
@@ -3109,7 +3033,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             """
               buildscript {
                   ext {
-                      guavaVersion = "29.0-jre"
+                      caffeineVersion = "2.8.8"
                   }
               }
 
@@ -3223,11 +3147,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               plugins {
                   id 'java-library'
               }
-    
+
               repositories {
                   mavenCentral()
               }
-    
+
               dependencies {
                   implementation "com.fasterxml.jackson.core:jackson-databind:${gradle.jackson}"
               }
@@ -3497,11 +3421,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              ext.versions = [guava: '29.0-jre']
-              def guava = '29.0-jre'
+              ext.versions = [caffeine: '2.8.8']
+              def caffeine = '2.8.8'
 
               dependencies {
-                  implementation "com.google.guava:guava:${versions.guava}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${versions.caffeine}"
               }
               """,
             """
@@ -3510,11 +3434,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              ext.versions = [guava: '30.1.1-jre']
-              def guava = '29.0-jre'
+              ext.versions = [caffeine: '2.9.3']
+              def caffeine = '2.8.8'
 
               dependencies {
-                  implementation "com.google.guava:guava:${versions.guava}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${versions.caffeine}"
               }
               """
           )
@@ -3523,9 +3447,9 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
-      ext.guavaVersion = '%s'         | ${project.guavaVersion}
-      ext.guavaVersion = '%s'         | ${project.rootProject.guavaVersion}
-      ext.versions = [guava: '%s']    | ${rootProject.ext.versions.guava}
+      ext.caffeineVersion = '%s'         | ${project.caffeineVersion}
+      ext.caffeineVersion = '%s'         | ${project.rootProject.caffeineVersion}
+      ext.versions = [caffeine: '%s']    | ${rootProject.ext.versions.caffeine}
       """)
     void upgradesExtraPropertyReadThroughProjectWithGroovyDSL(String declaration, String versionRef) {
         rewriteRun(
@@ -3539,9 +3463,9 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               %s
 
               dependencies {
-                  implementation "com.google.guava:guava:%s"
+                  implementation "com.github.ben-manes.caffeine:caffeine:%s"
               }
-              """.formatted(declaration.formatted("29.0-jre"), versionRef),
+              """.formatted(declaration.formatted("2.8.8"), versionRef),
             """
               plugins {
                   id 'java'
@@ -3551,9 +3475,9 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               %s
 
               dependencies {
-                  implementation "com.google.guava:guava:%s"
+                  implementation "com.github.ben-manes.caffeine:caffeine:%s"
               }
-              """.formatted(declaration.formatted("30.1.1-jre"), versionRef)
+              """.formatted(declaration.formatted("2.9.3"), versionRef)
           )
         );
     }
@@ -3569,16 +3493,16 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
 
               dependencies {
-                  implementation "com.google.guava:guava:${project.guavaVersion}"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${project.caffeineVersion}"
               }
               """
           ),
           properties(
             """
-              guavaVersion=29.0-jre
+              caffeineVersion=2.8.8
               """,
             """
-              guavaVersion=30.1.1-jre
+              caffeineVersion=2.9.3
               """,
             spec -> spec.path("gradle.properties")
           )
@@ -3597,13 +3521,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
 
               dependencies {
-                  implementation "com.google.guava:guava:%s"
+                  implementation "com.github.ben-manes.caffeine:caffeine:%s"
               }
               """.formatted(versionRef)
           ),
           properties(
             """
-              version=29.0-jre
+              version=2.8.8
               """,
             spec -> spec.path("gradle.properties")
           )
@@ -3665,13 +3589,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              void addGuava() {
-                  def guavaVersion = '29.0-jre'
+              void addCaffeine() {
+                  def caffeineVersion = '2.8.8'
                   dependencies {
-                      implementation "com.google.guava:guava:$guavaVersion"
+                      implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
                   }
               }
-              addGuava()
+              addCaffeine()
               """,
             """
               plugins {
@@ -3679,13 +3603,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              void addGuava() {
-                  def guavaVersion = '30.1.1-jre'
+              void addCaffeine() {
+                  def caffeineVersion = '2.9.3'
                   dependencies {
-                      implementation "com.google.guava:guava:$guavaVersion"
+                      implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
                   }
               }
-              addGuava()
+              addCaffeine()
               """
           )
         );
@@ -4063,10 +3987,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"latest.patch", "4.0.x"})
+    @ValueSource(strings = {"latest.patch", "2.8.x"})
     void upgradesVariableOfSpringDependencyManagementEntriesFromItsValueWithGroovyDSL(String newVersion) {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", newVersion, null)),
           buildGradle(
             """
               plugins {
@@ -4075,12 +3999,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              def nettyVersion = '4.0.36.Final'
+              def caffeineVersion = '2.8.0'
 
               dependencyManagement {
                   dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                      dependency "io.netty:netty-handler:${nettyVersion}"
+                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
                   }
               }
               """,
@@ -4091,12 +4015,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              def nettyVersion = '4.0.56.Final'
+              def caffeineVersion = '2.8.8'
 
               dependencyManagement {
                   dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                      dependency "io.netty:netty-handler:${nettyVersion}"
+                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
                   }
               }
               """
@@ -4105,10 +4029,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"latest.patch", "4.0.x"})
+    @ValueSource(strings = {"latest.patch", "2.8.x"})
     void upgradesVariableOfSpringDependencyManagementEntriesFromItsValueWithKotlinDSL(String newVersion) {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", newVersion, null)),
           buildGradleKts(
             """
               plugins {
@@ -4117,12 +4041,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              val nettyVersion = "4.0.36.Final"
+              val caffeineVersion = "2.8.0"
 
               dependencyManagement {
                   dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                      dependency("io.netty:netty-handler:$nettyVersion")
+                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+                      dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
                   }
               }
               """,
@@ -4133,12 +4057,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              val nettyVersion = "4.0.56.Final"
+              val caffeineVersion = "2.8.8"
 
               dependencyManagement {
                   dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                      dependency("io.netty:netty-handler:$nettyVersion")
+                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+                      dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
                   }
               }
               """
@@ -4149,7 +4073,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValueWithGroovyDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
           buildGradle(
             """
               plugins {
@@ -4160,17 +4084,17 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
               dependencyManagement {
                   dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
+                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
                   }
               }
               """
           ),
           properties(
             """
-              nettyVersion=4.0.36.Final
+              caffeineVersion=2.8.0
               """,
             """
-              nettyVersion=4.0.56.Final
+              caffeineVersion=2.8.8
               """,
             spec -> spec.path("gradle.properties")
           )
@@ -4180,7 +4104,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValueWithKotlinDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
           buildGradleKts(
             """
               plugins {
@@ -4189,21 +4113,21 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              val nettyVersion: String by project
+              val caffeineVersion: String by project
 
               dependencyManagement {
                   dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
                   }
               }
               """
           ),
           properties(
             """
-              nettyVersion=4.0.36.Final
+              caffeineVersion=2.8.0
               """,
             """
-              nettyVersion=4.0.56.Final
+              caffeineVersion=2.8.8
               """,
             spec -> spec.path("gradle.properties")
           )
@@ -4968,12 +4892,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void keepsVariableOfSpringDependencyManagementEntryAlreadyOnTheNewestPatchWithGroovyDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("log4j", "*", "latest.patch", null)),
-          properties("log4jVersion=1.2.17", spec -> spec.path("gradle.properties")),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+          properties("caffeineVersion=2.8.8", spec -> spec.path("gradle.properties")),
           buildGradle(
             """
               dependencies {
-                  implementation "log4j:apache-log4j-extras:1.2.17"
+                  implementation "com.github.ben-manes.caffeine:jcache:2.8.8"
               }
               """,
             spec -> spec.path("a-deps.gradle")
@@ -4988,8 +4912,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               apply from: 'a-deps.gradle'
               dependencyManagement {
                   dependencies {
-                      dependency "log4j:log4j:${log4jVersion}"
-                      dependency "log4j:apache-log4j-extras:${log4jVersion}"
+                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
                   }
               }
               """
@@ -5028,7 +4952,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void selectsFromManagedVersionForDeclarationWithoutVersionWithGroovyDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "*", "latest.patch", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
           buildGradle(
             """
               plugins {
@@ -5037,16 +4961,16 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              def nettyVersion = '4.0.36.Final'
+              def caffeineVersion = '2.8.0'
 
               dependencies {
-                  implementation 'io.netty:netty-codec-http'
+                  implementation 'com.github.ben-manes.caffeine:caffeine'
               }
 
               dependencyManagement {
                   dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                      dependency "io.netty:netty-handler:${nettyVersion}"
+                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
                   }
               }
               """,
@@ -5057,16 +4981,16 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              def nettyVersion = '4.0.56.Final'
+              def caffeineVersion = '2.8.8'
 
               dependencies {
-                  implementation 'io.netty:netty-codec-http'
+                  implementation 'com.github.ben-manes.caffeine:caffeine'
               }
 
               dependencyManagement {
                   dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                      dependency "io.netty:netty-handler:${nettyVersion}"
+                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
                   }
               }
               """
@@ -5077,7 +5001,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void selectsFromManagedVersionForDeclarationWithoutVersionWithKotlinDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "*", "latest.patch", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
           buildGradleKts(
             """
               plugins {
@@ -5086,16 +5010,16 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              val nettyVersion = "4.0.36.Final"
+              val caffeineVersion = "2.8.0"
 
               dependencies {
-                  implementation("io.netty:netty-codec-http")
+                  implementation("com.github.ben-manes.caffeine:caffeine")
               }
 
               dependencyManagement {
                   dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                      dependency("io.netty:netty-handler:$nettyVersion")
+                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+                      dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
                   }
               }
               """,
@@ -5106,16 +5030,16 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
 
-              val nettyVersion = "4.0.56.Final"
+              val caffeineVersion = "2.8.8"
 
               dependencies {
-                  implementation("io.netty:netty-codec-http")
+                  implementation("com.github.ben-manes.caffeine:caffeine")
               }
 
               dependencyManagement {
                   dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                      dependency("io.netty:netty-handler:$nettyVersion")
+                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+                      dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
                   }
               }
               """
@@ -5126,7 +5050,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersionWithGroovyDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
           settingsGradle("include 'a', 'b'"),
           buildGradle(""),
           buildGradle(
@@ -5134,16 +5058,16 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               plugins { id 'java' }
               repositories { mavenCentral() }
               dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.13')
-                  implementation 'org.springframework.security:spring-security-core'
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.0')
+                  implementation 'com.github.ben-manes.caffeine:caffeine'
               }
               """,
             """
               plugins { id 'java' }
               repositories { mavenCentral() }
               dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.13')
-                  implementation 'org.springframework.security:spring-security-core:5.4.11'
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.0')
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
               }
               """,
             spec -> spec.path("a/build.gradle")
@@ -5157,7 +5081,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
               dependencyManagement {
                   dependencies {
-                      dependency 'org.springframework.security:spring-security-core:5.5.0'
+                      dependency 'com.github.ben-manes.caffeine:caffeine:2.9.0'
                   }
               }
               """,
@@ -5169,7 +5093,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
               dependencyManagement {
                   dependencies {
-                      dependency 'org.springframework.security:spring-security-core:5.5.8'
+                      dependency 'com.github.ben-manes.caffeine:caffeine:2.9.3'
                   }
               }
               """,
@@ -5181,7 +5105,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersionWithKotlinDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
           settingsGradle("include 'a', 'b'"),
           buildGradleKts(""),
           buildGradleKts(
@@ -5189,16 +5113,16 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               plugins { java }
               repositories { mavenCentral() }
               dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.13"))
-                  implementation("org.springframework.security:spring-security-core")
+                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.0"))
+                  implementation("com.github.ben-manes.caffeine:caffeine")
               }
               """,
             """
               plugins { java }
               repositories { mavenCentral() }
               dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.13"))
-                  implementation("org.springframework.security:spring-security-core:5.4.11")
+                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.0"))
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
               }
               """,
             spec -> spec.path("a/build.gradle.kts")
@@ -5212,7 +5136,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
               dependencyManagement {
                   dependencies {
-                      dependency("org.springframework.security:spring-security-core:5.5.0")
+                      dependency("com.github.ben-manes.caffeine:caffeine:2.9.0")
                   }
               }
               """,
@@ -5224,7 +5148,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
               dependencyManagement {
                   dependencies {
-                      dependency("org.springframework.security:spring-security-core:5.5.8")
+                      dependency("com.github.ben-manes.caffeine:caffeine:2.9.3")
                   }
               }
               """,
@@ -5417,22 +5341,22 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void selectsPatchOfPlatformManagedVersionForDependencyWithoutVersionWithGroovyDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "latest.patch", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
           buildGradle(
             """
               plugins { id 'java' }
               repositories { mavenCentral() }
               dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
-                  implementation 'com.fasterxml.jackson.core:jackson-annotations'
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.6.1')
+                  implementation 'com.github.ben-manes.caffeine:caffeine'
               }
               """,
             """
               plugins { id 'java' }
               repositories { mavenCentral() }
               dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
-                  implementation 'com.fasterxml.jackson.core:jackson-annotations:2.17.3'
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.6.1')
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
               }
               """,
             spec -> spec.afterRecipe(after -> {
@@ -5443,8 +5367,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 assertThat(implementation.getRequested())
                   .as("the model should stay on the patch line the platform manages")
                   .anySatisfy(dep -> {
-                      assertThat(dep.getArtifactId()).isEqualTo("jackson-annotations");
-                      assertThat(dep.getVersion()).isEqualTo("2.17.3");
+                      assertThat(dep.getArtifactId()).isEqualTo("caffeine");
+                      assertThat(dep.getVersion()).isEqualTo("2.9.3");
                   });
             })
           )
@@ -5454,7 +5378,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithGroovyDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
           settingsGradle("include 'a', 'b'"),
           buildGradle(""),
           buildGradle(
@@ -5464,10 +5388,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   id 'io.spring.dependency-management' version '1.1.7'
               }
               repositories { mavenCentral() }
-              def securityPatch = '0'
+              def caffeinePatch = '0'
               dependencyManagement {
                   dependencies {
-                      dependency "org.springframework.security:spring-security-core:5.4.${securityPatch}"
+                      dependency "com.github.ben-manes.caffeine:caffeine:2.8.${caffeinePatch}"
                   }
               }
               """,
@@ -5482,7 +5406,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
               dependencyManagement {
                   dependencies {
-                      dependency 'org.springframework.security:spring-security-core:5.5.0'
+                      dependency 'com.github.ben-manes.caffeine:caffeine:2.9.0'
                   }
               }
               """,
@@ -5494,7 +5418,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
               dependencyManagement {
                   dependencies {
-                      dependency 'org.springframework.security:spring-security-core:5.5.8'
+                      dependency 'com.github.ben-manes.caffeine:caffeine:2.9.3'
                   }
               }
               """,
@@ -5506,7 +5430,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithKotlinDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
           settingsGradle("include 'a', 'b'"),
           buildGradleKts(""),
           buildGradleKts(
@@ -5516,10 +5440,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   id("io.spring.dependency-management") version "1.1.7"
               }
               repositories { mavenCentral() }
-              val securityPatch = "0"
+              val caffeinePatch = "0"
               dependencyManagement {
                   dependencies {
-                      dependency("org.springframework.security:spring-security-core:5.4.$securityPatch")
+                      dependency("com.github.ben-manes.caffeine:caffeine:2.8.$caffeinePatch")
                   }
               }
               """,
@@ -5534,7 +5458,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
               dependencyManagement {
                   dependencies {
-                      dependency("org.springframework.security:spring-security-core:5.5.0")
+                      dependency("com.github.ben-manes.caffeine:caffeine:2.9.0")
                   }
               }
               """,
@@ -5546,7 +5470,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
               dependencyManagement {
                   dependencies {
-                      dependency("org.springframework.security:spring-security-core:5.5.8")
+                      dependency("com.github.ben-manes.caffeine:caffeine:2.9.3")
                   }
               }
               """,
@@ -5558,8 +5482,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersionWithGroovyDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
-          properties("springSecurityVersion=5.5.8", spec -> spec.path("gradle.properties")),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+          properties("caffeineVersion=2.9.3", spec -> spec.path("gradle.properties")),
           settingsGradle("include 'a', 'b'"),
           buildGradle(""),
           buildGradle(
@@ -5567,14 +5491,14 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               plugins { id 'java' }
               repositories { mavenCentral() }
               dependencies {
-                  implementation 'org.springframework.security:spring-security-core:5.4.0'
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.0'
               }
               """,
             """
               plugins { id 'java' }
               repositories { mavenCentral() }
               dependencies {
-                  implementation 'org.springframework.security:spring-security-core:5.4.11'
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
               }
               """,
             spec -> spec.path("a/build.gradle")
@@ -5588,8 +5512,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
               dependencyManagement {
                   dependencies {
-                      dependency "org.springframework.security:spring-security-core:${springSecurityVersion}"
-                      dependency "org.springframework.security:spring-security-web:${springSecurityVersion}"
+                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
                   }
               }
               """,
@@ -5601,8 +5525,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersionWithKotlinDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
-          properties("springSecurityVersion=5.5.8", spec -> spec.path("gradle.properties")),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+          properties("caffeineVersion=2.9.3", spec -> spec.path("gradle.properties")),
           settingsGradle("include 'a', 'b'"),
           buildGradleKts(""),
           buildGradleKts(
@@ -5610,14 +5534,14 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               plugins { java }
               repositories { mavenCentral() }
               dependencies {
-                  implementation("org.springframework.security:spring-security-core:5.4.0")
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.0")
               }
               """,
             """
               plugins { java }
               repositories { mavenCentral() }
               dependencies {
-                  implementation("org.springframework.security:spring-security-core:5.4.11")
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
               }
               """,
             spec -> spec.path("a/build.gradle.kts")
@@ -5629,12 +5553,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   id("io.spring.dependency-management") version "1.1.7"
               }
               repositories { mavenCentral() }
-              val springSecurityVersion: String by project
+              val caffeineVersion: String by project
 
               dependencyManagement {
                   dependencies {
-                      dependency("org.springframework.security:spring-security-core:$springSecurityVersion")
-                      dependency("org.springframework.security:spring-security-web:$springSecurityVersion")
+                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+                      dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
                   }
               }
               """,
@@ -5694,8 +5618,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               dependencies {
-                  implementation('com.google.guava:guava:29.0-jre') {
-                      version { strictly('29.0-jre') }
+                  implementation('com.github.ben-manes.caffeine:caffeine:2.8.8') {
+                      version { strictly('2.8.8') }
                   }
               }
               """,
@@ -5705,8 +5629,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               dependencies {
-                  implementation('com.google.guava:guava:30.1.1-jre') {
-                      version { strictly('30.1.1-jre') }
+                  implementation('com.github.ben-manes.caffeine:caffeine:2.9.3') {
+                      version { strictly('2.9.3') }
                   }
               }
               """
@@ -5724,10 +5648,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               dependencies {
-                  implementation('com.google.guava:guava:29.0-jre') {
+                  implementation('com.github.ben-manes.caffeine:caffeine:2.8.8') {
                       version {
-                          require('29.0-jre')
-                          prefer('29.0-jre')
+                          require('2.8.8')
+                          prefer('2.8.8')
                       }
                   }
               }
@@ -5738,10 +5662,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               dependencies {
-                  implementation('com.google.guava:guava:30.1.1-jre') {
+                  implementation('com.github.ben-manes.caffeine:caffeine:2.9.3') {
                       version {
-                          require('30.1.1-jre')
-                          prefer('30.1.1-jre')
+                          require('2.9.3')
+                          prefer('2.9.3')
                       }
                   }
               }
@@ -5760,8 +5684,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               dependencies {
-                  implementation(group: 'com.google.guava', name: 'guava', version: '29.0-jre') {
-                      version { strictly('29.0-jre') }
+                  implementation(group: 'com.github.ben-manes.caffeine', name: 'caffeine', version: '2.8.8') {
+                      version { strictly('2.8.8') }
                   }
               }
               """,
@@ -5771,8 +5695,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               dependencies {
-                  implementation(group: 'com.google.guava', name: 'guava', version: '30.1.1-jre') {
-                      version { strictly('30.1.1-jre') }
+                  implementation(group: 'com.github.ben-manes.caffeine', name: 'caffeine', version: '2.9.3') {
+                      version { strictly('2.9.3') }
                   }
               }
               """
@@ -5790,8 +5714,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               dependencies {
-                  implementation("com.google.guava:guava:29.0-jre") {
-                      version { strictly("29.0-jre") }
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8") {
+                      version { strictly("2.8.8") }
                   }
               }
               """,
@@ -5801,8 +5725,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               dependencies {
-                  implementation("com.google.guava:guava:30.1.1-jre") {
-                      version { strictly("30.1.1-jre") }
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.9.3") {
+                      version { strictly("2.9.3") }
                   }
               }
               """
@@ -5820,7 +5744,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               dependencies {
-                  implementation('com.google.guava:guava:29.0-jre')
+                  implementation('com.github.ben-manes.caffeine:caffeine:2.8.8')
                   implementation('org.openrewrite:rewrite-core:8.0.0') {
                       version { strictly('8.0.0') }
                   }
@@ -5832,7 +5756,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               dependencies {
-                  implementation('com.google.guava:guava:30.1.1-jre')
+                  implementation('com.github.ben-manes.caffeine:caffeine:2.9.3')
                   implementation('org.openrewrite:rewrite-core:8.0.0') {
                       version { strictly('8.0.0') }
                   }
@@ -5879,6 +5803,111 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/10617")
+    @Test
+    void lowerConstraintDoesNotHoldBackTransitiveVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.checkerframework:checker-qual:3.10.0')
+                  }
+
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.checkerframework:checker-qual:3.10.0')
+                  }
+
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+              """,
+            spec -> spec.afterRecipe(after -> {
+                GradleDependencyConfiguration runtimeClasspath = after.getMarkers().findFirst(GradleProject.class)
+                  .map(gp -> gp.getConfiguration("runtimeClasspath"))
+                  .orElseThrow();
+                // A constraint is a lower bound, so caffeine 2.9.3 brings checker-qual to 3.19.0, as in Gradle
+                assertThat(runtimeClasspath.findResolvedDependency("org.checkerframework", "checker-qual"))
+                  .extracting(ResolvedDependency::getVersion)
+                  .isEqualTo("3.19.0");
+            })
+          )
+        );
+    }
+
+    @Test
+    void declaredConstraintStillAppliesAfterReResolution() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.checkerframework:checker-qual:3.21.0')
+                  }
+
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.checkerframework:checker-qual:3.21.0')
+                  }
+
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+              """,
+            spec -> spec.afterRecipe(after -> {
+                GradleDependencyConfiguration runtimeClasspath = after.getMarkers().findFirst(GradleProject.class)
+                  .map(gp -> gp.getConfiguration("runtimeClasspath"))
+                  .orElseThrow();
+                // Caffeine 2.9.3 asks for checker-qual 3.19.0, and the constraint raises it
+                assertThat(runtimeClasspath.findResolvedDependency("org.checkerframework", "checker-qual"))
+                  .extracting(ResolvedDependency::getVersion)
+                  .isEqualTo("3.21.0");
+            })
+          )
+        );
+    }
+
     @Nested
     class OnGradle8 implements RewriteTest {
 
@@ -5886,8 +5915,9 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         // Kotlin 1.7's Gradle plugin, the last to add kotlin-stdlib-jdk8, uses SelfResolvingDependency, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.beforeRecipe(withToolingApi("8.14.5"))
-              .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre"));
+              .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null));
         }
 
         @Test

@@ -17,6 +17,7 @@ package org.openrewrite.csharp.msbuild;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.openrewrite.csharp.table.PathCasingMismatches;
 import org.openrewrite.test.RecipeSpec;
@@ -68,6 +69,34 @@ class AlignPathCasingTest implements RewriteTest {
             spec -> spec.path("native/Native.vcxproj")
           ),
           text("int main() {}", spec -> spec.path("native/src/Main.cpp"))
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "r &amp; d/App.ico, R &amp; D/App.ico",
+      "<![CDATA[r & d/App.ico]]>, <![CDATA[R & D/App.ico]]>"
+    })
+    void keepsEntitiesEscaped(String before, String after) {
+        rewriteRun(
+          xml(
+            """
+              <Project Sdk="Microsoft.NET.Sdk">
+                <PropertyGroup>
+                  <ApplicationIcon>%s</ApplicationIcon>
+                </PropertyGroup>
+              </Project>
+              """.formatted(before),
+            """
+              <Project Sdk="Microsoft.NET.Sdk">
+                <PropertyGroup>
+                  <ApplicationIcon>%s</ApplicationIcon>
+                </PropertyGroup>
+              </Project>
+              """.formatted(after),
+            spec -> spec.path("App.csproj")
+          ),
+          text("icon", spec -> spec.path("R & D/App.ico"))
         );
     }
 
