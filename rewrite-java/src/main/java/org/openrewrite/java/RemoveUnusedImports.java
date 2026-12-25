@@ -22,6 +22,7 @@ import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.internal.ImportComments;
 import org.openrewrite.java.internal.PackageNameUtils;
+import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.tree.*;
@@ -34,6 +35,7 @@ import java.util.stream.Stream;
 
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singleton;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toSet;
 import static org.openrewrite.Tree.randomId;
@@ -261,6 +263,7 @@ public class RemoveUnusedImports extends Recipe {
             // Do not use direct imports that are imported by a wildcard import
             Set<String> ambiguousStaticImportNames = getAmbiguousStaticImportNames(cu);
             Set<String> primitiveOverloadImports = primitiveOverloadImportsToRetain(cu, usedStaticWildcardImports);
+            Namesakes namesakes = new Namesakes(cu, sourcePackage, usedStaticWildcardImports);
             for (ImportUsage anImport : importUsage) {
                 if (anImport.imports.isEmpty()) {
                     continue; // Skip import usages that have been completely removed
@@ -275,7 +278,8 @@ public class RemoveUnusedImports extends Recipe {
                             changed = true;
                         }
                     } else {
-                        if (usedWildcardImports.size() == 1 && usedWildcardImports.contains(elem.getPackageName()) && !elem.getTypeName().contains("$") && !conflictsWithJavaLang(elem)) {
+                        if (usedWildcardImports.size() == 1 && usedWildcardImports.contains(elem.getPackageName()) && !elem.getTypeName().contains("$") && !conflictsWithJavaLang(elem) &&
+                            !namesakes.mayHide(elem)) {
                             anImport.used = false;
                             changed = true;
                         }
@@ -697,6 +701,122 @@ public class RemoveUnusedImports extends Recipe {
                     return parent instanceof J.FieldAccess && ((J.FieldAccess) parent).getName() == identifier;
                 }
             }.reduce(cu, new HashSet<>());
+        }
+    }
+
+    /**
+     * The types that would take over the simple name of a direct import, were only a wildcard left to import it: one of
+     * the file's own package, or a member type that a static wildcard imports. The {@link JavaSourceSet} tells. Where it
+     * can't, the direct import stays.
+     */
+    private static class Namesakes {
+        private final J.CompilationUnit cu;
+        private final String sourcePackage;
+        private final Set<String> staticWildcardImports;
+
+        /**
+         * The types of the source set that share their simple name with a direct import, by name with dots only.
+         * Empty where the source set doesn't list the types that the file declares, as those of an LST from an older
+         * CLI, so it can't tell of the types that other files declare either.
+         */
+        private @Nullable Optional<Map<String, JavaType.FullyQualified>> candidates;
+
+        Namesakes(J.CompilationUnit cu, String sourcePackage, Set<String> staticWildcardImports) {
+            this.cu = cu;
+            this.sourcePackage = sourcePackage;
+            this.staticWildcardImports = staticWildcardImports;
+        }
+
+        boolean mayHide(J.Import direct) {
+            if (candidates == null) {
+                candidates = candidates();
+            }
+            if (!candidates.isPresent()) {
+                return true;
+            }
+            String simpleName = direct.getClassName();
+            String importedName = canonical(direct.getTypeName());
+            String inSourcePackage = sourcePackage.isEmpty() ? simpleName : sourcePackage + "." + simpleName;
+            if (!inSourcePackage.equals(importedName) && candidates.get().containsKey(inSourcePackage)) {
+                return true;
+            }
+            for (J.Import anImport : cu.getImports()) {
+                if (anImport.isStatic() && "*".equals(anImport.getQualid().getSimpleName()) &&
+                    staticWildcardImports.contains(anImport.getTypeName()) &&
+                    mayDeclareMember(TypeUtils.asFullyQualified(anImport.getQualid().getTarget().getType()),
+                            simpleName, importedName, new HashSet<>())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private Optional<Map<String, JavaType.FullyQualified>> candidates() {
+            Optional<JavaSourceSet> sourceSet = cu.getMarkers().findFirst(JavaSourceSet.class);
+            if (!sourceSet.isPresent()) {
+                return Optional.empty();
+            }
+            Set<String> declared = new HashSet<>();
+            for (J.ClassDeclaration classDecl : cu.getClasses()) {
+                if (classDecl.getType() != null) {
+                    declared.add(classDecl.getType().getFullyQualifiedName());
+                }
+            }
+            if (declared.isEmpty()) {
+                return Optional.empty();
+            }
+            Set<String> simpleNames = new HashSet<>();
+            for (J.Import anImport : cu.getImports()) {
+                if (!anImport.isStatic()) {
+                    simpleNames.add(anImport.getQualid().getSimpleName());
+                }
+            }
+            Map<String, JavaType.FullyQualified> found = new HashMap<>();
+            for (JavaType.FullyQualified type : sourceSet.get().getClasspath()) {
+                String name = type.getFullyQualifiedName();
+                declared.remove(name);
+                if (simpleNames.contains(name.substring(Math.max(name.lastIndexOf('.'), name.lastIndexOf('$')) + 1))) {
+                    found.put(canonical(name), type);
+                }
+            }
+            return declared.isEmpty() ? Optional.of(found) : Optional.empty();
+        }
+
+        private boolean mayDeclareMember(JavaType.@Nullable FullyQualified owner, String simpleName, String importedName,
+                                         Set<String> seen) {
+            if (owner == null || owner instanceof JavaType.Unknown) {
+                return true;
+            }
+            if (!seen.add(owner.getFullyQualifiedName())) {
+                return false;
+            }
+            String memberName = canonical(owner.getFullyQualifiedName()) + "." + simpleName;
+            //noinspection OptionalGetWithoutIsPresent
+            JavaType.FullyQualified member = requireNonNull(candidates).get().get(memberName);
+            if (member != null) {
+                // A private member hides one of a supertype too, and nothing imports it
+                return !memberName.equals(importedName) && !member.hasFlags(Flag.Private) &&
+                       (member.hasFlags(Flag.Public) || member.getPackageName().equals(sourcePackage));
+            }
+            if (owner.getSupertype() == null && owner.getKind() != JavaType.FullyQualified.Kind.Interface &&
+                owner.getKind() != JavaType.FullyQualified.Kind.Annotation &&
+                !"java.lang.Object".equals(owner.getFullyQualifiedName())) {
+                // Not the whole type, so it can have a supertype that declares the member
+                return true;
+            }
+            if (owner.getSupertype() != null && mayDeclareMember(owner.getSupertype(), simpleName, importedName, seen)) {
+                return true;
+            }
+            for (JavaType.FullyQualified anInterface : owner.getInterfaces()) {
+                if (mayDeclareMember(anInterface, simpleName, importedName, seen)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static String canonical(String name) {
+            return name.replace('$', '.');
         }
     }
 
