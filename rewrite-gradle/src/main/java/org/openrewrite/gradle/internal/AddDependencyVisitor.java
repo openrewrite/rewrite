@@ -99,8 +99,10 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
             if (value instanceof JavaSourceFile) {
                 return true;
             }
-            // The Kotlin DSL wraps the statements of a script in a block
+            // The Kotlin DSL wraps the statements of a script in a block, and an annotated call in two more elements
             if (!(value instanceof J.Return) &&
+                !(value instanceof K.ExpressionStatement) &&
+                !(value instanceof K.AnnotatedExpression) &&
                 !(value instanceof J.Block && c.getParentTreeCursor().getValue() instanceof JavaSourceFile)) {
                 return false;
             }

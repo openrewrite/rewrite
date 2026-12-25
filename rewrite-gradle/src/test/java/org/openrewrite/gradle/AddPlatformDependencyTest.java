@@ -26,6 +26,7 @@ import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
+import static org.openrewrite.gradle.Assertions.buildGradleKts;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.java.Assertions.*;
@@ -405,6 +406,45 @@ class AddPlatformDependencyTest implements RewriteTest {
                     }
                 }
                 """.formatted(gradleConfiguration)
+            )));
+    }
+
+    @Test
+    void annotatedDependenciesBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new AddPlatformDependency("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null, "implementation", null)),
+          mavenProject("project",
+            srcMainJava(java(usingGuavaIntMath)),
+            buildGradleKts(
+              """
+                plugins {
+                    `java-library`
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                @Suppress("UnstableApiUsage")
+                dependencies {
+                    implementation("com.google.guava:guava:29.0-jre")
+                }
+                """,
+              """
+                plugins {
+                    `java-library`
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                @Suppress("UnstableApiUsage")
+                dependencies {
+                    implementation(platform("org.springframework.boot:spring-boot-dependencies:3.2.4"))
+                    implementation("com.google.guava:guava:29.0-jre")
+                }
+                """
             )));
     }
 
