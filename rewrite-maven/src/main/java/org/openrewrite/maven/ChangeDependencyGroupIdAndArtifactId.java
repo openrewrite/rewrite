@@ -182,7 +182,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                             @Nullable GroupArtifactVersion managingPom = bomGav != null ? bomGav.asGroupArtifactVersion() :
                                     declaringProjectPom(result, managed.getRequested());
                             if (managingPom != null) {
-                                acc.getManagedOldDependenciesByPom()
+                                acc.managedOldDependenciesByPom
                                         .computeIfAbsent(result.getPom().getGav().asGroupArtifactVersion(), k -> new HashMap<>())
                                         .put(new GroupArtifactClassifierType(managed.getGroupId(), managed.getArtifactId(),
                                                 managed.getClassifier(), managed.getType()), managingPom);
@@ -599,7 +599,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 // Project POMs may share a GAV, so following the imports can loop
                 Set<GroupArtifactVersion> visited = new HashSet<>();
                 while (pomGav != null && visited.add(pomGav)) {
-                    GroupArtifactVersion managingPom = acc.getManagedOldDependenciesByPom().getOrDefault(pomGav, emptyMap()).get(key);
+                    GroupArtifactVersion managingPom = acc.managedOldDependenciesByPom.getOrDefault(pomGav, emptyMap()).get(key);
                     if (pomGav.equals(managingPom)) {
                         return true;
                     }

@@ -1721,11 +1721,36 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   </profiles>
               </project>
               """,
-            // Only the renames are checked, as the model update of this pom does not read its profiles
-            spec -> spec.after(actual -> assertThat(actual)
-              .contains("<artifactId>swagger-annotations-jakarta</artifactId>")
-              .doesNotContain("<artifactId>swagger-annotations</artifactId>")
-              .actual())
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>io.swagger.core.v3</groupId>
+                          <artifactId>swagger-annotations-jakarta</artifactId>
+                      </dependency>
+                  </dependencies>
+                  <profiles>
+                      <profile>
+                          <id>swagger</id>
+                          <activation>
+                              <activeByDefault>true</activeByDefault>
+                          </activation>
+                          <dependencyManagement>
+                              <dependencies>
+                                  <dependency>
+                                      <groupId>io.swagger.core.v3</groupId>
+                                      <artifactId>swagger-annotations-jakarta</artifactId>
+                                      <version>2.1.10</version>
+                                  </dependency>
+                              </dependencies>
+                          </dependencyManagement>
+                      </profile>
+                  </profiles>
+              </project>
+              """
           )
         );
     }
@@ -1803,10 +1828,23 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       </dependencies>
                   </project>
                   """,
-                // Only the rename is checked, as the model update of this pom still sees its parent as parsed (#8463)
-                spec -> spec.after(actual -> assertThat(actual)
-                  .contains("<artifactId>swagger-annotations-jakarta</artifactId>")
-                  .actual())
+                """
+                  <project>
+                      <parent>
+                          <groupId>com.mycompany.app</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1</version>
+                      </parent>
+                      <artifactId>child</artifactId>
+                      <dependencies>
+                          <dependency>
+                              <groupId>io.swagger.core.v3</groupId>
+                              <artifactId>swagger-annotations-jakarta</artifactId>
+                              <scope>test</scope>
+                          </dependency>
+                      </dependencies>
+                  </project>
+                  """
               )
             )
           )
@@ -1912,10 +1950,33 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       </dependencies>
                   </project>
                   """,
-                // Only the rename is checked, as the model update of this pom still sees the BOM module as parsed (#8463)
-                spec -> spec.after(actual -> assertThat(actual)
-                  .contains("<artifactId>swagger-annotations-jakarta</artifactId>")
-                  .actual())
+                """
+                  <project>
+                      <parent>
+                          <groupId>com.mycompany.app</groupId>
+                          <artifactId>root</artifactId>
+                          <version>1</version>
+                      </parent>
+                      <artifactId>app</artifactId>
+                      <dependencyManagement>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>com.mycompany.app</groupId>
+                                  <artifactId>bom</artifactId>
+                                  <version>1</version>
+                                  <type>pom</type>
+                                  <scope>import</scope>
+                              </dependency>
+                          </dependencies>
+                      </dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>io.swagger.core.v3</groupId>
+                              <artifactId>swagger-annotations-jakarta</artifactId>
+                          </dependency>
+                      </dependencies>
+                  </project>
+                  """
               )
             )
           )
@@ -2019,7 +2080,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       </dependencies>
                   </project>
                   """,
-                // Only the rename is checked, as the model update of this pom still sees the BOM module as parsed (#8463)
+                // Only the rename is checked, as the model update of this pom can't resolve its import of the bom module
                 spec -> spec.after(actual -> assertThat(actual)
                   .contains("<artifactId>swagger-annotations-jakarta</artifactId>")
                   .actual())
@@ -2127,7 +2188,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                     </dependencies>
                 </project>
                 """,
-              // Only the rename is checked, as the model update of this pom still sees the BOM modules as parsed (#8463)
+              // Only the rename is checked, as the model update of this pom can't resolve its import of the bom module
               spec -> spec.after(actual -> assertThat(actual)
                 .contains("<artifactId>swagger-annotations-jakarta</artifactId>")
                 .actual())
@@ -2293,6 +2354,70 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       <!--~~(Not changed to io.swagger.core.v3:swagger-annotations-jakarta, as nothing manages its version and no newVersion is set)~~>--><dependency>
                           <groupId>io.swagger.core.v3</groupId>
                           <artifactId>swagger-annotations</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void declaredVersionWithoutChangeManagedDependency() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+            "io.swagger.core.v3",
+            "swagger-annotations",
+            null,
+            "swagger-annotations-jakarta",
+            null,
+            null,
+            false,
+            false
+          )),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>io.swagger.core.v3</groupId>
+                              <artifactId>swagger-annotations</artifactId>
+                              <version>2.1.10</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>io.swagger.core.v3</groupId>
+                          <artifactId>swagger-annotations</artifactId>
+                          <version>2.1.10</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>io.swagger.core.v3</groupId>
+                              <artifactId>swagger-annotations</artifactId>
+                              <version>2.1.10</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>io.swagger.core.v3</groupId>
+                          <artifactId>swagger-annotations-jakarta</artifactId>
+                          <version>2.1.10</version>
                       </dependency>
                   </dependencies>
               </project>
