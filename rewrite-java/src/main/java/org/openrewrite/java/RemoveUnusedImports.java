@@ -263,7 +263,7 @@ public class RemoveUnusedImports extends Recipe {
             // Do not use direct imports that are imported by a wildcard import
             Set<String> ambiguousStaticImportNames = getAmbiguousStaticImportNames(cu);
             Set<String> primitiveOverloadImports = primitiveOverloadImportsToRetain(cu, usedStaticWildcardImports);
-            Namesakes namesakes = new Namesakes(cu, sourcePackage, usedStaticWildcardImports, ctx);
+            Namesakes namesakes = new Namesakes(cu, sourcePackage, usedStaticWildcardImports);
             for (ImportUsage anImport : importUsage) {
                 if (anImport.imports.isEmpty()) {
                     continue; // Skip import usages that have been completely removed
@@ -713,7 +713,6 @@ public class RemoveUnusedImports extends Recipe {
         private final J.CompilationUnit cu;
         private final String sourcePackage;
         private final Set<String> staticWildcardImports;
-        private final ExecutionContext ctx;
 
         /**
          * The types of the source set that share their simple name with a direct import, by name with dots only.
@@ -722,11 +721,10 @@ public class RemoveUnusedImports extends Recipe {
          */
         private @Nullable Optional<Map<String, JavaType.FullyQualified>> candidates;
 
-        Namesakes(J.CompilationUnit cu, String sourcePackage, Set<String> staticWildcardImports, ExecutionContext ctx) {
+        Namesakes(J.CompilationUnit cu, String sourcePackage, Set<String> staticWildcardImports) {
             this.cu = cu;
             this.sourcePackage = sourcePackage;
             this.staticWildcardImports = staticWildcardImports;
-            this.ctx = ctx;
         }
 
         boolean mayHide(J.Import direct) {
@@ -754,9 +752,8 @@ public class RemoveUnusedImports extends Recipe {
         }
 
         private Optional<Map<String, JavaType.FullyQualified>> candidates() {
-            // A rename on a file the run hasn't come to may still give a type the name
-            Optional<JavaSourceSet> sourceSet = JavaSourceSet.currentWithPending(cu, ctx);
-            if (!sourceSet.isPresent() || JavaSourceSet.isDirty(ctx, cu)) {
+            Optional<JavaSourceSet> sourceSet = cu.getMarkers().findFirst(JavaSourceSet.class);
+            if (!sourceSet.isPresent()) {
                 return Optional.empty();
             }
             Set<String> declared = new HashSet<>();

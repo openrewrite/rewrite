@@ -878,11 +878,45 @@ class RemoveUnusedImportsTest implements RewriteTest {
     }
 
     @Test
-    void retainExplicitImportUntilItsNamesakeIsRenamed() {
+    void removeExplicitImportInAFileBeforeTheOneThatDeclaresItsRenamedNamesake() {
         rewriteRun(
           spec -> spec.recipes(new ChangeType("q.A", "q.Other", null), new RemoveUnusedImports())
-            // A second cycle knows of the rename and would remove the import
             .cycles(1).expectedCyclesThatMakeChanges(1)
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null,
+              emptySet(), singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(1)))))),
+          java("package p; public class A {}", SourceSpec::skip),
+          java("package p; public class B {}", SourceSpec::skip),
+          java(
+            """
+              package q;
+
+              import p.A;
+              import p.*;
+
+              class Test {
+                  A a;
+                  B b;
+              }
+              """,
+            """
+              package q;
+
+              import p.*;
+
+              class Test {
+                  A a;
+                  B b;
+              }
+              """
+          ),
+          java("package q; class A {}", "package q; class Other {}")
+        );
+    }
+
+    @Test
+    void retainExplicitImportWhenAnEarlierRecipeMovedANamesakeToThePackage() {
+        rewriteRun(
+          spec -> spec.recipes(new ChangePackage("r", "q", null), new RemoveUnusedImports())
             .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null,
               emptySet(), singletonList(IntelliJ.importLayout().withClassCountToUseStarImport(1)))))),
           java("package p; public class A {}", SourceSpec::skip),
@@ -900,12 +934,12 @@ class RemoveUnusedImportsTest implements RewriteTest {
               }
               """
           ),
-          java("package q; class A {}", "package q; class Other {}")
+          java("package r; class A {}", "package q; class A {}")
         );
     }
 
     @Test
-    void removeExplicitImportWhenNoPendingRenameGivesItsName() {
+    void removeExplicitImportWhenAnEarlierRenameGivesAnotherName() {
         rewriteRun(
           spec -> spec.recipes(new ChangeType("q.Other", "q.Another", null), new RemoveUnusedImports())
             .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(Tree.randomId(), "test", "test", null,
