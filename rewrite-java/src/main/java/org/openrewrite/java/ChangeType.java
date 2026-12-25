@@ -148,14 +148,12 @@ public class ChangeType extends Recipe implements RenamingRecipe {
         // Normalize nested-class separators ($ -> .) so the package pre-filter can prefix-match the
         // file's package declaration regardless of which form the old FQN was given in.
         String normalizedOldName = oldFullyQualifiedTypeName.replace('$', '.');
-        TreeVisitor<?, ExecutionContext> condition = new TreeVisitor<Tree, ExecutionContext>() {
+        TreeVisitor<?, ExecutionContext> affected = new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree preVisit(@Nullable Tree tree, ExecutionContext ctx) {
                 stopAfterPreVisit();
                 if (tree instanceof JavaSourceFile) {
                     JavaSourceFile cu = (JavaSourceFile) tree;
-                    // on every file, as recipes after this one read files before the one that declares the type
-                    startRenaming(oldFullyQualifiedTypeName, newFullyQualifiedTypeName, ignoreDefinition, ctx);
                     // UsesType is an O(1) lookup against the cached type index; check it first and
                     // only fall back to the definition scan when the type isn't used.
                     Tree used = new UsesType<>(oldFullyQualifiedTypeName, true).visitNonNull(cu, ctx);
@@ -187,6 +185,18 @@ public class ChangeType extends Recipe implements RenamingRecipe {
             }
         };
 
+        // The source set of a file lists the old type though the file itself may not name it
+        TreeVisitor<?, ExecutionContext> condition = new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public @Nullable Tree preVisit(@Nullable Tree tree, ExecutionContext ctx) {
+                stopAfterPreVisit();
+                if (tree instanceof JavaSourceFile && renameOnSourceSet((JavaSourceFile) tree, getCursor()) != tree) {
+                    return SearchResult.found(tree);
+                }
+                return affected.visit(tree, ctx);
+            }
+        };
+
         return Preconditions.check(condition, new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
@@ -196,6 +206,13 @@ public class ChangeType extends Recipe implements RenamingRecipe {
             @Override
             public @Nullable Tree preVisit(@Nullable Tree tree, ExecutionContext ctx) {
                 stopAfterPreVisit();
+                if (tree instanceof JavaSourceFile) {
+                    JavaSourceFile cu = renameOnSourceSet((JavaSourceFile) tree, getCursor());
+                    if (cu != tree && affected.visit(cu, ctx) == cu) {
+                        return cu;
+                    }
+                    tree = cu;
+                }
                 if (tree instanceof J) {
                     return new JavaChangeTypeVisitor(oldFullyQualifiedTypeName, newFullyQualifiedTypeName, ignoreDefinition).visit(tree, ctx, requireNonNull(getCursor().getParent()));
                 } else if (tree instanceof SourceFileWithReferences) {
@@ -214,20 +231,20 @@ public class ChangeType extends Recipe implements RenamingRecipe {
         });
     }
 
-    private static void startRenaming(String oldName, String newName, @Nullable Boolean ignoreDefinition, ExecutionContext ctx) {
-        if (!Boolean.TRUE.equals(ignoreDefinition) && JavaType.Primitive.fromKeyword(newName) == null) {
-            JavaSourceSet.startRenamingDeclaredTypes(ctx, Arrays.asList(oldName, newName),
-                    listed -> newNames(oldName, newName, listed));
-        }
+    private JavaSourceFile renameOnSourceSet(JavaSourceFile cu, Cursor cursor) {
+        return Boolean.TRUE.equals(ignoreDefinition) ? cu : OwnTypes.rename(cu, cursor,
+                Arrays.asList(oldFullyQualifiedTypeName, newFullyQualifiedTypeName), this::newNames);
     }
 
     /**
-     * The new names of the listed types that change where a file declares the old type.
+     * The new names of the old type and those nested in it, where the repository declares it.
      */
-    private static Map<String, String> newNames(String oldFullyQualifiedTypeName, String newFullyQualifiedTypeName,
-                                                NavigableSet<String> listed) {
+    private Map<String, String> newNames(NavigableSet<String> ownTypes) {
+        if (JavaType.Primitive.fromKeyword(newFullyQualifiedTypeName) != null) {
+            return emptyMap();
+        }
         String oldName = oldFullyQualifiedTypeName;
-        while (!listed.contains(oldName)) {
+        while (!ownTypes.contains(oldName)) {
             // a nested type may be given with dots only
             int separator = oldName.lastIndexOf('.');
             if (separator < 0) {
@@ -247,19 +264,9 @@ public class ChangeType extends Recipe implements RenamingRecipe {
             newName = oldName.substring(0, nested + 1) + newName.substring(simpleName + 1);
         }
 
-        Map<String, String> renamed = new LinkedHashMap<>();
-        String oldPackage = DeclaredTypeNames.packageOf(oldName);
-        String newPackage = DeclaredTypeNames.packageOf(newName);
-        if (!oldPackage.equals(newPackage)) {
-            // the other types the file declares move to its new package too, and any type of the package may be one
-            for (String other : DeclaredTypeNames.under(oldPackage, listed)) {
-                if (DeclaredTypeNames.packageOf(other).equals(oldPackage)) {
-                    renamed.put(other, DeclaredTypeNames.inPackage(newPackage, other));
-                }
-            }
-        }
+        Map<String, String> renamed = new HashMap<>();
         renamed.put(oldName, newName);
-        for (String member : listed.subSet(oldName + "$", oldName + "%")) {
+        for (String member : ownTypes.subSet(oldName + "$", oldName + "%")) {
             renamed.put(member, newName + member.substring(oldName.length()));
         }
         return renamed;
@@ -333,9 +340,6 @@ public class ChangeType extends Recipe implements RenamingRecipe {
         public J visit(@Nullable Tree tree, ExecutionContext ctx) {
             if (tree instanceof JavaSourceFile) {
                 JavaSourceFile cu = (JavaSourceFile) tree;
-                if (!targetFromName) {
-                    startRenaming(originalType.getFullyQualifiedName(), newFullyQualifiedTypeName, ignoreDefinition, ctx);
-                }
                 // what the last file declared, imported and knew of the target's supertypes says nothing about this
                 // one, as the visitor may be reused
                 importAlias = null;
@@ -368,9 +372,7 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                         cu = changed;
                     }
                 }
-                J changed = super.visit(cu, ctx);
-                DeclaredTypeNames.recordRenamed((JavaSourceFile) tree, changed, ctx);
-                return changed;
+                return super.visit(cu, ctx);
             }
             return super.visit(tree, ctx);
         }
@@ -946,7 +948,7 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                 // prove non-ambiguity; fall back to the safe path and add the explicit import.
                 ambiguous = true;
             } else {
-                Optional<JavaSourceSet> sourceSet = JavaSourceSet.currentWithPending(sf, ctx);
+                Optional<JavaSourceSet> sourceSet = sf.getMarkers().findFirst(JavaSourceSet.class);
                 if (!sourceSet.isPresent()) {
                     return sf;
                 }

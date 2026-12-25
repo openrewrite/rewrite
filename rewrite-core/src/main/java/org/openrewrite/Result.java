@@ -21,8 +21,10 @@ import org.openrewrite.config.RecipeDescriptor;
 import org.openrewrite.internal.InMemoryDiffEntry;
 import org.openrewrite.jgit.lib.FileMode;
 import org.openrewrite.marker.DeserializationError;
+import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.RecipesThatMadeChanges;
 import org.openrewrite.marker.SearchResult;
+import org.openrewrite.marker.SourceSet;
 import org.openrewrite.quark.Quark;
 import org.openrewrite.remote.Remote;
 
@@ -264,6 +266,34 @@ public class Result {
     @Override
     public String toString() {
         return diff();
+    }
+
+    /**
+     * Whether an edit only updated the {@link SourceSet} marker of a file, and the file keeps its path and prints the
+     * same. The marker describes what surrounds the file, and every file of the source set has it, so this is no change
+     * of the file: it has no result, and no recipe is recorded to have changed it. Recipes that run on the file after
+     * the edit read the updated marker.
+     */
+    @Incubating(since = "8.144.0")
+    public static boolean onlyUpdatesSourceSet(@Nullable SourceFile before, @Nullable SourceFile after) {
+        if (before == null || after == null || before == after) {
+            return false;
+        }
+        List<Marker> markersBefore = before.getMarkers().getMarkers();
+        List<Marker> markersAfter = after.getMarkers().getMarkers();
+        if (markersBefore.size() != markersAfter.size()) {
+            return false;
+        }
+        boolean updated = false;
+        for (int i = 0; i < markersBefore.size(); i++) {
+            if (markersBefore.get(i) != markersAfter.get(i)) {
+                if (!(markersBefore.get(i) instanceof SourceSet && markersAfter.get(i) instanceof SourceSet)) {
+                    return false;
+                }
+                updated = true;
+            }
+        }
+        return updated && isLocalAndHasNoChanges(before, after);
     }
 
     /**

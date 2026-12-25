@@ -18,7 +18,6 @@ package org.openrewrite.java.search;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.marker.JavaSourceSet;
@@ -27,8 +26,6 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.SearchResult;
-
-import java.util.Optional;
 
 import static java.util.Objects.requireNonNull;
 
@@ -41,9 +38,7 @@ public class HasTypeOnClasspathSourceSet<P> extends JavaIsoVisitor<P> {
     public J visit(@Nullable Tree tree, P p) {
         if (tree instanceof JavaSourceFile) {
             JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-            Optional<JavaSourceSet> current = p instanceof ExecutionContext ?
-                    JavaSourceSet.current(cu, (ExecutionContext) p) : cu.getMarkers().findFirst(JavaSourceSet.class);
-            return current
+            return cu.getMarkers().findFirst(JavaSourceSet.class)
                     .filter(sourceSet -> {
                         for (JavaType.FullyQualified classpath : sourceSet.getClasspath()) {
                             if (TypeUtils.isOfClassType(classpath, fullyQualifiedTypeName)) {
