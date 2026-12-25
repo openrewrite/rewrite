@@ -144,10 +144,9 @@ class SourceSetUpdateTest {
         PlainText before = sourceSetFile("a.txt");
         PlainText after = updateSourceSet(before);
         assertThat(new Result(before, after).getRecipes()).isEmpty();
-        BuildTool buildTool = new BuildTool(randomId(), BuildTool.Type.Gradle, "8.0");
-        assertThat(new Result(before.withMarkers(before.getMarkers().add(buildTool)),
-          after.withMarkers(after.getMarkers().add(buildTool.withVersion("9.0").withVersion("8.0")))).getRecipes())
-          .as("a file read again has other instances of its markers").isEmpty();
+        assertThat(new Result(before, after.withMarkers(after.getMarkers().add(
+          new BuildTool(randomId(), BuildTool.Type.Gradle, "8.0")))).getRecipes())
+          .as("a file read again can have a marker that its reader added").isEmpty();
         assertThatExceptionOfType(UnknownSourceFileChangeException.class)
           .isThrownBy(() -> new Result(before, before.withText("changed").withText("text")));
         assertThatExceptionOfType(UnknownSourceFileChangeException.class)
