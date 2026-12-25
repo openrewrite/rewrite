@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.search.FindGradleProject;
 import org.openrewrite.gradle.trait.SpringDependencyManagementPluginEntry;
@@ -137,8 +138,8 @@ public class ChangeManagedDependency extends Recipe {
                 if (t instanceof JavaSourceFile && t != tree) {
                     Optional<GradleProject> maybeGp = tree.getMarkers().findFirst(GradleProject.class);
                     if (maybeGp.isPresent()) {
-                        GradleProject gp = maybeGp.get();
-                        t = t.withMarkers(t.getMarkers().setByType(updateGradleModel(gp, ctx)));
+                        GradleProject gp = SpringManagedVersions.update(updateGradleModel(maybeGp.get(), ctx), tree, t, ctx);
+                        t = t.withMarkers(t.getMarkers().setByType(gp));
                     }
                     JavaSourceSet.markDirty(ctx, (SourceFile) t);
                 }

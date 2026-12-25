@@ -25,9 +25,31 @@ import org.openrewrite.xml.tree.Xml;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.test.RewriteTest.toRecipe;
+import static org.openrewrite.xml.Assertions.html;
 import static org.openrewrite.xml.Assertions.xml;
 
 class ChangeTagValueTest implements RewriteTest {
+
+    @Test
+    void htmlListItemWhoseEndTagIsLeftOff() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagValue("//li", "Old", "New", null)),
+          html(
+            """
+              <ul>
+                <li>Old
+                <li>Other
+              </ul>
+              """,
+            """
+              <ul>
+                <li>New
+                <li>Other
+              </ul>
+              """
+          )
+        );
+    }
 
     @DocumentExample
     @Test

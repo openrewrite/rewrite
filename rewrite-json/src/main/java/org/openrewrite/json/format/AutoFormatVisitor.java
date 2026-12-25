@@ -25,9 +25,13 @@ import org.openrewrite.json.style.TabsAndIndentsStyle;
 import org.openrewrite.json.style.WrappingAndBracesStyle;
 import org.openrewrite.json.tree.Json;
 import org.openrewrite.style.GeneralFormatStyle;
+import org.openrewrite.style.LineWrapSetting;
 import org.openrewrite.style.Style;
 
 public class AutoFormatVisitor<P> extends JsonIsoVisitor<P> {
+    private static final WrappingAndBracesStyle ONE_LINE =
+            new WrappingAndBracesStyle(LineWrapSetting.DoNotWrap, LineWrapSetting.DoNotWrap);
+
     @Nullable
     private final Tree stopAfter;
 
@@ -42,8 +46,14 @@ public class AutoFormatVisitor<P> extends JsonIsoVisitor<P> {
     @Override
     public Json preVisit(Json tree, P p) {
         stopAfterPreVisit();
-        Json.Document doc = getCursor().firstEnclosingOrThrow(Json.Document.class);
         Cursor cursor = getCursor().getParentOrThrow();
+        if (getCursor().firstEnclosing(Json.Lines.class) != null) {
+            // A JSON Lines record has to stay on one line whatever the style,
+            // so what a recipe inserts into one is laid out without line breaks
+            return new WrappingAndBracesVisitor<>(ONE_LINE, TabsAndIndentsStyle.DEFAULT, new GeneralFormatStyle(false), stopAfter)
+                    .visitNonNull(tree, p, cursor.fork());
+        }
+        Json.Document doc = getCursor().firstEnclosingOrThrow(Json.Document.class);
         Autodetect autodetectedStyle = Autodetect.detector().sample(doc).build();
         Json js = tree;
         TabsAndIndentsStyle tabsIndentsStyle = Style.from(TabsAndIndentsStyle.class, doc, () -> autodetectedStyle.getStyle(TabsAndIndentsStyle.class));

@@ -32,6 +32,12 @@ public interface XMLParserVisitor<T> extends ParseTreeVisitor<T> {
 	 */
 	T visitDocument(XMLParser.DocumentContext ctx);
 	/**
+	 * Visit a parse tree produced by {@link XMLParser#htmlDocument}.
+	 * @param ctx the parse tree
+	 * @return the visitor result
+	 */
+	T visitHtmlDocument(XMLParser.HtmlDocumentContext ctx);
+	/**
 	 * Visit a parse tree produced by {@link XMLParser#prolog}.
 	 * @param ctx the parse tree
 	 * @return the visitor result
@@ -103,6 +109,12 @@ public interface XMLParserVisitor<T> extends ParseTreeVisitor<T> {
 	 * @return the visitor result
 	 */
 	T visitVoidClose(XMLParser.VoidCloseContext ctx);
+	/**
+	 * Visit a parse tree produced by {@link XMLParser#jsp}.
+	 * @param ctx the parse tree
+	 * @return the visitor result
+	 */
+	T visitJsp(XMLParser.JspContext ctx);
 	/**
 	 * Visit a parse tree produced by {@link XMLParser#jspdirective}.
 	 * @param ctx the parse tree

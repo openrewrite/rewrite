@@ -1,0 +1,4 @@
+packageExtensions:
+  a@1:
+    dependencies:
+      b: 1

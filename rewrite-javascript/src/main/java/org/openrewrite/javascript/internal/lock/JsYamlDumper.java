@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -33,7 +34,9 @@ import static java.util.Objects.requireNonNull;
 /**
  * Port of @zkochan/js-yaml 0.0.11 lib/dumper.js {@code dump} under the options of pnpm 11.2.2's
  * {@code lockfileYamlDump}, and of 0.0.7 and 0.0.9 under those of pnpm 10's write-yaml-file writes of
- * pnpm-workspace.yaml: from 10.8.0 {@code lockfileYamlDump}'s but {@code blankLines}, before it the defaults.
+ * pnpm-workspace.yaml: from 10.8.0 {@code lockfileYamlDump}'s but {@code blankLines}, before it the defaults; and of
+ * 0.0.6 under those of pnpm 8's writeWantedLockfile, whose {@code lineWidth} is 1000 before 8.15.2; and of the
+ * {@code lockfileYamlDump} pnpm 11.29.0 has of its own, where it writes otherwise than 0.0.11.
  */
 public final class JsYamlDumper {
 
@@ -81,17 +84,20 @@ public final class JsYamlDumper {
     }
 
     /**
-     * The @zkochan/js-yaml release, by what its dumper writes: 0.0.7 writes every {@code resolution} on one line,
-     * 0.0.9 and 0.0.11 all but a {@code variations} or {@code binary} one.
+     * The @zkochan/js-yaml release, by what its dumper writes: 0.0.6 and 0.0.7 write every {@code resolution} on one
+     * line, 0.0.9 and 0.0.11 all but a {@code variations} or {@code binary} one; 0.0.6 writes no blank lines between
+     * the pairs of a mapping keyed {@code snapshots}.
      */
     public enum Release {
-        V0_0_7, V0_0_9
+        V0_0_6, V0_0_7, V0_0_9
     }
 
     private final boolean blankLines;
+    private final boolean blankLinesUnderSnapshots;
     private final Supplier<Release> release;
     private final int lineWidth;
     private final boolean noCompatMode;
+    private final BooleanSupplier writesWithItsOwn;
     private final List<Object> duplicates = new ArrayList<>();
     private boolean @Nullable [] usedDuplicates;
     private @Nullable String tag;
@@ -101,10 +107,17 @@ public final class JsYamlDumper {
     private static final Pattern BREAK = Pattern.compile(" [^ ]");
 
     private JsYamlDumper(boolean blankLines, Supplier<Release> release, boolean defaults) {
+        this(blankLines, true, release, defaults ? DEFAULT_LINE_WIDTH : -1, !defaults, () -> false);
+    }
+
+    private JsYamlDumper(boolean blankLines, boolean blankLinesUnderSnapshots, Supplier<Release> release,
+                         int lineWidth, boolean noCompatMode, BooleanSupplier writesWithItsOwn) {
         this.blankLines = blankLines;
+        this.blankLinesUnderSnapshots = blankLinesUnderSnapshots;
         this.release = release;
-        this.lineWidth = defaults ? DEFAULT_LINE_WIDTH : -1;
-        this.noCompatMode = !defaults;
+        this.lineWidth = lineWidth;
+        this.noCompatMode = noCompatMode;
+        this.writesWithItsOwn = writesWithItsOwn;
     }
 
     /**
@@ -112,6 +125,14 @@ public final class JsYamlDumper {
      */
     public static String dump(@Nullable Object input) {
         return dump(input, true, Release.V0_0_9);
+    }
+
+    /**
+     * {@link #dump(Object)}, or pnpm 11.29.0's own {@code lockfileYamlDump} where {@code writesWithItsOwn}, which is
+     * asked only where the two write the value otherwise.
+     */
+    public static String lockfileYamlDump(@Nullable Object input, BooleanSupplier writesWithItsOwn) {
+        return new JsYamlDumper(true, true, () -> Release.V0_0_9, -1, true, writesWithItsOwn).dumped(input);
     }
 
     /**
@@ -129,6 +150,15 @@ public final class JsYamlDumper {
      */
     public static String dump(@Nullable Object input, boolean blankLines, Supplier<Release> release) {
         return new JsYamlDumper(blankLines, release, false).dumped(input);
+    }
+
+    /**
+     * {@link #dump(Object, boolean, Release)} under {@code lineWidth}, -1 for lines of any width: a scalar with a
+     * line wider than it less its indent (and at least 40 columns) is written folded.
+     */
+    public static String dump(@Nullable Object input, boolean blankLines, Release release, int lineWidth) {
+        return new JsYamlDumper(blankLines, release != Release.V0_0_6, () -> release, lineWidth, true,
+                () -> false).dumped(input);
     }
 
     /**
@@ -256,16 +286,21 @@ public final class JsYamlDumper {
         return first;
     }
 
-    private static boolean testImplicitResolving(String string) {
+    private boolean testImplicitResolving(String string) {
+        boolean resolves = false;
         for (String type : JsYaml.IMPLICIT) {
-            if (JsYaml.resolve(type, string)) {
-                return true;
-            }
+            resolves = resolves || JsYaml.resolve(type, string);
         }
-        return false;
+        boolean itsOwn = JsYaml.resolvesImplicitly(string);
+        return itsOwn != resolves && writesWithItsOwn.getAsBoolean() ? itsOwn : resolves;
     }
 
-    private static int chooseScalarStyle(String string, boolean singleLineOnly, int lineWidth, boolean inblock) {
+    private boolean writesEveryResolutionOnOneLine() {
+        Release r = release.get();
+        return r == Release.V0_0_6 || r == Release.V0_0_7;
+    }
+
+    private int chooseScalarStyle(String string, boolean singleLineOnly, int lineWidth, boolean inblock) {
         int i;
         int c = 0;
         int prevChar = -1;
@@ -477,7 +512,9 @@ public final class JsYamlDumper {
         StringBuilder result = new StringBuilder();
         String savedTag = tag;
         for (Object value : object) {
-            if (writeNode(level, value, false, false, false, false, null, false) ||
+            boolean singleLineOnly = value instanceof String && ((String) value).indexOf('\n') != -1 &&
+                                     writesWithItsOwn.getAsBoolean();
+            if (writeNode(level, value, false, false, false, false, null, singleLineOnly) ||
                 value == EcmaScript.UNDEFINED && writeNode(level, null, false, false, false, false, null, false)) {
                 if (result.length() > 0) {
                     result.append(", ");
@@ -684,10 +721,11 @@ public final class JsYamlDumper {
             Map<String, @Nullable Object> map = (Map<String, @Nullable Object>) dump;
             singleLineOnly = objectKey != null && (SINGLE_LINE_KEYS.contains(objectKey) ||
                                                    "resolution".equals(objectKey) &&
-                                                   (!isVariationsOrBinary(map) || release.get() == Release.V0_0_7));
+                                                   (!isVariationsOrBinary(map) || writesEveryResolutionOnOneLine()));
             if (block && !map.isEmpty() && !singleLineOnly) {
                 boolean doubleLine = blankLines && ("packages".equals(objectKey) || "importers".equals(objectKey) ||
-                                                    "snapshots".equals(objectKey) || level == 0);
+                                                    "snapshots".equals(objectKey) && blankLinesUnderSnapshots ||
+                                                    level == 0);
                 writeBlockMapping(level, map, compact, doubleLine);
                 if (duplicate) {
                     dump = "&ref_" + duplicateIndex + dump;
@@ -702,7 +740,7 @@ public final class JsYamlDumper {
             List<@Nullable Object> list = (List<@Nullable Object>) dump;
             singleLineOnly = objectKey != null && (SINGLE_LINE_KEYS.contains(objectKey) ||
                                                    "resolution".equals(objectKey) && block && !list.isEmpty() &&
-                                                   release.get() == Release.V0_0_7);
+                                                   writesEveryResolutionOnOneLine());
             if (block && !list.isEmpty() && !singleLineOnly) {
                 writeBlockSequence(level, list, compact);
                 if (duplicate) {

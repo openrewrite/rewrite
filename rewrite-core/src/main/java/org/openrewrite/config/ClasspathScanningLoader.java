@@ -234,13 +234,6 @@ public class ClasspathScanningLoader implements ResourceLoader {
         return emptyList();
     }
 
-    /**
-     * Builds a map of className -> superClassName from a JAR file or directory.
-     */
-    private static void buildSuperclassMapFromPath(Path path, Map<String, String> superclassMap) {
-        buildSuperclassMapFromPath(path, superclassMap, null);
-    }
-
     private static void buildSuperclassMapFromPath(Path path, Map<String, String> superclassMap, @Nullable Set<String> scannedPaths) {
         try {
             String canonicalPath = path.toAbsolutePath().normalize().toString();

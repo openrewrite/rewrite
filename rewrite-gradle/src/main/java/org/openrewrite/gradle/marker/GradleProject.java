@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Heavyweight;
 import org.openrewrite.Tree;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.marker.ProjectIdentity;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.tree.*;
@@ -50,15 +51,13 @@ import static org.openrewrite.gradle.marker.GradleDependencyConfiguration.update
 public class GradleProject implements ProjectIdentity, Heavyweight, Serializable {
 
     /**
-     * Project identity convergence with {@link org.openrewrite.java.marker.JavaProject}: returns
-     * the Gradle subproject {@link #getName() name}, matching the {@code projectName} the Gradle
-     * plugin attaches to Java source files in the same subproject.
+     * The project's {@link #getPath() path}, because two projects of a build can have the same name. It is also the
+     * {@code projectName} of the {@link org.openrewrite.java.marker.JavaProject} on the project's source files.
      */
     @Override
     public String getProjectName() {
-        return name;
+        return StringUtils.isBlank(path) ? name : path;
     }
-
 
     @With
     @Builder.Default
@@ -117,6 +116,14 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
     @With
     @Nullable
     String buildFilePath;
+
+    /**
+     * The coordinate the build publishes this project under, which may differ from its {@link #group} and
+     * {@link #name}. Null when it publishes nothing, or several things with none of them the main one.
+     */
+    @With
+    @Nullable
+    GroupArtifactVersion publication;
 
     public GradleBuildscript getBuildscript() {
         // Temporary workaround for better compatibility with old LSTs that don't have a buildscript field yet.
@@ -234,7 +241,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 configurations,
                 buildscript,
                 springDependencyManagementPlugin,
-                buildFilePath
+                buildFilePath,
+                publication
         );
     }
 
@@ -310,6 +318,10 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         }, ctx);
     }
 
+    /**
+     * Applies a change to the configurations of this project. Those that changed, and those that extend them, resolve
+     * again when something reads what they resolve to.
+     */
     public GradleProject mapConfigurations(
             Function<GradleDependencyConfiguration, @Nullable GradleDependencyConfiguration> mapping,
             ExecutionContext ctx
@@ -319,8 +331,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         for (GradleDependencyConfiguration configuration : getConfigurations()) {
             GradleDependencyConfiguration mapped = mapping.apply(configuration);
             if (mapped == configuration) {
-                // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
-                untouchedConfigurations.put(configuration.getName(), configuration.clone());
+                untouchedConfigurations.put(configuration.getName(), configuration);
             } else if (mapped != null) {
                 updatedConfigurations.put(mapped.getName(), mapped);
             }
@@ -328,6 +339,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         if (updatedConfigurations.isEmpty()) {
             return this;
         }
+        // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
+        untouchedConfigurations.replaceAll((name, configuration) -> configuration.clone());
 
         GradleProject result = new GradleProject(
                 id,
@@ -341,9 +354,11 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 updateExtendsFrom(updatedConfigurations, untouchedConfigurations),
                 buildscript,
                 springDependencyManagementPlugin,
-                buildFilePath
+                buildFilePath,
+                publication
         );
 
+        updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
         // All configurations extending from a mutated configuration must be marked as requiring re-resolution to propagate heritable changes
         updatedConfigurations.values().stream()
                 .flatMap(it -> result.configurationsExtendingFrom(it, true).stream()
@@ -353,7 +368,64 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 .distinct()
                 .forEach(needsUpdate -> needsUpdate.markForReResolution(getMavenRepositories(), ctx));
 
+        ProjectResolution resolution = ProjectResolution.of(result, ctx);
+        for (GradleDependencyConfiguration configuration : result.getNameToConfiguration().values()) {
+            configuration.resolveWith(resolution);
+        }
         return result;
+    }
+
+    /**
+     * Sets the state of the Spring dependency management plugin, and resolves every configuration again with it when
+     * what the plugin manages changed.
+     */
+    public GradleProject withSpringDependencyManagementPlugin(SpringDependencyManagementPlugin plugin, ExecutionContext ctx) {
+        Map<String, String> was = springDependencyManagementPlugin == null ? emptyMap() :
+                springDependencyManagementPlugin.getManagedVersions();
+        Map<String, String> is = plugin.getManagedVersions();
+        if (was.equals(is)) {
+            return withSpringDependencyManagementPlugin(plugin);
+        }
+        // The model records a version the plugin chose as a strict constraint, which must go when that version does
+        Map<String, GradleDependencyConfiguration> copies = new HashMap<>(nameToConfiguration.size());
+        for (GradleDependencyConfiguration configuration : nameToConfiguration.values()) {
+            copies.put(configuration.getName(), configuration.withoutConstraints(k -> isChoiceOfPlugin(k, was, is)));
+        }
+        GradleProject result = new GradleProject(
+                id,
+                group,
+                name,
+                version,
+                path,
+                plugins,
+                mavenRepositories,
+                mavenPluginRepositories,
+                updateExtendsFrom(copies, new HashMap<>()),
+                buildscript,
+                plugin,
+                buildFilePath,
+                publication
+        );
+        ProjectResolution resolution = ProjectResolution.of(result, ctx);
+        for (GradleDependencyConfiguration configuration : result.getNameToConfiguration().values()) {
+            configuration.markForReResolution(mavenRepositories, ctx);
+            configuration.resolveWith(resolution);
+        }
+        return result;
+    }
+
+    /**
+     * A version a resolution rule chose is recorded as a constraint with only a strict version. This one is the
+     * plugin's when it is the version the plugin managed before, and the plugin now manages another.
+     */
+    private static boolean isChoiceOfPlugin(GradleDependencyConstraint constraint, Map<String, String> was, Map<String, String> is) {
+        String strict = constraint.getStrictVersion();
+        if (strict == null || constraint.getRequiredVersion() != null || constraint.getPreferredVersion() != null ||
+            !constraint.getRejectedVersions().isEmpty()) {
+            return false;
+        }
+        String ga = constraint.getGroupId() + ":" + constraint.getArtifactId();
+        return strict.equals(was.get(ga)) && !strict.equals(is.get(ga));
     }
 
     /**

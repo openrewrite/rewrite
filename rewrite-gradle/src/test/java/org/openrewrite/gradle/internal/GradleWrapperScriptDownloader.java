@@ -133,8 +133,10 @@ public class GradleWrapperScriptDownloader {
             String gradlewBatTemplate = downloadScript(WRAPPER_BATCH_LOCATION, wrapper, "windows", ctx);
 
             // validate
-            String gradlew = renderTemplate(gradlewTemplate, unixBindings(wrapper.getVersion()), "\n");
-            String gradlewBat = renderTemplate(gradlewBatTemplate, windowsBindings(wrapper.getVersion()), "\r\n");
+            String gitRef = gradlewTemplate.contains("${gitRef}") ? scriptTemplateGitRef(wrapper, ctx) : "";
+            String gradlew = renderTemplate(gradlewTemplate, unixBindings(wrapper.getVersion(), gitRef), "\n");
+            String gradlewBat = insertSafetyNet(wrapper.getVersion(),
+              renderTemplate(gradlewBatTemplate, windowsBindings(wrapper.getVersion(), gitRef), "\r\n"));
 
             // checksum
             String gradlewChecksum = hash(gradlew);
@@ -181,6 +183,55 @@ public class GradleWrapperScriptDownloader {
         return StringUtils.readFully(is);
     }
 
+    /**
+     * Mirrors the `gitRef` the Gradle `wrapper` task passes to the start script generator, which links the
+     * generated script to the template it was rendered from.
+     */
+    private static String scriptTemplateGitRef(GradleWrapper wrapper, InMemoryExecutionContext ctx) throws IOException {
+        Properties buildReceipt = new Properties();
+        try (InputStream is = Remote.builder(Paths.get("build-receipt.properties"))
+          .build(
+            URI.create(wrapper.getDistributionInfos().getDownloadUrl()),
+            "gradle-[^\\/]+/lib/gradle-base-services-\\d[^\\/]*\\.jar",
+            "org/gradle/build-receipt\\.properties"
+          )
+          .getInputStream(ctx)) {
+            buildReceipt.load(is);
+        }
+        String key = GradleVersion.version(wrapper.getVersion()).compareTo(GRADLE_9_5_0_RC_1) >= 0 ?
+          "scriptTemplateCommitId" : "commitId";
+        return Objects.requireNonNull(buildReceipt.getProperty(key), key + " missing from build receipt");
+    }
+
+    private static final String SAFETY_NET_ANCHOR = "setlocal EnableExtensions\r\n\r\n";
+    private static final String SAFETY_NET =
+      "@rem Catch executions from older scripts and ensure they exit cleanly.\r\n" +
+      "@rem This can be removed once we can be reasonably confident that few people\r\n" +
+      "@rem will be migrating directly to this new wrapper.\r\n" +
+      "goto afterSafetyNet\r\n" +
+      (":".repeat(78) + "\r\n").repeat(20) +
+      "goto exitWithErrorLevel\r\n" +
+      ":afterSafetyNet\r\n" +
+      "\r\n";
+
+    /**
+     * Gradle's `WrapperGenerator` inserts this block into `gradlew.bat` after rendering the template.
+     */
+    private static String insertSafetyNet(String gradleVersion, String gradlewBat) {
+        if (GradleVersion.version(gradleVersion).compareTo(GRADLE_9_8_0_M_2) < 0) {
+            return gradlewBat;
+        }
+        int anchorIndex = gradlewBat.indexOf(SAFETY_NET_ANCHOR);
+        if (anchorIndex < 0 || gradlewBat.indexOf(SAFETY_NET_ANCHOR, anchorIndex + 1) >= 0) {
+            throw new IllegalStateException("Expected exactly one occurrence of " + SAFETY_NET_ANCHOR.trim());
+        }
+        int insertionPoint = anchorIndex + SAFETY_NET_ANCHOR.length();
+        return gradlewBat.substring(0, insertionPoint) + SAFETY_NET + gradlewBat.substring(insertionPoint);
+    }
+
+    private static final GradleVersion GRADLE_9_8_0_M_2 = GradleVersion.version("9.8.0-milestone-2");
+    private static final GradleVersion GRADLE_9_6_0_M_1 = GradleVersion.version("9.6.0-milestone-1");
+    private static final GradleVersion GRADLE_9_5_0_RC_1 = GradleVersion.version("9.5.0-rc-1");
     private static final GradleVersion GRADLE_9_1_0_RC_1 = GradleVersion.version("9.1.0-rc-1");
     private static final GradleVersion GRADLE_9_0_M_2 = GradleVersion.version("9.0-milestone-2");
     private static final GradleVersion GRADLE_9_0_M_1 = GradleVersion.version("9.0-milestone-1");
@@ -190,10 +241,10 @@ public class GradleWrapperScriptDownloader {
     private static final GradleVersion GRADLE_1_7_RC_1 = GradleVersion.version("1.7-rc-1");
     private static final GradleVersion GRADLE_1_0_M_8 = GradleVersion.version("1.0-milestone-8");
 
-    private static Map<String, String> unixBindings(String gradleVersion) {
+    private static Map<String, String> unixBindings(String gradleVersion, String gitRef) {
         GradleVersion current = GradleVersion.version(gradleVersion);
 
-        Map<String, String> binding = defaultBindings();
+        Map<String, String> binding = defaultBindings(current, gitRef);
         if (current.compareTo(GRADLE_5_3) >= 0) {
             binding.put("defaultJvmOpts", "'\"-Xmx64m\" \"-Xms64m\"'");
         } else if (current.compareTo(GRADLE_5_0_RC_1) >= 0) {
@@ -233,10 +284,10 @@ public class GradleWrapperScriptDownloader {
         return binding;
     }
 
-    private static Map<String, String> windowsBindings(String gradleVersion) {
+    private static Map<String, String> windowsBindings(String gradleVersion, String gitRef) {
         GradleVersion current = GradleVersion.version(gradleVersion);
 
-        Map<String, String> binding = defaultBindings();
+        Map<String, String> binding = defaultBindings(current, gitRef);
         if (current.compareTo(GRADLE_5_3) >= 0) {
             binding.put("defaultJvmOpts", "\"-Xmx64m\" \"-Xms64m\"");
         } else if (current.compareTo(GRADLE_5_0_RC_1) >= 0) {
@@ -265,16 +316,16 @@ public class GradleWrapperScriptDownloader {
         return binding;
     }
 
-    private static Map<String, String> defaultBindings() {
+    private static Map<String, String> defaultBindings(GradleVersion current, String gitRef) {
         Map<String, String> bindings = new HashMap<>();
-        bindings.put("applicationName", "Gradle");
+        bindings.put("applicationName", current.compareTo(GRADLE_9_6_0_M_1) >= 0 ? "gradlew" : "Gradle");
         bindings.put("optsEnvironmentVar", "GRADLE_OPTS");
         bindings.put("exitEnvironmentVar", "GRADLE_EXIT_CONSOLE");
         bindings.put("moduleEntryPoint", "");
         bindings.put("appNameSystemProperty", "org.gradle.appname");
         bindings.put("appHomeRelativePath", "");
         bindings.put("modulePath", "");
-        bindings.put("gitRef", "");
+        bindings.put("gitRef", gitRef);
         return bindings;
     }
 

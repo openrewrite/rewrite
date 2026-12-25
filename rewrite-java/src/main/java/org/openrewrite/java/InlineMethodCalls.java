@@ -24,6 +24,7 @@ import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.SearchResult;
 
+import javax.lang.model.SourceVersion;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -37,14 +38,17 @@ import static java.util.Objects.requireNonNull;
 @Value
 public class InlineMethodCalls extends Recipe {
     private static final String IDENTIFIER = "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*";
-    private static final Pattern BARE_METHOD_CALL = Pattern.compile("^" + IDENTIFIER + "\\(");
+    private static final Pattern BARE_METHOD_CALL = Pattern.compile("^\\s*(" + IDENTIFIER + ")\\s*\\(");
+    private static final Pattern CONSTRUCTOR_DELEGATION = Pattern.compile("^\\s*this\\s*(?=\\()");
     /// Shared by substitution and argument collection so both agree on which placeholders exist. Literals and member
     /// selects like `other.name` are consumed without a group, so a parameter's name inside them is left alone.
     private static final Pattern TEMPLATE_TOKEN = Pattern.compile(
             "\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'" +
+            "|\\d[\\w.]*" +
             "|#\\{(?:(?<declared>" + IDENTIFIER + "):any\\([^}]*\\))?[^}]*}" +
             "|\\.\\s*" + IDENTIFIER +
             "|(?<reference>" + IDENTIFIER + ")");
+    private static final Pattern LAMBDA_PARAMETERS = Pattern.compile("(" + IDENTIFIER + "|\\([^()]*\\))\\s*->");
     private static final Pattern PACKAGE_QUALIFIER = Pattern.compile("\\b(?:[a-z_][\\w$]*\\.)+(?=[A-Z])");
     private static final Pattern METHOD_PATTERN_PARTS = Pattern.compile("(\\S+)\\s+(\\S+?)\\s*\\((.*)\\)");
     private static final Set<String> NON_CALL_KEYWORDS = new HashSet<>(Arrays.asList(
@@ -135,6 +139,9 @@ public class InlineMethodCalls extends Recipe {
                 if (spreadVarargs < 0 && arguments.size() != methodType.getParameterNames().size()) {
                     return null;
                 }
+                if (parameterNamesDiffer(methodType.getParameterNames())) {
+                    return null;
+                }
                 String templateString = createTemplateString(methodCall, methodType, spreadVarargs);
                 if (templateString == null) {
                     return null;
@@ -150,7 +157,94 @@ public class InlineMethodCalls extends Recipe {
                     return null;
                 }
                 removeAndAddImports(methodCall, importsSet, staticImportsSet);
-                return avoidMethodSelfReferences(methodCall, keepAttributedClazz(methodCall, applied));
+                J formatted = keepPassedThroughFormatting(
+                        methodCall,
+                        splicedOnce(templateString, parameters),
+                        keepSelectWrapped(methodCall, applied));
+                return avoidMethodSelfReferences(methodCall, keepAttributedClazz(methodCall, formatted));
+            }
+
+            /// The template formats what it splices in as if it were new code. An argument or select that starts on a
+            /// line indented as before keeps the caller's own layout, as its continuation lines are then still
+            /// indented relative to the same line; one that moved to another line is left as the template formats it.
+            private J keepPassedThroughFormatting(MethodCall original, Map<UUID, Expression> passedThrough,
+                                                  J applied) {
+                Map<UUID, String> originalIndents = startingLineIndents(original, passedThrough.keySet());
+                Map<UUID, Expression> kept = new HashMap<>(passedThrough);
+                while (true) {
+                    J restored = restorePassedThrough(applied, kept);
+                    Map<UUID, String> restoredIndents = startingLineIndents(restored, kept.keySet());
+                    if (!kept.keySet().removeIf(id ->
+                            !Objects.equals(originalIndents.get(id), restoredIndents.get(id)))) {
+                        return restored;
+                    }
+                }
+            }
+
+            private J restorePassedThrough(J applied, Map<UUID, Expression> passedThrough) {
+                return new JavaVisitor<Integer>() {
+                    @Override
+                    public J preVisit(J tree, Integer p) {
+                        Expression passed = passedThrough.get(tree.getId());
+                        if (passed == null) {
+                            return tree;
+                        }
+                        stopAfterPreVisit();
+                        return passed.withPrefix(tree.getPrefix()).withMarkers(tree.getMarkers());
+                    }
+                }.visitNonNull(applied, 0);
+            }
+
+            /// Empty where the tree starts on the line the call starts on, otherwise a newline followed by the
+            /// indentation of the line it starts on.
+            private Map<UUID, String> startingLineIndents(J tree, Set<UUID> ids) {
+                return new JavaPrinter<Map<UUID, String>>() {
+                    @Override
+                    public @Nullable J visit(@Nullable Tree t, PrintOutputCapture<Map<UUID, String>> p) {
+                        if (t instanceof J && ids.contains(t.getId())) {
+                            PrintOutputCapture<Map<UUID, String>> prefix = new PrintOutputCapture<>(p.getContext());
+                            visitSpace(((J) t).getPrefix(), Space.Location.ANY, prefix);
+                            String before = p.getOut() + prefix.getOut();
+                            int newline = before.lastIndexOf('\n');
+                            p.getContext().put(t.getId(), newline < 0 ? "" :
+                                    "\n" + before.substring(newline + 1, skipWhitespace(before, newline + 1)));
+                        }
+                        return super.visit(t, p);
+                    }
+                }.reduce((J) tree.withPrefix(Space.EMPTY), new PrintOutputCapture<>(new HashMap<>())).getContext();
+            }
+
+            /// A parameter the template refers to again is spliced in as a copy with new ids, which can not be told
+            /// apart from code the template adds, so keeping only the first occurrence's layout would format the two
+            /// differently.
+            private Map<UUID, Expression> splicedOnce(String templateString, Object[] parameters) {
+                Map<UUID, Expression> once = new HashMap<>();
+                Matcher matcher = TEMPLATE_TOKEN.matcher(templateString);
+                int index = 0;
+                while (matcher.find()) {
+                    String declared = matcher.group("declared");
+                    if (declared != null) {
+                        Object parameter = parameters[index++];
+                        if (parameter instanceof Expression && !templateString.contains("#{" + declared + "}")) {
+                            once.put(((Expression) parameter).getId(), (Expression) parameter);
+                        }
+                    }
+                }
+                return once;
+            }
+
+            /// The select stays wrapped before the call as in a fluent chain.
+            private J keepSelectWrapped(MethodCall original, J applied) {
+                JRightPadded<Expression> originalSelect = original instanceof J.MethodInvocation ?
+                        ((J.MethodInvocation) original).getPadding().getSelect() : null;
+                if (originalSelect != null && applied instanceof J.MethodInvocation) {
+                    J.MethodInvocation invocation = (J.MethodInvocation) applied;
+                    JRightPadded<Expression> select = invocation.getPadding().getSelect();
+                    if (select != null && select.getElement().getId().equals(originalSelect.getElement().getId())) {
+                        return invocation.getPadding().withSelect(select.withAfter(originalSelect.getAfter()));
+                    }
+                }
+                return applied;
             }
 
             /// The original body passed the varargs array along, so each call now receiving its elements has to collect
@@ -240,7 +334,7 @@ public class InlineMethodCalls extends Recipe {
             }
 
             private boolean isConstructorToConstructor(MethodCall original) {
-                return original instanceof J.NewClass && replacement.startsWith("this(");
+                return original instanceof J.NewClass && CONSTRUCTOR_DELEGATION.matcher(replacement).find();
             }
 
             /// The template spells the constructed class as the original call does, so the type that spelling starts
@@ -364,16 +458,16 @@ public class InlineMethodCalls extends Recipe {
                     // Spelled as the original call does to keep its type arguments or diamond
                     TypeTree clazz = ((J.NewClass) original).getClazz();
                     String className = clazz == null ? methodType.getDeclaringType().getClassName() : clazz.printTrimmed(getCursor());
-                    templateString = "new " + className + replacement.substring(4);
+                    templateString = "new " + className + CONSTRUCTOR_DELEGATION.matcher(replacement).replaceFirst("");
                 } else if (original instanceof J.MethodInvocation &&
                         ((J.MethodInvocation) original).getSelect() == null &&
-                        replacement.startsWith("this.")) {
-                    templateString = replacement.substring(5);
+                        replacement.trim().startsWith("this.")) {
+                    templateString = replacement.trim().substring(5);
                 } else if (original instanceof J.MethodInvocation &&
                         ((J.MethodInvocation) original).getSelect() != null &&
-                        BARE_METHOD_CALL.matcher(replacement).find()) {
+                        isBareCallOnReceiver()) {
                     // Original had a select but replacement is a bare method call; preserve the select
-                    templateString = "#{this:any()}." + replacement;
+                    templateString = "#{this:any()}." + replacement.trim();
                 } else {
                     templateString = replacement;
                     if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null) {
@@ -383,6 +477,52 @@ public class InlineMethodCalls extends Recipe {
                 List<String> parameterNames = methodType.getParameterNames();
                 String varargsName = spreadVarargs < 0 ? null : parameterNames.get(parameterNames.size() - 1);
                 return substituteParameters(templateString, placeholders, varargsName, spreadVarargs);
+            }
+
+            /// The replacement refers to parameters by the names in one version of the library's source. The class files of
+            /// another version can hold other names, or none when compiled without `-parameters` or `-g`, in which case the
+            /// compiler makes up `arg0`, `arg1`, and so on. That leaves a parameter unused, next to a name nothing declares.
+            private boolean parameterNamesDiffer(List<String> parameterNames) {
+                String template = PACKAGE_QUALIFIER.matcher(replacement).replaceAll("");
+                Set<String> unused = new HashSet<>(parameterNames);
+                Set<String> unknown = new HashSet<>();
+                Matcher matcher = TEMPLATE_TOKEN.matcher(template);
+                while (matcher.find()) {
+                    String declared = matcher.group("declared");
+                    String name = declared == null ? matcher.group("reference") : declared;
+                    if (parameterNames.contains(name)) {
+                        unused.remove(name);
+                    } else if (name != null && !Character.isUpperCase(name.charAt(0)) &&
+                            !SourceVersion.isKeyword(name) &&
+                            !template.startsWith("::", matcher.start() - 2) &&
+                            !template.startsWith("(", skipWhitespace(template, matcher.end())) &&
+                            !isStaticallyImported(name)) {
+                        unknown.add(name);
+                    }
+                }
+                unknown.removeAll(lambdaParameters(template));
+                return !unknown.isEmpty() && !unused.isEmpty();
+            }
+
+            private Set<String> lambdaParameters(String template) {
+                Set<String> names = new HashSet<>();
+                Matcher lambda = LAMBDA_PARAMETERS.matcher(template);
+                while (lambda.find()) {
+                    Matcher name = TEMPLATE_TOKEN.matcher(lambda.group(1));
+                    while (name.find()) {
+                        names.add(name.group("reference"));
+                    }
+                }
+                return names;
+            }
+
+            private boolean isBareCallOnReceiver() {
+                Matcher bareCall = BARE_METHOD_CALL.matcher(replacement);
+                return bareCall.find() && !isStaticallyImported(bareCall.group(1));
+            }
+
+            private boolean isStaticallyImported(String name) {
+                return staticImports != null && staticImports.stream().anyMatch(i -> i.endsWith("." + name));
             }
 
             private Object[] createParameters(String templateString, MethodCall original, JavaType.Method methodType,
@@ -495,7 +635,7 @@ public class InlineMethodCalls extends Recipe {
     }
 
     private static List<Expression> withoutEmpty(List<Expression> arguments) {
-        return ListUtils.map(arguments, a -> a instanceof J.Empty ? null : a);
+        return ListUtils.filter(arguments, a -> !(a instanceof J.Empty));
     }
 
     private static int countReferences(String template, String name) {

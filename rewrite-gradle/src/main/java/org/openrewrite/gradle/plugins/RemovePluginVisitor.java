@@ -19,11 +19,14 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.gradle.internal.PluginClasspath;
 import org.openrewrite.gradle.internal.RemoveStatementsVisitor;
+import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.kotlin.tree.K;
 
@@ -35,12 +38,28 @@ public class RemovePluginVisitor extends RemoveStatementsVisitor<ExecutionContex
     // Wildcard type because KTS extension functions have a file-level declaring type, not Project/Settings
     MethodMatcher pluginsMatcher = new MethodMatcher("* plugins(..)", false);
     MethodMatcher applyPluginMatcher = new MethodMatcher("org.gradle.api.Project apply(..)", true);
-    MethodMatcher buildPluginsContainerMatcher = new MethodMatcher("org.gradle.api.Project plugins(..)", true);
-    MethodMatcher settingsPluginsContainerMatcher = new MethodMatcher("org.gradle.api.initialization.Settings plugins(..)", true);
+    MethodMatcher buildPluginsContainerMatcher = new MethodMatcher("RewriteGradleProject plugins(..)", true);
+    MethodMatcher settingsPluginsContainerMatcher = new MethodMatcher("RewriteSettings plugins(..)", true);
 
     MethodMatcher pluginIdMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependenciesSpec id(..)", true);
     MethodMatcher pluginVersionMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependencySpec version(..)", true);
     MethodMatcher pluginApplyMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependencySpec apply(..)", true);
+
+    @Override
+    public @Nullable J postVisit(J tree, ExecutionContext ctx) {
+        J j = super.postVisit(tree, ctx);
+        if (j instanceof JavaSourceFile && j != getCursor().getValue()) {
+            // The build script's classpath no longer requests the plugin
+            GradleProject gradleProject = j.getMarkers().findFirst(GradleProject.class).orElse(null);
+            if (gradleProject != null) {
+                GradleProject updated = PluginClasspath.remove(gradleProject, pluginId, ctx);
+                if (updated != gradleProject) {
+                    j = j.withMarkers(j.getMarkers().setByType(updated));
+                }
+            }
+        }
+        return j;
+    }
 
     @Override
     public J.Block visitBlock(J.Block block, ExecutionContext executionContext) {

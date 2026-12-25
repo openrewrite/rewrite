@@ -51,10 +51,18 @@ final class ObjectHasher {
      * sort-keys 4.2.0's deep sort, or null for no object or an empty one.
      */
     static @Nullable String createObjectChecksum(@Nullable Object object) {
+        return createObjectChecksum(object, true);
+    }
+
+    /**
+     * {@link #createObjectChecksum(Object)}, of the JSON as it is where pnpm sorts no keys before hashing
+     * ({@link PnpmRelease#sortsPackageExtensionsBeforeHashing}).
+     */
+    static @Nullable String createObjectChecksum(@Nullable Object object, boolean sortKeys) {
         if (!Js.truthy(object) || LockfileFormatConverters.isEmpty(object)) {
             return null;
         }
-        String json = Js.jsonStringify(sortKeysDeep(object));
+        String json = Js.jsonStringify(sortKeys ? sortKeysDeep(object) : object);
         StringBuilder hex = new StringBuilder();
         for (byte b : digest("MD5", json == null ? "" : json)) {
             hex.append(String.format("%02x", b & 0xFF));

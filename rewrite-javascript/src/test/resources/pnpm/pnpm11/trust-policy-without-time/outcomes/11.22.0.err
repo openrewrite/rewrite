@@ -1,0 +1,9 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 16ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[WARN] The metadata of x is missing the "time" field; skipping the minimumReleaseAge check for this package.
+[ERR_PNPM_MISSING_TIME] The metadata of x is missing the "time" field
+
+This error happened while installing a direct dependency of /project
+
+If you cannot fix this registry issue, then set "resolution-mode" to "highest".

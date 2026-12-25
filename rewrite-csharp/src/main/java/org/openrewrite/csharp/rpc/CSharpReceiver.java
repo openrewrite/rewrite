@@ -920,6 +920,13 @@ public class CSharpReceiver extends CSharpVisitor<RpcReceiveQueue> {
                         if (c instanceof CsDocComment.DocComment) {
                             return (Comment) new CsDocCommentReceiver(delegate).visit((CsDocComment.DocComment) c, q);
                         }
+                        if (c instanceof Cs.DirectiveComment) {
+                            Cs.DirectiveComment dc = (Cs.DirectiveComment) c;
+                            return dc.withId(q.receiveAndGet(dc.getId(), UUID::fromString))
+                                    .withMarkers(q.receive(dc.getMarkers()))
+                                    .withDirective(q.receive(dc.getDirective(), d -> (Statement) delegate.visitNonNull(d, q)))
+                                    .withSuffix(q.receive(dc.getSuffix()));
+                        }
                         if (c instanceof TextComment) {
                             TextComment tc = (TextComment) c;
                             return tc.withMultiline(q.receive(tc.isMultiline()))

@@ -30,6 +30,7 @@ import org.openrewrite.java.internal.DefaultJavaTypeSignatureBuilder;
 
 import java.util.*;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.*;
 import static org.openrewrite.internal.ListUtils.arrayOrNullIfEmpty;
@@ -71,6 +72,34 @@ public interface JavaType {
             return primitive;
         }
         return ShallowClass.build(typeName);
+    }
+
+    // Still called by the AWS SDK's own `software.amazon.awssdk:v2-migration` recipes, which are compiled against it.
+    @Deprecated
+    default boolean isAssignableFrom(Pattern pattern) {
+        if (this instanceof FullyQualified) {
+            FullyQualified fq = (FullyQualified) this;
+            if (pattern.matcher(fq.getFullyQualifiedName()).matches()) {
+                return true;
+            }
+            if (fq.getSupertype() != null && fq.getSupertype().isAssignableFrom(pattern)) {
+                return true;
+            }
+            for (FullyQualified anInterface : fq.getInterfaces()) {
+                if (anInterface.isAssignableFrom(pattern)) {
+                    return true;
+                }
+            }
+            return false;
+        } else if (this instanceof GenericTypeVariable) {
+            GenericTypeVariable generic = (GenericTypeVariable) this;
+            for (JavaType bound : generic.getBounds()) {
+                if (bound.isAssignableFrom(pattern)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     default boolean isAssignableFrom(TypeNameMatcher matcher) {
@@ -1891,6 +1920,12 @@ public interface JavaType {
         @Override
         public String toString() {
             return "Unknown";
+        }
+
+        @SuppressWarnings("deprecation")
+        @Override
+        public boolean isAssignableFrom(Pattern pattern) {
+            return false;
         }
 
         @Override

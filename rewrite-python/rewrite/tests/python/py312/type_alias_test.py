@@ -10,7 +10,7 @@ def test_type_alias():
     RecipeSpec().rewrite_run(python(
         """\
         from typing import Tuple
-    
+
         type Coordinates = Tuple[float, float]
         """
     ))

@@ -42,6 +42,7 @@ public class CSharpParser implements Parser {
             "<Project Sdk=\"Microsoft.NET.Sdk\">\n" +
             "  <PropertyGroup>\n" +
             "    <TargetFramework>net10.0</TargetFramework>\n" +
+            "    <LangVersion>latest</LangVersion>\n" +
             "  </PropertyGroup>%s\n" +
             "</Project>\n";
 

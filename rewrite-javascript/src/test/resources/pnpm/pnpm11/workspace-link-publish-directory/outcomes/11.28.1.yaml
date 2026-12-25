@@ -1,0 +1,30 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  a:
+    dependencies:
+      b:
+        specifier: workspace:^1.0.0
+        version: link:../b/dist
+      is-odd:
+        specifier: ^3.0.0
+        version: 3.0.1
+
+  b:
+    publishDirectory: dist
+
+packages:
+
+  is-odd@3.0.1:
+    resolution: {integrity: sha512-3DntRf/0SrVryWQ2ADmAzYqbx1phspYEn+tns85vMTIUiXAQYzgG1SNgc7wVvtWC9tSBEgp9GcInJEI7qcd+PQ==}
+
+snapshots:
+
+  is-odd@3.0.1: {}

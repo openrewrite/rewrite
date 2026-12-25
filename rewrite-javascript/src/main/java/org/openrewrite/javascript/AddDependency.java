@@ -38,7 +38,6 @@ import java.util.AbstractMap;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 import static java.util.Arrays.asList;
 import static java.util.Collections.emptyMap;
@@ -174,7 +173,7 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
 
     private void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
         Json.Document pkg = decision.getManifest();
-        if (!matchesAdd(pkg) || !declaresAMatch(decision) || !resolvesAll(decision)) {
+        if (!matchesAdd(pkg) || !decision.declaresAMatch(onlyIfDeclaring) || !resolvesAll(decision)) {
             return;
         }
         if (PackageJsonHelper.isNonObjectMember(pkg, targetScope())) {
@@ -196,37 +195,39 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
             return;
         }
         ManifestRules rules = LockFileRegeneration.manifestRules(pm);
-        String value = added(decision, ctx, rules, catalogs);
+        PnpmRelease release = releaseOf(decision, ctx, rules, catalogs);
+        String value = added(decision, ctx, rules, catalogs, release);
         if (value != null) {
+            boolean keepsEmptyFields = rules.keepsEmptyFieldsOnAdd() ||
+                                       release != null && release.keepsEmptyDependencyFieldsOnAdd();
             decision.editManifest(doc -> !matchesAdd(doc) ? doc :
-                    saved(rules, PackageJsonHelper.addDependency(doc, packageName, value, targetScope())));
+                    saved(rules, keepsEmptyFields, PackageJsonHelper.addDependency(doc, packageName, value,
+                            targetScope())));
         }
     }
 
     // the manifest as each package manager's add saves it (add-<pm>-sorts-every-field, add-<pm>-beside-empty-field)
-    private Json.Document saved(ManifestRules rules, Json.Document doc) {
+    private Json.Document saved(ManifestRules rules, boolean keepsEmptyFields, Json.Document doc) {
         Json.Document sorted = doc;
         for (String field : rules.sortedOnAdd(targetScope())) {
             sorted = PackageJsonHelper.sortMembers(sorted, field, rules.addOrder());
         }
-        return rules.keepsEmptyFieldsOnAdd() ? sorted : PackageJsonHelper.withoutEmptyObjects(sorted,
+        return keepsEmptyFields ? sorted : PackageJsonHelper.withoutEmptyObjects(sorted,
                 ManifestRules.DEPENDENCY_FIELDS);
     }
 
     // what the release that runs writes, recorded: the version where pnpm add writes no catalog entry (pnpm 9.15.9,
     // pnpm 10 before 10.12.0), 10.34.6 and 11.2.2 by the catalogs
     private @Nullable String added(NodeDependencyEdits.Decision decision, ExecutionContext ctx, ManifestRules rules,
-                                   @Nullable NodeCatalogs catalogs) {
-        PnpmRelease release;
-        if (catalogs instanceof NodeCatalogs.Pnpm) {
-            String root = decision.manifestOf(ctx, catalogs.getPath().resolveSibling("package.json"));
-            release = (root == null ? (NodeCatalogs.Pnpm) catalogs :
-                    ((NodeCatalogs.Pnpm) catalogs).forRoot(root)).getRelease();
-        } else {
-            release = PnpmRelease.of(rules, PackageJsonHelper.printed(decision.getManifest()), null);
-        }
+                                   @Nullable NodeCatalogs catalogs, @Nullable PnpmRelease release) {
         if (release != null && release.declined() != null) {
             declined(decision, ctx, packageName + "@" + version + " was not added: " + release.declined());
+            return null;
+        }
+        String declinedAdd = rules.declinedAdd(packageName, targetScope(),
+                catalogs == null ? null : catalogs.getSettings(), release == null ? null : release.getVersion());
+        if (declinedAdd != null) {
+            declined(decision, ctx, packageName + "@" + version + " was not added: " + declinedAdd);
             return null;
         }
         if (release != null && !release.writesCatalogEntries()) {
@@ -253,26 +254,20 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
         return saved.getSpecifier();
     }
 
+    // the release that installs, null for a package manager whose writes do not depend on its release
+    private static @Nullable PnpmRelease releaseOf(NodeDependencyEdits.Decision decision, ExecutionContext ctx,
+                                                   ManifestRules rules, @Nullable NodeCatalogs catalogs) {
+        if (catalogs instanceof NodeCatalogs.Pnpm) {
+            String root = decision.manifestOf(ctx, catalogs.getPath().resolveSibling("package.json"));
+            return (root == null ? (NodeCatalogs.Pnpm) catalogs :
+                    ((NodeCatalogs.Pnpm) catalogs).forRoot(root)).getRelease();
+        }
+        return PnpmRelease.of(rules, PackageJsonHelper.printed(decision.getManifest()), null);
+    }
+
     private static void declined(NodeDependencyEdits.Decision decision, ExecutionContext ctx, String why) {
         decision.warn(why);
         decision.decline(ctx, why);
-    }
-
-    private boolean declaresAMatch(NodeDependencyEdits.Decision decision) {
-        if (onlyIfDeclaring == null) {
-            return true;
-        }
-        for (String glob : onlyIfDeclaring) {
-            Pattern pattern = PackageJsonHelper.compileGlobPattern(glob);
-            for (Map<String, String> declared : decision.scannedDeclarations().values()) {
-                for (String name : declared.keySet()) {
-                    if (pattern.matcher(name).matches()) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
     }
 
     private boolean resolvesAll(NodeDependencyEdits.Decision decision) {

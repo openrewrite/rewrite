@@ -25,11 +25,15 @@ import org.openrewrite.java.MinimumJava11;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.function.Consumer;
 
+import static java.util.Arrays.asList;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
+import static java.util.stream.Collectors.toList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -308,6 +312,462 @@ class TypeUtilsTest implements RewriteTest {
     }
 
     @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/877")
+    @Test
+    void qualifiedAndSimpleNamesOfAConstant() {
+        rewriteRun(
+          java(
+            """
+              import java.nio.charset.Charset;
+              import static java.nio.charset.StandardCharsets.UTF_8;
+
+              class Test {
+                  Charset qualified = java.nio.charset.StandardCharsets.UTF_8;
+                  Charset simple = UTF_8;
+                  Charset other = java.nio.charset.StandardCharsets.US_ASCII;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<Expression> initializers = initializers(cu);
+                for (Expression e : initializers) {
+                    assertThat(TypeUtils.isFieldDeclaredBy(e, "java.nio.charset.StandardCharsets")).isTrue();
+                    assertThat(TypeUtils.isFieldDeclaredBy(e, "java.nio.charset.Charset")).isFalse();
+                }
+                assertThat(TypeUtils.isFieldDeclaredBy(initializers.get(0), "java.nio.charset.StandardCharsets", "UTF_8")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(initializers.get(1), "java.nio.charset.StandardCharsets", "UTF_8")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(initializers.get(2), "java.nio.charset.StandardCharsets", "UTF_8")).isFalse();
+            })
+          )
+        );
+    }
+
+    @Test
+    void enumValue() {
+        rewriteRun(
+          java(
+            """
+              import java.util.concurrent.TimeUnit;
+
+              class Test {
+                  TimeUnit unit = TimeUnit.SECONDS;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Expression e = initializers(cu).get(0);
+                J.Identifier name = ((J.FieldAccess) e).getName();
+                assertThat(TypeUtils.isFieldDeclaredBy(e, "java.util.concurrent.TimeUnit", "SECONDS")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(name.getFieldType(), "java.util.concurrent.TimeUnit")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(name.getFieldType(), "java.util.concurrent.TimeUnit", "MINUTES")).isFalse();
+            })
+          )
+        );
+    }
+
+    @Test
+    void localVariableIsNotAFieldEvenWhenItsMethodReturnsTheClass() {
+        rewriteRun(
+          java(
+            """
+              import java.util.concurrent.TimeUnit;
+
+              class Test {
+                  TimeUnit unit() {
+                      TimeUnit u = TimeUnit.SECONDS;
+                      TimeUnit copy = u;
+                      return copy;
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Expression u = initializers(cu).get(1);
+                assertThat(u).isInstanceOf(J.Identifier.class);
+                // The owner of a local variable is its method, whose return type is TimeUnit
+                assertThat(TypeUtils.isOfClassType(((J.Identifier) u).getFieldType().getOwner(), "java.util.concurrent.TimeUnit")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(u, "java.util.concurrent.TimeUnit")).isFalse();
+            })
+          )
+        );
+    }
+
+    @Test
+    void constantStaticallyImportedThroughASubtype() {
+        rewriteRun(
+          java(
+            """
+              package a;
+
+              public class Parent {
+                  public static final String INHERITED = "inherited";
+                  public static final String HIDDEN = "parent";
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class Child extends Parent {
+                  public static final String HIDDEN = "child";
+              }
+              """
+          ),
+          java(
+            """
+              import a.Child;
+
+              import static a.Child.HIDDEN;
+              import static a.Child.INHERITED;
+
+              class Test {
+                  String inherited = INHERITED;
+                  String hidden = HIDDEN;
+                  String qualified = Child.INHERITED;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                // Child inherits the field without declaring it, however the code reaches it
+                for (Expression inherited : asList(initializers(cu).get(0), initializers(cu).get(2))) {
+                    assertThat(TypeUtils.isFieldDeclaredBy(inherited, "a.Parent")).isTrue();
+                    assertThat(TypeUtils.isFieldDeclaredBy(inherited, "a.Parent", "INHERITED")).isTrue();
+                    assertThat(TypeUtils.isFieldDeclaredBy(inherited, "a.Child", "INHERITED")).isFalse();
+                }
+
+                Expression hidden = initializers(cu).get(1);
+                assertThat(TypeUtils.isFieldDeclaredBy(hidden, "a.Parent", "HIDDEN")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy(hidden, "a.Child", "HIDDEN")).isTrue();
+            })
+          )
+        );
+    }
+
+    @Test
+    void constantStaticallyImportedPastAFieldTheSubtypeDoesNotInherit() {
+        rewriteRun(
+          java(
+            """
+              package a;
+
+              public interface Settings {
+                  String KEY = "settings";
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class Root {
+                  public static final String KEY = "root";
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class PrivateKey extends Root {
+                  private static final String KEY = "private";
+              }
+              """
+          ),
+          java(
+            """
+              package b;
+
+              public class PackagePrivateKey {
+                  static final String KEY = "package-private";
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class BelowPrivate extends PrivateKey implements Settings {
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class BelowPackagePrivate extends b.PackagePrivateKey implements Settings {
+              }
+              """
+          ),
+          java(
+            """
+              import static a.BelowPrivate.KEY;
+
+              class Test {
+                  String key = KEY;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Expression key = initializers(cu).get(0);
+                assertThat(TypeUtils.isFieldDeclaredBy(key, "a.Settings", "KEY")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(key, "a.PrivateKey", "KEY")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy(key, "a.Root", "KEY")).isFalse();
+            })
+          ),
+          java(
+            """
+              import static a.BelowPackagePrivate.KEY;
+
+              class OtherTest {
+                  String key = KEY;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Expression key = initializers(cu).get(0);
+                assertThat(TypeUtils.isFieldDeclaredBy(key, "a.Settings", "KEY")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(key, "b.PackagePrivateKey", "KEY")).isFalse();
+            })
+          )
+        );
+    }
+
+    @Test
+    void notAField() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  String s = "x".trim();
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(TypeUtils.isFieldDeclaredBy(initializers(cu).get(0), "java.lang.String")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy((Expression) null, "java.lang.String")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy((JavaType.Variable) null, "java.lang.String")).isFalse();
+            })
+          )
+        );
+    }
+
+    private static List<Expression> initializers(J.CompilationUnit cu) {
+        List<Expression> initializers = new ArrayList<>();
+        new JavaIsoVisitor<List<Expression>>() {
+            @Override
+            public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, List<Expression> list) {
+                if (variable.getInitializer() != null) {
+                    list.add(variable.getInitializer());
+                }
+                return super.visitVariable(variable, list);
+            }
+        }.visit(cu, initializers);
+        return initializers;
+    }
+
+    @Test
+    void everySupertypeNearestFirst() {
+        rewriteRun(
+          java(
+            """
+              interface I { void foo(); }
+              interface J { void foo(); }
+              abstract class A implements I { public void foo() {} }
+              abstract class B extends A { public void foo() {} }
+              class C extends B implements J {
+                  public void foo() {}
+              }
+              """,
+            overriddenBy("C", "foo", "B", "J", "A", "I")
+          )
+        );
+    }
+
+    @Test
+    void sharedSupertypeOnce() {
+        rewriteRun(
+          java(
+            """
+              interface I { void foo(); }
+              interface J extends I {}
+              interface K extends I {}
+              class C implements J, K {
+                  public void foo() {}
+              }
+              """,
+            overriddenBy("C", "foo", "I")
+          )
+        );
+    }
+
+    @Test
+    void methodsOfObject() {
+        rewriteRun(
+          java(
+            """
+              class A { public String toString() { return "A"; } }
+              class C extends A {
+                  public String toString() { return "C"; }
+              }
+              """,
+            overriddenBy("C", "toString", "A", "java.lang.Object")
+          )
+        );
+    }
+
+    @Test
+    void genericParameter() {
+        rewriteRun(
+          java(
+            """
+              abstract class Base<T> { abstract void accept(T t); }
+              class C extends Base<String> {
+                  void accept(String s) {}
+              }
+              """,
+            overriddenBy("C", "accept", "Base")
+          )
+        );
+    }
+
+    @Test
+    void sameVisibilityRulesAsFindOverriddenMethod() {
+        rewriteRun(
+          java(
+            """
+              package foo;
+              public class A {
+                  void packagePrivate() {}
+                  private void hidden() {}
+                  static void utility() {}
+                  protected void prot() {}
+              }
+              """
+          ),
+          java(
+            """
+              package bar;
+              public class B extends foo.A {
+                  void packagePrivate() {}
+                  void hidden() {}
+                  static void utility() {}
+                  protected void prot() {}
+              }
+              """
+          ),
+          java(
+            """
+              package bar;
+              class C extends B {
+                  void packagePrivate() {}
+                  void hidden() {}
+                  protected void prot() {}
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                // foo.A's package-private method is invisible from bar, B's is not
+                assertThat(declaringTypes(declaredMethod(cu, "C", "packagePrivate"))).containsExactly("bar.B");
+                assertThat(declaringTypes(declaredMethod(cu, "C", "hidden"))).containsExactly("bar.B");
+                assertThat(declaringTypes(declaredMethod(cu, "C", "prot"))).containsExactly("bar.B", "foo.A");
+            })
+          )
+        );
+    }
+
+    @Test
+    void replacesClimbingFindOverriddenMethod() {
+        rewriteRun(
+          java(
+            """
+              class A { void foo() {} }
+              class B extends A { void foo() {} }
+              class C extends B {
+                  void foo() {}
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Method foo = declaredMethod(cu, "C", "foo");
+                List<JavaType.Method> overridden = TypeUtils.findOverriddenMethods(foo);
+                JavaType.Method current = foo;
+                for (JavaType.Method m : overridden) {
+                    current = TypeUtils.findOverriddenMethod(current).get();
+                    assertThat(m).isSameAs(current);
+                }
+                assertThat(TypeUtils.findOverriddenMethod(current)).isEmpty();
+            })
+          )
+        );
+    }
+
+    @Test
+    void noneOverridden() {
+        rewriteRun(
+          java(
+            """
+              class C {
+                  void foo() {}
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(TypeUtils.findOverriddenMethods(declaredMethod(cu, "C", "foo"))).isEmpty();
+                assertThat(TypeUtils.findOverriddenMethods(null)).isEmpty();
+            })
+          )
+        );
+    }
+
+    private static Consumer<SourceSpec<J.CompilationUnit>> overriddenBy(String clazz, String method, String... declaringTypes) {
+        return spec -> spec.afterRecipe(cu ->
+          assertThat(declaringTypes(declaredMethod(cu, clazz, method))).containsExactly(declaringTypes));
+    }
+
+    private static List<String> declaringTypes(JavaType.Method method) {
+        return TypeUtils.findOverriddenMethods(method).stream()
+          .map(m -> m.getDeclaringType().getFullyQualifiedName())
+          .collect(toList());
+    }
+
+    private static JavaType.Method declaredMethod(J.CompilationUnit cu, String clazz, String name) {
+        JavaType.Method[] found = new JavaType.Method[1];
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration m, Integer p) {
+                J.ClassDeclaration c = getCursor().firstEnclosing(J.ClassDeclaration.class);
+                if (c != null && c.getSimpleName().equals(clazz) && m.getSimpleName().equals(name)) {
+                    found[0] = m.getMethodType();
+                }
+                return m;
+            }
+        }.visit(cu, 0);
+        assertThat(found[0]).as("%s.%s", clazz, name).isNotNull();
+        return found[0];
+    }
+
+    @Test
+    void overrideThroughTypeArgumentsBoundOverSeveralLevels() {
+        rewriteRun(
+          java(
+            """
+              class A<T> { void f(T t) {} }
+              class B<U> extends A<U> {}
+              class B2<V> extends B<V> {}
+              class C extends B<String> { void f(String s) {} }
+              class D extends B2<String> { void f(String s) {} }
+              class E<W> extends B<W> { void f(W w) {} }
+              class F extends B<Integer> { void f(String s) {} }
+              interface I<T> { void g(T t); }
+              interface J<U> extends I<U> {}
+              class G implements J<String> { public void g(String s) {} }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(declaringTypes(declaredMethod(cu, "C", "f"))).containsExactly("A");
+                assertThat(declaringTypes(declaredMethod(cu, "D", "f"))).containsExactly("A");
+                assertThat(declaringTypes(declaredMethod(cu, "E", "f"))).containsExactly("A");
+                assertThat(declaringTypes(declaredMethod(cu, "G", "g"))).containsExactly("I");
+                assertThat(TypeUtils.findOverriddenMethod(declaredMethod(cu, "C", "f"))).isPresent();
+                assertThat(TypeUtils.isOverride(declaredMethod(cu, "D", "f"))).isTrue();
+                assertThat(TypeUtils.isOverride(declaredMethod(cu, "G", "g"))).isTrue();
+                // B<Integer> binds T to Integer, so f(String) overloads rather than overrides
+                assertThat(TypeUtils.isOverride(declaredMethod(cu, "F", "f"))).isFalse();
+                assertThat(TypeUtils.findOverriddenMethods(declaredMethod(cu, "F", "f"))).isEmpty();
+            })
+          )
+        );
+    }
+
     @Test
     void isOfTypeIgnoringGenericsMatchesRawCollectionInvocation() {
         rewriteRun(
@@ -1665,6 +2125,89 @@ class TypeUtilsTest implements RewriteTest {
                   }
               }
             )
+          )
+        );
+    }
+
+    @Test
+    void isAssignableToLeavesTheTypesItResolvesUnchanged() {
+        rewriteRun(
+          java(
+            """
+              import java.util.List;
+
+              abstract class Box<T> implements Comparable<List<? extends T>> {
+                  void test(Box<? extends T> other) {
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration box = cu.getClasses().get(0);
+                JavaType.FullyQualified comparable = box.getType().getInterfaces().get(0);
+                J.MethodDeclaration test = (J.MethodDeclaration) box.getBody().getStatements().get(0);
+                JavaType other = test.getMethodType().getParameterTypes().get(0);
+
+                assertThat(TypeUtils.isAssignableTo(comparable, other)).isFalse();
+                assertThat(comparable).hasToString("java.lang.Comparable<java.util.List<Generic{? extends Generic{T}}>>");
+                assertThat(other).hasToString("Box<Generic{? extends Generic{T}}>");
+            })
+          )
+        );
+    }
+
+    @Test
+    void isAssignableToResolvesRepeatedTypeArguments() {
+        rewriteRun(
+          java(
+            """
+              import java.util.*;
+
+              class Test {
+                  Comparable<Map<List<String>, List<String>>> nested;
+                  Comparable<Map<String, String>> flat;
+                  NestedBox<String> nestedBox;
+                  FlatBox<String> flatBox;
+
+                  static abstract class NestedBox<T> implements Comparable<Map<List<T>, List<T>>> {}
+                  static abstract class FlatBox<T> implements Comparable<Map<T, T>> {}
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                try (TypeUtilsAssertions assertions = new TypeUtilsAssertions(cu)) {
+                    assertions.isAssignableTo("Comparable<Map<List<String>, List<String>>>", "NestedBox<String>").isTrue();
+                    assertions.isAssignableTo("Comparable<Map<String, String>>", "FlatBox<String>").isTrue();
+                }
+            })
+          )
+        );
+    }
+
+    @Test
+    void isAssignableToSupertypeUsingEnclosingTypeVariable() {
+        rewriteRun(
+          java(
+            """
+              import java.util.List;
+              import java.util.function.Supplier;
+
+              class Outer<T, V extends Comparable<V> & List<T>> {
+                  Inner<String> inner;
+                  Supplier<V> supplier = inner;
+
+                  class Inner<T> implements Supplier<V> {
+                      public V get() {
+                          return null;
+                      }
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration outer = cu.getClasses().get(0);
+                J.VariableDeclarations supplier = (J.VariableDeclarations) outer.getBody().getStatements().get(1);
+                JavaType inner = supplier.getVariables().get(0).getInitializer().getType();
+
+                assertThat(TypeUtils.isAssignableTo(supplier.getType(), inner)).isTrue();
+            })
           )
         );
     }

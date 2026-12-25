@@ -27,6 +27,7 @@ import org.openrewrite.java.search.FindTypes;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.NameTree;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.java.tree.TypeTree;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.test.RecipeQualityValidation;
@@ -35,6 +36,7 @@ import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 import org.openrewrite.test.TypeValidation;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.Collections.emptyList;
@@ -48,6 +50,7 @@ import static org.openrewrite.java.Assertions.withSourceTypesOnClasspath;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.test.SourceSpecs.text;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 import static org.openrewrite.yaml.Assertions.yaml;
 
@@ -4095,12 +4098,12 @@ class ChangeTypeTest implements RewriteTest {
             .parser(JavaParser.fromJavaVersion().dependsOn(
                 """
                   package com.demo;
-                  
+
                   public class Before { }
                   """,
                 """
                   package com.demo;
-                  
+
                   public class After { }
                   """
               )
@@ -4109,16 +4112,16 @@ class ChangeTypeTest implements RewriteTest {
             //language=java
             """
               package app;
-              
+
               import com.demo.Before;
-              
+
               class X extends Before { }
               """,
             """
               package app;
-              
+
               import com.demo.After;
-              
+
               class X extends After { }
               """,
             spec -> spec.afterRecipe(cu ->
@@ -5017,5 +5020,295 @@ class ChangeTypeTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void changeTypeInJsp() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          jsp(
+            """
+              <%@ page import="com.acme.model.Owner, com.acme.model.OwnerRepository, com.acme.model.*" %>
+              <html>
+              <jsp:useBean id="owner" class="com.acme.model.Owner" scope="request"/>
+              </html>
+              """,
+            """
+              <%@ page import="com.acme.domain.PetOwner, com.acme.model.OwnerRepository, com.acme.model.*" %>
+              <html>
+              <jsp:useBean id="owner" class="com.acme.domain.PetOwner" scope="request"/>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeTypeInTagFile() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          xml(
+            """
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.model.Owner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.model.Owner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.model.Owner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
+              """,
+            """
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.domain.PetOwner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.domain.PetOwner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.domain.PetOwner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
+              """,
+            spec -> spec.path("WEB-INF/tags/owner.tagx")
+          )
+        );
+    }
+
+    @Test
+    void newTypeThatExtendsTheOldTypeDoesNotBecomeItsOwnSupertype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.JobLauncher", "a.JobOperator", true)),
+          java(
+            """
+              package a;
+              public interface JobLauncher {
+                  void run();
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package a;
+              public interface JobOperator extends JobLauncher {
+                  void stop();
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              import a.JobLauncher;
+              import a.JobOperator;
+
+              class Test {
+                  JobLauncher launcher;
+                  JobOperator operator;
+              }
+              """,
+            """
+              import a.JobOperator;
+
+              class Test {
+                  JobOperator launcher;
+                  JobOperator operator;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
+                @Override
+                public @Nullable JavaType visitType(@Nullable JavaType type, Integer p) {
+                    JavaType.FullyQualified fq = TypeUtils.asFullyQualified(type);
+                    if (fq != null) {
+                        assertThat(fq.getInterfaces())
+                          .extracting(JavaType.FullyQualified::getFullyQualifiedName)
+                          .doesNotContain(fq.getFullyQualifiedName());
+                    }
+                    return type;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
+    void classBetweenTheOldAndTheNewTypeKeepsItsSupertype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "a.TaskOperator", true)),
+          java("package a; public class Launcher {}", SourceSpec::skip),
+          java("package a; public class SimpleOperator extends Launcher {}", SourceSpec::skip),
+          java("package a; public class TaskOperator extends SimpleOperator {}", SourceSpec::skip),
+          java("package a; public class OtherLauncher extends Launcher {}", SourceSpec::skip),
+          java(
+            """
+              package a;
+              public class Operators {
+                  public static TaskOperator[] all() {
+                      return null;
+                  }
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              import a.*;
+
+              class Test {
+                  SimpleOperator simple;
+                  OtherLauncher other;
+                  Launcher launcher;
+                  Object all = Operators.all();
+              }
+              """,
+            """
+              import a.*;
+
+              class Test {
+                  SimpleOperator simple;
+                  OtherLauncher other;
+                  TaskOperator launcher;
+                  Object all = Operators.all();
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(supertypeOfField(cu, 0)).isEqualTo("a.Launcher");
+                assertThat(supertypeOfField(cu, 1)).isEqualTo("a.TaskOperator");
+            })
+          )
+        );
+    }
+
+    @Test
+    void classThatTheDeclaredNewTypeExtendsKeepsItsSupertype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "a.TaskOperator", true)),
+          java("package a; public class Launcher {}", SourceSpec::skip),
+          java("package a; public class SimpleOperator extends Launcher {}", SourceSpec::skip),
+          java(
+            """
+              package a;
+
+              public class TaskOperator extends SimpleOperator {
+                  Launcher delegate;
+              }
+              """,
+            """
+              package a;
+
+              public class TaskOperator extends SimpleOperator {
+                  TaskOperator delegate;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.FullyQualified simple = requireNonNull(cu.getClasses().getFirst().getType()).getSupertype();
+                assertThat(supertypeOf(simple)).isEqualTo("a.Launcher");
+            })
+          )
+        );
+    }
+
+    @Test
+    void classBetweenKeepsItsSupertypeWhereOnlyAStaticFieldRefersToTheNewType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "a.TaskOperator", true)),
+          java("package a; public class Launcher {}", SourceSpec::skip),
+          java("package a; public class SimpleOperator extends Launcher {}", SourceSpec::skip),
+          java(
+            "package a; public class TaskOperator extends SimpleOperator { public static int MAX; }",
+            SourceSpec::skip
+          ),
+          java(
+            """
+              import a.Launcher;
+              import a.SimpleOperator;
+
+              import static a.TaskOperator.MAX;
+
+              class Test {
+                  SimpleOperator simple;
+                  Launcher launcher;
+                  int max = MAX;
+              }
+              """,
+            """
+              import a.SimpleOperator;
+              import a.TaskOperator;
+
+              import static a.TaskOperator.MAX;
+
+              class Test {
+                  SimpleOperator simple;
+                  TaskOperator launcher;
+                  int max = MAX;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(supertypeOfField(cu, 0)).isEqualTo("a.Launcher"))
+          )
+        );
+    }
+
+    @Test
+    void reusedVisitorLearnsTheSupertypesOfTheNewTypeFromEachFile() {
+        // given
+        List<SourceFile> sources = JavaParser.fromJavaVersion().build().parse(
+          "package a; public class Launcher {}",
+          "package a; public class SimpleOperator extends Launcher {}",
+          "package a; public class TaskOperator extends SimpleOperator {}",
+          "package a; class One { SimpleOperator simple; Launcher launcher; }",
+          "package a; class Two { SimpleOperator simple; Launcher launcher; TaskOperator operator; }"
+        ).toList();
+        JavaVisitor<ExecutionContext> visitor =
+          ChangeType.visitor("a.Launcher", JavaType.buildType("a.TaskOperator"), true);
+
+        // when
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        visitor.visit(sources.get(3), ctx);
+        J.CompilationUnit two = (J.CompilationUnit) visitor.visitNonNull(sources.get(4), ctx);
+
+        // then
+        assertThat(supertypeOfField(two, 0)).isEqualTo("a.Launcher");
+    }
+
+    @Test
+    void interfaceThatExtendsTheOldTypeIndirectly() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Launcher", "b.Operator", true)),
+          java("package a; public interface Launcher {}", SourceSpec::skip),
+          java("package b; public interface Operator {}", SourceSpec::skip),
+          java("package a; public interface JobLauncher extends Launcher {}", SourceSpec::skip),
+          java("package a; public interface AsyncJobLauncher extends JobLauncher {}", SourceSpec::skip),
+          java(
+            """
+              import a.AsyncJobLauncher;
+              import a.Launcher;
+
+              class Test {
+                  AsyncJobLauncher async;
+                  Launcher launcher;
+              }
+              """,
+            """
+              import a.AsyncJobLauncher;
+              import b.Operator;
+
+              class Test {
+                  AsyncJobLauncher async;
+                  Operator launcher;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(TypeUtils.isAssignableTo("b.Operator", typeOfField(cu, 0))).isTrue();
+                assertThat(TypeUtils.isAssignableTo("a.Launcher", typeOfField(cu, 0))).isFalse();
+            })
+          )
+        );
+    }
+
+    private static String supertypeOfField(J.CompilationUnit cu, int index) {
+        return supertypeOf(typeOfField(cu, index));
+    }
+
+    private static String supertypeOf(JavaType.@Nullable FullyQualified type) {
+        return requireNonNull(requireNonNull(type).getSupertype()).getFullyQualifiedName();
+    }
+
+    private static JavaType.@Nullable FullyQualified typeOfField(J.CompilationUnit cu, int index) {
+        Statement field = cu.getClasses().getFirst().getBody().getStatements().get(index);
+        return ((J.VariableDeclarations) field).getTypeAsFullyQualified();
     }
 }

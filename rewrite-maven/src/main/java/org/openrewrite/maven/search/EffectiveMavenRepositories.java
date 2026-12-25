@@ -26,6 +26,7 @@ import org.openrewrite.marker.SearchResult;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenIsoVisitor;
 import org.openrewrite.maven.MavenSettings;
+import org.openrewrite.maven.internal.UriPasswords;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.MavenRepositoryMirror;
 import org.openrewrite.maven.tree.MavenResolutionResult;
@@ -70,10 +71,10 @@ public class EffectiveMavenRepositories extends Recipe {
                 StringJoiner repositories = new StringJoiner("\n");
                 if (settings == null) {
                     for (MavenRepository repository : mrr.getPom().getRepositories()) {
-                        repositories.add(repository.getUri());
+                        repositories.add(UriPasswords.redact(repository.getUri()));
                         table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
                                 separatorsToUnix(document.getSourcePath().toString()),
-                                repository.getUri()));
+                                UriPasswords.redact(repository.getUri())));
                     }
                     repositories.add(MavenRepository.MAVEN_CENTRAL.getUri());
                     table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
@@ -90,10 +91,10 @@ public class EffectiveMavenRepositories extends Recipe {
                             .collect(toList());
 
                     for (MavenRepository repository : effectiveRepositories) {
-                        repositories.add(repository.getUri());
+                        repositories.add(UriPasswords.redact(repository.getUri()));
                         table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
                                 separatorsToUnix(document.getSourcePath().toString()),
-                                repository.getUri()));
+                                UriPasswords.redact(repository.getUri())));
                     }
                 }
 

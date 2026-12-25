@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.java.search.FindMethods;
 import org.openrewrite.python.rpc.PythonRewriteRpc;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.python.Assertions.python;
 
@@ -53,7 +52,6 @@ class FindMethodsIntegTest implements RewriteTest {
     void findStringMethodByType() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("str upper(..)", false)),
           python(
             """
@@ -70,7 +68,6 @@ class FindMethodsIntegTest implements RewriteTest {
     void findStringSplitWithArg() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("str split(..)", false)),
           python(
             """
@@ -89,7 +86,6 @@ class FindMethodsIntegTest implements RewriteTest {
         // so we use the wildcard pattern
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("*..* len(..)", false)),
           python(
             """
@@ -106,7 +102,6 @@ class FindMethodsIntegTest implements RewriteTest {
     void findMultipleOccurrences() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("str split(..)", false)),
           python(
             """
@@ -125,7 +120,6 @@ class FindMethodsIntegTest implements RewriteTest {
     void noMatchWhenMethodNameDiffers() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("str nonexistent(..)", false)),
           python(
             """
@@ -141,7 +135,6 @@ class FindMethodsIntegTest implements RewriteTest {
         // Verify type matching works - list methods shouldn't match str pattern
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("str append(..)", false)),
           python(
             """
@@ -158,7 +151,6 @@ class FindMethodsIntegTest implements RewriteTest {
         // Chained calls use ty LSP to infer return types
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("str split(..)", false)),
           python(
             """
@@ -176,7 +168,6 @@ class FindMethodsIntegTest implements RewriteTest {
         // print() is a builtin function without a declaring type
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("*..* print(..)", false)),
           python(
             """
@@ -194,7 +185,6 @@ class FindMethodsIntegTest implements RewriteTest {
         // Type attribution works when calling methods directly on list literals
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("list append(..)", false)),
           python(
             """
@@ -212,7 +202,6 @@ class FindMethodsIntegTest implements RewriteTest {
         // Variable type tracking uses ty LSP for type inference
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("list append(..)", false)),
           python(
             """
@@ -232,7 +221,6 @@ class FindMethodsIntegTest implements RewriteTest {
         // Type attribution works when calling methods directly on dict literals
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("dict get(..)", false)),
           python(
             """
@@ -250,7 +238,6 @@ class FindMethodsIntegTest implements RewriteTest {
         // Variable type tracking uses ty LSP for type inference
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("dict get(..)", false)),
           python(
             """
@@ -270,7 +257,6 @@ class FindMethodsIntegTest implements RewriteTest {
         // Submodule paths like collections.abc should be preserved as the FQN
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("os.path join(..)", false)),
           python(
             """

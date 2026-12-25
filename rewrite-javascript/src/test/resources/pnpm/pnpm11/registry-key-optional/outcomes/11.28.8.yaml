@@ -1,0 +1,40 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      y:
+        specifier: 1.0.0
+        version: 1.0.0
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+    optionalDependencies:
+      '@acme/b':
+        specifier: work:^1.0.0
+        version: work:1.0.0
+
+packages:
+
+  '@acme/b@work:1.0.0':
+    resolution: {integrity: sha512-OLPY40HDrR/8OCyLZQgtW0MDJLv96q+zrBkH72PalOtZ7L5MCwNqg2dSisaSesQpmMz4IuztkHK7wSjxYUl3Yg==}
+
+  y@1.0.0:
+    resolution: {integrity: sha512-6V+l0ngPTof0qCuFr5u4Mm74fWY3fadBRA+GVRQOrbslRtNSmi87TwyiMCk//c7s8GOEx2VEdLqwD031AVYE7A==}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  '@acme/b@work:1.0.0':
+    optional: true
+
+  y@1.0.0: {}
+
+  z@1.0.0: {}

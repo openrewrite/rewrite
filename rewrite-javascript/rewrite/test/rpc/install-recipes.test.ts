@@ -22,6 +22,13 @@ import {RecipeMarketplace} from "../../src";
 import {checkHostVersion, InstallRecipes, InstallRecipesResponse} from "../../src/rpc/request/install-recipes";
 import {GetMarketplace, GetMarketplaceResponseRow} from "../../src/rpc/request/get-marketplace";
 
+// An installed recipe package resolves `@openrewrite/rewrite` to this package's build output
+const hostBuilt = fs.existsSync(path.resolve(__dirname, "../../dist/index.js"));
+
+if (!hostBuilt) {
+    console.warn("Skipping the tests that install recipe packages from npm: dist/index.js has not been built.");
+}
+
 describe("InstallRecipes", () => {
 
     type RequestHandler = (request: InstallRecipes) => Promise<InstallRecipesResponse>;
@@ -380,7 +387,7 @@ describe("InstallRecipes", () => {
             }, {unsafeCleanup: true});
         }, 60000);
 
-        test("installs @openrewrite/recipes-nodejs from npm", async () => {
+        test.skipIf(!hostBuilt)("installs @openrewrite/recipes-nodejs from npm", async () => {
             await withDir(async (dir) => {
                 // given
                 const installDir = path.join(dir.path, "recipes");
@@ -403,7 +410,7 @@ describe("InstallRecipes", () => {
             }, {unsafeCleanup: true});
         }, 120000);
 
-        test("upgrades @openrewrite/recipes-nodejs from 0.36.0 to a later version", async () => {
+        test.skipIf(!hostBuilt)("upgrades @openrewrite/recipes-nodejs from 0.36.0 to a later version", async () => {
             await withDir(async (dir) => {
                 // given
                 const installDir = path.join(dir.path, "recipes");
@@ -582,7 +589,7 @@ describe("InstallRecipes", () => {
             }, {unsafeCleanup: true});
         });
 
-        test("attributes npm-installed recipes to their package", async () => {
+        test.skipIf(!hostBuilt)("attributes npm-installed recipes to their package", async () => {
             await withDir(async (dir) => {
                 const installDir = path.join(dir.path, "recipes");
                 const marketplace = new RecipeMarketplace();

@@ -98,6 +98,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -165,6 +166,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -230,6 +232,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -296,6 +299,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -363,6 +367,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -427,6 +432,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -485,6 +491,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>myApiApp</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
               </project>
               """
           ),
@@ -501,7 +508,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                             <artifactId>myApiApp</artifactId>
                             <version>1.0.0</version>
                         </parent>
-                
+
                         <dependencies>
                             <dependency>
                                 <groupId>com.google.guava</groupId>
@@ -525,6 +532,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>myApiApp</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
                   <dependencyManagement>
                       <dependencies>
                           <dependency>
@@ -550,7 +558,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                             <artifactId>myApiApp</artifactId>
                             <version>1.0.0</version>
                         </parent>
-                
+
                         <dependencies>
                             <dependency>
                                 <groupId>com.google.guava</groupId>
@@ -573,6 +581,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>myApiApp</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
                   <dependencyManagement>
                       <dependencies>
                           <dependency>
@@ -629,6 +638,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -654,6 +664,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                             <version>1.0-SNAPSHOT</version>
                         </parent>
                         <artifactId>child</artifactId>
+                        <packaging>pom</packaging>
                         <modules>
                             <module>child-2</module>
                         </modules>
@@ -725,6 +736,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -750,6 +762,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                             <version>1.0-SNAPSHOT</version>
                         </parent>
                         <artifactId>child</artifactId>
+                        <packaging>pom</packaging>
                         <modules>
                             <module>child-2</module>
                         </modules>
@@ -812,6 +825,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -837,6 +851,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                             <version>1.0-SNAPSHOT</version>
                         </parent>
                         <artifactId>child</artifactId>
+                        <packaging>pom</packaging>
                         <modules>
                             <module>child-module-2</module>
                         </modules>
@@ -886,6 +901,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -911,6 +927,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                             <version>1.0-SNAPSHOT</version>
                         </parent>
                         <artifactId>child</artifactId>
+                        <packaging>pom</packaging>
                         <modules>
                             <module>child-2</module>
                         </modules>
@@ -960,6 +977,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -1017,6 +1035,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -1080,6 +1099,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -1144,6 +1164,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -1195,6 +1216,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -1523,6 +1545,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
                   <parent>
                       <groupId>org.springframework.boot</groupId>
                       <artifactId>spring-boot-starter-parent</artifactId>
@@ -1604,6 +1627,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
                   <parent>
                       <groupId>org.springframework.boot</groupId>
                       <artifactId>spring-boot-starter-parent</artifactId>
@@ -1687,6 +1711,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child-with-pluginManagement</module>
                       <module>child-with-plugin-execution</module>
@@ -2002,11 +2027,11 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                       <version>2.3.0.RELEASE</version>
                       <relativePath/>
                   </parent>
-              
+
                   <groupId>com.example</groupId>
                   <artifactId>test</artifactId>
                   <version>1.0.0-SNAPSHOT</version>
-              
+
                   <modelVersion>4.0.0</modelVersion>
                   <build>
                       <plugins>
@@ -2027,11 +2052,11 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                       <version>2.3.0.RELEASE</version>
                       <relativePath/>
                   </parent>
-              
+
                   <groupId>com.example</groupId>
                   <artifactId>test</artifactId>
                   <version>1.0.0-SNAPSHOT</version>
-              
+
                   <modelVersion>4.0.0</modelVersion>
                   <build>
                       <plugins>
@@ -2090,11 +2115,11 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                     <version>2.3.0.RELEASE</version>
                     <relativePath/>
                 </parent>
-    
+
                 <groupId>com.example</groupId>
                 <artifactId>test</artifactId>
                 <version>1.0.0-SNAPSHOT</version>
-    
+
                 <modelVersion>4.0.0</modelVersion>
                 <build>
                     <plugins>
@@ -2147,13 +2172,13 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                     <version>2.5.4</version>
                     <relativePath/>
                 </parent>
-    
+
                 <groupId>com.example</groupId>
                 <artifactId>test</artifactId>
                 <version>1.0.0-SNAPSHOT</version>
-    
+
                 <modelVersion>4.0.0</modelVersion>
-    
+
                 <dependencies>
                     <dependency>
                         <groupId>org.springframework</groupId>
@@ -2217,16 +2242,16 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                     <version>2.5.4</version>
                     <relativePath/>
                 </parent>
-    
+
                 <groupId>com.example</groupId>
                 <artifactId>test</artifactId>
                 <version>1.0.0-SNAPSHOT</version>
                 <properties>
                     <shared.version>5.3.1</shared.version>
                 </properties>
-    
+
                 <modelVersion>4.0.0</modelVersion>
-    
+
                 <dependencies>
                     <dependency>
                         <groupId>org.springframework</groupId>
@@ -2289,7 +2314,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                     <version>2.5.4</version>
                     <relativePath/>
                 </parent>
-    
+
                 <groupId>com.example</groupId>
                 <artifactId>test</artifactId>
                 <version>1.0.0-SNAPSHOT</version>
@@ -2297,9 +2322,9 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                 <properties>
                     <spring-web.version>5.3.9</spring-web.version>
                 </properties>
-    
+
                 <modelVersion>4.0.0</modelVersion>
-    
+
                 <dependencies>
                     <dependency>
                         <groupId>org.springframework</groupId>
@@ -2401,6 +2426,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>

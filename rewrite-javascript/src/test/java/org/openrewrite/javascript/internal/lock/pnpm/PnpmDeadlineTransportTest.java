@@ -152,7 +152,7 @@ class PnpmDeadlineTransportTest {
         assertThatThrownBy(() -> host.getEnvironment().reference("pnpm_config_fetch_timeout"))
                 .isInstanceOf(CannotKnow.class);
         assertThatThrownBy(() -> PnpmOptions.load(null, null, null, null, null,
-                PnpmRelease.of("11.10.0")).transport(host.pnpmRequestEnvironment()))
+                PnpmRelease.of("11.10.0")).transport(host.pnpmNetworkEnvironment()))
                 .isInstanceOf(CannotKnow.class).hasMessageContaining("fetchTimeout");
     }
 

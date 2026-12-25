@@ -1,0 +1,3 @@
+packages:
+  - .
+blockExoticSubdeps: false

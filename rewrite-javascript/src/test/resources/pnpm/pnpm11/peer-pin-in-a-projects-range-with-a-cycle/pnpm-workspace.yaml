@@ -1,0 +1,5 @@
+packages:
+  - a
+  - shared
+resolvePeersFromWorkspaceRoot: false
+dedupeInjectedDeps: false

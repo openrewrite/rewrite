@@ -25,7 +25,6 @@ import org.openrewrite.Recipe;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaParser;
-import org.openrewrite.java.service.ScopeService;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
@@ -717,7 +716,7 @@ class ScopeTest implements RewriteTest {
                       return m;
                   }
                   Statement statement = m.getBody().getStatements().getFirst();
-                  boolean completes = new ScopeService().completesNormally(statement);
+                  boolean completes = Scope.completesNormally(statement);
                   return m.withBody(m.getBody().withStatements(ListUtils.mapFirst(m.getBody().getStatements(),
                     s -> SearchResult.found(s, completes ? "completes" : "leaves"))));
               }
@@ -1197,8 +1196,7 @@ class ScopeTest implements RewriteTest {
                   if (!"here".equals(m.getSimpleName())) {
                       return m;
                   }
-                  ScopeService service = getCursor().firstEnclosingOrThrow(J.CompilationUnit.class).service(ScopeService.class);
-                  return SearchResult.found(m, service.isMatchedAt(instanceOf, getCursor()) ? "matched" : "open");
+                  return SearchResult.found(m, Scope.isMatchedAt(instanceOf, getCursor()) ? "matched" : "open");
               }
           })),
           java(
@@ -2310,7 +2308,7 @@ class ScopeTest implements RewriteTest {
 
     @Test
     void recipeSideMatcherAsksTheHostScopeAcrossTheRecipeClassLoader() throws Exception {
-        // The class name carries no field type, so the matcher asks the scope service what it names
+        // The class name carries no field type, so the matcher asks the scope rules what it names
         Cursor className = lastIdentifier(parse("class A {}"), "A");
         URL ownRewriteJava = Scope.class.getProtectionDomain().getCodeSource().getLocation();
         try (RecipeClassLoader recipeLoader = new RecipeClassLoader(new URL[]{ownRewriteJava}, getClass().getClassLoader())) {
@@ -2422,7 +2420,7 @@ class ScopeTest implements RewriteTest {
                       read instanceof J.Unary unary ? (J.Identifier) unary.getExpression() : (J.Identifier) read;
                     Cursor at = Scope.cursorTo(getCursor(), name);
                     Scope scope = Scope.at(at);
-                    Scope.Binding binding = scope.lookup(name.getSimpleName(), Scope.service(at).namespaceOf(at)).orElseThrow();
+                    Scope.Binding binding = scope.lookup(name.getSimpleName(), VariableAccess.namespaceOf(at)).orElseThrow();
                     if (!scope.canReference(binding)) {
                         refused.add((String) ((J.Literal) method.getArguments().getFirst()).getValue());
                     }

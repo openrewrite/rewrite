@@ -15,10 +15,12 @@
  */
 package org.openrewrite.java.isolated;
 
+import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.TypeTag;
 import com.sun.tools.javac.tree.JCTree;
+import com.sun.tools.javac.util.Name;
 import com.sun.tools.javac.util.Position;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.java.JavaTypeSignatureBuilder;
@@ -136,7 +138,7 @@ class ReloadableJava21TypeSignatureBuilder implements JavaTypeSignatureBuilder {
         if (generic instanceof Type.CapturedType && !((Type.CapturedType) generic).lower.hasTag(TypeTag.BOT)) {
             return "Generic{? super " + signature(((Type.CapturedType) generic).lower) + "}";
         }
-        String name = generic instanceof Type.CapturedType ? "?" : generic.tsym.name.toString();
+        String name = generic instanceof Type.CapturedType ? "?" : generic.tsym.name + shadowedOwnerSuffix(generic.tsym);
 
         if (typeVariableNameStack == null) {
             typeVariableNameStack = new HashSet<>();
@@ -184,6 +186,42 @@ class ReloadableJava21TypeSignatureBuilder implements JavaTypeSignatureBuilder {
         }
 
         return s.append("}").toString();
+    }
+
+    /**
+     * Type variables are cached by signature, so a type variable that shadows a same-named one from an enclosing
+     * declaration names its owner to avoid becoming the same {@link JavaType.GenericTypeVariable}.
+     */
+    private static String shadowedOwnerSuffix(Symbol typeVariable) {
+        Symbol owner = typeVariable.owner;
+        for (Symbol scope = owner; scope != null && (scope.flags_field & Flags.STATIC) == 0; scope = scope.owner) {
+            Symbol enclosing = scope.owner;
+            if (!(enclosing instanceof Symbol.ClassSymbol || enclosing instanceof Symbol.MethodSymbol ||
+                  enclosing instanceof Symbol.VarSymbol)) {
+                break;
+            }
+            if (declaresTypeVariable(enclosing, typeVariable.name)) {
+                return "@" + (owner instanceof Symbol.MethodSymbol ?
+                        owner.enclClass().flatName() + "#" + owner.name :
+                        owner.enclClass().flatName());
+            }
+        }
+        return "";
+    }
+
+    private static boolean declaresTypeVariable(Symbol symbol, Name name) {
+        if (symbol instanceof Symbol.VarSymbol || symbol.type == null) {
+            return false;
+        }
+        try {
+            for (Type typeParameter : symbol.type.getTypeArguments()) {
+                if (typeParameter.tsym != null && name.equals(typeParameter.tsym.name)) {
+                    return true;
+                }
+            }
+        } catch (Symbol.CompletionFailure ignored) {
+        }
+        return false;
     }
 
     private String intersectionSignature(Object type) {

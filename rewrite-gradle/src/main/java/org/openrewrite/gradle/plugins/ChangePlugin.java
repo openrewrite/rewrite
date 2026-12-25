@@ -19,10 +19,11 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.gradle.DependencyVersionSelector;
 import org.openrewrite.gradle.IsBuildGradle;
 import org.openrewrite.gradle.IsSettingsGradle;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
+import org.openrewrite.gradle.internal.PluginClasspath;
+import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.marker.GradlePluginDescriptor;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
@@ -35,6 +36,8 @@ import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.semver.Semver;
@@ -110,6 +113,12 @@ public class ChangePlugin extends Recipe {
                     @Nullable
                     GradleSettings gradleSettings;
 
+                    /**
+                     * The version written for the new plugin, or null where the old one's version stays.
+                     */
+                    @Nullable
+                    String writtenVersion;
+
                     @Override
                     public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
                         if (!(tree instanceof SourceFile)) {
@@ -124,6 +133,7 @@ public class ChangePlugin extends Recipe {
 
                         gradleProject = maybeGp.orElse(null);
                         gradleSettings = maybeGs.orElse(null);
+                        writtenVersion = null;
 
                         J g = super.visit(tree, ctx);
                         if (g != null && g != cu) {
@@ -134,6 +144,7 @@ public class ChangePlugin extends Recipe {
                                     }
                                     return plugin;
                                 }));
+                                updatedGp = PluginClasspath.change(updatedGp, pluginId, newPluginId, writtenVersion, ctx);
                                 g = g.withMarkers(g.getMarkers().setByType(updatedGp));
                             } else if (gradleSettings != null) {
                                 GradleSettings updatedGs = gradleSettings.withPlugins(ListUtils.map(gradleSettings.getPlugins(), plugin -> {
@@ -181,12 +192,15 @@ public class ChangePlugin extends Recipe {
 
                         if (!StringUtils.isBlank(newVersion)) {
                             try {
-                                String resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, gradleSettings)
-                                        .select(new GroupArtifact(newPluginId, newPluginId + ".gradle.plugin"), "classpath", newVersion, null, ctx);
+                                ProjectRepositories repositories = ProjectRepositories.of(gradleProject, gradleSettings);
+                                String resolvedVersion = VersionSelector.of(newVersion, null, metadataFailures).select(
+                                        new GroupArtifact(newPluginId, newPluginId + ".gradle.plugin"), null, new MavenPomDownloader(ctx),
+                                        repositories == null ? null : repositories.getClasspathRepositories(), ctx);
                                 if (resolvedVersion == null) {
                                     return m;
                                 }
 
+                                writtenVersion = resolvedVersion;
                                 m = m.withSelect(select.withArguments(ListUtils.mapFirst(select.getArguments(), arg -> ChangeStringLiteral.withStringValue((J.Literal) arg, newPluginId))))
                                         .withArguments(singletonList(ChangeStringLiteral.withStringValue(versionLiteral, resolvedVersion)));
                             } catch (MavenDownloadingException e) {

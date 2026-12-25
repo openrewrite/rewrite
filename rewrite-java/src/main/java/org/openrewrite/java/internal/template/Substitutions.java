@@ -23,7 +23,6 @@ import org.openrewrite.Cursor;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.PropertyPlaceholderHelper;
 import org.openrewrite.java.JavaIsoVisitor;
-import org.openrewrite.java.JavaPrinter;
 import org.openrewrite.java.JavaTypeVisitor;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.ParenthesizeVisitor;
@@ -78,8 +77,8 @@ public class Substitutions {
     }
 
     @SuppressWarnings("unchecked")
-    <J2 extends J> J2 restoreExpressionTrivia(J2 formatted) {
-        if (splicedExpressions.isEmpty()) {
+    <J2 extends J> J2 restoreExpressionTrivia(J2 formatted, Cursor parent) {
+        if (splicedExpressions.isEmpty() || !restoresExpressionTrivia(parent.firstEnclosing(JavaSourceFile.class))) {
             return formatted;
         }
         return (J2) new JavaIsoVisitor<Integer>() {
@@ -96,10 +95,18 @@ public class Substitutions {
             }
 
             private boolean isSingleLine(J tree) {
-                String source = tree.withPrefix(Space.EMPTY).printTrimmed(new JavaPrinter<>());
+                String source = tree.withPrefix(Space.EMPTY).printTrimmed(parent);
                 return source.indexOf('\n') < 0 && source.indexOf('\r') < 0;
             }
         }.visitNonNull(formatted, 0);
+    }
+
+    /**
+     * Whether expressions spliced into a template keep their own horizontal spacing after the template is
+     * auto-formatted, rather than taking the spacing the formatter gives them.
+     */
+    protected boolean restoresExpressionTrivia(@Nullable JavaSourceFile sourceFile) {
+        return sourceFile instanceof J.CompilationUnit;
     }
 
     public boolean isParameter(J j) {

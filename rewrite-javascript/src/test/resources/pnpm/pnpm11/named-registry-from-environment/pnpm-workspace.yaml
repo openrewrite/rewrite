@@ -1,0 +1,2 @@
+namedRegistries:
+  work: https://${MY_REG}/

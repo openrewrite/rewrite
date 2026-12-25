@@ -823,21 +823,6 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     }
 
     /**
-     * Records source file results and search results for a batched recipe,
-     * using the attribution map to correctly assign search results to the recipe
-     * that created them (rather than attributing all search results to every
-     * recipe in the batch).
-     */
-    private void recordBatchSourceFileResult(@Nullable SourceFile before, @Nullable SourceFile after,
-                                             List<Recipe> recipeStack,
-                                             Map<UUID, String> attributionMap,
-                                             ExecutionContext ctx) {
-        // Use the attribution map: only include search results created by this recipe
-        recordSourceFileResultAndSearchResults(before, after, recipeStack,
-                collectSearchResults(before, after, leaf(recipeStack).getName(), attributionMap), ctx);
-    }
-
-    /**
      * Called when a recipe's scanner returns a tree other than the source file it visited. The scanning phase
      * discards that tree.
      */

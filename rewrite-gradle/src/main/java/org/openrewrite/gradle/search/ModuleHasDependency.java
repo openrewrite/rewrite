@@ -98,7 +98,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
                         .findFirst(JavaProject.class)
                         .ifPresent(jp -> {
                             if (hasDependency(tree)) {
-                                acc.getProjectsWithDependency().add(jp);
+                                acc.projectsWithDependency.add(jp);
                             }
                         });
                 return tree;
@@ -150,7 +150,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
                     return tree;
                 }
                 JavaProject jp = maybeJp.get();
-                if (acc.getProjectsWithDependency().contains(jp)) {
+                if (acc.projectsWithDependency.contains(jp)) {
                     return SearchResult.found(tree, "Module has dependency: " + groupIdPattern + ":" + artifactIdPattern + (StringUtils.isNullOrEmpty(version) ? "" : ":" + version) + (StringUtils.isNullOrEmpty(configuration) ? "" : " in configuration "));
                 }
                 return tree;

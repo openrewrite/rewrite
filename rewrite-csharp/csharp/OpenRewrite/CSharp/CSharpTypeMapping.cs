@@ -450,7 +450,7 @@ internal class CSharpTypeMapping
 
         // A method group, such as Twice in Func<int, int> f = Twice, has no type of its own. It names a
         // method, as the name of a call does, so it takes the method's type as a call's name does.
-        if (type == null && symbolInfo.Symbol is IMethodSymbol method)
+        if (type == null && MethodOf(symbolInfo) is { } method)
         {
             type = MapMethod(method);
         }
@@ -473,9 +473,17 @@ internal class CSharpTypeMapping
     /// or null when <paramref name="node"/> is not a method group.
     /// </summary>
     public JavaType.Method? MethodGroup(SyntaxNode node) =>
-        _model.GetTypeInfo(node).Type == null && _model.GetSymbolInfo(node).Symbol is IMethodSymbol method
+        _model.GetTypeInfo(node).Type == null && MethodOf(_model.GetSymbolInfo(node)) is { } method
             ? MapMethod(method)
             : null;
+
+    /// <summary>
+    /// The method a name binds to. A method group nothing converts, as the name in <c>nameof(Execute)</c>, binds to no
+    /// one method: the compiler lists its overloads as candidates, and the first of them stands for the group.
+    /// </summary>
+    private static IMethodSymbol? MethodOf(SymbolInfo info) =>
+        info.Symbol as IMethodSymbol ??
+        (info.CandidateReason == CandidateReason.MemberGroup ? info.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault() : null);
 
     private JavaType.Variable? VariableFromSymbol(ISymbol? symbol)
     {
@@ -485,8 +493,8 @@ internal class CSharpTypeMapping
             ILocalSymbol l => MapVariable(l, l.Name, null, MapType(l.Type)),
             IParameterSymbol p => MapVariable(p, p.Name,
                 p.ContainingSymbol is IMethodSymbol method ? MapMethod(method) : null, MapType(p.Type)),
-            IPropertySymbol prop => MapVariable(prop, prop.Name, DeclaringType(prop.ContainingType), MapType(prop.Type)),
-            IEventSymbol evt => MapVariable(evt, evt.Name, DeclaringType(evt.ContainingType), MapType(evt.Type)),
+            IPropertySymbol prop => MapVariable(prop, MemberName(prop), DeclaringType(prop.ContainingType), MapType(prop.Type)),
+            IEventSymbol evt => MapVariable(evt, MemberName(evt), DeclaringType(evt.ContainingType), MapType(evt.Type)),
             _ => null
         };
     }
@@ -498,6 +506,8 @@ internal class CSharpTypeMapping
     {
         if (symbol == null) return null;
         if (symbol is IErrorTypeSymbol) return JavaType.Unknown.Instance;
+        // A dynamic value is an object whose members are bound when the code runs, and metadata says it is one.
+        if (symbol is IDynamicTypeSymbol) return MapType(_model.Compilation.GetSpecialType(SpecialType.System_Object));
 
         // A built-in type such as int is a primitive. The cache holds its System type, such as System.Int32,
         // as the type that declares its members (see DeclaringType).
@@ -653,10 +663,10 @@ internal class CSharpTypeMapping
                     (members ??= []).Add(MapVariable(field, field.Name, cls, MapType(field.Type)));
                     break;
                 case IPropertySymbol property:
-                    (members ??= []).Add(MapVariable(property, property.Name, cls, MapType(property.Type)));
+                    (members ??= []).Add(MapVariable(property, MemberName(property), cls, MapType(property.Type)));
                     break;
                 case IEventSymbol evt:
-                    (members ??= []).Add(MapVariable(evt, evt.Name, cls, MapType(evt.Type)));
+                    (members ??= []).Add(MapVariable(evt, MemberName(evt), cls, MapType(evt.Type)));
                     break;
                 case IMethodSymbol method:
                     (methods ??= []).Add(MapMethod(method));
@@ -743,7 +753,7 @@ internal class CSharpTypeMapping
             : null;
 
         method.UnsafeSet(
-            symbol.Name,
+            MemberName(symbol),
             MapFlags(symbol),
             declaringType,
             returnType,
@@ -855,6 +865,25 @@ internal class CSharpTypeMapping
             _ when symbol.IsRecord => JavaType.FullyQualified.FullyQualifiedKind.Record,
             _ => JavaType.FullyQualified.FullyQualifiedKind.Class
         };
+    }
+
+    /// <summary>
+    /// A member's name, as <c>GetEnumerator</c>. An explicit implementation's is its interface's, as types are named,
+    /// then the member's: <c>System.Collections.Generic.IEnumerable`1.GetEnumerator</c>, where the compiler writes the
+    /// interface with its type arguments, as <c>System.Collections.Generic.IEnumerable&lt;T&gt;.GetEnumerator</c>.
+    /// </summary>
+    private static string MemberName(ISymbol member)
+    {
+        ISymbol? implemented = member switch
+        {
+            IMethodSymbol { ExplicitInterfaceImplementations: { Length: > 0 } methods } => methods[0],
+            IPropertySymbol { ExplicitInterfaceImplementations: { Length: > 0 } properties } => properties[0],
+            IEventSymbol { ExplicitInterfaceImplementations: { Length: > 0 } events } => events[0],
+            _ => null
+        };
+        return implemented == null
+            ? member.Name
+            : GetFullyQualifiedName(implemented.ContainingType) + "." + implemented.Name;
     }
 
     /// <summary>

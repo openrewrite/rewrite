@@ -15,7 +15,8 @@
 
 The fake server answers per the requested file's name: "slow-<seconds>" delays
 the response and "big" pads it to ~64KB. It rejects a project root containing
-"reject" and reports the VIRTUAL_ENV it was started with. Every request also writes to stderr,
+"reject" or a relative one, which the real binary panics on, and reports the
+VIRTUAL_ENV it was started with. Every request also writes to stderr,
 so an undrained stderr pipe would wedge it just like the real binary can.
 """
 import os
@@ -41,7 +42,8 @@ FAKE_SERVER = textwrap.dedent('''\
         if req["method"] == "shutdown":
             break
         if req["method"] == "initialize":
-            result = {"ok": "reject" not in params.get("projectRoot", "")}
+            root = params.get("projectRoot", "")
+            result = {"ok": "reject" not in root and os.path.isabs(root)}
         else:
             name = params.get("file", "")
             slow = re.search(r"slow-(\\d+(?:\\.\\d+)?)", name)
@@ -103,6 +105,14 @@ def test_round_trip(client):
     result = client.get_types("/some/project/app.py")
     assert result is not None
     assert result["types"]["1"]["name"] == "str"
+
+
+def test_a_relative_root_is_resolved_against_the_working_directory(client, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "project").mkdir()
+
+    assert client.initialize("project")
+    assert client.get_types(str(tmp_path / "project" / "app.py")) is not None
 
 
 def test_failed_initialize_restarts_for_another_roots_venv(client, tmp_path, monkeypatch):

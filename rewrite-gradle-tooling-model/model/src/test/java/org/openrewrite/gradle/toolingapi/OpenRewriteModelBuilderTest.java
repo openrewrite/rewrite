@@ -21,7 +21,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.InMemoryExecutionContext;
-import org.openrewrite.gradle.DependencyVersionSelector;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.MavenRepository;
 
@@ -59,9 +60,10 @@ class OpenRewriteModelBuilderTest {
           .extracting(MavenRepository::getUri)
           .containsExactly("https://plugins.gradle.org/m2");
         // Boot 2.1 plugin markers were published only to the plugin portal, not Maven Central.
-        assertThat(new DependencyVersionSelector(null, model.getGradleProject(), null).select(
-          new GroupArtifact("org.springframework.boot", "org.springframework.boot.gradle.plugin"),
-          "classpath", "2.1.x", null, new InMemoryExecutionContext()))
+        assertThat(VersionSelector.of("2.1.x", null, null).select(
+          new GroupArtifact("org.springframework.boot", "org.springframework.boot.gradle.plugin"), null,
+          new MavenPomDownloader(new InMemoryExecutionContext()),
+          model.getGradleProject().getBuildscript().getMavenRepositories(), new InMemoryExecutionContext()))
           .matches("2\\.1\\.\\d+\\.RELEASE");
     }
 

@@ -12,6 +12,30 @@ This project contains the LST models as well as the runtime required to execute 
 npm i -D @openrewrite/rewrite
 ```
 
+### Unwrapping parentheses while preserving trivia
+
+`Expression.unwrap(expr)` from `@openrewrite/rewrite/java` returns the innermost expression.
+`Expression.unwrapWithSpace(expr)` also returns the spaces surrounding it:
+
+```ts
+import {Expression} from '@openrewrite/rewrite/java';
+
+const {expr, prefix, after} = Expression.unwrapWithSpace(expression);
+const replacement = {...expr, prefix};
+```
+
+`expr` is the original inner node. `prefix` combines the parentheses' prefixes from outer to inner,
+including `expr.prefix`. Assign it as the replacement's prefix once. `after` combines the spaces before
+closing parentheses from inner to outer; the caller must attach it after the replacement. Both spaces
+retain comments, their markers and their suffix whitespace in source order. The helper does not mutate
+nodes, spaces or comments.
+
+For an unparenthesized input, the result contains that expression, its prefix and an empty `after`.
+An `undefined` input returns `undefined`, matching `Expression.unwrap`'s optional-input overload.
+Only `J.Parentheses` layers are removed. Markers on removed parentheses or their padding, including
+TypeScript non-null assertions and optional markers, are neither collected nor transferred. Callers that
+need to inspect those markers or distinguish individual layers must still walk the original parentheses.
+
 ### Checking automatic semicolon insertion
 
 Visitors that change the beginning or end of a statement can check its boundary without printing it:

@@ -24,11 +24,9 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.Validated;
 import org.openrewrite.maven.table.MavenMetadataFailures;
-import org.openrewrite.maven.tree.MavenMetadata;
+import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.ResolvedPom;
-import org.openrewrite.semver.ExactVersion;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.tree.Xml;
 
 @Value
@@ -92,8 +90,6 @@ public class ChangePluginGroupIdAndArtifactId extends Recipe {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
-        VersionComparator versionComparator = newVersion == null ? null : Semver.validate(newVersion, null).getValue();
-
         return new MavenVisitor<ExecutionContext>() {
             @Override
             public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
@@ -123,8 +119,8 @@ public class ChangePluginGroupIdAndArtifactId extends Recipe {
             }
 
             private @Nullable String resolveVersion(Xml.Tag tag, ExecutionContext ctx) throws MavenDownloadingException {
-                if (newVersion == null || versionComparator == null || versionComparator instanceof ExactVersion) {
-                    return newVersion;
+                if (newVersion == null) {
+                    return null;
                 }
 
                 ResolvedPom resolvedPom = getResolutionResult().getPom();
@@ -138,15 +134,8 @@ public class ChangePluginGroupIdAndArtifactId extends Recipe {
                 }
 
                 String currentVersion = tag.getChildValue("version").map(resolvedPom::getValue).orElse(null);
-                MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> downloadPluginMetadata(groupId, artifactId, ctx));
-                String selected = null;
-                for (String v : mavenMetadata.getVersioning().getVersions()) {
-                    if (versionComparator.isValid(currentVersion, v) &&
-                            (selected == null || versionComparator.compare(currentVersion, v, selected) > 0)) {
-                        selected = v;
-                    }
-                }
-                return selected;
+                return VersionSelector.of(newVersion, null, metadataFailures).select(new GroupArtifact(groupId, artifactId),
+                        currentVersion, pomDownloader(ctx), resolvedPom.getPluginRepositories(), ctx);
             }
         };
     }

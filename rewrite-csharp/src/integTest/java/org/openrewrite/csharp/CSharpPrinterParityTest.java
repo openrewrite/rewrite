@@ -908,6 +908,58 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "unions", """
+        using System;
+        using System.Collections.Generic;
+
+        public record Cat(string Name);
+
+        public closed class Shape
+        {
+        }
+
+        public union Pet(Cat, Shape);
+
+        [Serializable]
+        public partial union  Result < T > ( T ,  List<T>, int[] ,(int, string) )  : IDisposable , ICloneable  where T : class
+        {
+            public void Dispose() { }
+            public object Clone() => this;
+        }
+
+        class Collections
+        {
+            List<int> numbers = [ with ( capacity : 4 ) , 1, 2];
+        }
+        """,
+
+      "emptyParentheses", """
+        delegate void Done( /* nothing */ );
+
+        class Base( ) { }
+
+        class Derived( /* nothing */ ) : Base( ) { }
+
+        record Point( );
+
+        class Made<T> where T : class, new /* any */ ( /* nothing */ ) { }
+
+        class Spaced
+        {
+            static Spaced( ) { }
+            public Spaced( ) : base( ) { }
+            public Spaced(int x) : this(
+            ) { }
+            ~Spaced( ) { }
+            void M( )
+            {
+                void Local( ) { }
+                Local( );
+                Done done = ( ) => { };
+            }
+        }
+        """,
+
       "primaryConstructors", """
         public class Service(ILogger logger, int retries = 3) : Base(logger), IService
         {

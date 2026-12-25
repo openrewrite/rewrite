@@ -194,7 +194,7 @@ def test_class(args):
     RecipeSpec().rewrite_run(python(
         """\
         from abc import ABC
-    
+
         def test(x, y):
             match x:
                 case ABC({0}):

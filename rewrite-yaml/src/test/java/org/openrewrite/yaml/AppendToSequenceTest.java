@@ -756,6 +756,110 @@ class AppendToSequenceTest implements RewriteTest {
     }
 
     @Test
+    void appendsOnANewLineWhenTheItemBeforeTheLastEndsWithABlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new AppendToSequence("$.a", "z", null, null)),
+          yaml(
+            """
+              a:
+                - |
+                  t
+                - y
+              b: 1
+              """,
+            """
+              a:
+                - |
+                  t
+                - y
+                - z
+              b: 1
+              """
+          )
+        );
+    }
+
+    @Test
+    void appendsOnANewLineAfterCommentLinesBelowABlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new AppendToSequence("$.a", "z", null, null)),
+          yaml(
+            """
+              a:
+                - |
+                  t
+                # about y
+                - y
+              b: 1
+              """,
+            """
+              a:
+                - |
+                  t
+                # about y
+                - y
+                - z
+              b: 1
+              """
+          )
+        );
+    }
+
+    @Test
+    void appendsAMappingOnANewLineWhenAnEarlierItemEndsWithABlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new AppendToSequence("$.runs.steps", "name: notice\nshell: bash\nrun: echo hi", null, null)),
+          yaml(
+            """
+              runs:
+                steps:
+                  - name: a
+                    run: |
+                      echo a
+                  - name: b
+                    env:
+                      TOKEN: ${{ github.token }}
+              """,
+            """
+              runs:
+                steps:
+                  - name: a
+                    run: |
+                      echo a
+                  - name: b
+                    env:
+                      TOKEN: ${{ github.token }}
+                  - name: notice
+                    shell: bash
+                    run: echo hi
+              """
+          )
+        );
+    }
+
+    @Test
+    void appendsAMappingWithCrlfLineEndings() {
+        rewriteRun(
+          spec -> spec.recipe(new AppendToSequence("$.steps", "name: b\nrun: echo b", null, null)),
+          yaml(
+            "steps:\r\n  - name: a\r\n    run: echo a\r\n",
+            "steps:\r\n  - name: a\r\n    run: echo a\r\n  - name: b\r\n    run: echo b\r\n"
+          )
+        );
+    }
+
+    @Test
+    void appendsAMappingWithCrlfLineEndingsAfterABlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new AppendToSequence("$.steps", "name: b\nrun: echo b", null, null)),
+          yaml(
+            "steps:\r\n  - name: a\r\n    run: |\r\n      echo a\r\nb: 1\r\n",
+            "steps:\r\n  - name: a\r\n    run: |\r\n      echo a\r\n  - name: b\r\n    run: echo b\r\nb: 1\r\n"
+          )
+        );
+    }
+
+    @Test
     void doesNotCopyTheCommentLinesAboveTheLastItem() {
         rewriteRun(
           spec -> spec.recipe(new AppendToSequence("$.a", "z", null, null)),

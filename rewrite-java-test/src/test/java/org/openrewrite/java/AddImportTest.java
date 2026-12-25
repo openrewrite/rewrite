@@ -236,7 +236,6 @@ class AddImportTest implements RewriteTest {
               package com.acme.bank;
 
               import com.acme.bank.*;
-
               import com.acme.bank.Record;
 
               class Foo {
@@ -2381,8 +2380,13 @@ class AddImportTest implements RewriteTest {
     }
 
     private void insertDate(String template, SourceSpecs... sources) {
+        insertDate(spec -> {
+        }, template, sources);
+    }
+
+    private void insertDate(Consumer<RecipeSpec> extraSpec, String template, SourceSpecs... sources) {
         rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+          spec -> extraSpec.accept(spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
               @Override
               public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
                   if (!"m".equals(method.getSimpleName())) {
@@ -2394,7 +2398,7 @@ class AddImportTest implements RewriteTest {
                     .build()
                     .apply(getCursor(), method.getBody().getCoordinates().firstStatement());
               }
-          }).withMaxCycles(1)),
+          }).withMaxCycles(1))),
           sources
         );
     }
@@ -2908,6 +2912,624 @@ class AddImportTest implements RewriteTest {
 
               class Test {
                   Name existing;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitOnlyAddsImportNextToStarImportOfSamePackageWithoutPackageDeclaration() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false, true))),
+          //language=java
+          java(
+            """
+              import java.io.*;
+              import java.util.*;
+
+              class A {
+              }
+              """,
+            """
+              import java.io.*;
+              import java.util.*;
+              import java.util.List;
+
+              class A {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void forcedRecordImportIsNotFoldedIntoStarImportOfItsPackage() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("com.acme.bank.Record", null, false)))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              "package com.acme.a; public class X {}",
+              "package com.acme.bank; public class Record {}",
+              "package com.acme.bank; public class A {}",
+              "package com.acme.bank; public class B {}",
+              "package com.acme.bank; public class C {}"
+            )),
+          //language=java
+          java(
+            """
+              package com.acme.other;
+
+              import com.acme.a.X;
+              import com.acme.bank.*;
+              import com.acme.bank.A;
+              import com.acme.bank.B;
+              import com.acme.bank.C;
+
+              class Foo {
+              }
+              """,
+            """
+              package com.acme.other;
+
+              import com.acme.a.X;
+              import com.acme.bank.*;
+              import com.acme.bank.A;
+              import com.acme.bank.B;
+              import com.acme.bank.C;
+              import com.acme.bank.Record;
+
+              class Foo {
+              }
+              """,
+            spec -> spec.markers(javaVersion(17))
+          )
+        );
+    }
+
+    @Test
+    void explicitOnlyAddsImportNextToStarImportOfSamePackageInUnsortedImports() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false, true))),
+          //language=java
+          java(
+            """
+              package com.acme;
+
+              import java.util.concurrent.Future;
+              import java.util.*;
+
+              class A {
+              }
+              """,
+            """
+              package com.acme;
+
+              import java.util.concurrent.Future;
+              import java.util.*;
+              import java.util.List;
+
+              class A {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitOnlyKeepsImportsOfStarImportedPackageInOrder() {
+        rewriteRun(
+          spec -> spec.recipes(
+            toRecipe(() -> new AddImport<>("java.util.Set", null, false, true)),
+            toRecipe(() -> new AddImport<>("java.util.List", null, false, true)),
+            toRecipe(() -> new AddImport<>("java.util.ArrayList", null, false, true))
+          ),
+          //language=java
+          java(
+            """
+              package com.acme;
+
+              import java.util.*;
+              import java.util.Map.Entry;
+              import java.util.function.Consumer;
+
+              class A {
+              }
+              """,
+            """
+              package com.acme;
+
+              import java.util.*;
+              import java.util.ArrayList;
+              import java.util.List;
+              import java.util.Map.Entry;
+              import java.util.Set;
+              import java.util.function.Consumer;
+
+              class A {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitOnlyKeepsSeparationBeforeImportFollowingStarImport() {
+        rewriteRun(
+          spec -> spec.recipes(
+            toRecipe(() -> new AddImport<>("javax.swing.JFrame", null, false, true)),
+            toRecipe(() -> new AddImport<>("java.util.List", null, false, true))
+          ),
+          //language=java
+          java(
+            """
+              package com.acme;
+
+              import javax.swing.*;
+              import java.awt.*;
+              import java.util.*;
+
+              import java.io.File;
+
+              class A {
+              }
+              """,
+            """
+              package com.acme;
+
+              import javax.swing.*;
+              import javax.swing.JFrame;
+              import java.awt.*;
+              import java.util.*;
+              import java.util.List;
+
+              import java.io.File;
+
+              class A {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitOnlyLeavesTrailingCommentsOnStarImportLine() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false, true))),
+          //language=java
+          java(
+            """
+              package com.acme;
+
+              import java.util.*; /* keep */ // NOPMD
+              // the executor API
+              import java.util.concurrent.Future;
+
+              class A {
+              }
+              """,
+            """
+              package com.acme;
+
+              import java.util.*; /* keep */ // NOPMD
+              import java.util.List;
+              // the executor API
+              import java.util.concurrent.Future;
+
+              class A {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitOnlyLeavesTrailingCommentOnStarImportLineWithCrlf() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false, true))),
+          java(
+            "package com.acme;\r\n\r\nimport java.util.*; // NOPMD\r\nimport java.util.concurrent.Future;\r\n\r\nclass A {\r\n}\r\n",
+            "package com.acme;\r\n\r\nimport java.util.*; // NOPMD\r\nimport java.util.List;\r\nimport java.util.concurrent.Future;\r\n\r\nclass A {\r\n}\r\n"
+          )
+        );
+    }
+
+    @Test
+    void explicitOnlyJoinsGroupOfStarImportedPackageSeparatedByBlankLine() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.AbstractList", null, false, true))),
+          //language=java
+          java(
+            """
+              package com.acme;
+
+              import java.util.*;
+
+              import java.util.ArrayList;
+              import java.util.Set;
+
+              class A {
+              }
+              """,
+            """
+              package com.acme;
+
+              import java.util.*;
+
+              import java.util.AbstractList;
+              import java.util.ArrayList;
+              import java.util.Set;
+
+              class A {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitOnlyLeavesCommentOnStarImportLineFollowedByImportOnSameLine() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false, true))),
+          //language=java
+          java(
+            """
+              package com.acme;
+
+              import java.util.*; /* keep */ import java.io.File;
+
+              class A {
+              }
+              """,
+            """
+              package com.acme;
+
+              import java.util.*; /* keep */
+              import java.util.List; import java.io.File;
+
+              class A {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitImportWhenOnDemandImportsAreAmbiguous() {
+        insertDate(
+          spec -> spec.beforeRecipe(addTypesToSourceSet("main")),
+          "Date inserted = null;",
+          srcMainJava(
+            java(
+              """
+                import java.sql.*;
+                import java.util.*;
+
+                class Test {
+                    Connection connection;
+                    List<String> names;
+                    void m() {
+                    }
+                }
+                """,
+              """
+                import java.sql.*;
+                import java.util.*;
+                import java.util.Date;
+
+                class Test {
+                    Connection connection;
+                    List<String> names;
+                    void m() {
+                        Date inserted = null;
+                    }
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void noImportWhenOnlyOneOnDemandImportProvidesType() {
+        insertDate(
+          spec -> spec.beforeRecipe(addTypesToSourceSet("main")),
+          "Date inserted = null;",
+          srcMainJava(
+            java(
+              """
+                import java.util.*;
+
+                class Test {
+                    List<String> names;
+                    void m() {
+                    }
+                }
+                """,
+              """
+                import java.util.*;
+
+                class Test {
+                    List<String> names;
+                    void m() {
+                        Date inserted = null;
+                    }
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifyWhenSingleTypeImportFollowsOnDemandImport() {
+        insertDate(
+          java(
+            """
+              import java.util.*;
+              import java.sql.Date;
+
+              class Test {
+                  Date existing;
+                  List<String> names;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import java.util.*;
+              import java.sql.Date;
+
+              class Test {
+                  Date existing;
+                  List<String> names;
+                  void m() {
+                      java.util.Date inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifyOnDemandImportedTypeHiddenByNestedClass() {
+        insertDate(
+          java(
+            """
+              import java.util.*;
+
+              class Test {
+                  static class Date {
+                  }
+                  List<String> names;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import java.util.*;
+
+              class Test {
+                  static class Date {
+                  }
+                  List<String> names;
+                  void m() {
+                      java.util.Date inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    private void insertProcess(SourceSpecs... sources) {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  if (!"m".equals(method.getSimpleName())) {
+                      return method;
+                  }
+                  maybeAddImport("java.lang.Process");
+                  return JavaTemplate.builder("Process inserted = null;")
+                    .build()
+                    .apply(getCursor(), method.getBody().getCoordinates().firstStatement());
+              }
+          }).withMaxCycles(1)).beforeRecipe(withSourceTypesOnClasspath()),
+          sources
+        );
+    }
+
+    @Test
+    void fullyQualifyJavaLangTypeHiddenByClassInFile() {
+        insertProcess(
+          java(
+            """
+              class Test {
+                  void m() {
+                  }
+              }
+              class Process {
+              }
+              """,
+            """
+              class Test {
+                  void m() {
+                      java.lang.Process inserted = null;
+                  }
+              }
+              class Process {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifyJavaLangTypeHiddenBySingleTypeImport() {
+        insertProcess(
+          java(
+            """
+              package lib;
+              public class Process {}
+              """
+          ),
+          java(
+            """
+              import lib.Process;
+
+              class Test {
+                  Process existing;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import lib.Process;
+
+              class Test {
+                  Process existing;
+                  void m() {
+                      java.lang.Process inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitImportOfJavaLangTypeHiddenByOnDemandImport() {
+        insertProcess(
+          java(
+            """
+              package lib;
+              public class Process {}
+              """
+          ),
+          java(
+            """
+              package lib;
+              public class Api {}
+              """
+          ),
+          java(
+            """
+              import lib.*;
+
+              class Test {
+                  Api api;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import lib.*;
+
+              import java.lang.Process;
+
+              class Test {
+                  Api api;
+                  void m() {
+                      Process inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitImportOfJavaLangTypeHiddenBySamePackageClass() {
+        insertProcess(
+          java(
+            """
+              package app;
+              public class Process {}
+              """
+          ),
+          java(
+            """
+              package app;
+
+              class Test {
+                  void m() {
+                  }
+              }
+              """,
+            """
+              package app;
+
+              import java.lang.Process;
+
+              class Test {
+                  void m() {
+                      Process inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifyJavaLangTypeWhenFileUsesSamePackageClassOfSameName() {
+        insertProcess(
+          java(
+            """
+              package app;
+              public class Process {}
+              """
+          ),
+          java(
+            """
+              package app;
+
+              class Test {
+                  Process existing;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              package app;
+
+              class Test {
+                  Process existing;
+                  void m() {
+                      java.lang.Process inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void noImportOfJavaLangTypeWhenNothingHidesIt() {
+        insertProcess(
+          java(
+            """
+              package app;
+
+              import java.util.*;
+
+              class Test {
+                  List<String> names;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              package app;
+
+              import java.util.*;
+
+              class Test {
+                  List<String> names;
+                  void m() {
+                      Process inserted = null;
+                  }
               }
               """
           )

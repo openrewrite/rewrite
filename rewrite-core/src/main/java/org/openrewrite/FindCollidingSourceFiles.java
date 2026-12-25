@@ -49,8 +49,8 @@ public class FindCollidingSourceFiles extends ScanningRecipe<FindCollidingSource
             public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 assert tree instanceof SourceFile;
                 Path p = ((SourceFile) tree).getSourcePath();
-                if (!acc.getSourcePaths().add(p)) {
-                    acc.getDuplicates().add(p);
+                if (!acc.sourcePaths.add(p)) {
+                    acc.duplicates.add(p);
                 }
                 return tree;
             }
@@ -59,7 +59,7 @@ public class FindCollidingSourceFiles extends ScanningRecipe<FindCollidingSource
 
     @Override
     public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
-        acc.getSourcePaths().clear(); // we don't need this anymore, might as well free the memory sooner
+        acc.sourcePaths.clear(); // we don't need this anymore, might as well free the memory sooner
         return super.generate(acc, ctx);
     }
 
@@ -70,7 +70,7 @@ public class FindCollidingSourceFiles extends ScanningRecipe<FindCollidingSource
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof SourceFile) {
                     Path p = ((SourceFile) tree).getSourcePath();
-                    if (acc.getDuplicates().contains(p)) {
+                    if (acc.duplicates.contains(p)) {
                         collidingSourceFiles.insertRow(ctx, new CollidingSourceFiles.Row(
                                 p.toString(),
                                 tree.getClass().toString()

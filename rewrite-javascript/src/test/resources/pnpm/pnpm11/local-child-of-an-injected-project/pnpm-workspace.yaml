@@ -1,0 +1,6 @@
+packages:
+  - deep/a
+  - lib
+  - child
+injectWorkspacePackages: true
+dedupeInjectedDeps: false

@@ -36,6 +36,7 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -125,6 +126,22 @@ class JsYamlDifferentialTest {
         assertThat(JsYamlDumper.dumpWithTheDefaultOptions(
           JsYaml.load("a: &t !!binary AQID\nb: *t\nc: &m {x: 1}\nd: *m\n"), JsYamlDumper.Release.V0_0_7))
           .isEqualTo("a: !!binary AQID\nb: !!binary AQID\nc: &ref_1\n  x: 1\nd: *ref_1\n");
+    }
+
+    // as pnpm 11.28.13's @zkochan/js-yaml 0.0.11 and pnpm 11.29.1's own serializer wrote them
+    @Test
+    void quotesWhatTheSerializerOfPnpm11290ReadsAsANumber() {
+        String[][] rows = {{"2024_01", "'2024_01'", "2024_01"}, {"1_000", "'1_000'", "1_000"},
+          {"0b1_1", "'0b1_1'", "0b1_1"}, {"0x1_f", "'0x1_f'", "0x1_f"}, {".5_0", "'.5_0'", ".5_0"},
+          {"+.5", "+.5", "'+.5'"}, {"1.0", "'1.0'", "'1.0'"}, {"1.0.0", "1.0.0", "1.0.0"}};
+        for (String[] row : rows) {
+            Map<String, @Nullable Object> lock = Collections.singletonMap("overrides",
+              Collections.singletonMap(row[0], row[0]));
+            assertThat(JsYamlDumper.lockfileYamlDump(lock, () -> false))
+              .isEqualTo("overrides:\n  " + row[1] + ": " + row[1] + "\n");
+            assertThat(JsYamlDumper.lockfileYamlDump(lock, () -> true))
+              .isEqualTo("overrides:\n  " + row[2] + ": " + row[2] + "\n");
+        }
     }
 
     @Test

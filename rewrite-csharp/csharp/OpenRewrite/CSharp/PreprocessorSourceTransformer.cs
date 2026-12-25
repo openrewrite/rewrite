@@ -425,7 +425,26 @@ public static class PreprocessorSourceTransformer
         List<(string CleanSource, HashSet<string> DefinedSymbols)> permutations)
     {
         var defined = new HashSet<string>(buildSymbols);
-        var clean = Transform(source, defined, directiveLineToIndex);
+        PutFirst(Transform(source, defined, directiveLineToIndex), defined, fileSymbols, permutations);
+    }
+
+    /// <summary>
+    /// Puts first the permutation that <paramref name="definedSymbols"/> select, as recorded on a parsed branch.
+    /// The file's own <c>#define</c> and <c>#undef</c> don't change them, as the symbols of a permutation replace
+    /// these.
+    /// </summary>
+    internal static void PutPermutationFirst(string source, IEnumerable<string> definedSymbols,
+        HashSet<string> fileSymbols, Dictionary<int, int>? directiveLineToIndex,
+        List<(string CleanSource, HashSet<string> DefinedSymbols)> permutations)
+    {
+        var defined = new HashSet<string>(definedSymbols);
+        PutFirst(Transform(source, defined, directiveLineToIndex, ignoreFileDefines: true), defined, fileSymbols,
+            permutations);
+    }
+
+    private static void PutFirst(string clean, HashSet<string> defined, HashSet<string> fileSymbols,
+        List<(string CleanSource, HashSet<string> DefinedSymbols)> permutations)
+    {
         var index = permutations.FindIndex(p => p.CleanSource == clean);
         if (index == 0)
             return;

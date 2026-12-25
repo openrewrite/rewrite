@@ -85,7 +85,7 @@ class CompilationUnitTest implements RewriteTest {
           scala(
             """
             package com.example
-            
+
             val x = 42
             """
           )
@@ -98,7 +98,7 @@ class CompilationUnitTest implements RewriteTest {
           scala(
             """
             package com.example.scala
-            
+
             val message = "Hello"
             """
           )
@@ -132,10 +132,10 @@ class CompilationUnitTest implements RewriteTest {
           scala(
             """
             package com.example
-            
+
             import scala.collection.mutable
             import java.util.List
-            
+
             val x = 42
             """
           )
@@ -162,7 +162,7 @@ class CompilationUnitTest implements RewriteTest {
             """
             // This is a comment
             val x = 42
-            
+
             /* Multi-line
                comment */
             val y = 84

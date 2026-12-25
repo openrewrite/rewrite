@@ -24,7 +24,6 @@ import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.MethodMatcher;
-import org.openrewrite.java.marker.JavaProject;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.marker.SearchResult;
@@ -117,10 +116,7 @@ public class DependencyInsight extends Recipe {
                     return sourceFile;
                 }
                 GradleProject gp = maybeGradleProject.get();
-                String projectName = sourceFile.getMarkers()
-                        .findFirst(JavaProject.class)
-                        .map(JavaProject::getProjectName)
-                        .orElse("");
+                String projectName = ProjectName.of(sourceFile);
                 String sourceSetName = sourceFile.getMarkers()
                         .findFirst(JavaSourceSet.class)
                         .map(JavaSourceSet::getName)

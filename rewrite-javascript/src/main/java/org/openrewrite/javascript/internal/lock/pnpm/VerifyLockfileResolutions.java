@@ -22,7 +22,9 @@ import org.openrewrite.javascript.internal.lock.LocaleCompare;
 import org.openrewrite.javascript.internal.lock.ValidateNpmPackageName;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -61,6 +63,9 @@ final class VerifyLockfileResolutions {
         String nonSemverVersion;
 
         @Nullable
+        String registryName;
+
+        @Nullable
         Map<String, @Nullable Object> resolution;
     }
 
@@ -74,6 +79,16 @@ final class VerifyLockfileResolutions {
      */
     static void verifyLockfileResolutions(LockfileObject lockfile, List<? extends ResolutionVerifier> verifiers,
                                           PnpmRelease release) {
+        verifyLockfileResolutions(lockfile, verifiers, release, null);
+    }
+
+    /**
+     * The verification under {@code blockExoticSubdeps}, where {@code exoticSubdepsScope} is set
+     * ({@link PnpmRelease#blocksTheExoticSubdepsOfTheLock}).
+     */
+    static void verifyLockfileResolutions(LockfileObject lockfile, List<? extends ResolutionVerifier> verifiers,
+                                          PnpmRelease release,
+                                          @Nullable VerifyLockfileExoticSubdepsScope exoticSubdepsScope) {
         if (lockfile.getPackages() == null) {
             return;
         }
@@ -84,8 +99,16 @@ final class VerifyLockfileResolutions {
         }
         // from 11.5.3 a registry dep path backed by another resolution fails ahead of any verifier
         List<ResolutionPolicyViolation> shapeViolations = collectShapeViolations(lockfile, release);
+        verifyLockfileResolutionShapes(lockfile, shapeViolations, release);
         if (!shapeViolations.isEmpty() && release.rejectsARegistryDepPathWithANonRegistryResolution()) {
-            throw buildVerificationError(shapeViolations);
+            throw buildVerificationError(shapeViolations, release);
+        }
+        if (exoticSubdepsScope != null) {
+            List<ResolutionPolicyViolation> exoticViolations =
+                    VerifyLockfileExoticSubdeps.collectExoticSubdepViolations(lockfile, exoticSubdepsScope, release);
+            if (!exoticViolations.isEmpty()) {
+                throw buildVerificationError(exoticViolations, release);
+            }
         }
         if (verifiers.isEmpty()) {
             return;
@@ -96,11 +119,105 @@ final class VerifyLockfileResolutions {
         }
         List<ResolutionPolicyViolation> violations = iterateLockfileViolations(candidates, verifiers);
         if (!violations.isEmpty()) {
-            throw buildVerificationError(violations);
+            throw buildVerificationError(violations, release);
         }
     }
 
-    static PnpmError buildVerificationError(List<ResolutionPolicyViolation> violations) {
+    /**
+     * {@code verifyLockfileLocalResolutions} of 11.29.0 under {@code resolveLocalPolicyForInstall}: the lock's local
+     * packages and the dependencies on them; {@code trusted} where no other check of the lock follows
+     * ({@link PnpmRelease#verifiesTheLocalResolutionsOfTheLock}).
+     */
+    static void verifyLockfileLocalResolutions(LockfileObject lockfile, VerifyLockfileLocalPolicy localPolicy,
+                                               VerifyLockfilePristineManifests manifests, boolean trusted) {
+        PnpmRelease release = localPolicy.getRelease();
+        List<String> invalidNames = collectInvalidAliasesAndNames(lockfile);
+        if (!invalidNames.isEmpty()) {
+            if ((trusted || lockfile.getPackages() == null ||
+                 !invalidNames.equals(collectInvalidAliases(lockfile))) &&
+                release.rejectsAnInvalidPackageNameInTheLock()) {
+                throw buildInvalidAliasError(invalidNames);
+            }
+            return;
+        }
+        try {
+            List<ResolutionPolicyViolation> violations =
+                    VerifyLockfileLocalResolutions.collectLocalResolutionViolations(lockfile, localPolicy);
+            if (violations.isEmpty()) {
+                return;
+            }
+            List<ResolutionPolicyViolation> shapeViolations = collectLocalShapeViolations(lockfile, release);
+            if (!shapeViolations.isEmpty()) {
+                throw buildVerificationError(shapeViolations, release);
+            }
+            if (localPolicy.hasChildRangedEdges()) {
+                localPolicy.readDeclaredSpecs(manifests);
+                violations = VerifyLockfileLocalResolutions.collectLocalResolutionViolations(lockfile, localPolicy);
+            }
+            if (!violations.isEmpty()) {
+                throw buildVerificationError(violations, release);
+            }
+        } catch (PnpmError | CannotKnow e) {
+            if (release.verifiesTheLocalResolutionsOfTheLock()) {
+                throw e;
+            }
+        }
+    }
+
+    // verifyLockfileResolutionShapes of 11.29.0, where it finds more than the one shape of 11.5.3
+    private static void verifyLockfileResolutionShapes(LockfileObject lockfile,
+                                                       List<ResolutionPolicyViolation> registryShapeViolations,
+                                                       PnpmRelease release) {
+        RuntimeException failure;
+        try {
+            List<ResolutionPolicyViolation> violations = collectLocalShapeViolations(lockfile, release);
+            if (violations.equals(registryShapeViolations)) {
+                return;
+            }
+            failure = buildVerificationError(violations, release);
+        } catch (CannotKnow e) {
+            failure = e;
+        }
+        if (release.verifiesTheLocalResolutionsOfTheLock()) {
+            throw failure;
+        }
+    }
+
+    // collectShapeViolations of 11.29.0
+    private static List<ResolutionPolicyViolation> collectLocalShapeViolations(LockfileObject lockfile,
+                                                                               PnpmRelease release) {
+        List<ResolutionPolicyViolation> violations = new ArrayList<>();
+        if (lockfile.getPackages() == null) {
+            return violations;
+        }
+        for (String depPath : Js.keys(lockfile.getPackages())) {
+            PackageSnapshot snapshot = lockfile.getPackages().get(depPath);
+            DepPath.DependencyPath parsed = parseLockfileDepPath(depPath, release);
+            String version = Js.truthy(snapshot.getVersion()) ? snapshot.getVersion() :
+                    Js.truthy(parsed.getVersion()) ? parsed.getVersion() : parsed.getNonSemverVersion();
+            if (!Js.truthy(parsed.getName()) || !Js.truthy(version)) {
+                continue;
+            }
+            String reason = VerifyLockfileShape.shapeMismatchReason(snapshot.getResolution(),
+                    parsed.getNonSemverVersion(), resolution -> isRegistryShapedResolution(resolution, release));
+            if (reason != null) {
+                violations.add(new ResolutionPolicyViolation(parsed.getName(), version, snapshot.getResolution(),
+                        "RESOLUTION_SHAPE_MISMATCH", reason));
+            }
+        }
+        return violations;
+    }
+
+    private static DepPath.DependencyPath parseLockfileDepPath(String depPath, PnpmRelease release) {
+        return DepPath.parse(depPath.startsWith("/") ? depPath.substring(1) : depPath, release);
+    }
+
+    private static final Set<String> POLICY_VIOLATION_CODES = new HashSet<>(Arrays.asList(
+            NpmResolutionVerifier.MINIMUM_RELEASE_AGE_VIOLATION_CODE,
+            NpmResolutionVerifier.TRUST_DOWNGRADE_VIOLATION_CODE,
+            VerifyLockfileExoticSubdeps.EXOTIC_SUBDEP_VIOLATION_CODE));
+
+    static PnpmError buildVerificationError(List<ResolutionPolicyViolation> violations, PnpmRelease release) {
         List<ResolutionPolicyViolation> sorted = new ArrayList<>(violations);
         try {
             sorted.sort((a, b) -> LocaleCompare.en(a.getName() + "@" + a.getVersion(),
@@ -125,13 +242,37 @@ final class VerifyLockfileResolutions {
         String breakdown = String.join("\n", lines);
         String details = omitted > 0 ? breakdown + "\n  …and " + omitted + " more" : breakdown;
         return new PnpmError(errorCode, sorted.size() + " lockfile entries failed verification:\n" + details,
+                verificationHint(violations, release));
+    }
+
+    private static String verificationHint(List<ResolutionPolicyViolation> violations, PnpmRelease release) {
+        if (!release.hintsAtAPolicyOnlyForPolicyViolations()) {
+            return "The lockfile contains entries that the active policies reject. " +
+                   "This can mean the lockfile is stale, or that someone committed a " +
+                   "lockfile that bypassed the policy locally — inspect recent changes " +
+                   "to pnpm-lock.yaml before trusting it. If the changes look expected, " +
+                   "run \"pnpm clean --lockfile\" and then \"pnpm install\" to rebuild from " +
+                   "a fresh resolution. Alternatively, relax the policy that flagged " +
+                   "them.";
+        }
+        boolean policyViolations = true;
+        for (ResolutionPolicyViolation v : violations) {
+            policyViolations &= POLICY_VIOLATION_CODES.contains(v.getCode());
+        }
+        return policyViolations ?
                 "The lockfile contains entries that the active policies reject. " +
                 "This can mean the lockfile is stale, or that someone committed a " +
                 "lockfile that bypassed the policy locally — inspect recent changes " +
                 "to pnpm-lock.yaml before trusting it. If the changes look expected, " +
                 "run \"pnpm clean --lockfile\" and then \"pnpm install\" to rebuild from " +
-                "a fresh resolution. Alternatively, relax the policy that flagged " +
-                "them.");
+                "a fresh resolution. If the fresh resolution still fails and you " +
+                "trust the affected packages, relax the policy that flagged them." :
+                "The lockfile contains entries that pnpm cannot verify, whatever " +
+                "the configured policies. This can mean the lockfile is stale, or " +
+                "that it was tampered with — inspect recent changes to " +
+                "pnpm-lock.yaml before trusting it. If the changes look expected, " +
+                "run \"pnpm clean --lockfile\" and then \"pnpm install\" to rebuild " +
+                "from a fresh resolution.";
     }
 
     private static Map<String, Candidate> collectCandidates(LockfileObject lockfile, PnpmRelease release) {
@@ -142,19 +283,23 @@ final class VerifyLockfileResolutions {
         }
         for (String depPath : Js.keys(packages)) {
             PackageSnapshot snapshot = packages.get(depPath);
-            DepPath.DependencyPath pkgInfo = DepPath.parse(depPath);
+            DepPath.DependencyPath pkgInfo = DepPath.parse(depPath, release);
             String name = pkgInfo.getName();
             String version = snapshot.getVersion() != null ? snapshot.getVersion() : pkgInfo.getVersion();
             if (name == null || name.isEmpty() || version == null || version.isEmpty()) {
                 continue;
             }
             String nonSemverVersion = pkgInfo.getNonSemverVersion();
-            // 11.5.2's key also names the non-semver version, which tells apart only entries that have one
+            String registryName = pkgInfo.getRegistryName();
+            // 11.5.2's key also names the non-semver version, and 11.20.0's the named registry, which tell apart only
+            // entries that have one
             String key = name + "@" + version + "@" +
                          (nonSemverVersion != null && release.bindsALockedTarballUrlToTheRegistry() ?
                                  nonSemverVersion + "@" : "") +
+                         (registryName != null ? registryName + "@" : "") +
                          (snapshot.getResolution() == null ? "undefined" : Js.jsonStringify(snapshot.getResolution()));
-            candidates.put(key, new Candidate(name, version, nonSemverVersion, snapshot.getResolution()));
+            candidates.put(key, new Candidate(name, version, nonSemverVersion, registryName,
+                    snapshot.getResolution()));
         }
         return candidates;
     }
@@ -172,6 +317,22 @@ final class VerifyLockfileResolutions {
             for (PackageSnapshot snapshot : packages.values()) {
                 pushInvalidAliases(snapshot.getDependencies(), invalid);
                 pushInvalidAliases(snapshot.getOptionalDependencies(), invalid);
+            }
+        }
+        return new ArrayList<>(invalid);
+    }
+
+    // collectInvalidAliases of 11.29.0, which checks the names of the packages too
+    private static List<String> collectInvalidAliasesAndNames(LockfileObject lockfile) {
+        Set<String> invalid = new LinkedHashSet<>(collectInvalidAliases(lockfile));
+        if (lockfile.getPackages() == null) {
+            return new ArrayList<>(invalid);
+        }
+        for (String depPath : Js.keys(lockfile.getPackages())) {
+            String name = parseLockfileDepPath(depPath, PnpmRelease.PORTED).getName();
+            if (name != null && !ValidateNpmPackageName.validForOldPackages(name,
+                    ValidateNpmPackageName.Release.V7_0_2)) {
+                invalid.add(name);
             }
         }
         return new ArrayList<>(invalid);
@@ -217,7 +378,7 @@ final class VerifyLockfileResolutions {
         }
         for (String depPath : Js.keys(packages)) {
             PackageSnapshot snapshot = packages.get(depPath);
-            DepPath.DependencyPath pkgInfo = DepPath.parse(depPath);
+            DepPath.DependencyPath pkgInfo = DepPath.parse(depPath, release);
             String name = pkgInfo.getName();
             String version = snapshot.getVersion() != null ? snapshot.getVersion() : pkgInfo.getVersion();
             if (name == null || name.isEmpty() || version == null || version.isEmpty()) {
@@ -248,9 +409,17 @@ final class VerifyLockfileResolutions {
             if (!(variants instanceof List)) {
                 return false;
             }
+            // from 11.28.5 an empty list, or a variant with no resolution, is no registry shape
+            // (PnpmRelease#verifiesTheVariantsOfAVariationsResolution)
+            boolean strict = release.verifiesTheVariantsOfAVariationsResolution();
+            if (strict && ((List<Object>) variants).isEmpty()) {
+                return false;
+            }
             for (Object variant : (List<Object>) variants) {
-                if (variant instanceof Map &&
-                    !isRegistryShapedResolution(((Map<String, Object>) variant).get("resolution"), release)) {
+                Object variantResolution = variant instanceof Map ? ((Map<String, Object>) variant).get("resolution") :
+                        null;
+                if (strict && (variantResolution == null || variantResolution == Js.UNDEFINED) ||
+                    variant instanceof Map && !isRegistryShapedResolution(variantResolution, release)) {
                     return false;
                 }
             }
@@ -288,7 +457,7 @@ final class VerifyLockfileResolutions {
         for (Candidate candidate : candidates.values()) {
             for (ResolutionVerifier verifier : verifiers) {
                 ResolutionVerifier.Result result = verifier.verify(candidate.getResolution(), candidate.getName(),
-                        candidate.getVersion(), candidate.getNonSemverVersion());
+                        candidate.getVersion(), candidate.getNonSemverVersion(), candidate.getRegistryName());
                 if (!result.isOk()) {
                     violations.add(new ResolutionPolicyViolation(candidate.getName(), candidate.getVersion(),
                             candidate.getResolution(), result.getCode(), result.getReason()));

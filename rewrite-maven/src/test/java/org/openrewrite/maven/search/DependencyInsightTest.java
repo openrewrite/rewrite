@@ -220,7 +220,7 @@ class DependencyInsightTest implements RewriteTest {
                 <groupId>com.example</groupId>
                 <artifactId>foo</artifactId>
                 <version>1.0.0</version>
-              
+
                 <dependencies>
                   <dependency>
                     <groupId>org.springframework</groupId>
@@ -240,7 +240,7 @@ class DependencyInsightTest implements RewriteTest {
                 <groupId>com.example</groupId>
                 <artifactId>foo</artifactId>
                 <version>1.0.0</version>
-              
+
                 <dependencies>
                   <!--~~(org.springframework:spring-core:6.1.5,org.springframework:spring-jcl:6.1.5)~~>--><dependency>
                     <groupId>org.springframework</groupId>

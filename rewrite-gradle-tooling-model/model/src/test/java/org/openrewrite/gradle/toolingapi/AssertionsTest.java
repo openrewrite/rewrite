@@ -295,7 +295,7 @@ class AssertionsTest implements RewriteTest {
           buildGradle(
             """
               apply plugin: 'java'
-              
+
               dependencies {
                 implementation project(path: ':web', configuration: 'archives')
               }

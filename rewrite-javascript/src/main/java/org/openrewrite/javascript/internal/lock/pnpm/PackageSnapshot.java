@@ -19,6 +19,8 @@ import lombok.Getter;
 import lombok.Setter;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -67,6 +69,21 @@ final class PackageSnapshot {
     private @Nullable Boolean patched;
 
     /**
+     * pnpm 8's {@code dev} ({@link PnpmRelease#writesTheDevField}).
+     */
+    private @Nullable Object dev;
+
+    /**
+     * pnpm 8's {@code requiresBuild} ({@link PnpmRelease#writesRequiresBuild}).
+     */
+    private @Nullable Object requiresBuild;
+
+    /**
+     * pnpm 8's {@code prepare} of a git-hosted package ({@link PnpmRelease#writesRequiresBuild}).
+     */
+    private @Nullable Object prepare;
+
+    /**
      * {@code {...snapshot}}: a shallow copy.
      */
     PackageSnapshot copy() {
@@ -89,6 +106,37 @@ final class PackageSnapshot {
         copy.transitivePeerDependencies = transitivePeerDependencies;
         copy.optional = optional;
         copy.patched = patched;
+        copy.dev = dev;
+        copy.requiresBuild = requiresBuild;
+        copy.prepare = prepare;
         return copy;
+    }
+
+    /**
+     * A deep copy.
+     */
+    PackageSnapshot deepCopy() {
+        PackageSnapshot copy = copy();
+        copy.resolution = resolution == null ? null : ReadPackageHook.deepCopy(resolution);
+        copy.engines = copyValue(engines);
+        copy.cpu = copyValue(cpu);
+        copy.os = copyValue(os);
+        copy.libc = copyValue(libc);
+        copy.bundledDependencies = copyValue(bundledDependencies);
+        copy.peerDependencies = copyValue(peerDependencies);
+        copy.peerDependenciesMeta = copyValue(peerDependenciesMeta);
+        copy.dependencies = dependencies == null ? null : new LinkedHashMap<>(dependencies);
+        copy.optionalDependencies = optionalDependencies == null ? null : new LinkedHashMap<>(optionalDependencies);
+        copy.transitivePeerDependencies = transitivePeerDependencies == null ? null :
+                new ArrayList<>(transitivePeerDependencies);
+        return copy;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static @Nullable Object copyValue(@Nullable Object value) {
+        if (value instanceof Map) {
+            return ReadPackageHook.deepCopy((Map<String, @Nullable Object>) value);
+        }
+        return value instanceof List ? new ArrayList<>((List<?>) value) : value;
     }
 }

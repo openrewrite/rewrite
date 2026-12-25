@@ -1,0 +1,1 @@
+{"bar": {"name": "bar", "dist-tags": {"latest": "1.0.0"}, "modified": "2020-01-01T00:00:00.000Z", "versions": {"1.0.0": {"name": "bar", "version": "1.0.0", "dist": {"tarball": "http://localhost:5607/bar/-/bar-1.0.0.tgz"}}}}}

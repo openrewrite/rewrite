@@ -22,6 +22,8 @@ export * from "./markers";
 export * from "./node-resolution-result";
 export * from "./node-runtime";
 export * from "./package-json-parser";
+export * from "./package-manifest";
+export * from "./syntax";
 export * from "./package-manager";
 export * from "./dependency-manager";
 export * from "./preconditions";
@@ -46,7 +48,8 @@ export {
 } from "./scope";
 export type {QuoteChar, AddImportOptions} from "./add-import";
 export {
-    ImportStyle, moduleNameOf, AddImport, hasEsmSyntax, isCommonJs, isDirective, prologueLength, withStringValue
+    ImportStyle, moduleNameOf, AddImport, hasEsmSyntax, isCommonJs, isDirective, prologueLength, withStringValue,
+    requiredModule, preferredQuote, quoted
 } from "./add-import";
 export {
     isObjectLiteral, isFunctionOrClassExpression, functionExpressionOf, leftmostExpression, leftmostChild,

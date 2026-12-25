@@ -3,9 +3,11 @@
 ## Status
 
 Deprecated: `Scope` and `ScopeService` are deprecated in favor of scope and binding analysis in
-`rewrite-program-analysis`, which can answer these questions more fully. Existing callers keep working until
-they move. New recipes should not call `Scope`, and a language built on `J` should no longer add a
-`ScopeService`. The decision below describes the API as it was built.
+`rewrite-program-analysis`, which can answer these questions more fully. New recipes should not call `Scope`.
+The decision below describes the API as it was built.
+
+`ScopeService` and its Groovy, Kotlin and Scala subclasses have since been removed. `Scope` now answers by Java's
+rules for every source file, until it is removed in turn.
 
 ## Context
 

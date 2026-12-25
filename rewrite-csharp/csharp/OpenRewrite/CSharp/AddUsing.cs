@@ -38,7 +38,8 @@ namespace OpenRewrite.CSharp;
 /// otherwise — when the file keeps its usings inside namespaces — the first using of that
 /// innermost enclosing block-scoped namespace, otherwise the compilation unit. A sorted list
 /// stays sorted — plain ordinal or Visual Studio's System-first order, whichever the file
-/// already satisfies — and an unsorted list appends after its last using.
+/// already satisfies — and an unsorted list appends after its last namespace using. Namespace
+/// usings stay ahead of <c>using static</c> and alias directives.
 /// </para>
 /// </summary>
 public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
@@ -214,12 +215,15 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
     private int InsertionIndex(IList<JRightPadded<Statement>> list)
     {
         var plain = new List<(int Index, string Name)>();
-        var lastUsing = -1;
+        var firstUsing = -1;
         for (var i = 0; i < list.Count; i++)
         {
             if (list[i].Element is UsingDirective directive)
             {
-                lastUsing = i;
+                if (firstUsing < 0)
+                {
+                    firstUsing = i;
+                }
                 if (directive is { IsStatic: false, Alias: null }
                     && AddUsing.QualifiedNameOf(directive.NamespaceOrType) is { } name)
                 {
@@ -228,26 +232,28 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
             }
         }
 
-        if (plain.Count > 0)
+        if (plain.Count == 0)
         {
-            foreach (var compare in (Comparison<string>[])[CompareOrdinal, CompareSystemFirst])
-            {
-                if (!IsSorted(plain, compare))
-                {
-                    continue;
-                }
-                foreach (var (index, name) in plain)
-                {
-                    if (compare(name, _namespace!) > 0)
-                    {
-                        return index;
-                    }
-                }
-                return plain[^1].Index + 1;
-            }
+            return Math.Max(firstUsing, 0);
         }
 
-        return lastUsing + 1;
+        foreach (var compare in (Comparison<string>[])[CompareOrdinal, CompareSystemFirst])
+        {
+            if (!IsSorted(plain, compare))
+            {
+                continue;
+            }
+            foreach (var (index, name) in plain)
+            {
+                if (compare(name, _namespace!) > 0)
+                {
+                    return index;
+                }
+            }
+            break;
+        }
+
+        return plain[^1].Index + 1;
     }
 
     private static bool IsSorted(List<(int Index, string Name)> plain, Comparison<string> compare)

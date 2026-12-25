@@ -3756,6 +3756,114 @@ describe('JavaScript type mapping', () => {
         });
     });
 
+    describe('a constructor call', () => {
+        const markConstructors = () => markTypes((node, type) => {
+            const method = node?.kind === J.Kind.NewClass ? (node as J.NewClass).constructorType :
+                node?.kind === JS.Kind.FunctionCall ? type : undefined;
+            return Type.isMethod(method) ?
+                `${FullyQualified.getFullyQualifiedName(method.declaringType)}#${method.name}(${method.parameterTypes.map(Type.signature).join(', ')})` :
+                null;
+        });
+
+        test('invokes the constructor of the class it constructs, however the class is spelled', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markConstructors();
+            await spec.rewriteRun(
+                //language=typescript
+                typescript(
+                    `
+                        class Foo { constructor(a: string) {} }
+                        class Bar {}
+                        class Box<T> { constructor(public value: T) {} }
+                        const K = class { constructor(n: number) {} };
+                        namespace ns { export class Inner { constructor(b: boolean) {} } }
+                        new Foo("x");
+                        new Bar();
+                        new Bar;
+                        new Box<string>("s");
+                        new K(1);
+                        new ns.Inner(true);
+                        new Date();
+                    `,
+                    //@formatter:off
+                    `
+                        class Foo { constructor(a: string) {} }
+                        class Bar {}
+                        class Box<T> { constructor(public value: T) {} }
+                        const K = class { constructor(n: number) {} };
+                        namespace ns { export class Inner { constructor(b: boolean) {} } }
+                        /*~~(Foo#<constructor>(String))~~>*/new Foo("x");
+                        /*~~(Bar#<constructor>())~~>*/new Bar();
+                        /*~~(Bar#<constructor>())~~>*/new Bar;
+                        /*~~(Box#<constructor>(String))~~>*/new Box<string>("s");
+                        /*~~(K#<constructor>(double))~~>*/new K(1);
+                        /*~~(ns.Inner#<constructor>(boolean))~~>*/new ns.Inner(true);
+                        /*~~(Date#<constructor>())~~>*/new Date();
+                    `
+                    //@formatter:on
+                )
+            );
+        });
+
+        test('through super invokes the constructor of the superclass', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markConstructors();
+            await spec.rewriteRun(
+                //language=typescript
+                typescript(
+                    `
+                        class Foo { constructor(a: string) {} }
+                        class Base<T> { constructor(t: T) {} }
+                        class Sub extends Foo { constructor() { super("x"); } }
+                        class Narrowed extends Base<number> { constructor() { super(1); } }
+                    `,
+                    //@formatter:off
+                    `
+                        class Foo { constructor(a: string) {} }
+                        class Base<T> { constructor(t: T) {} }
+                        class Sub extends Foo { constructor() { /*~~(Foo#<constructor>(String))~~>*/super("x"); } }
+                        class Narrowed extends Base<number> { constructor() { /*~~(Base#<constructor>(double))~~>*/super(1); } }
+                    `
+                    //@formatter:on
+                )
+            );
+        });
+
+        test('of an imported class invokes the constructor that class declares, whatever the import style', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markConstructors();
+            const declaring = typescript(
+                `
+                    export class Widget { constructor(n: number) {} }
+                    export default class Dflt { constructor(s: string) {} }
+                `
+            );
+            declaring.path = 'src/a.ts';
+            const using = typescript(
+                `
+                    import Dflt, {Widget} from './a';
+                    import * as A from './a';
+                    new Widget(1);
+                    new A.Widget(2);
+                    new Dflt("d");
+                    class W2 extends Widget { constructor() { super(3); } }
+                `,
+                //@formatter:off
+                `
+                    import Dflt, {Widget} from './a';
+                    import * as A from './a';
+                    /*~~(src/a.Widget#<constructor>(double))~~>*/new Widget(1);
+                    /*~~(src/a.Widget#<constructor>(double))~~>*/new A.Widget(2);
+                    /*~~(src/a.Dflt#<constructor>(String))~~>*/new Dflt("d");
+                    class W2 extends Widget { constructor() { /*~~(src/a.Widget#<constructor>(double))~~>*/super(3); } }
+                `
+                //@formatter:on
+            );
+            using.path = 'src/b.ts';
+            await withDir(async repo => spec.rewriteRun(npm(repo.path, declaring, using)), {unsafeCleanup: true});
+        });
+    });
+
     describe('object types', () => {
         test('an object literal is attributed as an object type whose members carry each field name and type', async () => {
             const literals: J.NewClass[] = [];

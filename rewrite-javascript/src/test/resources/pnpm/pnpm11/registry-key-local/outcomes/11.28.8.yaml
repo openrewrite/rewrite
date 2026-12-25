@@ -1,0 +1,30 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      local:
+        specifier: file:./local
+        version: file:local
+
+packages:
+
+  '@acme/b@1.0.0':
+    resolution: {integrity: sha512-I5/zwVWWJbaMf6XFfJ2FPRft+i1SO+Go2l/qPq8WOtM1qM8jxEHr06yGVHZg7hdU2bnip7yRdY0Tr0OXOv63KQ==}
+    deprecated: gone
+
+  local@file:local:
+    resolution: {directory: local, type: directory}
+
+snapshots:
+
+  '@acme/b@1.0.0': {}
+
+  local@file:local:
+    dependencies:
+      '@acme/b': 1.0.0

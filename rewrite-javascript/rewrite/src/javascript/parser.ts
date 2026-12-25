@@ -420,11 +420,11 @@ export class JavaScriptParser extends Parser {
                 const sourceFileOptions: ts.CreateSourceFileOptions = typeof languageVersion === 'number'
                     ? {
                         languageVersion: languageVersion,
-                        jsDocParsingMode: ts.JSDocParsingMode.ParseNone // We override this as otherwise invalid JSDoc causes parse errors
+                        jsDocParsingMode: ts.JSDocParsingMode.ParseForTypeInfo
                     }
                     : {
                         ...languageVersion,
-                        jsDocParsingMode: ts.JSDocParsingMode.ParseNone // We override this as otherwise invalid JSDoc causes parse errors
+                        jsDocParsingMode: ts.JSDocParsingMode.ParseForTypeInfo
                     };
 
                 sourceFile = ts.createSourceFile(normalizedFileName, sourceText, sourceFileOptions, true, scriptKind);

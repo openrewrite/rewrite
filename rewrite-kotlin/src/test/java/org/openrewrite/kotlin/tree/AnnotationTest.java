@@ -343,6 +343,24 @@ class AnnotationTest implements RewriteTest {
     }
 
     @Test
+    void annotatedDestructuringDeclaration() {
+        rewriteRun(
+          kotlin(
+            """
+              annotation class Anno
+
+              fun example ( ) {
+                @Suppress("UNUSED_VARIABLE")  val ( a , b ) = Pair ( 1 , 2 )
+                @Anno
+                @Suppress("UNUSED_VARIABLE")
+                var ( c , d ) = Pair ( 3 , 4 )
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void annotationsInManyLocations() {
         rewriteRun(
           kotlin(

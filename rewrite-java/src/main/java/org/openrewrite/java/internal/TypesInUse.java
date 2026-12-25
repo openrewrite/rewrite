@@ -147,6 +147,15 @@ public class TypesInUse {
     }
 
     /**
+     * The same types in use for a compilation unit whose tree is this one's, such as one whose only change is
+     * its markers. Keeps the sets the walk of the tree found, and builds the indexes over them again on demand.
+     */
+    public TypesInUse withCu(JavaSourceFile cu) {
+        return cu == this.cu ? this : new TypesInUse(cu, typesInUse, declaredMethods, usedMethods, variables,
+                docReferencePackages, docReferenceTypes, declaredTypes);
+    }
+
+    /**
      * Whether the compilation unit may declare a class, interface, enum or other type named
      * {@code fullyQualifiedType}, treating {@code $} and {@code .} as equivalent in inner-class FQNs. A
      * {@code false} answer is definite, so callers can skip walking the tree for the declaration. Always

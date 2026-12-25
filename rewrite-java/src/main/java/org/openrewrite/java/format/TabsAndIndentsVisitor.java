@@ -22,6 +22,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.marker.LineComment;
 import org.openrewrite.java.service.SourcePositionService;
 import org.openrewrite.java.service.Span.ColSpan;
 import org.openrewrite.java.style.IntelliJ;
@@ -701,6 +702,8 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
             }
         } else if (comment instanceof Javadoc.DocComment) {
             final Javadoc.DocComment docComment = (Javadoc.DocComment) comment;
+            // A `/**` comment's later lines align their `*` under the first `*`; `///` lines align with the first `///`.
+            int marginColumn = docComment.getMarkers().findFirst(LineComment.class).isPresent() ? column : column + 1;
             return docComment.withBody(ListUtils.map(docComment.getBody(), (i, jdoc) -> {
                 if(!(jdoc instanceof Javadoc.LineBreak)) {
                     return jdoc;
@@ -712,7 +715,7 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 } else {
                     linebreak = "\n";
                 }
-                return lineBreak.withMargin(lineBreak.getMargin().replaceAll("^\\s+", indent(linebreak, column + 1)));
+                return lineBreak.withMargin(lineBreak.getMargin().replaceAll("^\\s+", indent(linebreak, marginColumn)));
             }));
         }
 
@@ -807,28 +810,6 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
             return getChainStarterSelect(methodInvocation.getPadding().getSelect());
         }
         return methodInvocation.getPadding().getSelect();
-    }
-
-    private Cursor getChainedMethodCursor(Cursor cursor) {
-        Cursor methodCursor = null;
-        if (cursor.getValue() instanceof J.MethodInvocation) {
-            methodCursor = cursor;
-        } else if (cursor.getValue() instanceof JRightPadded) {
-            if (cursor.getParent() != null && cursor.getParent().getValue() instanceof J.MethodInvocation) {
-                methodCursor = cursor.getParent();
-            }
-        }
-        if (methodCursor == null) {
-            throw new IllegalStateException("Can only calculate the chained method parent for methodInvocation cursors or their RightPadded wrappers.");
-        }
-
-        Cursor parent = methodCursor.getParent(2);
-        while (parent != null && parent.getValue() instanceof J.MethodInvocation) {
-            methodCursor = parent;
-            parent = parent.getParent(2);
-        }
-
-        return methodCursor;
     }
 
 

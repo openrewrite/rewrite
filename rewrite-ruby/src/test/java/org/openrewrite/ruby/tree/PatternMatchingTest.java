@@ -46,7 +46,7 @@ public class PatternMatchingTest implements RewriteTest {
           ruby(
             """
               basket = [{kind: "apple", quantity: 1}, {kind: "peach", quantity: 5}]
-                            
+
               basket.any? { |fruit| fruit in {kind: /app/}}      # true
               basket.any? { |fruit| fruit in {kind: /berry/}}  # false
               """
@@ -157,18 +157,18 @@ public class PatternMatchingTest implements RewriteTest {
                 in [Integer, Integer] then "match"  # With brackets.
                 else "unmatched"
               end
-                            
+
               case {a: 1, b: 2, c: 3}
                 in {a: Integer} then "matched"      # With braces.
                 else "unmatched"
               end
-                            
+
               # Without brackets and braces.
               case [1, 2, 3]
                 in Integer, Integer then "match"   # Without brackets.
                 else "unmatched"
               end
-                            
+
               case {a: 1, b: 2, c: 3}
                 in a: Integer then "matched"       # Without braces.
                 else "unmatched"

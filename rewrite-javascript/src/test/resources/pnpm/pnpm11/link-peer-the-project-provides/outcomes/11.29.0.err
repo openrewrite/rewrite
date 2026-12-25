@@ -1,0 +1,7 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 15ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED] 1 lockfile entries failed verification:
+  p@1.0.0 a package entry declares an unauthorized local filesystem peer dependency
+
+The lockfile contains entries that pnpm cannot verify, whatever the configured policies. This can mean the lockfile is stale, or that it was tampered with — inspect recent changes to pnpm-lock.yaml before trusting it. If the changes look expected, run "pnpm clean --lockfile" and then "pnpm install" to rebuild from a fresh resolution.

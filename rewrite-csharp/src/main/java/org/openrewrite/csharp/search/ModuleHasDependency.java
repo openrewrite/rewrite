@@ -102,7 +102,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
                 if (tree instanceof SourceFile && isProjectFile(((SourceFile) tree).getSourcePath())) {
                     SourceFile sourceFile = (SourceFile) tree;
                     sourceFile.getMarkers().findFirst(MSBuildProject.class).ifPresent(project ->
-                            acc.getProjectsByDirectory()
+                            acc.projectsByDirectory
                                     .computeIfAbsent(directoryOf(sourceFile.getSourcePath()), d -> new HashMap<>())
                                     .merge(projectName(sourceFile.getSourcePath()), hasDependency(project), Boolean::logicalOr));
                 }
@@ -157,12 +157,12 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
     }
 
     private static boolean belongsToMatchingProject(SourceFile sourceFile, Accumulator acc) {
-        if (acc.getProjectsByDirectory().isEmpty()) {
+        if (acc.projectsByDirectory.isEmpty()) {
             return false;
         }
         Path directory = directoryOf(sourceFile.getSourcePath());
         while (true) {
-            Map<String, Boolean> projects = acc.getProjectsByDirectory().get(directory);
+            Map<String, Boolean> projects = acc.projectsByDirectory.get(directory);
             if (projects != null) {
                 if (projects.size() > 1) {
                     String owner = isProjectFile(sourceFile.getSourcePath()) ?

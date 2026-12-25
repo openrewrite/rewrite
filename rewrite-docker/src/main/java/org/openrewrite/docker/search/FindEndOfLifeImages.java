@@ -58,7 +58,8 @@ public class FindEndOfLifeImages extends Recipe {
     public String getDescription() {
         return "Identifies Docker base images that have reached end-of-life. " +
                 "Using EOL images poses security risks as they no longer receive security updates. " +
-                "Detected images include EOL versions of Debian, Ubuntu, Alpine, Python, and Node.js.";
+                "Detected images include EOL versions of Debian, Ubuntu, Alpine, Python, and Node.js. " +
+                "An image given by build arguments is checked with their default values.";
     }
 
     @Override
@@ -70,8 +71,9 @@ public class FindEndOfLifeImages extends Recipe {
         return new DockerFrom.Matcher()
                 .excludeScratch()
                 .asVisitor((image, ctx) -> {
-                    String imageName = image.getImageName().orElse(null);
-                    String tag = image.getTag().orElse(null);
+                    DockerFrom resolved = image.resolveArgs().orElse(image);
+                    String imageName = resolved.getImageName().orElse(null);
+                    String tag = resolved.getTag().orElse(null);
                     Docker.From from = image.getTree();
 
                     if (imageName == null || tag == null) {
@@ -102,8 +104,9 @@ public class FindEndOfLifeImages extends Recipe {
                     ));
 
                     // Build search result message
-                    String message = String.format("EOL: %s:%s (ended %s, suggest %s)",
-                            imageName, tag, eol.getEolDate(), eol.getSuggestedReplacement());
+                    String message = String.format("EOL: %s:%s%s (ended %s, suggest %s)",
+                            imageName, tag, resolved == image ? "" : " by default",
+                            eol.getEolDate(), eol.getSuggestedReplacement());
 
                     return SearchResult.found(from, message);
                 });

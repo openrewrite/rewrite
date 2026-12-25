@@ -105,7 +105,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
                 if (tree instanceof SourceFile) {
                     SourceFile sourceFile = (SourceFile) tree;
                     sourceFile.getMarkers().findFirst(PythonResolutionResult.class).ifPresent(resolution ->
-                            acc.getProjectsByDirectory().merge(directoryOf(sourceFile.getSourcePath()),
+                            acc.projectsByDirectory.merge(directoryOf(sourceFile.getSourcePath()),
                                     hasDependency(resolution), Boolean::logicalOr));
                 }
                 return tree;
@@ -178,12 +178,12 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
     }
 
     private static boolean belongsToMatchingProject(Path sourcePath, Accumulator acc) {
-        if (acc.getProjectsByDirectory().isEmpty()) {
+        if (acc.projectsByDirectory.isEmpty()) {
             return false;
         }
         Path directory = directoryOf(sourcePath);
         while (true) {
-            Boolean matches = acc.getProjectsByDirectory().get(directory);
+            Boolean matches = acc.projectsByDirectory.get(directory);
             if (matches != null) {
                 return matches;
             }
