@@ -334,12 +334,36 @@ class FindEndOfLifeImagesTest implements RewriteTest {
     }
 
     @Test
-    void envVarTagNotFlagged() {
-        // Cannot determine if EOL when tag contains environment variable
+    void detectDefaultOfBuildArgument() {
         rewriteRun(
+          spec -> spec.dataTableAsCsv(EolDockerImages.class.getName(),
+            //language=csv
+            """
+              sourceFile,stageName,imageName,tag,eolDate,suggestedReplacement
+              Dockerfile,,debian,buster,2024-06-30,"trixie (13)"
+              """
+          ),
           docker(
             """
               ARG DEBIAN_VERSION=buster
+              FROM debian:${DEBIAN_VERSION}
+              RUN apt-get update
+              """,
+            """
+              ARG DEBIAN_VERSION=buster
+              ~~(EOL: debian:buster by default (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:${DEBIAN_VERSION}
+              RUN apt-get update
+              """
+          )
+        );
+    }
+
+    @Test
+    void buildArgumentWithoutDefaultNotFlagged() {
+        rewriteRun(
+          docker(
+            """
+              ARG DEBIAN_VERSION
               FROM debian:${DEBIAN_VERSION}
               RUN apt-get update
               """

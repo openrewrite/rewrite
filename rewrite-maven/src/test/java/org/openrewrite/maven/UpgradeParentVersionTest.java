@@ -22,8 +22,6 @@ import org.openrewrite.DocumentExample;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.maven.tree.MavenRepository;
-import org.openrewrite.test.RecipeQualityValidation;
-import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.List;
@@ -32,12 +30,6 @@ import static org.openrewrite.java.Assertions.mavenProject;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 class UpgradeParentVersionTest implements RewriteTest {
-
-    @Override
-    public void defaults(RecipeSpec spec) {
-        // ChangeParentPom caches each changed pom's model behind a SoftReference, and resolves it again once collected
-        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
-    }
 
     @DocumentExample
     @Test

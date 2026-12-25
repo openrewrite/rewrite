@@ -253,7 +253,9 @@ public final class DefaultGradleResolution implements GradleResolution {
                           BuildAction<T> action) {
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         RewriteResourceConnectorFactory.use(new MavenRepositoryRequests(HttpSenderExecutionContextView.view(ctx).getHttpSender(),
-                mctx, mctx.getSettings()), new CachedMetadata(mctx.getPomCache(), repositories));
+                mctx, mctx.getSettings()), new CachedMetadata(mctx.getPomCache(), repositories),
+                // Where Gradle has its own temporary files
+                gradleUserHome.toPath().resolve(".tmp"));
         Path buildDir = null;
         try {
             buildDir = Files.createTempDirectory(workDir, "build");

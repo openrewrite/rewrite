@@ -18,9 +18,12 @@ package org.openrewrite.maven;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.xml.tree.Xml;
+
+import java.util.Set;
 
 import static org.openrewrite.maven.Assertions.pomXml;
 import static org.openrewrite.test.RewriteTest.toRecipe;
@@ -82,6 +85,132 @@ class AddManagedDependencyVisitorTest implements RewriteTest {
                             <artifactId>log4j-bom</artifactId>
                             <version>2.17.0</version>
                             <type>pom</type>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """
+          )
+        );
+    }
+
+    @Test
+    void importBeforeOverriddenBom() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddManagedDependencyVisitor("org.apache.logging.log4j", "log4j-bom", "2.20.0",
+            "import", "pom", null, null, Set.of(new GroupArtifact("org.springframework.boot", "spring-boot-dependencies"))))),
+          pomXml(
+            """
+            <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <properties>
+                    <boot.groupId>org.springframework.boot</boot.groupId>
+                </properties>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>com.fasterxml.jackson</groupId>
+                            <artifactId>jackson-bom</artifactId>
+                            <version>2.15.3</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>${boot.groupId}</groupId>
+                            <artifactId>spring-boot-dependencies</artifactId>
+                            <version>2.7.18</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """,
+            """
+            <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <properties>
+                    <boot.groupId>org.springframework.boot</boot.groupId>
+                </properties>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>com.fasterxml.jackson</groupId>
+                            <artifactId>jackson-bom</artifactId>
+                            <version>2.15.3</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.apache.logging.log4j</groupId>
+                            <artifactId>log4j-bom</artifactId>
+                            <version>2.20.0</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>${boot.groupId}</groupId>
+                            <artifactId>spring-boot-dependencies</artifactId>
+                            <version>2.7.18</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """
+          )
+        );
+    }
+
+    @Test
+    void appendImportWhenOverriddenBomIsAbsent() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddManagedDependencyVisitor("org.apache.logging.log4j", "log4j-bom", "2.20.0",
+            "import", "pom", null, null, Set.of(new GroupArtifact("org.springframework.boot", "spring-boot-dependencies"))))),
+          pomXml(
+            """
+            <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.junit</groupId>
+                            <artifactId>junit-bom</artifactId>
+                            <version>5.10.0</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """,
+            """
+            <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.junit</groupId>
+                            <artifactId>junit-bom</artifactId>
+                            <version>5.10.0</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.apache.logging.log4j</groupId>
+                            <artifactId>log4j-bom</artifactId>
+                            <version>2.20.0</version>
+                            <type>pom</type>
+                            <scope>import</scope>
                         </dependency>
                     </dependencies>
                 </dependencyManagement>
