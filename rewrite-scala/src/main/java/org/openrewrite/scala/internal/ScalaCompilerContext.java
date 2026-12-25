@@ -43,12 +43,13 @@ public class ScalaCompilerContext {
     private final ScalaCompilerBridge bridge;
     private final ExecutionContext executionContext;
     private final boolean logCompilationWarningsAndErrors;
+    private final boolean typeAttribution;
     private final List<String> classpathStrings;
 
     public ScalaCompilerContext(@Nullable Collection<Path> classpath,
                                 boolean logCompilationWarningsAndErrors,
                                 ExecutionContext executionContext) {
-        this(classpath, logCompilationWarningsAndErrors, executionContext, null);
+        this(classpath, logCompilationWarningsAndErrors, executionContext, null, true);
     }
 
     /**
@@ -59,8 +60,17 @@ public class ScalaCompilerContext {
                                 boolean logCompilationWarningsAndErrors,
                                 ExecutionContext executionContext,
                                 @Nullable ScalaCompilerCache compilers) {
+        this(classpath, logCompilationWarningsAndErrors, executionContext, compilers, true);
+    }
+
+    public ScalaCompilerContext(@Nullable Collection<Path> classpath,
+                                boolean logCompilationWarningsAndErrors,
+                                ExecutionContext executionContext,
+                                @Nullable ScalaCompilerCache compilers,
+                                boolean typeAttribution) {
         this.executionContext = executionContext;
         this.logCompilationWarningsAndErrors = logCompilationWarningsAndErrors;
+        this.typeAttribution = typeAttribution;
         this.bridge = new ScalaCompilerBridge(compilers);
 
         // Convert classpath paths to strings for the Scala bridge
@@ -115,22 +125,24 @@ public class ScalaCompilerContext {
         List<SourceEntry> sourceList = new ArrayList<>(entries);
         List<String> cpList = new ArrayList<>(classpathStrings);
 
-        // Get a working directory for compiler output (.class/.tasty files).
-        String outputDir;
+        // Get a working directory for compiler output (.class/.tasty files) only when type-checking.
+        String outputDir = null;
         Path ownedTempDir = null;
-        try {
-            Path root = executionContext.getMessage(WorkingDirectoryExecutionContextView.WORKING_DIRECTORY_ROOT);
-            if (root == null) {
-                root = ownedTempDir = Files.createTempDirectory("rewrite-scala");
+        if (typeAttribution) {
+            try {
+                Path root = executionContext.getMessage(WorkingDirectoryExecutionContextView.WORKING_DIRECTORY_ROOT);
+                if (root == null) {
+                    root = ownedTempDir = Files.createTempDirectory("rewrite-scala");
+                }
+                outputDir = Files.createDirectories(root.resolve("scala-compiler")).toString();
+            } catch (IOException e) {
+                outputDir = System.getProperty("java.io.tmpdir");
             }
-            outputDir = Files.createDirectories(root.resolve("scala-compiler")).toString();
-        } catch (IOException e) {
-            outputDir = System.getProperty("java.io.tmpdir");
         }
 
         try {
-            // Batch compile
-            Map<String, ScalaParseResult> compiled = bridge.compileAll(sourceList, cpList, outputDir);
+            // Batch parse (and optionally type-check)
+            Map<String, ScalaParseResult> compiled = bridge.compileAll(sourceList, cpList, outputDir, typeAttribution);
 
             // Convert to ParseResult map
             Map<String, ParseResult> results = new LinkedHashMap<>();

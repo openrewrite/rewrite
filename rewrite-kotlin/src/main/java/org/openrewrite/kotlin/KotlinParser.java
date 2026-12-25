@@ -114,6 +114,7 @@ public class KotlinParser implements Parser {
 
     private final List<NamedStyles> styles;
     private final boolean logCompilationWarningsAndErrors;
+    private final boolean typeAttribution;
     private final JavaTypeCache typeCache;
     private final JavaTypeFactory typeFactory;
     private final String moduleName;
@@ -200,9 +201,14 @@ public class KotlinParser implements Parser {
             }
             for (KotlinSource kotlinSource : compilerCus.getSources()) {
                 try {
-                    assert kotlinSource.getFirFile() != null;
-                    assert kotlinSource.getFirFile().getSource() != null;
-                    PsiElement psi = ((KtRealPsiSourceElement) kotlinSource.getFirFile().getSource()).getPsi();
+                    PsiElement psi;
+                    if (firSession != null) {
+                        assert kotlinSource.getFirFile() != null;
+                        assert kotlinSource.getFirFile().getSource() != null;
+                        psi = ((KtRealPsiSourceElement) kotlinSource.getFirFile().getSource()).getPsi();
+                    } else {
+                        psi = kotlinSource.getKtFile();
+                    }
                     MessageCollectorImpl syntaxErrors = new MessageCollectorImpl();
                     SyntaxErrorReporter.SyntaxErrorReport report =
                             AnalyzerWithCompilerReport.Companion.reportSyntaxErrors(psi, syntaxErrors);
@@ -212,10 +218,15 @@ public class KotlinParser implements Parser {
                         continue;
                     }
 
-                    KotlinTypeMapping typeMapping = new KotlinTypeMapping(firSession, kotlinSource.getFirFile(), typeFactory,
-                            sourcePaths);
-                    PsiElementAssociations associations = new PsiElementAssociations(typeMapping, kotlinSource.getFirFile());
-                    associations.initialize();
+                    PsiElementAssociations associations;
+                    if (firSession != null && kotlinSource.getFirFile() != null) {
+                        KotlinTypeMapping typeMapping = new KotlinTypeMapping(firSession, kotlinSource.getFirFile(), typeFactory,
+                                sourcePaths);
+                        associations = new PsiElementAssociations(typeMapping, kotlinSource.getFirFile());
+                        associations.initialize();
+                    } else {
+                        associations = new PsiElementAssociations(null, null);
+                    }
                     KotlinTreeParserVisitor psiParser = new KotlinTreeParserVisitor(kotlinSource, associations, styles, relativeTo, ctx);
                     SourceFile cu = psiParser.parse();
 
@@ -279,6 +290,7 @@ public class KotlinParser implements Parser {
         private JavaTypeFactory typeFactory;
 
         private boolean logCompilationWarningsAndErrors;
+        private boolean typeAttribution = true;
         private List<NamedStyles> styles = new ArrayList<>();
         private String moduleName = "main";
         private KotlinLanguageLevel languageLevel = KotlinLanguageLevel.KOTLIN_2_2;
@@ -300,6 +312,7 @@ public class KotlinParser implements Parser {
             this.typeCacheConfigured = base.typeCacheConfigured;
             this.typeFactory = base.typeFactory;
             this.logCompilationWarningsAndErrors = base.logCompilationWarningsAndErrors;
+            this.typeAttribution = base.typeAttribution;
             this.styles.addAll(base.styles);
             this.moduleName = base.moduleName;
             this.languageLevel = base.languageLevel;
@@ -311,6 +324,15 @@ public class KotlinParser implements Parser {
 
         public Builder logCompilationWarningsAndErrors(boolean logCompilationWarningsAndErrors) {
             this.logCompilationWarningsAndErrors = logCompilationWarningsAndErrors;
+            return this;
+        }
+
+        /**
+         * When false, Kotlin stops right after PSI syntax parsing and skips FIR session setup
+         * and type resolution, leaving expressions and declarations untyped.
+         */
+        public Builder typeAttribution(boolean typeAttribution) {
+            this.typeAttribution = typeAttribution;
             return this;
         }
 
@@ -430,7 +452,7 @@ public class KotlinParser implements Parser {
             if (factory == null) {
                 factory = new DefaultJavaTypeFactory(typeCache);
             }
-            return new KotlinParser(cp, dependsOn, styles, logCompilationWarningsAndErrors, typeCache, factory, moduleName, languageLevel, isKotlinScript, scriptImplicitReceivers, scriptDefaultImports, samWithReceiverAnnotations);
+            return new KotlinParser(cp, dependsOn, styles, logCompilationWarningsAndErrors, typeAttribution, typeCache, factory, moduleName, languageLevel, isKotlinScript, scriptImplicitReceivers, scriptDefaultImports, samWithReceiverAnnotations);
         }
 
         @Override
@@ -449,7 +471,9 @@ public class KotlinParser implements Parser {
 
     public CompiledSource parse(List<Parser.Input> sources, Disposable disposable, ExecutionContext ctx) {
         CompilerConfiguration compilerConfiguration = compilerConfiguration();
-        configureJvmRoots(compilerConfiguration);
+        if (typeAttribution) {
+            configureJvmRoots(compilerConfiguration);
+        }
 
         KotlinCoreEnvironment environment = KotlinCoreEnvironment.createForProduction(
                 disposable,
@@ -479,6 +503,10 @@ public class KotlinParser implements Parser {
             assert file != null;
             ktFiles.add(file);
             kotlinSources.add(new KotlinSource(source, file, cRLFLocations));
+        }
+
+        if (!typeAttribution) {
+            return new CompiledSource(null, kotlinSources);
         }
 
         // As VfsBasedProjectEnvironment.psiSearchScope(JvmClasspath.ProjectLibraries) builds it, but kept to recognize below
@@ -666,7 +694,9 @@ public class KotlinParser implements Parser {
             compilerConfiguration.put(CompilerPluginRegistrar.Companion.getCOMPILER_PLUGIN_REGISTRARS(), registrars);
         }
 
-        addJvmSdkRoots(compilerConfiguration, PathUtil.getJdkClassesRootsFromCurrentJre());
+        if (typeAttribution) {
+            addJvmSdkRoots(compilerConfiguration, PathUtil.getJdkClassesRootsFromCurrentJre());
+        }
 
         addExtensionStorage(compilerConfiguration);
 

@@ -650,10 +650,6 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
         if (cu.getPackageName() != null) {
             packageDecl = new J.Package(randomId(), sourceBefore("package"), Markers.EMPTY,
                     convert(cu.getPackageName()), packageAnnotations);
-        } else if (cu.getPackageName() == null &&
-                   cu.modle.equals(Symtab.instance(context).unnamedModule) &&
-                   cu.packge.equals(Symtab.instance(context).unnamedModule.unnamedPackage)) {
-            int saveCursor = cursor;
         }
         return new J.CompilationUnit(
                 randomId(),

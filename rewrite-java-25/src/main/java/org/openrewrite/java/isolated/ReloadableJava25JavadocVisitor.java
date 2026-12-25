@@ -688,7 +688,7 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
         JavaType qualifierType;
         TypedTree qualifier;
 
-        if (ref.qualifierExpression != null && !resolveWithoutCompleting(ref.qualifierExpression)) {
+        if (symbol != null && ref.qualifierExpression != null && !resolveWithoutCompleting(ref.qualifierExpression)) {
             try {
                 attr.attribType(ref.qualifierExpression, symbol);
             } catch (NullPointerException ignored) {
