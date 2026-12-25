@@ -32,7 +32,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.BiPredicate;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptySet;
@@ -93,9 +92,14 @@ public class Result {
         if (recipes.isPresent()) {
             return recipes.get().getRecipes();
         }
-        // By equality, as a file that was written and read again has other instances of its markers
-        if (after.getMarkers().findFirst(DeserializationError.class).isPresent() ||
-            onlyUpdatesSourceSet(before, after, Marker::equals)) {
+        if (after.getMarkers().findFirst(DeserializationError.class).isPresent()) {
+            return emptyList();
+        }
+        // The run records no recipe for an update of the source set alone. Whether that is all the edit did isn't to be
+        // seen here: where the two were read from disk, one can have markers that a reader put on it, such as a style.
+        if (before != null &&
+            before.getMarkers().findFirst(SourceSet.class).orElse(null) != after.getMarkers().findFirst(SourceSet.class).orElse(null) &&
+            isLocalAndHasNoChanges(before, after)) {
             return emptyList();
         }
         throw new UnknownSourceFileChangeException(after, explainWhatChanged(before, after));
@@ -280,11 +284,6 @@ public class Result {
      */
     @Incubating(since = "8.144.0")
     public static boolean onlyUpdatesSourceSet(@Nullable SourceFile before, @Nullable SourceFile after) {
-        return onlyUpdatesSourceSet(before, after, (m1, m2) -> m1 == m2);
-    }
-
-    private static boolean onlyUpdatesSourceSet(@Nullable SourceFile before, @Nullable SourceFile after,
-                                                BiPredicate<Marker, Marker> same) {
         if (before == null || after == null || before == after) {
             return false;
         }
@@ -295,12 +294,11 @@ public class Result {
         }
         boolean updated = false;
         for (int i = 0; i < markersBefore.size(); i++) {
-            Marker markerBefore = markersBefore.get(i);
-            Marker markerAfter = markersAfter.get(i);
-            if (markerBefore instanceof SourceSet && markerAfter instanceof SourceSet) {
-                updated |= markerBefore != markerAfter;
-            } else if (markerBefore != markerAfter && (markerBefore == null || markerAfter == null || !same.test(markerBefore, markerAfter))) {
-                return false;
+            if (markersBefore.get(i) != markersAfter.get(i)) {
+                if (!(markersBefore.get(i) instanceof SourceSet && markersAfter.get(i) instanceof SourceSet)) {
+                    return false;
+                }
+                updated = true;
             }
         }
         return updated && isLocalAndHasNoChanges(before, after);
