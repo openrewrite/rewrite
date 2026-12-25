@@ -222,7 +222,7 @@ class UpgradePluginVersionTest implements RewriteTest {
     @Test
     void upgradeKotlinPlugin() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradePluginVersion("org.jetbrains.kotlin.*", "latest.minor", null)),
+          spec -> spec.recipe(new UpgradePluginVersion("org.jetbrains.kotlin.*", "2.1.x", null)),
           buildGradleKts(
             """
               plugins {
@@ -267,7 +267,7 @@ class UpgradePluginVersionTest implements RewriteTest {
     @Test
     void upgradeKotlinPluginLocalVariableWithSemverSelector() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradePluginVersion("org.jetbrains.kotlin.*", "latest.minor", null)),
+          spec -> spec.recipe(new UpgradePluginVersion("org.jetbrains.kotlin.*", "2.1.x", null)),
           buildGradleKts(
             """
               plugins {

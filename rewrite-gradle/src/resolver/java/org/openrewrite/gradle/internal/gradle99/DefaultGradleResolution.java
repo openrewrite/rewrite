@@ -18,11 +18,15 @@ package org.openrewrite.gradle.internal.gradle99;
 import org.gradle.api.InvalidUserCodeException;
 import org.gradle.api.Named;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.ArtifactCollection;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ExternalDependency;
 import org.gradle.api.artifacts.ModuleDependency;
+import org.gradle.api.artifacts.component.ComponentIdentifier;
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.artifacts.dsl.RepositoryHandler;
+import org.gradle.api.artifacts.result.ResolvedArtifactResult;
 import org.gradle.api.attributes.Attribute;
 import org.gradle.api.attributes.AttributeContainer;
 import org.gradle.api.attributes.Bundling;
@@ -38,6 +42,7 @@ import org.gradle.api.internal.project.ProjectStateInternal;
 import org.gradle.api.plugins.JvmEcosystemPlugin;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
+import org.openrewrite.gradle.LibraryClasspath;
 import org.openrewrite.gradle.attributes.RichVersion;
 import org.openrewrite.gradle.internal.GradleResolution;
 import org.openrewrite.gradle.marker.GradleBuildscript;
@@ -52,6 +57,7 @@ import org.openrewrite.maven.cache.MavenPomCache;
 import org.openrewrite.maven.internal.MavenRepositoryRequests;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolvedDependency;
 
@@ -65,7 +71,8 @@ import java.util.*;
 
 /**
  * Rebuilds a build's projects from their markers in a Gradle build of its own, and resolves one project's
- * configurations there with Gradle's resolver. Resolutions run one at a time.
+ * configurations there with Gradle's resolver. Each resolution has a build of its own, so repositories that recipes run
+ * on in parallel don't wait for each other.
  */
 public final class DefaultGradleResolution implements GradleResolution {
 
@@ -107,7 +114,7 @@ public final class DefaultGradleResolution implements GradleResolution {
         }
     }
 
-    private File userHome(MavenPomCache cache) throws IOException {
+    private synchronized File userHome(MavenPomCache cache) throws IOException {
         File found = null;
         for (Iterator<UserHome> i = userHomes.iterator(); i.hasNext(); ) {
             UserHome home = i.next();
@@ -127,7 +134,7 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     @Override
-    public synchronized Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build,
+    public Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build,
                                                                           ExecutionContext ctx) {
         Map<String, GradleProject> markers = new TreeMap<>(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder()));
         markers.putAll(build);
@@ -142,7 +149,11 @@ public final class DefaultGradleResolution implements GradleResolution {
             }
         }
         GradleProject root = markers.get(":");
-        return inBuild(ctx, root == null ? "root" : root.getName(), (resolution, buildDir) -> {
+        List<MavenRepository> repositories = new ArrayList<>();
+        for (GradleProject marker : markers.values()) {
+            repositories.addAll(marker.getMavenRepositories());
+        }
+        return inBuild(ctx, repositories, root == null ? "root" : root.getName(), (resolution, buildDir) -> {
             Map<String, Project> projects = new HashMap<>();
             projects.put(":", resolution.getRootProject());
             for (GradleProject marker : markers.values()) {
@@ -163,8 +174,8 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     @Override
-    public synchronized Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
-        return inBuild(ctx, "buildscript", (resolution, buildDir) -> {
+    public Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
+        return inBuild(ctx, buildscript.getMavenRepositories(), "buildscript", (resolution, buildDir) -> {
             ProjectInternal p = resolution.getRootProject();
             ScriptHandler script = p.getBuildscript();
             repositories(script.getRepositories(), buildscript.getMavenRepositories());
@@ -185,20 +196,68 @@ public final class DefaultGradleResolution implements GradleResolution {
         });
     }
 
-    private interface BuildAction {
-        Map<String, GradleDependencyConfiguration> apply(ResolutionBuild resolution, Path buildDir);
+    @Override
+    public LibraryClasspath resolveLibrary(GroupArtifactVersion library, List<MavenRepository> repositories,
+                                           Path gradleUserHome, ExecutionContext ctx) {
+        return inBuild(ctx, repositories, "library", gradleUserHome.toFile(), (resolution, buildDir) -> {
+            ProjectInternal p = resolution.getRootProject();
+            p.getPluginManager().apply(JvmEcosystemPlugin.class);
+            repositories(p.getRepositories(), repositories);
+            markConfigured(Collections.singletonList(p));
+
+            Configuration consumer = p.getConfigurations().detachedConfiguration(p.getDependencies().create(
+                    library.getGroupId() + ":" + library.getArtifactId() + ":" + library.getVersion()));
+            Map<String, String> attributes = new LinkedHashMap<>();
+            attributes.put(Category.CATEGORY_ATTRIBUTE.getName(), Category.LIBRARY);
+            attributes.put(Usage.USAGE_ATTRIBUTE.getName(), Usage.JAVA_RUNTIME);
+            attributes.put(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE.getName(), LibraryElements.JAR);
+            attributes.put(Bundling.BUNDLING_ATTRIBUTE.getName(), Bundling.EXTERNAL);
+            attributes.put(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE.getName(), TargetJvmEnvironment.STANDARD_JVM);
+            attributes(p, consumer.getAttributes(), attributes);
+
+            ArtifactCollection found = consumer.getIncoming().artifactView(view -> view.setLenient(true)).getArtifacts();
+            List<LibraryClasspath.Artifact> artifacts = new ArrayList<>();
+            for (ResolvedArtifactResult artifact : found.getArtifacts()) {
+                ComponentIdentifier component = artifact.getId().getComponentIdentifier();
+                if (component instanceof ModuleComponentIdentifier) {
+                    ModuleComponentIdentifier module = (ModuleComponentIdentifier) component;
+                    artifacts.add(new LibraryClasspath.Artifact(new GroupArtifactVersion(module.getGroup(), module.getModule(),
+                            module.getVersion()), artifact.getFile().toPath()));
+                }
+            }
+            Set<String> failures = new LinkedHashSet<>();
+            for (Throwable failure : found.getFailures()) {
+                failures.add(failure.getMessage());
+            }
+            return new LibraryClasspath(artifacts, new ArrayList<>(failures));
+        });
+    }
+
+    private interface BuildAction<T> {
+        T apply(ResolutionBuild resolution, Path buildDir);
     }
 
     /**
-     * Runs an action in a new build, with requests sent through the run's {@code HttpSender}.
+     * Runs an action in a new build, with requests sent through the run's {@code HttpSender}. Gradle's caches last as long
+     * as the run's POM cache.
      */
-    private Map<String, GradleDependencyConfiguration> inBuild(ExecutionContext ctx, String rootProjectName, BuildAction action) {
+    private <T> T inBuild(ExecutionContext ctx, List<MavenRepository> repositories, String rootProjectName, BuildAction<T> action) {
+        try {
+            return inBuild(ctx, repositories, rootProjectName, userHome(MavenExecutionContextView.view(ctx).getPomCache()), action);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private <T> T inBuild(ExecutionContext ctx, List<MavenRepository> repositories, String rootProjectName, File gradleUserHome,
+                          BuildAction<T> action) {
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         RewriteResourceConnectorFactory.use(new MavenRepositoryRequests(HttpSenderExecutionContextView.view(ctx).getHttpSender(),
-                mctx, mctx.getSettings()));
+                mctx, mctx.getSettings()), new CachedMetadata(mctx.getPomCache(), repositories),
+                // Where Gradle has its own temporary files
+                gradleUserHome.toPath().resolve(".tmp"));
         Path buildDir = null;
         try {
-            File gradleUserHome = userHome(mctx.getPomCache());
             buildDir = Files.createTempDirectory(workDir, "build");
             try (ResolutionBuild resolution = new ResolutionBuild(rootProjectName, buildDir.toFile(), gradleUserHome)) {
                 return action.apply(resolution, buildDir);
@@ -206,7 +265,7 @@ public final class DefaultGradleResolution implements GradleResolution {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } finally {
-            RewriteResourceConnectorFactory.use(null);
+            RewriteResourceConnectorFactory.clear();
             if (buildDir != null) {
                 delete(buildDir.toFile());
             }

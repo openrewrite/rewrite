@@ -24,6 +24,7 @@ import org.openrewrite.style.GeneralFormatStyle;
 import org.openrewrite.style.Style;
 import org.openrewrite.yaml.MergeYaml.InsertMode;
 import org.openrewrite.yaml.internal.MultilineScalarIndents;
+import org.openrewrite.yaml.marker.TagBeforeAnchor;
 import org.openrewrite.yaml.trait.BlockScalar;
 import org.openrewrite.yaml.tree.Yaml;
 import org.openrewrite.yaml.tree.YamlKey;
@@ -232,9 +233,13 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             }
         }
 
+        // The commas and comments between the keys of a flow mapping are on the prefixes
+        List<Yaml.Mapping.Entry> incomingEntries = isFlowMapping(m2) ?
+                map(m2.getEntries(), it -> it.withPrefix(linebreak())) : m2.getEntries();
+
         // Merge same key, different value together
         List<Yaml.Mapping.Entry> mergedEntries = map(m1.getEntries(), existingEntry -> {
-            for (Yaml.Mapping.Entry incomingEntry : m2.getEntries()) {
+            for (Yaml.Mapping.Entry incomingEntry : incomingEntries) {
                 if (keyMatches(existingEntry, incomingEntry)) {
                     Yaml.Block value = incomingEntry.getValue();
                     if (shouldAutoFormat && incomingEntry.getValue() instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) value).getValue())) {
@@ -253,10 +258,10 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         // The indentation of the existing entries, so newly added entries can be aligned to match them.
         // `autoFormat` derives indentation from the file's auto-detected indent size, which does not
         // necessarily match a block whose actual indentation deviates from that size.
-        int existingIndent = shouldAutoFormat ? blockIndent(m1) : -1;
+        int existingIndent = shouldAutoFormat ? blockIndent(m1, cursor) : -1;
 
         // Transform new entries with spacing, remove entries already existing in original mapping
-        List<Yaml.Mapping.Entry> newEntries = map(m2.getEntries(), it -> {
+        List<Yaml.Mapping.Entry> newEntries = map(incomingEntries, it -> {
             for (Yaml.Mapping.Entry existingEntry : m1.getEntries()) {
                 if (keyMatches(existingEntry, it)) {
                     return null;
@@ -405,12 +410,19 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             return s1;
         }
 
-        boolean isSequenceOfScalars = s2.getEntries().stream().allMatch(entry -> entry.getBlock() instanceof Yaml.Scalar);
+        boolean flowIntoBlock = s1.getOpeningBracketPrefix() == null && s2.getOpeningBracketPrefix() != null;
+        List<Yaml.Sequence.Entry> snippetEntries = flowIntoBlock ? map(s2.getEntries(), MergeYamlVisitor::toBlockEntry) : s2.getEntries();
+
+        boolean isSequenceOfScalars = snippetEntries.stream().allMatch(entry -> entry.getBlock() instanceof Yaml.Scalar);
+        if ((isSequenceOfScalars || objectIdentifyingProperty != null) && isEmptyFlowSequence(s1) && !isInsideFlow(cursor) &&
+                map(snippetEntries, MergeYamlVisitor::toFlowEntry).size() < snippetEntries.size()) {
+            return expandEmptySequence(s1, snippetEntries, p, cursor);
+        }
         if (isSequenceOfScalars) {
             boolean isFlowStyle = s1.getOpeningBracketPrefix() != null;
             List<Yaml.Sequence.Entry> incomingEntries = new ArrayList<>(isFlowStyle ?
-                    map(s2.getEntries(), it -> it.isDash() ? it.withBlock(toFlowScalar((Yaml.Scalar) it.getBlock())) : it) :
-                    s2.getEntries());
+                    map(snippetEntries, it -> it.isDash() ? it.withBlock(toFlowScalar((Yaml.Scalar) it.getBlock())) : it) :
+                    snippetEntries);
             nextEntry:
             for (Yaml.Sequence.Entry entry : s1.getEntries()) {
                 if (entry.getBlock() instanceof Yaml.Scalar) {
@@ -430,8 +442,7 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                 newEntries = ListUtils.map(incomingEntries, it -> it.withId(randomId()).withPrefix("").withDash(false)
                         .withBlock(it.getBlock().withPrefix(flowSeparator)).withTrailingCommaPrefix(null));
             } else {
-                String existingEntryPrefix = s1.getEntries().get(0).getPrefix();
-                String newEntryPrefix = existingEntryPrefix.substring(existingEntryPrefix.lastIndexOf('\n'));
+                String newEntryPrefix = blockEntryPrefix(s1);
                 newEntries = ListUtils.map(incomingEntries, it -> {
                     Yaml.Sequence.Entry withPrefix = it.withPrefix(newEntryPrefix);
                     Yaml.Sequence.Entry registered = addMultilineScalarIndent(it, withPrefix);
@@ -462,13 +473,13 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         }
 
         if (s1.getOpeningBracketPrefix() != null) {
-            List<Yaml.Sequence.Entry> incomingEntries = map(s2.getEntries(), MergeYamlVisitor::toFlowEntry);
-            if (incomingEntries.size() == s2.getEntries().size()) {
+            List<Yaml.Sequence.Entry> incomingEntries = map(snippetEntries, MergeYamlVisitor::toFlowEntry);
+            if (incomingEntries.size() == snippetEntries.size()) {
                 return mergeIntoFlowSequence(s1, incomingEntries, p, cursor);
             }
         }
 
-        List<Yaml.Sequence.Entry> mutatedEntries = map(s2.getEntries(), entry -> {
+        List<Yaml.Sequence.Entry> mutatedEntries = map(snippetEntries, entry -> {
             if (entry.getBlock() instanceof Yaml.Scalar) {
                 return containsScalar(s1, ((Yaml.Scalar) entry.getBlock()).getValue()) ? null : entry;
             } else if (!(entry.getBlock() instanceof Yaml.Mapping)) {
@@ -489,19 +500,54 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                     return e1;
                 }
             }
-            if (!shouldAutoFormat) {
+            if (!shouldAutoFormat || flowIntoBlock) {
                 return entry;
             }
             return entry.withBlock(addMultilineScalarIndents(incomingMapping, firstKeyIndent(entry)));
         });
 
+        int existingIndent = blockIndent(s1);
         List<Yaml.Sequence.Entry> entries = concatAll(
                 filter(s1.getEntries(), it -> !mutatedEntries.contains(it)),
-                map(mutatedEntries, it -> isFlowMapping(it.getBlock()) && s1.getEntries().contains(it) ?
-                        it : autoFormatMultiline(it, p, cursor)),
+                map(mutatedEntries, it -> {
+                    boolean isExisting = s1.getEntries().contains(it);
+                    if (isExisting && isFlowMapping(it.getBlock())) {
+                        return it;
+                    } else if (!isExisting && flowIntoBlock) {
+                        return it.withPrefix(blockEntryPrefix(s1));
+                    }
+                    return alignToIndent(autoFormatMultiline(it, p, cursor), existingIndent);
+                }),
                 MergeYamlVisitor::insertPropertyOf).ls;
 
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
+    }
+
+    private static boolean isEmptyFlowSequence(Yaml.Sequence sequence) {
+        return sequence.getOpeningBracketPrefix() != null && sequence.getEntries().isEmpty() &&
+                (sequence.getClosingBracketPrefix() == null || !sequence.getClosingBracketPrefix().contains("#"));
+    }
+
+    private static boolean isInsideFlow(Cursor cursor) {
+        return cursor.getParentOrThrow().getPathAsStream().anyMatch(it ->
+                it instanceof Yaml.Mapping && isFlowMapping((Yaml.Mapping) it) ||
+                it instanceof Yaml.Sequence && ((Yaml.Sequence) it).getOpeningBracketPrefix() != null);
+    }
+
+    // Block scalars cannot be written inside brackets
+    private Yaml.Sequence expandEmptySequence(Yaml.Sequence s1, List<Yaml.Sequence.Entry> incoming, P p, Cursor cursor) {
+        Yaml.Sequence expanded = s1.withOpeningBracketPrefix(null).withClosingBracketPrefix(null);
+        Cursor expandedCursor = new Cursor(cursor.getParentOrThrow(), expanded);
+        Object parent = cursor.getParentOrThrow().getValue();
+        boolean startsDocument = parent instanceof Yaml.Document && !((Yaml.Document) parent).isExplicit();
+        String comment = parent instanceof Yaml.Document ? "" : takeTrailingComment();
+        return expanded.withEntries(map(incoming, (i, it) -> {
+            Yaml.Sequence.Entry entry = it.getBlock() instanceof Yaml.Mapping ?
+                    it.withBlock(addMultilineScalarIndents((Yaml.Mapping) it.getBlock(), firstKeyIndent(it))) :
+                    addMultilineScalarIndent(it, it);
+            Yaml.Sequence.Entry formatted = autoFormatMultiline(entry.withPrefix(linebreak()), p, expandedCursor);
+            return i > 0 ? formatted : formatted.withPrefix(startsDocument ? "" : comment + formatted.getPrefix());
+        }));
     }
 
     private static String insertPropertyOf(Yaml.Sequence.Entry entry) {
@@ -632,6 +678,46 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             inComment = c == '#' || inComment && c != '\n';
         }
         return -1;
+    }
+
+    /// A flow collection is also valid after a dash, so only the entry itself changes style.
+    private static Yaml.Sequence.Entry toBlockEntry(Yaml.Sequence.Entry entry) {
+        Yaml.Block block = entry.getBlock();
+        if (block instanceof Yaml.Mapping) {
+            Yaml.Mapping mapping = (Yaml.Mapping) block;
+            if (mapping.getAnchor() != null || mapping.getTag() != null) {
+                block = isTagFirst(mapping, mapping.getAnchor()) ?
+                        mapping.withTag(mapping.getTag().withPrefix(" ")) :
+                        mapping.withAnchor(mapping.getAnchor().withPrefix(" "));
+            } else if (isFlowMapping(mapping)) {
+                block = mapping.withOpeningBracePrefix(" ");
+            } else {
+                // The braces around a single pair can be left out, as in `[a: b]`
+                block = mapping.withEntries(mapFirst(mapping.getEntries(), it -> it.withPrefix(" ")));
+            }
+        } else if (block instanceof Yaml.Sequence) {
+            Yaml.Sequence sequence = (Yaml.Sequence) block;
+            if (sequence.getAnchor() != null || sequence.getTag() != null) {
+                block = isTagFirst(sequence, sequence.getAnchor()) ?
+                        sequence.withTag(sequence.getTag().withPrefix(" ")) :
+                        sequence.withAnchor(sequence.getAnchor().withPrefix(" "));
+            } else {
+                block = sequence.withOpeningBracketPrefix(" ");
+            }
+        } else {
+            block = block.withPrefix(" ");
+        }
+        return entry.withPrefix("").withDash(true).withBlock(block).withTrailingCommaPrefix(null);
+    }
+
+    private static boolean isTagFirst(Yaml.Block block, Yaml.@Nullable Anchor anchor) {
+        return anchor == null || block.getMarkers().findFirst(TagBeforeAnchor.class).isPresent();
+    }
+
+    private String blockEntryPrefix(Yaml.Sequence sequence) {
+        String prefix = sequence.getEntries().get(0).getPrefix();
+        // The first entry of a document has no line break of its own
+        return prefix.isEmpty() ? linebreak() : lastLine(prefix);
     }
 
     private static Yaml.Sequence.@Nullable Entry toFlowEntry(Yaml.Sequence.Entry entry) {
@@ -867,6 +953,12 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
     /// after a commented entry would otherwise push the comment down onto the last inserted entry.
     private List<Yaml.Sequence.Entry> keepInlineCommentOnItsLine(Yaml.Sequence s1, List<Yaml.Sequence.Entry> merged) {
         List<Yaml.Sequence.Entry> existing = s1.getEntries();
+        if (s1.getOpeningBracketPrefix() == null && merged.size() > existing.size() &&
+                existing.get(0).getPrefix().isEmpty() && !existing.contains(merged.get(0))) {
+            // Inserted at the very start of the document
+            Yaml.Sequence.Entry first = existing.get(0);
+            return map(merged, (i, it) -> i == 0 ? it.withPrefix("") : it.equals(first) ? it.withPrefix(linebreak()) : it);
+        }
         if (s1.getOpeningBracketPrefix() != null || merged.size() == existing.size()) {
             return merged;
         }
@@ -1055,28 +1147,45 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
 
     /**
      * The indentation column shared by the entries of an existing mapping, or {@code -1} when it
-     * cannot be determined (e.g. an empty mapping or a mapping whose only entry is on the same line
-     * as its parent key).
+     * cannot be determined (e.g. an empty mapping).
      */
-    private static int blockIndent(Yaml.Mapping mapping) {
+    private static int blockIndent(Yaml.Mapping mapping, Cursor cursor) {
         for (Yaml.Mapping.Entry entry : mapping.getEntries()) {
             int indent = lastLineIndent(entry.getPrefix());
             if (indent >= 0) {
                 return indent;
             }
         }
+        // The first key of a sequence entry shares its line with the dash
+        Yaml.Sequence sequence = cursor.firstEnclosing(Yaml.Sequence.class);
+        if (sequence != null && blockIndent(sequence) >= 0) {
+            for (Yaml.Sequence.Entry entry : sequence.getEntries()) {
+                if (entry.getBlock() == mapping) {
+                    return firstKeyIndent(entry) + mapping.getEntries().get(0).getPrefix().length();
+                }
+            }
+        }
         return -1;
+    }
+
+    private static int blockIndent(Yaml.Sequence sequence) {
+        if (sequence.getEntries().isEmpty()) {
+            return -1;
+        }
+        Yaml.Sequence.Entry first = sequence.getEntries().get(0);
+        return first.isDash() && (first.getPrefix().isEmpty() || hasLineBreak(first.getPrefix())) ? dashColumn(first) : -1;
     }
 
     /**
      * Re-indents a newly added entry (and its nested content) so it lines up with the existing
      * sibling entries, preserving the relative indentation produced by {@code autoFormat}.
      */
-    private Yaml.Mapping.Entry alignToIndent(Yaml.Mapping.Entry entry, int targetIndent) {
+    private static <Y extends Yaml> Y alignToIndent(Y entry, int targetIndent) {
         if (targetIndent < 0) {
             return entry;
         }
-        return (Yaml.Mapping.Entry) ShiftIndentVisitor.<Integer>toIndent(entry, targetIndent).visitNonNull(entry, 0);
+        //noinspection unchecked
+        return (Y) ShiftIndentVisitor.<Integer>toIndent(entry, targetIndent).visitNonNull(entry, 0);
     }
 
     /**

@@ -499,6 +499,7 @@ val gradleResolverWhole = listOf(
     "org/gradle/util/",
     // Requests and their failures
     "org/gradle/internal/resource/",
+    "org/gradle/internal/verifier/",
     "org/gradle/internal/exceptions/",
     "org/gradle/internal/logging/",
     "org/gradle/internal/operations/",
@@ -520,6 +521,11 @@ val gradleResolverWhole = listOf(
     "org/gradle/api/internal/DefaultNamedDomainObject",
     "org/gradle/api/internal/DelegatingDomainObjectSet",
     "org/gradle/internal/snapshot/impl/",
+    // What only Windows loads, which a recording on another system misses
+    "org/apache/tools/ant/util/DeweyDecimal",
+    "org/apache/tools/ant/util/JavaEnvUtils",
+    "org/gradle/internal/nativeintegration/filesystem/",
+    "org/gradle/internal/time/",
 )
 // The configuration cache's codecs, which resolution doesn't use
 val gradleResolverWholeExcept = listOf(

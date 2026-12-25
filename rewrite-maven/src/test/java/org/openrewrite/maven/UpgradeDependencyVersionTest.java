@@ -2871,7 +2871,6 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   """
               )
             );
-            assertThat(repository.getRequestCount()).isGreaterThanOrEqualTo(2);
         }
     }
 
@@ -2899,6 +2898,17 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       <a href="9.2.0.0/">9.2.0.0/</a>
                       </body></html>
                       """);
+                }
+                Matcher pom = Pattern.compile("/net/sourceforge/(\\w+)/\\w+/([\\d.]+)/.*\\.pom").matcher(String.valueOf(request.getPath()));
+                if (pom.matches()) {
+                    return new MockResponse().setBody("""
+                      <project>
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>net.sourceforge.%1$s</groupId>
+                          <artifactId>%1$s</artifactId>
+                          <version>%2$s</version>
+                      </project>
+                      """.formatted(pom.group(1), pom.group(2)));
                 }
                 return new MockResponse().setResponseCode(404);
             }

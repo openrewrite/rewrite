@@ -424,6 +424,13 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
                 .downloadMetadata(new GroupArtifact(groupId, artifactId), containingPom, getResolutionResult().getPom().getRepositories());
     }
 
+    /**
+     * A downloader with this pom's settings, which does not look in the project itself.
+     */
+    protected MavenPomDownloader pomDownloader(ExecutionContext ctx) {
+        return MavenPomDownloader.of(getResolutionResult(), ctx);
+    }
+
     public MavenMetadata downloadPluginMetadata(String groupId, String artifactId, ExecutionContext ctx) throws MavenDownloadingException {
         return downloadPluginMetadata(groupId, artifactId, null, ctx);
     }

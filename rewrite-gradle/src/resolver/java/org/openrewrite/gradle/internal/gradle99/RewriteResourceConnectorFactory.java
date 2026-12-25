@@ -40,7 +40,10 @@ import org.openrewrite.maven.tree.MavenRepository;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -53,13 +56,26 @@ import java.util.Set;
  */
 final class RewriteResourceConnectorFactory implements ResourceConnectorFactory {
 
-    private static volatile @Nullable MavenRepositoryRequests requests;
+    private static final ThreadLocal<@Nullable MavenRepositoryRequests> REQUESTS = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable CachedMetadata> CACHED = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable Path> DOWNLOADS = new ThreadLocal<>();
 
     /**
-     * Sets how the resolution that is about to run sends requests, or clears it with null afterwards.
+     * Sets how the resolution about to run on this thread sends requests and which metadata files it already has. Gradle
+     * creates a repository's connector on this thread, and then uses it on others.
+     *
+     * @param downloads Where a file is while it downloads, which should be on the disk that Gradle then keeps it on.
      */
-    static void use(@Nullable MavenRepositoryRequests forResolution) {
-        requests = forResolution;
+    static void use(MavenRepositoryRequests requests, CachedMetadata cached, Path downloads) {
+        REQUESTS.set(requests);
+        CACHED.set(cached);
+        DOWNLOADS.set(downloads);
+    }
+
+    static void clear() {
+        REQUESTS.remove();
+        CACHED.remove();
+        DOWNLOADS.remove();
     }
 
     @Override
@@ -85,14 +101,27 @@ final class RewriteResourceConnectorFactory implements ResourceConnectorFactory 
                 password = ((PasswordCredentials) credentials).getPassword();
             }
         }
-        return new Connector(username, password);
+        MavenRepositoryRequests requests = REQUESTS.get();
+        CachedMetadata cached = CACHED.get();
+        Path downloads = DOWNLOADS.get();
+        if (requests == null || cached == null || downloads == null) {
+            throw new IllegalStateException("Gradle set up a repository outside of GradleResolution.resolve");
+        }
+        return new Connector(requests, cached, downloads, username, password);
     }
 
     private static final class Connector implements ExternalResourceConnector {
+        private final MavenRepositoryRequests requests;
+        private final CachedMetadata cached;
+        private final Path downloads;
         private final @Nullable String username;
         private final @Nullable String password;
 
-        Connector(@Nullable String username, @Nullable String password) {
+        Connector(MavenRepositoryRequests requests, CachedMetadata cached, Path downloads,
+                  @Nullable String username, @Nullable String password) {
+            this.requests = requests;
+            this.cached = cached;
+            this.downloads = downloads;
             this.username = username;
             this.password = password;
         }
@@ -101,7 +130,14 @@ final class RewriteResourceConnectorFactory implements ResourceConnectorFactory 
         public <T> @Nullable T withContent(ExternalResourceName location, boolean revalidate,
                                            ExternalResource.ContentAndMetadataAction<T> action) {
             URI uri = location.getUri();
-            byte[] content = send(HttpSender.Method.GET, uri);
+            if (uri.toString().endsWith(".sha1") && cached.keeps(uri.toString().replaceFirst("\\.sha1$", ""))) {
+                // Without a checksum to compare with another repository's copy, Gradle gets the file itself, which is then kept
+                return null;
+            }
+            if (!cached.keeps(uri.toString())) {
+                return withDownload(uri, action);
+            }
+            byte[] content = cached.get(uri, () -> send(uri, repository -> requests.send(repository, HttpSender.Method.GET, uri.toString())));
             if (content == null) {
                 return null;
             }
@@ -112,10 +148,43 @@ final class RewriteResourceConnectorFactory implements ResourceConnectorFactory 
             }
         }
 
+        /**
+         * Goes through a file, since a jar can be larger than what is left of the heap.
+         */
+        private <T> @Nullable T withDownload(URI uri, ExternalResource.ContentAndMetadataAction<T> action) {
+            Path download = null;
+            try {
+                Files.createDirectories(downloads);
+                Path file = download = Files.createTempFile(downloads, "rewrite-gradle", ".download");
+                Long size = send(uri, repository -> {
+                    requests.download(repository, uri.toString(), file);
+                    return Files.size(file);
+                });
+                if (size == null) {
+                    return null;
+                }
+                try (InputStream content = Files.newInputStream(file)) {
+                    return action.execute(content, new DefaultExternalResourceMetaData(uri, 0, size));
+                }
+            } catch (IOException e) {
+                throw ResourceExceptions.getFailed(uri, e);
+            } finally {
+                if (download != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    download.toFile().delete();
+                }
+            }
+        }
+
         @Override
         public @Nullable ExternalResourceMetaData getMetaData(ExternalResourceName location, boolean revalidate) {
             URI uri = location.getUri();
-            return send(HttpSender.Method.HEAD, uri) == null ? null : new DefaultExternalResourceMetaData(uri, 0, -1);
+            if (cached.keeps(uri.toString())) {
+                // Gradle gets the file next, and finds out then whether it exists
+                return new DefaultExternalResourceMetaData(uri, 0, -1);
+            }
+            byte[] found = send(uri, repository -> requests.send(repository, HttpSender.Method.HEAD, uri.toString()));
+            return found == null ? null : new DefaultExternalResourceMetaData(uri, 0, -1);
         }
 
         @Override
@@ -130,13 +199,9 @@ final class RewriteResourceConnectorFactory implements ResourceConnectorFactory 
         }
 
         /**
-         * @return the response body, or null when the repository does not have the resource.
+         * @return what the request gives, or null when the repository does not have the resource.
          */
-        private byte @Nullable [] send(HttpSender.Method method, URI uri) {
-            MavenRepositoryRequests current = requests;
-            if (current == null) {
-                throw new IllegalStateException("A Gradle resolution requested " + uri + " outside of GradleResolution.resolve");
-            }
+        private <T> @Nullable T send(URI uri, RepositoryRequest<T> request) {
             MavenRepository.Builder builder = MavenRepository.builder()
                     .id(uri.getHost())
                     .uri(uri.getScheme() + "://" + uri.getRawAuthority());
@@ -145,7 +210,7 @@ final class RewriteResourceConnectorFactory implements ResourceConnectorFactory 
             }
             MavenRepository repository = builder.build();
             try {
-                return current.send(repository, method, uri.toString());
+                return request.send(repository);
             } catch (HttpSenderResponseException e) {
                 Integer status = e.getResponseCode();
                 if (status != null && (status == 404 || status == 410)) {
@@ -156,5 +221,9 @@ final class RewriteResourceConnectorFactory implements ResourceConnectorFactory 
                 throw ResourceExceptions.getFailed(uri, e);
             }
         }
+    }
+
+    private interface RepositoryRequest<T> {
+        T send(MavenRepository repository) throws HttpSenderResponseException, IOException;
     }
 }

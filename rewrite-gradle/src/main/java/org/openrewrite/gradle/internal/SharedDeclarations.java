@@ -146,6 +146,19 @@ public class SharedDeclarations {
         return declared;
     }
 
+    /**
+     * The build files of the projects that a block of a file configures.
+     */
+    public List<Path> configuredBy(Path file, String block) {
+        List<Path> buildFiles = new ArrayList<>();
+        projects.forEach((buildFile, target) -> {
+            if (runsFor(file, block, target, new HashSet<>())) {
+                buildFiles.add(buildFile);
+            }
+        });
+        return buildFiles;
+    }
+
     private List<Declarations> elsewhere(Path buildFile) {
         Project target = projects.get(buildFile);
         List<Declarations> elsewhere = new ArrayList<>();

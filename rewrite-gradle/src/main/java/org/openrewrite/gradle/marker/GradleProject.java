@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Heavyweight;
 import org.openrewrite.Tree;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.marker.ProjectIdentity;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.tree.*;
@@ -50,15 +51,13 @@ import static org.openrewrite.gradle.marker.GradleDependencyConfiguration.update
 public class GradleProject implements ProjectIdentity, Heavyweight, Serializable {
 
     /**
-     * Project identity convergence with {@link org.openrewrite.java.marker.JavaProject}: returns
-     * the Gradle subproject {@link #getName() name}, matching the {@code projectName} the Gradle
-     * plugin attaches to Java source files in the same subproject.
+     * The project's {@link #getPath() path}, because two projects of a build can have the same name. It is also the
+     * {@code projectName} of the {@link org.openrewrite.java.marker.JavaProject} on the project's source files.
      */
     @Override
     public String getProjectName() {
-        return name;
+        return StringUtils.isBlank(path) ? name : path;
     }
-
 
     @With
     @Builder.Default
@@ -117,6 +116,14 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
     @With
     @Nullable
     String buildFilePath;
+
+    /**
+     * The coordinate the build publishes this project under, which may differ from its {@link #group} and
+     * {@link #name}. Null when it publishes nothing, or several things with none of them the main one.
+     */
+    @With
+    @Nullable
+    GroupArtifactVersion publication;
 
     /**
      * The test framework each {@code Test} task of the project ended up with once Gradle had configured the build,
@@ -261,6 +268,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 buildscript,
                 springDependencyManagementPlugin,
                 buildFilePath,
+                publication,
                 testFrameworks
         );
     }
@@ -337,6 +345,10 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         }, ctx);
     }
 
+    /**
+     * Applies a change to the configurations of this project. Those that changed, and those that extend them, resolve
+     * again when something reads what they resolve to.
+     */
     public GradleProject mapConfigurations(
             Function<GradleDependencyConfiguration, @Nullable GradleDependencyConfiguration> mapping,
             ExecutionContext ctx
@@ -346,8 +358,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         for (GradleDependencyConfiguration configuration : getConfigurations()) {
             GradleDependencyConfiguration mapped = mapping.apply(configuration);
             if (mapped == configuration) {
-                // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
-                untouchedConfigurations.put(configuration.getName(), configuration.clone());
+                untouchedConfigurations.put(configuration.getName(), configuration);
             } else if (mapped != null) {
                 updatedConfigurations.put(mapped.getName(), mapped);
             }
@@ -355,6 +366,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
         if (updatedConfigurations.isEmpty()) {
             return this;
         }
+        // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
+        untouchedConfigurations.replaceAll((name, configuration) -> configuration.clone());
 
         GradleProject result = new GradleProject(
                 id,
@@ -369,9 +382,11 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 buildscript,
                 springDependencyManagementPlugin,
                 buildFilePath,
+                publication,
                 testFrameworks
         );
 
+        updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
         // All configurations extending from a mutated configuration must be marked as requiring re-resolution to propagate heritable changes
         updatedConfigurations.values().stream()
                 .flatMap(it -> result.configurationsExtendingFrom(it, true).stream()
@@ -417,6 +432,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 buildscript,
                 plugin,
                 buildFilePath,
+                publication,
                 testFrameworks
         );
         ProjectResolution resolution = ProjectResolution.of(result, ctx);

@@ -22,9 +22,9 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Parser;
 import org.openrewrite.Tree;
-import org.openrewrite.gradle.DependencyVersionSelector;
 import org.openrewrite.gradle.GradleParser;
 import org.openrewrite.gradle.internal.PluginClasspath;
+import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
 import org.openrewrite.gradle.search.FindPlugins;
@@ -36,6 +36,8 @@ import org.openrewrite.java.search.FindMethods;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.tree.ParseError;
 
@@ -179,7 +181,9 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
             }
 
             try {
-                version = new DependencyVersionSelector(null, maybeGp.orElse(null), maybeGs.orElse(null)).select(new GroupArtifact(pluginId, pluginId + ".gradle.plugin"), "classpath", newVersion, versionPattern, ctx);
+                version = VersionSelector.of(newVersion, versionPattern, null).select(new GroupArtifact(pluginId, pluginId + ".gradle.plugin"),
+                        null, new MavenPomDownloader(ctx),
+                        requireNonNull(ProjectRepositories.of(maybeGp.orElse(null), maybeGs.orElse(null))).getClasspathRepositories(), ctx);
             } catch (MavenDownloadingException e) {
                 return e.warn(cu);
             }
@@ -339,7 +343,9 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
             }
 
             try {
-                version = new DependencyVersionSelector(null, maybeGp.orElse(null), maybeGs.orElse(null)).select(new GroupArtifact(pluginId, pluginId + ".gradle.plugin"), "classpath", newVersion, versionPattern, ctx);
+                version = VersionSelector.of(newVersion, versionPattern, null).select(new GroupArtifact(pluginId, pluginId + ".gradle.plugin"),
+                        null, new MavenPomDownloader(ctx),
+                        requireNonNull(ProjectRepositories.of(maybeGp.orElse(null), maybeGs.orElse(null))).getClasspathRepositories(), ctx);
             } catch (MavenDownloadingException e) {
                 return e.warn(cu);
             }

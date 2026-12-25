@@ -91,7 +91,15 @@ public final class GradleProjectBuilder {
                 ),
                 springDependencyManagementPlugin(project),
                 buildFilePath(project),
+                publication(project),
                 testFrameworks(project));
+    }
+
+    /**
+     * The coordinate the project is published under, or null when it publishes nothing or has no main publication.
+     */
+    public static @Nullable GroupArtifactVersion publication(Project project) {
+        return PublishedCoordinate.of(project);
     }
 
     /**
