@@ -117,7 +117,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               """,
             """
               import org.example.Foo;
-              
+
               import java.math.BigDecimal;
 
               @Foo(BigDecimal.class)
@@ -273,14 +273,14 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
           java(
             """
               import org.example.Foo;
-              
+
               @Foo(value = "newTest1", name = "newTest2")
               public class A {
               }
               """,
             """
               import org.example.Foo;
-              
+
               @Foo("newTest1")
               public class A {
               }
@@ -555,7 +555,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
           java(
             """
               import org.junit.Test;
-              
+
               class SomeTest {
                   @Test(other = 0)
                   void foo() {
@@ -564,7 +564,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               """,
             """
               import org.junit.Test;
-              
+
               class SomeTest {
                   @Test(value = 1, other = 0)
                   void foo() {
@@ -1613,7 +1613,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               java(
                 """
                   package org.example;
-                  
+
                   public class Const {
                       public class A {
                           public class B {
@@ -1635,14 +1635,14 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
                 """
                   import org.example.Foo;
                   import org.example.Const;
-    
+
                   @Foo(Const.A.B.HI)
                   public class A {
                   }
                   """,
                 """
                   import org.example.Foo;
-    
+
                   @Foo("hi")
                   public class A {
                   }
@@ -1659,7 +1659,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               java(
                 """
                   package org.example;
-                  
+
                   public class Const {
                       public class A {
                           public class B {
@@ -1681,7 +1681,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
                 """
                   import org.example.Foo;
                   import org.example.Const;
-    
+
                   @Foo(Const.A.B.HI)
                   public class A {
                   }
@@ -1689,7 +1689,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
                 """
                   import org.example.Foo;
                   import org.example.Const;
-    
+
                   @Foo("hello")
                   public class A {
                   }
@@ -1792,7 +1792,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
                 """
                   import org.example.Foo;
                   import org.example.Values;
-                  
+
                   @Foo(Values.TWO)
                   public class A {
                   }
@@ -1800,7 +1800,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
                 """
                   import org.example.Foo;
                   import org.example.Values;
-                  
+
                   @Foo(name = "hello", value = Values.TWO)
                   public class A {
                   }
@@ -1832,14 +1832,14 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               java(
                 """
                   import org.example.Foo;
-                  
+
                   @Foo({"welcome", "hi", "goodbye"})
                   public class A {
                   }
                   """,
                 """
                   import org.example.Foo;
-                  
+
                   @Foo({"welcome", "hello", "goodbye"})
                   public class A {
                   }
@@ -2445,13 +2445,13 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
           java(
             """
               import org.example.Foo;
-              
+
               @Foo(bars = "abc")
               public class A {}
               """,
             """
               import org.example.Foo;
-              
+
               @Foo(bars = {"abc", "xyz"})
               public class A {}
               """
@@ -3280,7 +3280,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
             """
               import org.example.Foo;
               import org.example.data.SomeData;
-              
+
               @Foo(classes = {Integer.class, SomeData.class})
               public class A {}
               """
@@ -3325,7 +3325,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
             """
               import org.example.Foo;
               import org.example.data.SomeData;
-              
+
               @Foo(classes = SomeData.class, name = "name")
               public class A {}
               """

@@ -20,17 +20,15 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.internal.StringUtils;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
+import org.openrewrite.maven.trait.MavenParent;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
-import org.openrewrite.xml.AddOrUpdateChild;
 import org.openrewrite.xml.AddToTagVisitor;
-import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.*;
@@ -42,7 +40,6 @@ import static java.util.Collections.emptyList;
 import static java.util.stream.Collectors.*;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
 import static org.openrewrite.maven.RemoveRedundantDependencyVersions.Comparator.GTE;
-import static org.openrewrite.maven.tree.Parent.DEFAULT_RELATIVE_PATH;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -167,6 +164,12 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
          * The new parent of each pom whose {@code <parent>} is being changed, keyed by that pom's resolved GAV.
          */
         final Map<ResolvedGroupArtifactVersion, Parent> newParentByPom = new ConcurrentHashMap<>();
+
+        /**
+         * The dependency management that the edit phase restores in each changed pom, for resolving its descendants.
+         * Finding it visits every module below the changed pom, so it is kept rather than found again for each.
+         */
+        final Map<ResolvedGroupArtifactVersion, List<ManagedDependency>> restoredManagementByPom = new ConcurrentHashMap<>();
     }
 
     @Override
@@ -174,79 +177,55 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
         return new Accumulator();
     }
 
-    private Optional<String> findAcceptableVersion(
-            List<String> availableVersions, VersionComparator versionComparator,
-            String groupId, String artifactId, String currentVersion,
-            MavenIsoVisitor<?> visitor, ExecutionContext ctx) throws MavenDownloadingException {
-        String finalCurrentVersion = !Semver.isVersion(currentVersion) ? "0.0.0" : currentVersion;
-
-        if (availableVersions.isEmpty()) {
-            MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> visitor.downloadMetadata(groupId, artifactId, ctx));
-            mavenMetadata.getVersioning().getVersions().stream()
-                    .filter(v -> versionComparator.isValid(finalCurrentVersion, v))
-                    .filter(v -> Boolean.TRUE.equals(allowVersionDowngrades) || versionComparator.compare(null, finalCurrentVersion, v) <= 0)
-                    .forEach(availableVersions::add);
-        }
+    private @Nullable String findAcceptableVersion(String groupId, String artifactId, String currentVersion,
+                                                   MavenResolutionResult mrr, ExecutionContext ctx) throws MavenDownloadingException {
+        VersionSelector versions = VersionSelector.of(newVersion, versionPattern, metadataFailures);
+        MavenPomDownloader downloader = MavenPomDownloader.of(mrr, ctx);
+        List<MavenRepository> repositories = mrr.getPom().getRepositories();
+        GroupArtifactVersion current = new GroupArtifactVersion(groupId, artifactId, currentVersion);
         if (Boolean.TRUE.equals(allowVersionDowngrades)) {
-            return availableVersions.stream()
-                    .max((v1, v2) -> versionComparator.compare(finalCurrentVersion, v1, v2));
+            return versions.select(current.asGroupArtifact(), currentVersion, downloader, repositories, ctx);
         }
-        Optional<String> upgradedVersion = versionComparator.upgrade(finalCurrentVersion, availableVersions);
-        if (upgradedVersion.isPresent()) {
-            return upgradedVersion;
+        String newer = versions.upgrade(current, downloader, repositories, ctx);
+        if (newer == null && versions.getVersionComparator().isValid(currentVersion, currentVersion) &&
+            VersionSelector.isPublished(current, downloader, repositories)) {
+            // The other coordinates or the relative path can still change
+            return currentVersion;
         }
-        return availableVersions.stream().filter(finalCurrentVersion::equals).findFirst();
+        return newer;
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
-        assert versionComparator != null;
-
         return new MavenIsoVisitor<ExecutionContext>() {
-            final List<String> availableVersions = new ArrayList<>();
-
             @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                MavenResolutionResult mrr = getResolutionResult();
-
-                Parent parent = mrr.getPom().getRequested().getParent();
-                if (parent != null &&
-                    matchesGlob(parent.getArtifactId(), oldArtifactId) &&
-                    matchesGlob(parent.getGroupId(), oldGroupId) &&
-                    (oldRelativePath == null || matchesGlob(parent.getRelativePath(), oldRelativePath))) {
-
-                    String currentVersion = parent.getGav().getVersion();
+            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+                if (isProjectTag()) {
+                    return super.visitTag(tag, ctx);
+                }
+                MavenParent parent = oldParent().get(getCursor()).orElse(null);
+                if (parent != null) {
+                    MavenResolutionResult mrr = getResolutionResult();
+                    String currentVersion = parent.getVersion();
                     if (currentVersion == null) {
-                        return document;
+                        return tag;
                     }
 
-                    String targetGroupId = newGroupId != null ? newGroupId : parent.getGav().getGroupId();
-                    String targetArtifactId = newArtifactId != null ? newArtifactId : parent.getGav().getArtifactId();
+                    String targetGroupId = newGroupId != null ? newGroupId : parent.getGroupId();
+                    String targetArtifactId = newArtifactId != null ? newArtifactId : parent.getArtifactId();
 
                     try {
-                        Optional<String> targetVersion = findAcceptableVersion(availableVersions, versionComparator,
-                                targetGroupId == null ? "" : targetGroupId, targetArtifactId, currentVersion, this, ctx);
-                        if (targetVersion.isPresent()) {
-                            String currentRelativePath = parent.getRelativePath();
-                            String targetRelativePath = newRelativePath != null ? newRelativePath :
-                                    (currentRelativePath != null ? currentRelativePath : oldRelativePath);
-
-                            // Skip if nothing is actually changing
-                            // Note: treat null and empty string as equivalent for relativePath
-                            if (Objects.equals(targetGroupId, parent.getGav().getGroupId()) &&
-                                Objects.equals(targetArtifactId, parent.getGav().getArtifactId()) &&
-                                Objects.equals(targetVersion.get(), currentVersion) &&
-                                (Objects.equals(targetRelativePath, currentRelativePath) ||
-                                 (StringUtils.isBlank(targetRelativePath) && StringUtils.isBlank(currentRelativePath)))) {
-                                return document;
+                        String targetVersion = findAcceptableVersion(targetGroupId, targetArtifactId, currentVersion, mrr, ctx);
+                        if (targetVersion != null) {
+                            if (!isChange(parent, targetGroupId, targetArtifactId, targetVersion)) {
+                                return tag;
                             }
 
                             Parent updatedParentRef = new Parent(
-                                    new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion.get()),
-                                    targetRelativePath);
+                                    new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion),
+                                    targetRelativePath(parent));
                             // Descendants can inherit the change only if this pom resolves against its new parent.
-                            resolveAgainst(mrr, updatedParentRef, ctx);
+                            resolveAgainst(mrr, updatedParentRef, emptyList(), ctx);
                             acc.newParentByPom.put(mrr.getPom().getGav(), updatedParentRef);
                         }
                     } catch (MavenDownloadingException e) {
@@ -257,16 +236,13 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                         // The edit visitor copies those managed versions in after it changes the parent.
                     }
                 }
-                return document;
+                return tag;
             }
         };
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
-        assert versionComparator != null;
-
         return Preconditions.check(new MavenVisitor<ExecutionContext>() {
             @Override
             public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
@@ -286,8 +262,6 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                 return document;
             }
         }, new MavenIsoVisitor<ExecutionContext>() {
-            final List<String> availableVersions = new ArrayList<>();
-
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
                 Xml.Document d = super.visitDocument(document, ctx);
@@ -309,135 +283,103 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                 return d;
             }
 
-            @SuppressWarnings("OptionalGetWithoutIsPresent")
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 Xml.Tag t = super.visitTag(tag, ctx);
 
-                if (isParentTag()) {
+                MavenParent parent = oldParent().get(getCursor()).orElse(null);
+                if (parent != null) {
                     MavenResolutionResult mrr = getResolutionResult();
                     ResolvedPom resolvedPom = mrr.getPom();
-
-                    if (matchesGlob(resolvedPom.getValue(tag.getChildValue("groupId").orElse(null)), oldGroupId) &&
-                        matchesGlob(resolvedPom.getValue(tag.getChildValue("artifactId").orElse(null)), oldArtifactId) &&
-                        (oldRelativePath == null || matchesGlob(determineRelativePath(tag, resolvedPom), oldRelativePath))) {
-                        String oldVersion = resolvedPom.getValue(tag.getChildValue("version").orElse(null));
-                        assert oldVersion != null;
-                        String currentGroupId = tag.getChildValue("groupId").orElse(oldGroupId);
-                        String targetGroupId = newGroupId == null ? currentGroupId : newGroupId;
-                        String currentArtifactId = tag.getChildValue("artifactId").orElse(oldArtifactId);
-                        String targetArtifactId = newArtifactId == null ? currentArtifactId : newArtifactId;
-                        String targetRelativePath = newRelativePath == null ? tag.getChildValue("relativePath").orElse(oldRelativePath) : newRelativePath;
-                        try {
-                            Optional<String> targetVersion = findAcceptableVersion(availableVersions, versionComparator,
-                                    targetGroupId, targetArtifactId, oldVersion, this, ctx);
-                            if (!targetVersion.isPresent() ||
-                                (Objects.equals(targetGroupId, currentGroupId) &&
-                                 Objects.equals(targetArtifactId, currentArtifactId) &&
-                                 Objects.equals(targetVersion.get(), oldVersion) &&
-                                 Objects.equals(targetRelativePath, oldRelativePath))) {
-                                return t;
-                            }
-
-                            List<TreeVisitor<?, ExecutionContext>> changeParentTagVisitors = new ArrayList<>();
-
-                            if (!currentGroupId.equals(targetGroupId)) {
-                                changeParentTagVisitors.add(new ChangeTagValueVisitor<>(t.getChild("groupId").get(), targetGroupId));
-                            }
-
-                            if (!currentArtifactId.equals(targetArtifactId)) {
-                                changeParentTagVisitors.add(new ChangeTagValueVisitor<>(t.getChild("artifactId").get(), targetArtifactId));
-                            }
-
-                            if (!oldVersion.equals(targetVersion.get())) {
-                                changeParentTagVisitors.add(new ChangeTagValueVisitor<>(t.getChild("version").get(), targetVersion.get()));
-                            }
-
-                            // Retain managed versions from the old parent that are not managed in the new parent
-                            MavenPomDownloader mpd = new MavenPomDownloader(mrr.getProjectPoms(), ctx, MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
-                            ResolvedPom oldParent = mpd.download(new GroupArtifactVersion(currentGroupId, currentArtifactId, oldVersion), null, resolvedPom, resolvedPom.getRepositories())
-                                    .resolve(emptyList(), mpd, ctx);
-                            ResolvedPom newParent = mpd.download(new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion.get()), null, resolvedPom, resolvedPom.getRepositories())
-                                    .resolve(emptyList(), mpd, ctx);
-                            // Inspect this pom plus any descendant modules that inherit from it, so dependency
-                            // management dropped by the new parent can be restored in this (local) parent on
-                            // behalf of child modules that declare those dependencies without an explicit version.
-                            List<ResolvedManagedDependency> dependenciesWithoutExplicitVersions = getDependenciesUnmanagedByNewParent(mrr, newParent);
-                            for (ResolvedManagedDependency dep : dependenciesWithoutExplicitVersions) {
-                                changeParentTagVisitors.add(new AddManagedDependencyVisitor(
-                                        dep.getGroupId(), dep.getArtifactId(), dep.getVersion() == null ? "" : dep.getVersion(),
-                                        dep.getScope() == null ? null : dep.getScope().toString().toLowerCase(), dep.getType(), dep.getClassifier(), null));
-                            }
-
-                            Map<String, String> oldParentProps = oldParent.getProperties();
-                            Map<String, String> newParentProps = newParent.getProperties();
-                            // Retain properties from the old parent that are not present in the new parent
-                            Map<String, String> propertiesInUse = getPropertiesInUse(getCursor().firstEnclosingOrThrow(Xml.Document.class), oldParentProps, ctx);
-                            for (Map.Entry<String, String> propInUse : propertiesInUse.entrySet()) {
-                                //noinspection ConstantValue
-                                if (!newParentProps.containsKey(propInUse.getKey()) && propInUse.getValue() != null) {
-                                    changeParentTagVisitors.add(new AddPropertyVisitor(propInUse.getKey(), propInUse.getValue(), false));
-                                }
-                            }
-
-                            // Update or add relativePath
-                            Optional<Xml.Tag> existingRelativePath = t.getChild("relativePath");
-                            if (oldRelativePath != null && !oldRelativePath.equals(targetRelativePath) && existingRelativePath.isPresent()) {
-                                if (StringUtils.isBlank(targetRelativePath)) {
-                                    // ChangeTagValueVisitor would keep the closing tag
-                                    changeParentTagVisitors.add(new AddOrUpdateChild<>(t, Xml.Tag.build("<relativePath />")));
-                                } else {
-                                    changeParentTagVisitors.add(new ChangeTagValueVisitor<>(existingRelativePath.get(), targetRelativePath));
-                                }
-                            } else if (mismatches(existingRelativePath.orElse(null), targetRelativePath)) {
-                                final Xml.Tag relativePathTag;
-                                if (StringUtils.isBlank(targetRelativePath)) {
-                                    relativePathTag = Xml.Tag.build("<relativePath />");
-                                } else {
-                                    relativePathTag = Xml.Tag.build("<relativePath>" + targetRelativePath + "</relativePath>");
-                                }
-                                doAfterVisit(new AddToTagVisitor<>(t, relativePathTag, new MavenTagInsertionComparator(t.getChildren())));
-                            }
-
-                            if (!changeParentTagVisitors.isEmpty()) {
-                                for (TreeVisitor<?, ExecutionContext> visitor : changeParentTagVisitors) {
-                                    doAfterVisit(visitor);
-                                }
-                                maybeUpdateModel();
-                                doAfterVisit(new RemoveRedundantDependencyVersions(null, null, GTE, except).getVisitor());
-                            }
-                        } catch (MavenDownloadingException e) {
-                            for (Map.Entry<MavenRepository, String> repositoryResponse : e.getRepositoryResponses().entrySet()) {
-                                MavenRepository repository = repositoryResponse.getKey();
-                                metadataFailures.insertRow(ctx, new MavenMetadataFailures.Row(targetGroupId, targetArtifactId, newVersion,
-                                        repository.getUri(), repository.getSnapshots(), repository.getReleases(), repositoryResponse.getValue()));
-                            }
-                            return e.warn(tag);
+                    String oldVersion = parent.getVersion();
+                    if (oldVersion == null) {
+                        return t;
+                    }
+                    String currentGroupId = parent.getGroupId();
+                    String targetGroupId = newGroupId == null ? currentGroupId : newGroupId;
+                    String currentArtifactId = parent.getArtifactId();
+                    String targetArtifactId = newArtifactId == null ? currentArtifactId : newArtifactId;
+                    try {
+                        String targetVersion = findAcceptableVersion(targetGroupId, targetArtifactId, oldVersion, mrr, ctx);
+                        if (targetVersion == null ||
+                            !isChange(parent, targetGroupId, targetArtifactId, targetVersion)) {
+                            return t;
                         }
+
+                        MavenParent changed = parent.withDeclaredRelativePath(targetRelativePath(parent));
+                        if (!targetGroupId.equals(currentGroupId)) {
+                            changed = changed.withDeclaredGroupId(targetGroupId);
+                        }
+                        if (!targetArtifactId.equals(currentArtifactId)) {
+                            changed = changed.withDeclaredArtifactId(targetArtifactId);
+                        }
+                        if (!targetVersion.equals(oldVersion)) {
+                            changed = changed.withDeclaredVersion(targetVersion);
+                        }
+
+                        // Retain managed versions from the old parent that are not managed in the new parent
+                        MavenPomDownloader mpd = new MavenPomDownloader(mrr.getProjectPoms(), ctx, MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
+                        ResolvedPom oldParent = mpd.download(new GroupArtifactVersion(currentGroupId, currentArtifactId, oldVersion), null, resolvedPom, resolvedPom.getRepositories())
+                                .resolve(emptyList(), mpd, ctx);
+                        ResolvedPom newParent = mpd.download(new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion), null, resolvedPom, resolvedPom.getRepositories())
+                                .resolve(emptyList(), mpd, ctx);
+                        // Inspect this pom plus any descendant modules that inherit from it, so dependency
+                        // management dropped by the new parent can be restored in this (local) parent on
+                        // behalf of child modules that declare those dependencies without an explicit version.
+                        List<ResolvedManagedDependency> dependenciesWithoutExplicitVersions = getDependenciesUnmanagedByNewParent(mrr, newParent);
+                        for (ResolvedManagedDependency dep : dependenciesWithoutExplicitVersions) {
+                            doAfterVisit(new AddManagedDependencyVisitor(
+                                    dep.getGroupId(), dep.getArtifactId(), dep.getVersion() == null ? "" : dep.getVersion(),
+                                    dep.getScope() == null ? null : dep.getScope().toString().toLowerCase(), dep.getType(), dep.getClassifier(), null));
+                        }
+
+                        Map<String, String> oldParentProps = oldParent.getProperties();
+                        Map<String, String> newParentProps = newParent.getProperties();
+                        // Retain properties from the old parent that are not present in the new parent
+                        Map<String, String> propertiesInUse = getPropertiesInUse(getCursor().firstEnclosingOrThrow(Xml.Document.class), oldParentProps, ctx);
+                        for (Map.Entry<String, String> propInUse : propertiesInUse.entrySet()) {
+                            //noinspection ConstantValue
+                            if (!newParentProps.containsKey(propInUse.getKey()) && propInUse.getValue() != null) {
+                                // The resolved value is unescaped
+                                String value = propInUse.getValue().replace("&", "&amp;").replace("<", "&lt;");
+                                doAfterVisit(new AddPropertyVisitor(propInUse.getKey(), value, true));
+                            }
+                        }
+
+                        maybeUpdateModel();
+                        doAfterVisit(new RemoveRedundantDependencyVersions(null, null, GTE, except).getVisitor());
+                        return changed.getTree();
+                    } catch (MavenDownloadingException e) {
+                        for (Map.Entry<MavenRepository, String> repositoryResponse : e.getRepositoryResponses().entrySet()) {
+                            MavenRepository repository = repositoryResponse.getKey();
+                            metadataFailures.insertRow(ctx, new MavenMetadataFailures.Row(targetGroupId, targetArtifactId, newVersion,
+                                    repository.getUri(), repository.getSnapshots(), repository.getReleases(), repositoryResponse.getValue()));
+                        }
+                        return e.warn(tag);
                     }
                 }
                 return t;
             }
-
-            private boolean mismatches(Xml.@Nullable Tag relativePath, @Nullable String targetRelativePath) {
-                if (relativePath == null) {
-                    return targetRelativePath != null;
-                }
-                String relativePathValue = relativePath.getValue().orElse(null);
-                if (relativePathValue == null) {
-                    return !StringUtils.isBlank(targetRelativePath);
-                }
-                return !relativePathValue.equals(targetRelativePath);
-            }
         });
     }
 
-    private static @Nullable String determineRelativePath(Xml.Tag tag, ResolvedPom resolvedPom) {
-        Optional<Xml.Tag> relativePath = tag.getChild("relativePath");
-        if (relativePath.isPresent()) {
-            return resolvedPom.getValue(relativePath.get().getValue().orElse(""));
-        }
-        return DEFAULT_RELATIVE_PATH;
+    /**
+     * The parent to change away from. The scan and the edit must agree on it, as the scan's changed poms are what
+     * their modules are resolved against.
+     */
+    private MavenParent.Matcher oldParent() {
+        return new MavenParent.Matcher().groupId(oldGroupId).artifactId(oldArtifactId).relativePath(oldRelativePath);
+    }
+
+    private @Nullable String targetRelativePath(MavenParent parent) {
+        return newRelativePath != null ? newRelativePath : parent.getDeclaredRelativePath();
+    }
+
+    private boolean isChange(MavenParent parent, String targetGroupId, String targetArtifactId, String targetVersion) {
+        return !targetGroupId.equals(parent.getGroupId()) ||
+               !targetArtifactId.equals(parent.getArtifactId()) ||
+               !targetVersion.equals(parent.getVersion()) ||
+               !Objects.equals(targetRelativePath(parent), parent.getDeclaredRelativePath());
     }
 
     private static final Pattern PROPERTY_PATTERN = Pattern.compile("\\$\\{([^}]+)}");
@@ -490,76 +432,77 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
             return null;
         }
         ResolvedPom updatedParentPom = updatedPom(parent, acc, ctx);
-        MavenResolutionResult updatedParent;
-        if (updatedParentPom == null) {
-            updatedParent = reparentOntoChangedAncestor(parent, acc, ctx);
-            if (updatedParent == null) {
-                return null;
-            }
-        } else {
-            updatedParent = restoreManagement(parent, parent.withPom(updatedParentPom), ctx);
+        MavenResolutionResult updatedParent = updatedParentPom == null ?
+                reparentOntoChangedAncestor(parent, acc, ctx) :
+                parent.withPom(updatedParentPom);
+        if (updatedParent == null) {
+            return null;
         }
         return mrr.withParent(updatedParent);
     }
 
     /**
-     * The pom resolved against its new parent, or null when its parent isn't being changed or can't be resolved.
+     * The pom as its descendants need to see it, or null when its parent isn't being changed or can't be resolved.
+     * It is resolved against the new parent and declares the dependency management that the edit phase restores in
+     * it. Without that, a descendant would find no version at all for a dependency it declares without one.
      */
     private static @Nullable ResolvedPom updatedPom(MavenResolutionResult mrr, Accumulator acc, ExecutionContext ctx) {
-        Parent newParent = acc.newParentByPom.get(mrr.getPom().getGav());
+        ResolvedGroupArtifactVersion gav = mrr.getPom().getGav();
+        Parent newParent = acc.newParentByPom.get(gav);
         if (newParent == null || newParent.equals(mrr.getPom().getRequested().getParent())) {
             return null;
         }
+        List<ManagedDependency> restored = acc.restoredManagementByPom.get(gav);
+        ResolvedPom updated = null;
         try {
-            return resolveAgainst(mrr, newParent, ctx);
+            if (restored == null) {
+                updated = resolveAgainst(mrr, newParent, emptyList(), ctx);
+                restored = restoredManagement(mrr, updated, newParent, ctx);
+                acc.restoredManagementByPom.put(gav, restored);
+                if (restored.isEmpty()) {
+                    return updated;
+                }
+            }
+            return resolveAgainst(mrr, newParent, restored, ctx);
         } catch (MavenDownloadingException e) {
-            return null;
+            // The changed pom's own edit reports the failure
+            return updated;
         }
     }
 
-    private static ResolvedPom resolveAgainst(MavenResolutionResult mrr, Parent newParent,
+    private static ResolvedPom resolveAgainst(MavenResolutionResult mrr, Parent newParent, List<ManagedDependency> restored,
                                               ExecutionContext ctx) throws MavenDownloadingException {
+        Pom requested = mrr.getPom().getRequested();
         return mrr.getPom()
-                .withRequested(mrr.getPom().getRequested().withParent(newParent))
-                .resolve(ctx, new MavenPomDownloader(mrr.getProjectPoms(), ctx,
-                        MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles()));
+                .withRequested(requested
+                        .withParent(newParent)
+                        .withDependencyManagement(ListUtils.concatAll(requested.getDependencyManagement(), restored)))
+                .resolve(ctx, reactorDownloader(mrr, ctx));
     }
 
     /**
-     * The changed pom as its descendants need to see it: resolved against the new parent, and declaring the
-     * dependency management that the edit phase restores in it. A descendant resolved against the unrestored
-     * view would find no version at all for a dependency it declares without one.
+     * Unlike {@link MavenPomDownloader#of}, finds a parent that is itself in the project.
      */
-    private static MavenResolutionResult restoreManagement(MavenResolutionResult original, MavenResolutionResult withNewParent, ExecutionContext ctx) {
-        Parent parentRef = withNewParent.getPom().getRequested().getParent();
-        if (parentRef == null) {
-            return withNewParent;
-        }
+    private static MavenPomDownloader reactorDownloader(MavenResolutionResult mrr, ExecutionContext ctx) {
+        return new MavenPomDownloader(mrr.getProjectPoms(), ctx,
+                MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
+    }
 
-        ResolvedPom pom = withNewParent.getPom();
-        MavenPomDownloader downloader = new MavenPomDownloader(withNewParent.getProjectPoms(), ctx, withNewParent.getMavenSettings(), withNewParent.getActiveProfiles());
-        try {
-            ResolvedPom newParent = downloader.download(parentRef.getGav(), null, pom, pom.getRepositories())
-                    .resolve(emptyList(), downloader, ctx);
-            // Read off the original resolution; the one against the new parent no longer holds the dropped entries
-            List<ResolvedManagedDependency> dropped = getDependenciesUnmanagedByNewParent(original, newParent);
-            if (dropped.isEmpty()) {
-                return withNewParent;
-            }
-
-            List<ManagedDependency> managed = new ArrayList<>(pom.getRequested().getDependencyManagement());
-            for (ResolvedManagedDependency dep : dropped) {
-                managed.add(new ManagedDependency.Defined(dep.getGav(),
-                        dep.getScope() == null ? null : dep.getScope().toString().toLowerCase(),
-                        dep.getType(), dep.getClassifier(), null));
-            }
-            return withNewParent.withPom(pom
-                    .withRequested(pom.getRequested().withDependencyManagement(managed))
-                    .resolve(ctx, downloader));
-        } catch (MavenDownloadingException e) {
-            // The changed pom's own edit reports the failure; descendants keep the unrestored view
-            return withNewParent;
+    /**
+     * Read off the original resolution, as the one against the new parent no longer holds the dropped entries.
+     */
+    private static List<ManagedDependency> restoredManagement(MavenResolutionResult original, ResolvedPom updated,
+                                                              Parent newParent, ExecutionContext ctx) throws MavenDownloadingException {
+        MavenPomDownloader downloader = reactorDownloader(original, ctx);
+        ResolvedPom newParentPom = downloader.download(newParent.getGav(), null, updated, updated.getRepositories())
+                .resolve(emptyList(), downloader, ctx);
+        List<ManagedDependency> restored = new ArrayList<>();
+        for (ResolvedManagedDependency dep : getDependenciesUnmanagedByNewParent(original, newParentPom)) {
+            restored.add(new ManagedDependency.Defined(dep.getGav(),
+                    dep.getScope() == null ? null : dep.getScope().toString().toLowerCase(),
+                    dep.getType(), dep.getClassifier(), null));
         }
+        return restored;
     }
 
     /**

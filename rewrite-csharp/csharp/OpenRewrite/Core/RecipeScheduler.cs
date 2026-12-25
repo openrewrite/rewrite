@@ -47,7 +47,13 @@ public static class RecipeScheduler
                 {
                     if (r is IScanningRecipe scanning)
                     {
-                        var scanned = scanning.Scanner(state.Accumulator(scanning)).Visit(s, ctx);
+                        var scanner = scanning.Scanner(state.Accumulator(scanning));
+                        if (s is PlainText text)
+                        {
+                            IPlainTextScanner.Of(scanner)?.Scan(text, ctx);
+                            return s;
+                        }
+                        var scanned = scanner.Visit(s, ctx);
                         state.Observer?.Scanned(r, s, scanned);
                     }
                     return s;

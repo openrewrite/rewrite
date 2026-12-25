@@ -4098,12 +4098,12 @@ class ChangeTypeTest implements RewriteTest {
             .parser(JavaParser.fromJavaVersion().dependsOn(
                 """
                   package com.demo;
-                  
+
                   public class Before { }
                   """,
                 """
                   package com.demo;
-                  
+
                   public class After { }
                   """
               )
@@ -4112,16 +4112,16 @@ class ChangeTypeTest implements RewriteTest {
             //language=java
             """
               package app;
-              
+
               import com.demo.Before;
-              
+
               class X extends Before { }
               """,
             """
               package app;
-              
+
               import com.demo.After;
-              
+
               class X extends After { }
               """,
             spec -> spec.afterRecipe(cu ->

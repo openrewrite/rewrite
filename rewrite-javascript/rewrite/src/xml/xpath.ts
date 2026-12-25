@@ -43,10 +43,14 @@ function isTagCursor(cursor: Cursor | undefined): cursor is Cursor & { value: Xm
     return cursor !== undefined && isXml(cursor.value) && isTag(cursor.value);
 }
 
+function isDocumentCursor(cursor: Cursor | undefined): cursor is Cursor & { value: Xml.Document } {
+    return cursor !== undefined && isXml(cursor.value) && isDocument(cursor.value);
+}
+
 function parentTagCursor(cursor: Cursor | undefined): Cursor | undefined {
     let parent = cursor?.parent;
     while (parent && !isTagCursor(parent)) {
-        if (isXml(parent.value) && isDocument(parent.value)) {
+        if (isDocumentCursor(parent)) {
             return undefined;
         }
         parent = parent.parent;
@@ -248,7 +252,9 @@ function evaluatePredicates(step: CompiledStep, tag: Xml.Tag, cursor: Cursor): b
         return step.predicates.every(p => evaluateExpr(p, tag, undefined, cursor, 1, 1));
     }
     const parent = cursor.parent;
-    const candidates = isTagCursor(parent) ? (parent.value.content ?? [])
+    const siblings = isTagCursor(parent) ? parent.value.content ?? [] :
+        isDocumentCursor(parent) ? parent.value.roots : undefined;
+    const candidates = siblings ? siblings
         .filter((c: Xml.Content): c is Xml.Tag => isTag(c) && matchesName(step.name, c.name))
         .map((c: Xml.Tag) => new Cursor(c, parent)) : [cursor];
     return filterCandidates(candidates, step.predicates).some(c => c.value === tag);
@@ -317,8 +323,7 @@ function resolveValue(expr: CompiledExpr, tag: Xml.Tag | undefined, attr: Xml.At
             return tag && resolvePathValue(expr.steps, tag);
         }
         case "absolutePath": {
-            const root = rootTag(cursor);
-            const first = root && [...findTagsByPath(root, expr.path).values()][0];
+            const first = [...findTagsByPath(rootCursors(cursor), expr.path).values()][0];
             return first ? getValue(first) ?? "" : "";
         }
         case "function":
@@ -420,10 +425,7 @@ function resolveFunctionValue(expr: CompiledExpr & { type: "function" }, tag: Xm
         case "count": {
             const path = args[0];
             if (path?.type === "absolutePath") {
-                const root = rootTag(cursor);
-                if (root) {
-                    return findTagsByPath(root, path.path).size;
-                }
+                return findTagsByPath(rootCursors(cursor), path.path).size;
             }
             return 0;
         }
@@ -568,10 +570,10 @@ function matchBooleanExpr(expr: CompiledExpr, cursor: Cursor): boolean {
         return evaluateExpr(expr, cursor.value, undefined, cursor, 1, 1);
     }
     let parent = cursor.parent;
-    while (parent && !isTagCursor(parent) && !(isXml(parent.value) && isDocument(parent.value))) {
+    while (parent && !isTagCursor(parent) && !isDocumentCursor(parent)) {
         parent = parent.parent;
     }
-    if (!parent || !isXml(parent.value) || !isDocument(parent.value)) {
+    if (!isDocumentCursor(parent)) {
         return false;
     }
     return evaluateExpr(expr, cursor.value, undefined, cursor, 1, 1);
@@ -629,11 +631,11 @@ function hasAnyAbsolutePath(expr: CompiledExpr): boolean {
 }
 
 function matchFilterExpr(filter: CompiledFilterExpr, cursor: Cursor): boolean {
-    const root = rootTag(cursor);
-    if (!root) {
+    const roots = rootCursors(cursor);
+    if (roots.length === 0) {
         return false;
     }
-    let nodes = filterCandidates(findNodesByPath(root, filter.path), filter.predicates);
+    let nodes = filterCandidates(findNodesByPath(roots, filter.path), filter.predicates);
     if (filter.trailingPath) {
         if (filter.trailingIsDescendant) {
             nodes = nodes.flatMap(c => collectDescendants(c));
@@ -643,27 +645,36 @@ function matchFilterExpr(filter: CompiledFilterExpr, cursor: Cursor): boolean {
     return nodes.some(c => c.value === cursor.value);
 }
 
-function rootTag(cursor: Cursor): Xml.Tag | undefined {
+/**
+ * The top-level tags of the document the cursor is in, each under a cursor for the document, or the tag at the
+ * top of the cursor when it is not in a document.
+ */
+function rootCursors(cursor: Cursor): Cursor[] {
     let c = cursor;
-    while (c.parent && !(isXml(c.parent.value) && isDocument(c.parent.value))) {
+    while (c.parent && !isDocumentCursor(c.parent)) {
         c = c.parent;
     }
-    return isTagCursor(c) ? c.value : undefined;
+    const document = c.parent;
+    if (!isDocumentCursor(document)) {
+        return isTagCursor(c) ? [new Cursor(c.value)] : [];
+    }
+    const top = new Cursor(document.value);
+    return document.value.roots.filter(isTag).map((root: Xml.Tag) => new Cursor(root, top));
 }
 
 type Tags = Map<string, Xml.Tag>;
 
-function findTagsByPath(root: Xml.Tag, path: string): Tags {
-    return new Map(findNodesByPath(root, path).filter(isTagCursor).map(c => [c.value.id, c.value]));
+function findTagsByPath(roots: Cursor[], path: string): Tags {
+    return new Map(findNodesByPath(roots, path).filter(isTagCursor).map(c => [c.value.id, c.value]));
 }
 
-function findNodesByPath(root: Xml.Tag, path: string): Cursor[] {
+function findNodesByPath(roots: Cursor[], path: string): Cursor[] {
     if (compileXPath(path).type !== "path") {
         throw new Error(`Unsupported XPath expression: parenthesized expression must be a location path: ${path}`);
     }
     const matcher = new XPathMatcher(path);
     const matches: Cursor[] = [];
-    for (const candidate of collectDescendants(new Cursor(root))) {
+    for (const candidate of roots.flatMap(root => collectDescendants(root))) {
         if (matcher.matches(candidate)) {
             matches.push(candidate);
         }

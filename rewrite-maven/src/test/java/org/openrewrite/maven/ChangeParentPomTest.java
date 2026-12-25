@@ -328,6 +328,61 @@ class ChangeParentPomTest implements RewriteTest {
         );
     }
 
+    @CsvSource({
+      "../pom.xml,2.6.7", // the missing tag means ../pom.xml, so the root changes
+      "../*,2.6.7",
+      "'',2.5.0" // only <relativePath/> matches, so the root stays
+    })
+    @ParameterizedTest
+    void missingRelativePathOfAParentWithModules(String oldRelativePath, String expectedVersion) {
+        String root = """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+            <packaging>pom</packaging>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>%s</version>
+            </parent>
+            <modules>
+              <module>module1</module>
+            </modules>
+          </project>
+          """;
+        String before = root.formatted("2.5.0");
+        String after = root.formatted(expectedVersion);
+        rewriteRun(
+          spec -> spec.recipe(new ChangeParentPom("org.springframework.boot", null, "spring-boot-starter-parent", null,
+            "2.6.7", oldRelativePath, null, null, false, null)),
+          mavenProject("parent",
+            before.equals(after) ? pomXml(before) : pomXml(before, after),
+            mavenProject("module1",
+              pomXml(
+                """
+                  <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent>
+                      <groupId>org.sample</groupId>
+                      <artifactId>sample</artifactId>
+                      <version>1.0.0</version>
+                    </parent>
+                    <artifactId>module1</artifactId>
+                  </project>
+                  """,
+                spec -> spec.afterRecipe(doc -> {
+                    MavenResolutionResult parent = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getParent();
+                    assertThat(requireNonNull(requireNonNull(parent).getPom().getRequested().getParent()).getVersion())
+                      .isEqualTo(expectedVersion);
+                })
+              )
+            )
+          )
+        );
+    }
+
     @RepeatedTest(10)
     void multiModuleRelativePath() {
         var recipe = new ChangeParentPom(
@@ -1442,6 +1497,125 @@ class ChangeParentPomTest implements RewriteTest {
         }
 
         @Test
+        void keepsRemovedPropertyEscaped() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeParentPom(
+                "com.mycompany", "org.springframework.boot",
+                "parent", "spring-boot-dependencies",
+                "3.2.4",
+                null, null, null, null, null)),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.mycompany</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0.0</version>
+                      <packaging>pom</packaging>
+                      <properties>
+                          <db.url>jdbc:mysql://parent/db?a=1&amp;b=2</db.url>
+                      </properties>
+                  </project>
+                  """
+              ),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>com.mycompany</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1.0.0</version>
+                      </parent>
+                      <properties>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-dependencies</artifactId>
+                          <version>3.2.4</version>
+                      </parent>
+                      <properties>
+                          <db.url>jdbc:mysql://parent/db?a=1&amp;b=2</db.url>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                spec -> spec.path("child/pom.xml")
+              )
+            );
+        }
+
+        @Test
+        void preservesOwnDefinedPropertyWithEscapedCharacters() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeParentPom(
+                "com.mycompany", "org.springframework.boot",
+                "parent", "spring-boot-dependencies",
+                "3.2.4",
+                null, null, null, null, null)),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.mycompany</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0.0</version>
+                      <packaging>pom</packaging>
+                      <properties>
+                          <db.url>jdbc:mysql://parent/db?a=1&amp;b=2</db.url>
+                      </properties>
+                  </project>
+                  """
+              ),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>com.mycompany</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1.0.0</version>
+                      </parent>
+                      <properties>
+                          <db.url>jdbc:mysql://child/db?a=1&amp;b=2</db.url>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-dependencies</artifactId>
+                          <version>3.2.4</version>
+                      </parent>
+                      <properties>
+                          <db.url>jdbc:mysql://child/db?a=1&amp;b=2</db.url>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                spec -> spec.path("child/pom.xml")
+              )
+            );
+        }
+
+        @Test
         void doesNotBringInMavenArguments() {
             rewriteRun(
               spec -> spec.recipe(new ChangeParentPom(
@@ -1449,7 +1623,7 @@ class ChangeParentPomTest implements RewriteTest {
                 null,
                 "spring-boot-starter-parent",
                 null,
-                "3.5.x",
+                "3.1.x",
                 null,
                 null,
                 null,
@@ -1470,7 +1644,7 @@ class ChangeParentPomTest implements RewriteTest {
                     <parent>
                       <groupId>org.springframework.boot</groupId>
                       <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>3.5.7</version>
+                      <version>3.1.5</version>
                     </parent>
                   </project>
                   """,
@@ -1479,9 +1653,9 @@ class ChangeParentPomTest implements RewriteTest {
                       .as("Does not bring in Maven arguments.")
                       .contains("<maven.repo.local>${user.home}/.m2/repository</maven.repo.local>")
                       .contains("<owaspDb>${maven.repo.local}/blah</owaspDb>")
-                      .as("Any version of Spring boot parent above `3.5.7`")
-                      .doesNotContain("3.5.7")
-                      .containsPattern("<version>3\\.5\\.\\d+</version>")
+                      .as("Any version of Spring boot parent above `3.1.5`")
+                      .doesNotContain("3.1.5")
+                      .containsPattern("<version>3\\.1\\.\\d+</version>")
                       .actual()
                 )
               )
@@ -1955,7 +2129,7 @@ class ChangeParentPomTest implements RewriteTest {
                 <parent>
                   <groupId>org.springframework.boot</groupId>
                   <artifactId>spring-boot-dependencies</artifactId>
-                  <version>2.7.18</version>
+                  <version>2.5.15</version>
                 </parent>
               </project>
               """,
@@ -1969,7 +2143,7 @@ class ChangeParentPomTest implements RewriteTest {
                 <parent>
                   <groupId>org.springframework.boot</groupId>
                   <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>2.7.18</version>
+                  <version>2.5.15</version>
                 </parent>
               </project>
               """

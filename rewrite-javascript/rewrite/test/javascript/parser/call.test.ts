@@ -85,7 +85,7 @@ describe('call mapping', () => {
                  function identity<T>(value: T): T {
                      return value;
                  }
- 
+
                  const result = identity<string>("Hello TypeScript");
              `)
         ));
@@ -97,7 +97,7 @@ describe('call mapping', () => {
                  function identity<T>(value: T): T {
                      return value;
                  }
- 
+
                  const result = /*a*/identity/*b*/</*c*/string/*d*/>/*e*/("Hello TypeScript");
              `)
         ));
@@ -122,7 +122,7 @@ describe('call mapping', () => {
                  function identity<T>(value: T): T {
                      return value;
                  }
- 
+
                  const result1 = /*a*/identity/*b*/<string>/*c*/?./*d*/("Hello TypeScript");
                  const result2 = /*a*/identity/*b*/?./*c*/<string>/*d*/("Hello TypeScript");
              `)
@@ -133,13 +133,13 @@ describe('call mapping', () => {
             //language=typescript
             typescript(`
                  type Operation = (a: number, b: number) => number;
- 
+
                  // Define an object with methods accessed by string keys
                  const operations: { [key: string]: Operation } = {
                      add: (a, b) => a + b,
                      multiply: (a, b) => a * b,
                  };
- 
+
                  // Access and call the "add" method using bracket notation
                  const result1 = operations["add"](3, 4); // 3 + 4 = 7
              `)
@@ -150,13 +150,13 @@ describe('call mapping', () => {
             //language=typescript
             typescript(`
                  type Operation = (a: number, b: number) => number;
- 
+
                  // Define an object with methods accessed by string keys
                  const operations: { [key: string]: Operation } = {
                      add: (a, b) => a + b,
                      multiply: (a, b) => a * b,
                  };
- 
+
                  // Access and call the "add" method using bracket notation
                  const result1 = operations["add"]?.(3, 4); // 3 + 4 = 7
              `)
@@ -171,7 +171,7 @@ describe('call mapping', () => {
                          abc: (x, y) => x - y,
                      },
                  ];
- 
+
                  const result = arr[0]["abc"](10, 5); // Calls the function and subtracts 10 - 5 = 5
              `)
         ));

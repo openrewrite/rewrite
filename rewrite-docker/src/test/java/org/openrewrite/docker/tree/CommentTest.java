@@ -69,10 +69,10 @@ class CommentTest implements RewriteTest {
             """
               # Base image
               FROM ubuntu:20.04
-              
+
               # System updates
               RUN apt-get update
-              
+
               # Install packages
               RUN apt-get install -y curl wget
               """

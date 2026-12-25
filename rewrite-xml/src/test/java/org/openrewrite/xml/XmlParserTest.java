@@ -42,6 +42,7 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.trait.Reference;
 import org.openrewrite.tree.ParseError;
+import org.openrewrite.xml.internal.HtmlXmlLexer;
 import org.openrewrite.xml.internal.grammar.XMLLexer;
 import org.openrewrite.xml.internal.grammar.XMLParser;
 import org.openrewrite.xml.tree.Xml;
@@ -50,6 +51,7 @@ import java.nio.file.Path;
 import java.util.BitSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -167,6 +169,18 @@ class XmlParserTest implements RewriteTest {
         XMLParser parser = new XMLParser(new CommonTokenStream(new XMLLexer(CharStreams.fromString(
           "<html><body><p>a<br>b</p><img src=\"logo.png\"><input name=\"q\"></body></html>"))));
         parser.htmlMode = true;
+        assertNeedsNoFullContextPrediction(parser, XMLParser::document);
+    }
+
+    @Test
+    void severalTopLevelElementsNeedNoFullContextPrediction() {
+        XMLParser parser = new XMLParser(new CommonTokenStream(new HtmlXmlLexer(CharStreams.fromString(
+          "<%@ page %>\n<jsp:useBean id=\"a\"/>\ntext <!-- c --><br><p>one<p>two\n<html><body><br></body></html>\n<% } %>"))));
+        parser.htmlMode = true;
+        assertNeedsNoFullContextPrediction(parser, XMLParser::htmlDocument);
+    }
+
+    private static void assertNeedsNoFullContextPrediction(XMLParser parser, Consumer<XMLParser> startRule) {
         AtomicInteger fullContextPredictions = new AtomicInteger();
         AtomicInteger syntaxErrors = new AtomicInteger();
         parser.addErrorListener(new BaseErrorListener() {
@@ -182,7 +196,7 @@ class XmlParserTest implements RewriteTest {
                 syntaxErrors.incrementAndGet();
             }
         });
-        parser.document();
+        startRule.accept(parser);
         assertThat(fullContextPredictions.get()).isZero();
         assertThat(syntaxErrors.get()).isZero();
     }
@@ -347,6 +361,27 @@ class XmlParserTest implements RewriteTest {
         rewriteRun(
           xml("<project>Some &#39;Example&#39;</project>")
         );
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+      <v>Orders &amp; Returns</v>       | Orders & Returns
+      <v> 1 &lt; 2 &gt; 0 </v>          | 1 < 2 > 0
+      <v>&lt; &gt;</v>                  | < >
+      <v>Q&amp;A</v>                    | Q&A
+      <v> plain text </v>               | plain text
+      <v>&amp;</v>                      | &
+      <v> &#65; </v>                    | A
+      <v>&custom;</v>                   | &custom;
+      <v><![CDATA[&lt;]]></v>           | &lt;
+      <v><![CDATA[&lt;]]> x</v>         | &lt; x
+      <v>a <![CDATA[b]]> &amp; c</v>    | a b & c
+      """)
+    void tagValueKeepsWhitespaceAroundEntities(String source, String expected) {
+        assertThat(new XmlParser().parse(source))
+          .singleElement()
+          .extracting(doc -> ((Xml.Document) doc).getRoot().getValue().orElseThrow())
+          .isEqualTo(expected);
     }
 
     @Test
@@ -772,6 +807,7 @@ class XmlParserTest implements RewriteTest {
       "index.html",
       "index.HTML",
       "legacy/page.htm",
+      "WEB-INF/tags/layout.tag",
       "WEB-INF/tags/greeting.tagx",
       "ejbModule/META-INF/Map.mapxmi",
       "ejbModule/META-INF/Schema/CUSTOMER.tblxmi",
@@ -782,6 +818,8 @@ class XmlParserTest implements RewriteTest {
       "nuget.config",
       "NuGet.config",
       "NuGet.Config",
+      ".wmproject.properties",
+      "src/main/webapp/themes/default/.wmproject.properties",
       "Directory.Build.targets",
       "Some.TARGETS",
       "MySolution.slnx",
@@ -812,6 +850,7 @@ class XmlParserTest implements RewriteTest {
       "file.cpp",
       "/foo/bar/baz.xml.txt",
       "log4net.config",
+      "application.properties",
       "appsettings.config",
       "webhook.config",
       "build.proj",

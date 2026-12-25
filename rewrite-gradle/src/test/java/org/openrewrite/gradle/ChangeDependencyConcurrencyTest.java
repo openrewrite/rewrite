@@ -215,6 +215,9 @@ class ChangeDependencyConcurrencyTest {
         if (url.endsWith("commons-lang3-3.14.0.pom")) {
             return new MockHttpSender(() -> new ByteArrayInputStream(COMMONS_LANG3_POM.getBytes(UTF_8))).send(request);
         }
+        if (url.endsWith("commons-lang3-3.14.0.jar")) {
+            return new MockHttpSender(() -> new ByteArrayInputStream(new byte[0])).send(request);
+        }
         throw new IllegalStateException("Unexpected request: " + request.getUrl());
     }
 }

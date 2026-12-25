@@ -842,4 +842,89 @@ class ChangeDependencyClassifierTest implements RewriteTest {
         );
     }
 
+    @Test
+    void laterRecipesSeeTheNewClassifier() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeDependencyClassifier("org.ehcache", "ehcache", "jakarta", false),
+            new UpgradeDependencyVersion("org.ehcache", "ehcache", "3.10.0", null, null, null)
+          ),
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>demo</artifactId>
+                <version>1</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.ehcache</groupId>
+                    <artifactId>ehcache</artifactId>
+                    <version>3.9.0</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>demo</artifactId>
+                <version>1</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.ehcache</groupId>
+                    <artifactId>ehcache</artifactId>
+                    <version>3.10.0</version>
+                    <classifier>jakarta</classifier>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void laterRecipesSeeTheRemovedClassifier() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeDependencyClassifier("org.ehcache", "ehcache", null, false),
+            new UpgradeDependencyVersion("org.ehcache", "ehcache", "3.10.0", null, null, null)
+          ),
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>demo</artifactId>
+                <version>1</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.ehcache</groupId>
+                    <artifactId>ehcache</artifactId>
+                    <version>3.9.0</version>
+                    <classifier>jakarta</classifier>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>demo</artifactId>
+                <version>1</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.ehcache</groupId>
+                    <artifactId>ehcache</artifactId>
+                    <version>3.10.0</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
+    }
 }

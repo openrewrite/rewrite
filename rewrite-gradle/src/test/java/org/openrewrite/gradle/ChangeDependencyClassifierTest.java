@@ -23,12 +23,14 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class ChangeDependencyClassifierTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi());
     }
 
@@ -474,7 +476,7 @@ class ChangeDependencyClassifierTest implements RewriteTest {
     @Test
     void worksWithDependencyDefinedInBuildScript() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "classified", "")),
+          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "sources", "")),
           buildGradle(
             """
               buildscript {
@@ -492,7 +494,7 @@ class ChangeDependencyClassifierTest implements RewriteTest {
                       gradlePluginPortal()
                   }
                   dependencies {
-                      classpath 'org.openrewrite:rewrite-gradle:latest.release:classified'
+                      classpath 'org.openrewrite:rewrite-gradle:latest.release:sources'
                   }
               }
               """

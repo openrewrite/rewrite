@@ -287,7 +287,7 @@ class TryTest implements RewriteTest {
                 try {
                   val result = riskyOperation()
                 } catch {
-                  case _: IllegalArgumentException | _: IllegalStateException => 
+                  case _: IllegalArgumentException | _: IllegalStateException =>
                     println("illegal argument or state")
                   case e: Throwable =>
                     println(s"unexpected error: ${e.getMessage}")

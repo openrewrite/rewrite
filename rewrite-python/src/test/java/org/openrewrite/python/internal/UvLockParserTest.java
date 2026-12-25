@@ -32,7 +32,7 @@ class UvLockParserTest {
         String uvLock = """
           version = 1
           requires-python = ">=3.10"
-          
+
           [[package]]
           name = "requests"
           version = "2.31.0"
@@ -41,12 +41,12 @@ class UvLockParserTest {
               { name = "certifi", specifier = ">=2017.4.17" },
               { name = "charset-normalizer", specifier = ">=2,<4" },
           ]
-          
+
           [[package]]
           name = "certifi"
           version = "2024.2.2"
           source = { registry = "https://pypi.org/simple" }
-          
+
           [[package]]
           name = "charset-normalizer"
           version = "3.3.2"
@@ -151,7 +151,7 @@ class UvLockParserTest {
     void parseEditableSource() {
         String uvLock = """
           version = 1
-          
+
           [[package]]
           name = "my-project"
           version = "0.1.0"
@@ -169,7 +169,7 @@ class UvLockParserTest {
     void parseVirtualSource() {
         String uvLock = """
           version = 1
-          
+
           [[package]]
           name = "workspace-root"
           version = "0.1.0"

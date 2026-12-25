@@ -21,7 +21,6 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.SourceFile;
-import org.openrewrite.gradle.DependencyVersionSelector;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.groovy.tree.G;
@@ -33,6 +32,8 @@ import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.DependencyNotation;
@@ -462,8 +463,9 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                     if (!StringUtils.isBlank(newVersion) && updated.getGroupId() != null) {
                         String resolvedVersion;
                         try {
-                            resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                                    .select(new GroupArtifact(updated.getGroupId(), updated.getArtifactId()), m.getSimpleName(), newVersion, versionPattern, ctx);
+                            resolvedVersion = VersionSelector.of(newVersion, versionPattern, metadataFailures)
+                                    .select(new GroupArtifact(updated.getGroupId(), updated.getArtifactId()), null, new MavenPomDownloader(ctx),
+                                            gradleProject == null ? null : gradleProject.getMavenRepositories(), ctx);
                         } catch (MavenDownloadingException e) {
                             return e.warn(m);
                         }
@@ -588,8 +590,9 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                         if (!StringUtils.isBlank(newVersion)) {
                             String resolvedVersion;
                             try {
-                                resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                                        .select(new GroupArtifact(updated.getGroupId(), updated.getArtifactId()), m.getSimpleName(), newVersion, versionPattern, ctx);
+                                resolvedVersion = VersionSelector.of(newVersion, versionPattern, metadataFailures)
+                                        .select(new GroupArtifact(updated.getGroupId(), updated.getArtifactId()), null, new MavenPomDownloader(ctx),
+                                                gradleProject == null ? null : gradleProject.getMavenRepositories(), ctx);
                             } catch (MavenDownloadingException e) {
                                 return e.warn(m);
                             }
@@ -703,8 +706,9 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             }
             String updatedVersion = version == null ? null : version.getValue();
             if (!StringUtils.isBlank(newVersion)) {
-                String resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                        .select(new GroupArtifact(updatedGroupId, updatedArtifactId), configuration, newVersion, versionPattern, ctx);
+                String resolvedVersion = VersionSelector.of(newVersion, versionPattern, metadataFailures)
+                        .select(new GroupArtifact(updatedGroupId, updatedArtifactId), null, new MavenPomDownloader(ctx),
+                                gradleProject == null ? null : gradleProject.getMavenRepositories(), ctx);
                 if (resolvedVersion != null && !resolvedVersion.equals(updatedVersion)) {
                     updatedVersion = resolvedVersion;
                 }

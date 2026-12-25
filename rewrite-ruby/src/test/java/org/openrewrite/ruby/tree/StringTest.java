@@ -283,7 +283,7 @@ public class StringTest implements RewriteTest {
                   This is a string literal.
                   It has two lines and abruptly ends...
               HERE
-                            
+
               1 and 2
               """.formatted(startDelim)
           )
@@ -441,7 +441,7 @@ public class StringTest implements RewriteTest {
                  "registry = https://npm.fury.io/dependabot\\n" \\
                  "//npm.fury.io/dependabot/:_authToken=my_token\\n" \\
                  "always-auth = true\\n")
-                 
+
               puts "hello"
               """
           )
@@ -456,7 +456,7 @@ public class StringTest implements RewriteTest {
               a = "Don't know how to update a #{new_req[:source][:type]} " \\
                    "declaration" \\
                    "!"
-                            
+
               puts "hello"
               """
           )
@@ -486,7 +486,7 @@ public class StringTest implements RewriteTest {
               expect(<<~HCL)
                 module "s3-webapp"
               HCL
-                            
+
               a = "hello world"
               """
           )
@@ -504,7 +504,7 @@ public class StringTest implements RewriteTest {
                     source     = "git::https://github.com/cloudposse/terraform-null-label.git?ref=tags/0.4.1"
                 DEP
               )
-                            
+
               1 and 2
               """
           )
