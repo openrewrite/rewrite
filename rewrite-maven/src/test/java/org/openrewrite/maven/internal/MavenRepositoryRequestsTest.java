@@ -17,6 +17,7 @@ package org.openrewrite.maven.internal;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.maven.MavenExecutionContextView;
@@ -25,9 +26,13 @@ import org.openrewrite.maven.tree.MavenRepository;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.io.UncheckedIOException;
 import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
@@ -91,6 +96,29 @@ class MavenRepositoryRequestsTest {
           .isInstanceOf(IOException.class);
 
         assertThat(requests).containsExactly("anonymous a.pom");
+    }
+
+    @Test
+    void aDownloadThatTimesOutPartWayStartsOver(@TempDir Path dir) throws Exception {
+        HttpSender sender = request -> {
+            requests.add(request.getUrl().getPath());
+            InputStream whole = new ByteArrayInputStream("the whole jar".getBytes(StandardCharsets.UTF_8));
+            InputStream body = requests.size() > 1 ? whole : new SequenceInputStream(new ByteArrayInputStream(new byte[100]), new InputStream() {
+                @Override
+                public int read() throws IOException {
+                    throw new SocketTimeoutException("Read timed out");
+                }
+            });
+            return new HttpSender.Response(200, body, () -> {
+            });
+        };
+        Path jar = dir.resolve("a.jar");
+
+        new MavenRepositoryRequests(sender, MavenExecutionContextView.view(new InMemoryExecutionContext()), null)
+          .download(repository(null), REPOSITORY_URL + "a.jar", jar);
+
+        assertThat(jar).hasContent("the whole jar");
+        assertThat(requests).hasSize(2);
     }
 
     private MavenRepositoryRequests repositoryRequests(Function<Boolean, Integer> status) {
