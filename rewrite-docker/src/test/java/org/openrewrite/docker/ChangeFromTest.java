@@ -377,8 +377,25 @@ class ChangeFromTest implements RewriteTest {
                   FROM ubuntu:${TAG}
                   """,
                 """
-                  ARG TAG=20.04
-                  FROM ubuntu:22.04
+                  ARG TAG=22.04
+                  FROM ubuntu:${TAG}
+                  """
+              )
+            );
+        }
+
+        @Test
+        void changesDefaultThatIsTheWholeImage() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeFrom("ubuntu", "20.04", null, null, null, "22.04", null, null)),
+              docker(
+                """
+                  ARG BASE=ubuntu:20.04
+                  FROM ${BASE}
+                  """,
+                """
+                  ARG BASE=ubuntu:22.04
+                  FROM ${BASE}
                   """
               )
             );

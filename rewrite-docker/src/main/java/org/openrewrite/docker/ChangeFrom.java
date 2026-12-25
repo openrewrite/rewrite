@@ -103,7 +103,7 @@ public class ChangeFrom extends Recipe {
         return "Change the base image in a Dockerfile FROM instruction. " +
                 "Each `*` in an `old*` glob is a positional capture; `$N` in the paired `new*` substitutes capture N. " +
                 "`$0` substitutes the full original value; `\\$` is a literal dollar. " +
-                "An image given by build arguments is only changed if their default values also match.";
+                "An image given by build arguments is matched by their default values and changed there where possible.";
     }
 
     @Override
@@ -154,117 +154,118 @@ public class ChangeFrom extends Recipe {
             matcher.platform(oldPlatform);
         }
 
-        return matcher.asVisitor((image, ctx) -> {
-            Docker.From f = image.getTree();
+        return new ChangeImageVisitor<ExecutionContext>() {
+            @Override
+            protected Docker.From changeImage(DockerFrom image, ExecutionContext ctx) {
+                Docker.From f = image.getTree();
 
-            // A variable matches any pattern, so the image it stands for by default has to match as well
-            DockerFrom resolved = image.resolveArgs().orElse(image);
-            if (!matcher.get(resolved.getCursor()).isPresent()) {
-                return f;
-            }
-
-            // oldDigest="" matches only FROMs without a digest; leave digest-pinned ones untouched
-            if ("".equals(oldDigest) && resolved.isDigestPinned()) {
-                return f;
-            }
-
-            // Check if any change is needed
-            String currentImageName = image.getImageName().orElse(null);
-            String currentTag = image.getTag().orElse(null);
-            String currentDigest = image.getDigest().orElse(null);
-            String currentPlatform = image.getPlatform();
-
-            // Resolve $N backrefs against captures from the paired old-field glob
-            String resolvedNewImageName = resolve(newImageName, currentImageName, oldImageName);
-            String resolvedNewTag = resolve(newTag, currentTag, oldTag);
-            String resolvedNewDigest = resolve(newDigest, currentDigest, oldDigest);
-            String resolvedNewPlatform = resolve(newPlatform, currentPlatform, oldPlatform);
-
-            boolean imageNameChanged = resolvedNewImageName != null && !currentImageName.equals(resolvedNewImageName);
-            boolean tagChanged = resolvedNewTag != null && !resolvedNewTag.equals(currentTag == null ? "" : currentTag);
-            boolean digestChanged = resolvedNewDigest != null && !resolvedNewDigest.equals(currentDigest == null ? "" : currentDigest);
-            boolean platformChanged = resolvedNewPlatform != null && !Objects.equals(
-                    currentPlatform == null ? "" : currentPlatform,
-                    resolvedNewPlatform);
-
-            if (!imageNameChanged && !tagChanged && !digestChanged && !platformChanged) {
-                return f;
-            }
-
-            Docker.From result = f;
-
-            // Update platform flag if needed
-            if (platformChanged) {
-                if (resolvedNewPlatform.isEmpty()) {
-                    result = updatePlatformFlag(result, null);
-                } else {
-                    result = updatePlatformFlag(result, resolvedNewPlatform);
+                if (!matcher.get(image.getCursor()).isPresent()) {
+                    return f;
                 }
-            }
 
-            // Get quote style from original
-            Docker.Literal.QuoteStyle quoteStyle = image.getQuoteStyle();
+                // oldDigest="" matches only FROMs without a digest; leave digest-pinned ones untouched
+                if ("".equals(oldDigest) && image.isDigestPinned()) {
+                    return f;
+                }
 
-            // Check if the original was a single content item (e.g., a single quoted string)
-            boolean wasSingleContent = f.getImageName().getContents().size() == 1 &&
-                    f.getTag() == null && f.getDigest() == null;
+                // Check if any change is needed
+                String currentImageName = image.getImageName().orElse(null);
+                String currentTag = image.getTag().orElse(null);
+                String currentDigest = image.getDigest().orElse(null);
+                String currentPlatform = image.getPlatform();
 
-            if (wasSingleContent) {
-                // Keep as a single content item (don't split)
-                String imagePart = resolvedNewImageName != null ? resolvedNewImageName : currentImageName;
-                StringBuilder sb = new StringBuilder(imagePart);
-                // For tag: null=keep existing, ""=remove, value=set
+                // Resolve $N backrefs against captures from the paired old-field glob
+                String resolvedNewImageName = resolve(newImageName, currentImageName, oldImageName);
+                String resolvedNewTag = resolve(newTag, currentTag, oldTag);
+                String resolvedNewDigest = resolve(newDigest, currentDigest, oldDigest);
+                String resolvedNewPlatform = resolve(newPlatform, currentPlatform, oldPlatform);
+
+                boolean imageNameChanged = resolvedNewImageName != null && !currentImageName.equals(resolvedNewImageName);
+                boolean tagChanged = resolvedNewTag != null && !resolvedNewTag.equals(currentTag == null ? "" : currentTag);
+                boolean digestChanged = resolvedNewDigest != null && !resolvedNewDigest.equals(currentDigest == null ? "" : currentDigest);
+                boolean platformChanged = resolvedNewPlatform != null && !Objects.equals(
+                        currentPlatform == null ? "" : currentPlatform,
+                        resolvedNewPlatform);
+
+                if (!imageNameChanged && !tagChanged && !digestChanged && !platformChanged) {
+                    return f;
+                }
+
+                Docker.From result = f;
+
+                // Update platform flag if needed
+                if (platformChanged) {
+                    if (resolvedNewPlatform.isEmpty()) {
+                        result = updatePlatformFlag(result, null);
+                    } else {
+                        result = updatePlatformFlag(result, resolvedNewPlatform);
+                    }
+                }
+
+                // Get quote style from original
+                Docker.Literal.QuoteStyle quoteStyle = image.getQuoteStyle();
+
+                // Check if the original was a single content item (e.g., a single quoted string)
+                boolean wasSingleContent = f.getImageName().getContents().size() == 1 &&
+                        f.getTag() == null && f.getDigest() == null;
+
+                if (wasSingleContent) {
+                    // Keep as a single content item (don't split)
+                    String imagePart = resolvedNewImageName != null ? resolvedNewImageName : currentImageName;
+                    StringBuilder sb = new StringBuilder(imagePart);
+                    // For tag: null=keep existing, ""=remove, value=set
+                    if (resolvedNewTag != null) {
+                        if (!resolvedNewTag.isEmpty()) {
+                            sb.append(":").append(resolvedNewTag);
+                        }
+                    } else if (currentTag != null) {
+                        sb.append(":").append(currentTag);
+                    }
+                    // For digest: null=keep existing, ""=remove, value=set
+                    if (resolvedNewDigest != null) {
+                        if (!resolvedNewDigest.isEmpty()) {
+                            sb.append("@").append(resolvedNewDigest);
+                        }
+                    } else if (currentDigest != null) {
+                        sb.append("@").append(currentDigest);
+                    }
+                    Docker.ArgumentContent newContent = createContent(sb.toString(), quoteStyle);
+                    Docker.Argument newImageArg = f.getImageName().withContents(singletonList(newContent));
+                    return result.withImageName(newImageArg);
+                }
+
+                // Update image name: null=keep, value=set
+                if (resolvedNewImageName != null) {
+                    Docker.ArgumentContent newImageContent = createContent(resolvedNewImageName, quoteStyle);
+                    Docker.Argument newImageArg = f.getImageName().withContents(singletonList(newImageContent));
+                    result = result.withImageName(newImageArg);
+                }
+
+                // Update tag: null=keep, ""=remove, value=set
                 if (resolvedNewTag != null) {
-                    if (!resolvedNewTag.isEmpty()) {
-                        sb.append(":").append(resolvedNewTag);
+                    if (resolvedNewTag.isEmpty()) {
+                        result = result.withTag(null);
+                    } else {
+                        Docker.ArgumentContent newTagContent = createContent(resolvedNewTag, quoteStyle);
+                        Docker.Argument newTagArg = new Docker.Argument(randomId(), Space.EMPTY, Markers.EMPTY, singletonList(newTagContent));
+                        result = result.withTag(newTagArg);
                     }
-                } else if (currentTag != null) {
-                    sb.append(":").append(currentTag);
                 }
-                // For digest: null=keep existing, ""=remove, value=set
+
+                // Update digest: null=keep, ""=remove, value=set
                 if (resolvedNewDigest != null) {
-                    if (!resolvedNewDigest.isEmpty()) {
-                        sb.append("@").append(resolvedNewDigest);
+                    if (resolvedNewDigest.isEmpty()) {
+                        result = result.withDigest(null);
+                    } else {
+                        Docker.ArgumentContent newDigestContent = createContent(resolvedNewDigest, quoteStyle);
+                        Docker.Argument newDigestArg = new Docker.Argument(randomId(), Space.EMPTY, Markers.EMPTY, singletonList(newDigestContent));
+                        result = result.withDigest(newDigestArg);
                     }
-                } else if (currentDigest != null) {
-                    sb.append("@").append(currentDigest);
                 }
-                Docker.ArgumentContent newContent = createContent(sb.toString(), quoteStyle);
-                Docker.Argument newImageArg = f.getImageName().withContents(singletonList(newContent));
-                return result.withImageName(newImageArg);
-            }
 
-            // Update image name: null=keep, value=set
-            if (resolvedNewImageName != null) {
-                Docker.ArgumentContent newImageContent = createContent(resolvedNewImageName, quoteStyle);
-                Docker.Argument newImageArg = f.getImageName().withContents(singletonList(newImageContent));
-                result = result.withImageName(newImageArg);
+                return result;
             }
-
-            // Update tag: null=keep, ""=remove, value=set
-            if (resolvedNewTag != null) {
-                if (resolvedNewTag.isEmpty()) {
-                    result = result.withTag(null);
-                } else {
-                    Docker.ArgumentContent newTagContent = createContent(resolvedNewTag, quoteStyle);
-                    Docker.Argument newTagArg = new Docker.Argument(randomId(), Space.EMPTY, Markers.EMPTY, singletonList(newTagContent));
-                    result = result.withTag(newTagArg);
-                }
-            }
-
-            // Update digest: null=keep, ""=remove, value=set
-            if (resolvedNewDigest != null) {
-                if (resolvedNewDigest.isEmpty()) {
-                    result = result.withDigest(null);
-                } else {
-                    Docker.ArgumentContent newDigestContent = createContent(resolvedNewDigest, quoteStyle);
-                    Docker.Argument newDigestArg = new Docker.Argument(randomId(), Space.EMPTY, Markers.EMPTY, singletonList(newDigestContent));
-                    result = result.withDigest(newDigestArg);
-                }
-            }
-
-            return result;
-        });
+        };
     }
 
     private static @Nullable String resolve(@Nullable String template, @Nullable String originalText, @Nullable String oldPattern) {
