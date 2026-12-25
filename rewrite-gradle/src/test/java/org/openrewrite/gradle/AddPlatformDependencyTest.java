@@ -407,4 +407,53 @@ class AddPlatformDependencyTest implements RewriteTest {
                 """.formatted(gradleConfiguration)
             )));
     }
+
+    @Test
+    void conditionalBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new AddPlatformDependency("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null, "implementation", null)),
+          mavenProject("project",
+            srcMainJava(java(usingGuavaIntMath)),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation 'com.google.guava:guava:29.0-jre'
+                }
+
+                if (project.hasProperty('x')) {
+                    java {
+                        withSourcesJar()
+                    }
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.4')
+                    implementation 'com.google.guava:guava:29.0-jre'
+                }
+
+                if (project.hasProperty('x')) {
+                    java {
+                        withSourcesJar()
+                    }
+                }
+                """
+            )));
+    }
 }
