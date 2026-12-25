@@ -144,6 +144,8 @@ class SourceSetUpdateTest {
         PlainText before = sourceSetFile("a.txt");
         PlainText after = updateSourceSet(before);
         assertThat(new Result(before, after).getRecipes()).isEmpty();
+        PlainText readAgain = before.withMarkers(before.getMarkers().map(m -> new TestSourceSet(m.getId(), "old")));
+        assertThat(new Result(readAgain, after).getRecipes()).isEmpty();
         assertThatExceptionOfType(UnknownSourceFileChangeException.class)
           .isThrownBy(() -> new Result(before, after.withText("changed")));
     }

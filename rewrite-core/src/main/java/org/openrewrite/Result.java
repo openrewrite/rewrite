@@ -92,7 +92,8 @@ public class Result {
         if (recipes.isPresent()) {
             return recipes.get().getRecipes();
         }
-        if (after.getMarkers().findFirst(DeserializationError.class).isPresent() || onlyUpdatesSourceSet(before, after)) {
+        // No recipe is recorded for an update of the source set alone; see onlyUpdatesSourceSet
+        if (after.getMarkers().findFirst(DeserializationError.class).isPresent() || isLocalAndHasNoChanges(before, after)) {
             return emptyList();
         }
         throw new UnknownSourceFileChangeException(after, explainWhatChanged(before, after));
