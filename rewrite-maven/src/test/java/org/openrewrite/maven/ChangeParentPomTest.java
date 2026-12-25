@@ -27,7 +27,9 @@ import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.maven.tree.Scope;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.xml.tree.Xml;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static java.util.Objects.requireNonNull;
@@ -2479,6 +2481,76 @@ class ChangeParentPomTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void modulesShareModelOfChangedParent() {
+        List<ResolvedPom> parentModels = new ArrayList<>();
+        String module = """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                  <groupId>com.mycompany</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1</version>
+              </parent>
+              <artifactId>%s</artifactId>
+          </project>
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new ChangeParentPom("org.springframework.boot", null, "spring-boot-starter-parent", null, "2.7.18", null, null, null, false, null)),
+          mavenProject("parent",
+            pomXml(
+              """
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>com.mycompany</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <parent>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-starter-parent</artifactId>
+                        <version>2.7.17</version>
+                        <relativePath/>
+                    </parent>
+                    <modules>
+                        <module>a</module>
+                        <module>b</module>
+                    </modules>
+                </project>
+                """,
+              """
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>com.mycompany</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <parent>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-starter-parent</artifactId>
+                        <version>2.7.18</version>
+                        <relativePath/>
+                    </parent>
+                    <modules>
+                        <module>a</module>
+                        <module>b</module>
+                    </modules>
+                </project>
+                """
+            ),
+            mavenProject("a", pomXml(module.formatted("a"), spec -> spec.afterRecipe(doc -> parentModels.add(parentModel(doc))))),
+            mavenProject("b", pomXml(module.formatted("b"), spec -> spec.afterRecipe(doc -> parentModels.add(parentModel(doc)))))
+          )
+        );
+        assertThat(parentModels).hasSize(2);
+        assertThat(parentModels.get(0).getRequested().getParent().getVersion()).isEqualTo("2.7.18");
+        assertThat(parentModels.get(1)).isSameAs(parentModels.get(0));
+    }
+
+    private static ResolvedPom parentModel(Xml.Document doc) {
+        return doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getParent().getPom();
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/6463")

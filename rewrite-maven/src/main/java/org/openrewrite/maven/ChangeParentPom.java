@@ -31,6 +31,7 @@ import org.openrewrite.semver.Semver;
 import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.tree.Xml;
 
+import java.lang.ref.SoftReference;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -44,6 +45,8 @@ import static org.openrewrite.maven.RemoveRedundantDependencyVersions.Comparator
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator> {
+    private static final String CHANGED_POMS = "org.openrewrite.maven.ChangeParentPom.changedPoms";
+
     transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
     @Option(displayName = "Old group ID",
@@ -225,7 +228,7 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                                     new GroupArtifactVersion(targetGroupId, targetArtifactId, targetVersion),
                                     targetRelativePath(parent));
                             // Descendants can inherit the change only if this pom resolves against its new parent.
-                            resolveAgainst(mrr, updatedParentRef, emptyList(), ctx);
+                            resolveAgainst(mrr, updatedParentRef, emptyList(), acc, ctx);
                             acc.newParentByPom.put(mrr.getPom().getGav(), updatedParentRef);
                         }
                     } catch (MavenDownloadingException e) {
@@ -456,28 +459,46 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
         ResolvedPom updated = null;
         try {
             if (restored == null) {
-                updated = resolveAgainst(mrr, newParent, emptyList(), ctx);
+                updated = resolveAgainst(mrr, newParent, emptyList(), acc, ctx);
                 restored = restoredManagement(mrr, updated, newParent, ctx);
                 acc.restoredManagementByPom.put(gav, restored);
                 if (restored.isEmpty()) {
                     return updated;
                 }
             }
-            return resolveAgainst(mrr, newParent, restored, ctx);
+            return resolveAgainst(mrr, newParent, restored, acc, ctx);
         } catch (MavenDownloadingException e) {
             // The changed pom's own edit reports the failure
             return updated;
         }
     }
 
+    /**
+     * Every module keeps the returned model in its marker, so modules of the same changed pom get the same instance.
+     */
     private static ResolvedPom resolveAgainst(MavenResolutionResult mrr, Parent newParent, List<ManagedDependency> restored,
-                                              ExecutionContext ctx) throws MavenDownloadingException {
+                                              Accumulator acc, ExecutionContext ctx) throws MavenDownloadingException {
         Pom requested = mrr.getPom().getRequested();
-        return mrr.getPom()
-                .withRequested(requested
-                        .withParent(newParent)
-                        .withDependencyManagement(ListUtils.concatAll(requested.getDependencyManagement(), restored)))
-                .resolve(ctx, reactorDownloader(mrr, ctx));
+        Pom changed = requested
+                .withParent(newParent)
+                .withDependencyManagement(ListUtils.concatAll(requested.getDependencyManagement(), restored));
+        Map<Pom, SoftReference<ResolvedPom>> changedPoms = changedPoms(acc, ctx);
+        SoftReference<ResolvedPom> cached = changedPoms.get(changed);
+        ResolvedPom resolved = cached == null ? null : cached.get();
+        if (resolved == null) {
+            resolved = mrr.getPom().withRequested(changed).resolve(ctx, reactorDownloader(mrr, ctx));
+            changedPoms.put(changed, new SoftReference<>(resolved));
+        }
+        return resolved;
+    }
+
+    /**
+     * The models live in the execution context because an accumulator must not hold them.
+     */
+    private static Map<Pom, SoftReference<ResolvedPom>> changedPoms(Accumulator acc, ExecutionContext ctx) {
+        Map<Accumulator, Map<Pom, SoftReference<ResolvedPom>>> byAccumulator = ctx.computeMessageIfAbsent(CHANGED_POMS,
+                k -> Collections.synchronizedMap(new WeakHashMap<>()));
+        return byAccumulator.computeIfAbsent(acc, k -> new ConcurrentHashMap<>());
     }
 
     /**
