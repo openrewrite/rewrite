@@ -95,9 +95,8 @@ public abstract class ChangeImageVisitor<P> extends DockerIsoVisitor<P> {
             String[] before = change == null ? written : parts(change.before, from);
             String[] after = change == null ? written : parts(change.after, from);
             for (int i = 0; i < written.length; i++) {
-                String variable = null;
-                if (!before[i].equals(after[i])) {
-                    variable = onlyVariable(written[i]);
+                if (!before[i].equals(after[i]) && keepingVariable(written[i], before[i], after[i]) == null) {
+                    String variable = onlyVariable(written[i]);
                     String value = variable == null ? null : newDefault(written[i], after[i]);
                     Docker.Arg arg = variable == null ? null : lastDeclaration(file, variable);
                     if (value != null && arg != null && arg.getValue() != null && text(arg.getValue()).indexOf('$') < 0) {
@@ -105,11 +104,8 @@ public abstract class ChangeImageVisitor<P> extends DockerIsoVisitor<P> {
                         if (other != null && !other.equals(value)) {
                             kept.add(variable);
                         }
-                        continue;
                     }
-                    if (keepingVariable(written[i], before[i], after[i]) == null) {
-                        continue;
-                    }
+                    continue;
                 }
                 kept.addAll(variables(written[i]));
             }
@@ -264,12 +260,15 @@ public abstract class ChangeImageVisitor<P> extends DockerIsoVisitor<P> {
             if (before.equals(after)) {
                 return written;
             }
+            String kept = keepingVariable(written, before, after);
+            if (kept != null) {
+                return kept;
+            }
             String variable = onlyVariable(written);
             if (variable != null && defaults.containsKey(variable) && defaults.get(variable).equals(newDefault(written, after))) {
                 return written;
             }
-            String kept = keepingVariable(written, before, after);
-            return kept == null ? after : kept;
+            return after;
         }
 
         private static Docker.@Nullable Argument[] split(String text, Docker.From from) {
