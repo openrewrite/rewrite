@@ -181,15 +181,11 @@ public class AddPlatformDependency extends ScanningRecipe<AddPlatformDependency.
                                                 null, null, metadataFailures, modifier, ctx).visitNonNull(s, ctx);
                             } else {
                                 s = (JavaSourceFile) new AddDependencyVisitor(groupId, artifactId, version, versionPattern, resolvedConfiguration,
-                                        null, null, metadataFailures, this::isTopLevel, modifier).visitNonNull(s, ctx);
+                                        null, null, metadataFailures, org.openrewrite.gradle.internal.AddDependencyVisitor::isTopLevel, modifier).visitNonNull(s, ctx);
                             }
                         }
 
                         return s;
-                    }
-
-                    private boolean isTopLevel(Cursor cursor) {
-                        return cursor.getParentOrThrow().firstEnclosing(J.MethodInvocation.class) == null;
                     }
 
                     private @Nullable JvmTestSuite maybeJvmTestSuite(String configuration, Set<JvmTestSuite> jvmTestSuites) {
