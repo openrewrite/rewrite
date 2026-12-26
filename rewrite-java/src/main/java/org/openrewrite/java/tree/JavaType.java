@@ -1350,6 +1350,28 @@ public interface JavaType {
         private static final long EXTENSION_METHOD_FLAG = 1L << 20;
         private static final long VALID_METHOD_FLAGS = Flag.VALID_FLAGS | EXTENSION_METHOD_FLAG;
 
+        // Synthetic parameter names (arg0, arg1, ...) produced when bytecode lacks debug/parameter info.
+        // Sharing canonical arrays and unmodifiable list views avoids retaining duplicate String[]/String instances.
+        private static final String[] STANDARD_PARAMETER_NAMES = {
+                "arg0", "arg1", "arg2", "arg3", "arg4", "arg5", "arg6", "arg7",
+                "arg8", "arg9", "arg10", "arg11", "arg12", "arg13", "arg14", "arg15"
+        };
+        private static final String[][] STANDARD_PARAMETER_NAME_ARRAYS = new String[STANDARD_PARAMETER_NAMES.length + 1][];
+        @SuppressWarnings("unchecked")
+        private static final List<String>[] STANDARD_PARAMETER_NAME_LISTS = new List[STANDARD_PARAMETER_NAMES.length + 1];
+
+        static {
+            STANDARD_PARAMETER_NAME_ARRAYS[0] = EMPTY_STRING_ARRAY;
+            STANDARD_PARAMETER_NAME_LISTS[0] = emptyList();
+            for (int i = 1; i <= STANDARD_PARAMETER_NAMES.length; i++) {
+                String[] names = Arrays.copyOf(STANDARD_PARAMETER_NAMES, i);
+                STANDARD_PARAMETER_NAME_ARRAYS[i] = names;
+                STANDARD_PARAMETER_NAME_LISTS[i] = i == 1 ?
+                        singletonList(names[0]) :
+                        unmodifiableList(Arrays.asList(names));
+            }
+        }
+
         @With
         @Nullable
         @NonFinal
@@ -1426,7 +1448,7 @@ public interface JavaType {
                     declaringType,
                     name,
                     returnType,
-                    arrayOrNullIfEmpty(parameterNames, EMPTY_STRING_ARRAY),
+                    canonicalizeParameterNames(parameterNames),
                     arrayOrNullIfEmpty(parameterTypes, EMPTY_JAVA_TYPE_ARRAY),
                     arrayOrNullIfEmpty(thrownExceptions, EMPTY_FULLY_QUALIFIED_ARRAY),
                     arrayOrNullIfEmpty(annotations, EMPTY_FULLY_QUALIFIED_ARRAY),
@@ -1445,7 +1467,7 @@ public interface JavaType {
             this.declaringType = unknownIfNull(declaringType);
             this.name = name;
             this.returnType = unknownIfNull(returnType);
-            this.parameterNames = nullIfEmpty(parameterNames);
+            this.parameterNames = canonicalizeParameterNames(parameterNames);
             this.parameterTypes = nullIfEmpty(parameterTypes);
             this.thrownExceptions = nullIfEmpty(thrownExceptions);
             this.annotations = nullIfEmpty(annotations);
@@ -1455,6 +1477,11 @@ public interface JavaType {
 
         @JsonCreator
         Method() {
+        }
+
+        @JsonSetter("parameterNames")
+        private void setParameterNames(String @Nullable [] parameterNames) {
+            this.parameterNames = canonicalizeParameterNames(parameterNames);
         }
 
         @Override
@@ -1503,7 +1530,7 @@ public interface JavaType {
             this.flagsBitMap = flagsBitMap;
             this.declaringType = unknownIfNull(declaringType);
             this.returnType = unknownIfNull(returnType);
-            this.parameterNames = parameterNames;
+            this.parameterNames = canonicalizeParameterNames(parameterNames);
             this.parameterTypes = ListUtils.nullIfEmpty(parameterTypes);
             this.thrownExceptions = ListUtils.nullIfEmpty(thrownExceptions);
             this.annotations = ListUtils.nullIfEmpty(annotations);
@@ -1621,7 +1648,14 @@ public interface JavaType {
         }
 
         public List<String> getParameterNames() {
-            return parameterNames == null ? emptyList() : Arrays.asList(parameterNames);
+            if (parameterNames == null) {
+                return emptyList();
+            }
+            int len = parameterNames.length;
+            if (len <= STANDARD_PARAMETER_NAMES.length && parameterNames == STANDARD_PARAMETER_NAME_ARRAYS[len]) {
+                return STANDARD_PARAMETER_NAME_LISTS[len];
+            }
+            return Arrays.asList(parameterNames);
         }
 
         public List<String> getDeclaredFormalTypeNames() {
@@ -1629,13 +1663,106 @@ public interface JavaType {
         }
 
         public Method withParameterNames(@Nullable List<String> parameterNames) {
-            String[] parameterNamesArray = arrayOrNullIfEmpty(parameterNames, EMPTY_STRING_ARRAY);
+            String[] parameterNamesArray = canonicalizeParameterNames(parameterNames);
             if (Arrays.equals(parameterNamesArray, this.parameterNames)) {
                 return this;
             }
             return new Method(this.managedReference, this.flagsBitMap, this.declaringType, this.name, this.returnType,
                     parameterNamesArray, this.parameterTypes, this.thrownExceptions, this.annotations, this.defaultValue,
                     this.declaredFormalTypeNames);
+        }
+
+        private static String @Nullable [] canonicalizeParameterNames(@Nullable List<String> parameterNames) {
+            if (parameterNames == null || parameterNames.isEmpty()) {
+                return null;
+            }
+            int len = parameterNames.size();
+            if (len <= STANDARD_PARAMETER_NAMES.length) {
+                if (parameterNames == STANDARD_PARAMETER_NAME_LISTS[len]) {
+                    return STANDARD_PARAMETER_NAME_ARRAYS[len];
+                }
+                String[] standard = STANDARD_PARAMETER_NAME_ARRAYS[len];
+                int i = 0;
+                boolean matchesStandard = true;
+                for (String name : parameterNames) {
+                    if (!standard[i++].equals(name)) {
+                        matchesStandard = false;
+                        break;
+                    }
+                }
+                if (matchesStandard) {
+                    return standard;
+                }
+            }
+            String[] result = new String[len];
+            int i = 0;
+            for (String name : parameterNames) {
+                result[i++] = canonicalStandardParameterName(name);
+            }
+            return result;
+        }
+
+        private static String @Nullable [] canonicalizeParameterNames(String @Nullable [] parameterNames) {
+            if (parameterNames == null || parameterNames.length == 0) {
+                return null;
+            }
+            int len = parameterNames.length;
+            String[] standard = len <= STANDARD_PARAMETER_NAMES.length ? STANDARD_PARAMETER_NAME_ARRAYS[len] : null;
+            if (parameterNames == standard) {
+                return standard;
+            }
+            boolean matchesStandard = standard != null;
+            String[] result = parameterNames;
+            for (int i = 0; i < len; i++) {
+                String name = parameterNames[i];
+                if (matchesStandard) {
+                    if (standard[i].equals(name)) {
+                        continue;
+                    }
+                    matchesStandard = false;
+                    for (int j = 0; j < i; j++) {
+                        if (parameterNames[j] != standard[j]) {
+                            if (result == parameterNames) {
+                                result = parameterNames.clone();
+                            }
+                            result[j] = standard[j];
+                        }
+                    }
+                }
+                String canonical = canonicalStandardParameterName(name);
+                if (canonical != name) {
+                    if (result == parameterNames) {
+                        result = parameterNames.clone();
+                    }
+                    result[i] = canonical;
+                }
+            }
+            return matchesStandard ? standard : result;
+        }
+
+        private static @Nullable String canonicalStandardParameterName(@Nullable String name) {
+            if (name == null) {
+                return null;
+            }
+            int len = name.length();
+            if (len < 4 || len > 5 || name.charAt(0) != 'a' || name.charAt(1) != 'r' || name.charAt(2) != 'g') {
+                return name;
+            }
+            char c3 = name.charAt(3);
+            if (len == 4) {
+                if (c3 >= '0' && c3 <= '9') {
+                    return STANDARD_PARAMETER_NAMES[c3 - '0'];
+                }
+            } else {
+                char c4 = name.charAt(4);
+                if (c3 >= '1' && c3 <= '9' && c4 >= '0' && c4 <= '9') {
+                    int idx = (c3 - '0') * 10 + (c4 - '0');
+                    if (idx < STANDARD_PARAMETER_NAMES.length) {
+                        return STANDARD_PARAMETER_NAMES[idx];
+                    }
+                }
+            }
+            return name;
         }
 
         public List<JavaType> getParameterTypes() {
