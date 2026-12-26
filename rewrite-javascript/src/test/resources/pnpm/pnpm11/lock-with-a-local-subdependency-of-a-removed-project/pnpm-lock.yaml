@@ -1,0 +1,49 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  x:
+    dependencies:
+      a:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  y:
+    dependencies:
+      c:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  a@1.0.0:
+    resolution: {integrity: sha512-y8U7i6/ZvItUXPCOB1w7DNtPjnCj6XGib1ZC5fpaMQ5jVqOFh8O8rXlqeArf45brLNpHlwAdvW3dy7Y7qbRhoQ==}
+
+  b@1.0.0:
+    resolution: {integrity: sha512-bbZTiDFIN45kEuZObOpCxSj79q99YNdXM0XhhTIX5QOKF4ehm65ixMpNNSlXxGLHrT2yB0f7r6tk6JbmxPtRSA==}
+
+  b@2.0.0:
+    resolution: {integrity: sha512-5bJ8W7tx2NcAVrEOW/2NLTGrwuygupWhXUlWSR0sKFwZb/sPY2aU7jP1tpfp5kmrqNcz2PDQ9ryuKfqRjv/xZQ==}
+
+  c@1.0.0:
+    resolution: {integrity: sha512-AbAhBfuA0ISE69CwGfDw935csDft4Ju3RtCL/EYe/LqM1aCYePhCGATV3HBhimpNSsNLoAnmsTGltFt4ok4PfQ==}
+
+snapshots:
+
+  a@1.0.0:
+    dependencies:
+      b: 1.0.0
+
+  b@1.0.0: {}
+
+  b@2.0.0: {}
+
+  c@1.0.0:
+    dependencies:
+      b: link:../evil

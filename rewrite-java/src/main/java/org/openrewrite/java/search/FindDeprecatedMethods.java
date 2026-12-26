@@ -49,10 +49,6 @@ public class FindDeprecatedMethods extends Recipe {
 
     transient MethodCalls deprecatedMethodCalls = new MethodCalls(this);
 
-    private String dataTableInstanceName() {
-        return methodPattern != null ? "Deprecated method calls matching `" + methodPattern + "`" : "Deprecated method calls";
-    }
-
     String displayName = "Find uses of deprecated methods";
 
     @Override

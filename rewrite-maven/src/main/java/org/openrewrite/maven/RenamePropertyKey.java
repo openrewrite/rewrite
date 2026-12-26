@@ -21,10 +21,12 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
-import org.openrewrite.xml.ChangeTagValueVisitor;
+import org.openrewrite.xml.ChangeTagValue;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -64,8 +66,8 @@ public class RenamePropertyKey extends Recipe {
                 if (t.getChildren().isEmpty()) {
                     Optional<String> value = t.getValue();
                     if (value.isPresent() && value.get().contains(oldKeyAsProperty)) {
-                        String newValue = value.get().replace(oldKeyAsProperty, newKeyAsProperty);
-                        doAfterVisit(new ChangeTagValueVisitor<>(t, newValue));
+                        doAfterVisit(new ChangeTagValue.RegexReplaceVisitor<>(t,
+                                Pattern.quote(oldKeyAsProperty), Matcher.quoteReplacement(newKeyAsProperty)));
                     }
                 }
                 return t;

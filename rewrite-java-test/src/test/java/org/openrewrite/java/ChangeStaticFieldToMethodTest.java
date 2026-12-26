@@ -119,6 +119,44 @@ class ChangeStaticFieldToMethodTest implements RewriteTest {
     }
 
     @Test
+    void migratesFieldStaticallyImportedThroughSubtype() {
+        rewriteRun(
+          // the recipe knows the method it calls only by name, not by type
+          spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
+            .recipe(new ChangeStaticFieldToMethod("example.Settings", "KEY", null, null, "key"))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package example;
+                public interface Settings {
+                    String KEY = "key";
+                    static String key() { return KEY; }
+                }
+                """,
+              """
+                package example;
+                public class Environment implements Settings {}
+                """
+            )),
+          java(
+            """
+              import static example.Environment.KEY;
+
+              class A {
+                  String key = KEY;
+              }
+              """,
+            """
+              import example.Settings;
+
+              class A {
+                  String key = Settings.key();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void migratesFullyQualifiedField() {
         rewriteRun(
           java(acmeLists),

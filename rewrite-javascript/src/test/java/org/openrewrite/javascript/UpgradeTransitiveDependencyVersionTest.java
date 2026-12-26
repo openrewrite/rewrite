@@ -50,6 +50,7 @@ import org.openrewrite.json.AddKeyValue;
 import org.openrewrite.json.ChangeValue;
 import org.openrewrite.json.JsonParser;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpecs;
@@ -93,6 +94,12 @@ import static org.openrewrite.yaml.Assertions.yaml;
  * {@code lock/upgrade-transitive/<family>/<scenario>}: the files the recording installed, and the lock it wrote.
  */
 class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+    }
 
     private static final String RESOURCES = "lock/upgrade-transitive/";
     private static final String MEMBER = "packages/a/package.json";
@@ -248,7 +255,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         // where the lock is visited before the root, the decision is the pinned release's: one the engine does not
         // reproduce, so that nothing is written before the root's edit overturns it
         Scenario unreproduced = new Scenario("pnpm/override-recipe-release-changed-earlier");
-        unreproduced.release = "9.14.4";
+        unreproduced.release = "9.13.1";
         Recipe recipe = new CompositeRecipe(Arrays.asList(new ChangeValue("$.packageManager", "\"pnpm@11.2.2\""),
           new UpgradeTransitiveDependencyVersion("is-number", "7.0.0", null)));
         for (List<Source> order : orders(s.workspaceSources(PackageManager.Pnpm))) {
@@ -258,7 +265,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
                 inOrder(s, recipe, order);
             } else {
                 overturned(unreproduced, recipe, order.stream().map(source -> "package.json".equals(source.path) ?
-                  new Source(source.path, requireNonNull(source.before).replace("pnpm@9.15.9", "pnpm@9.14.4"),
+                  new Source(source.path, requireNonNull(source.before).replace("pnpm@9.15.9", "pnpm@9.13.1"),
                     source.after, source.marker) : source).collect(toList()),
                   "it is now pnpm-workspace.yaml for pnpm 11");
             }

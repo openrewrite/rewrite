@@ -20,7 +20,9 @@ import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.ParentInference;
 import org.openrewrite.maven.internal.RawPom;
+import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Parent;
 import org.openrewrite.maven.tree.Pom;
@@ -30,6 +32,7 @@ import org.openrewrite.xml.XmlParser;
 import org.openrewrite.xml.tree.Xml;
 
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Stream;
@@ -44,6 +47,15 @@ public class MavenParser implements Parser {
     private final Collection<String> activeProfiles;
     private final Map<String, String> properties;
     private final boolean skipDependencyResolution;
+    private final @Nullable String mavenVersion;
+
+    /**
+     * Kept for callers compiled before {@code mavenVersion} was added. Poms resolve as they do in Maven 3.9.
+     */
+    public MavenParser(Collection<String> activeProfiles, Map<String, String> properties,
+                       boolean skipDependencyResolution) {
+        this(activeProfiles, properties, skipDependencyResolution, null);
+    }
 
     @Override
     public Stream<SourceFile> parse(@Language("xml") String... sources) {
@@ -69,16 +81,11 @@ public class MavenParser implements Parser {
 
         Map<Xml.Document, Pom> projectPoms = new LinkedHashMap<>();
         Map<Path, Pom> projectPomsByPath = new HashMap<>();
+        Map<Xml.Document, Input> inferred = new LinkedHashMap<>();
         for (Input source : sources) {
             Path pomPath = source.getRelativePath(relativeTo);
             try {
-                Pom pom = RawPom.parse(source.getSource(ctx), null)
-                        .toPom(pomPath, null);
-
-                if (pom.getProperties().isEmpty()) {
-                    pom = pom.withProperties(new LinkedHashMap<>());
-                }
-                pom.getProperties().putAll(properties);
+                RawPom rawPom = RawPom.parse(source.getSource(ctx), null);
 
                 SourceFile sourceFile = new MavenXmlParser()
                         .parseInputs(singletonList(source), relativeTo, ctx)
@@ -86,9 +93,18 @@ public class MavenParser implements Parser {
 
                 if (sourceFile instanceof Xml.Document) {
                     Xml.Document xml = (Xml.Document) sourceFile;
+                    if (ParentInference.isNeeded(xml)) {
+                        // Holds its place until the parent is known
+                        projectPoms.put(xml, null);
+                        inferred.put(xml, source);
+                        continue;
+                    }
 
+                    Pom pom = withInjectedProperties(rawPom.toPom(pomPath, null));
                     projectPoms.put(xml, pom);
                     projectPomsByPath.put(pomPath, pom);
+                    // Resolution reads this pom from the bytes of its printed document.
+                    PomXmlRegistry.put(ctx, pom, xml.printAll().getBytes(StandardCharsets.UTF_8));
                 } else {
                     parsed.add(sourceFile);
                 }
@@ -98,7 +114,30 @@ public class MavenParser implements Parser {
             }
         }
 
+        while (!inferred.isEmpty()) {
+            // A parent can have an inferred parent itself, so start with one whose parent is known
+            Xml.Document xml = inferred.keySet().stream()
+                    .filter(it -> ParentInference.findParent(it, it.getSourcePath(), projectPomsByPath) != null)
+                    .findFirst()
+                    .orElseGet(() -> inferred.keySet().iterator().next());
+            Input source = inferred.remove(xml);
+            try {
+                byte[] xmlBytes = ParentInference.writeOut(xml, xml.getSourcePath(), projectPomsByPath)
+                        .printAll().getBytes(StandardCharsets.UTF_8);
+                Pom pom = withInjectedProperties(ParentInference.toPom(xmlBytes, xml.getSourcePath(), null));
+                projectPoms.put(xml, pom);
+                projectPomsByPath.put(xml.getSourcePath(), pom);
+                PomXmlRegistry.put(ctx, pom, xmlBytes);
+            } catch (Throwable t) {
+                projectPoms.remove(xml);
+                ctx.getOnError().accept(t);
+                parsed.add(ParseError.build(this, source, relativeTo, ctx, t));
+            }
+        }
+
         MavenPomDownloader downloader = new MavenPomDownloader(projectPomsByPath, ctx);
+        PomXmlRegistry.setInjectedProperties(ctx, properties);
+        PomXmlRegistry.setProjectRoot(ctx, relativeTo);
 
         MavenExecutionContextView mavenCtx = MavenExecutionContextView.view(ctx);
         MavenSettings sanitizedSettings = mavenCtx.getSettings() == null ? null : mavenCtx.getSettings()
@@ -107,7 +146,12 @@ public class MavenParser implements Parser {
 
         for (Map.Entry<Xml.Document, Pom> docToPom : projectPoms.entrySet()) {
             try {
-                ResolvedPom resolvedPom = docToPom.getValue().resolve(effectivelyActiveProfiles, downloader, ctx);
+                ResolvedPom resolvedPom = docToPom.getValue()
+                        .resolve(effectivelyActiveProfiles, mavenVersion, downloader, ctx);
+                // The resolved pom also lists profiles that a <file> activation turned on.
+                // Store them all so re-resolution keeps them.
+                List<String> modelActiveProfiles = new ArrayList<>();
+                resolvedPom.getActiveProfiles().forEach(modelActiveProfiles::add);
                 MavenResolutionResult model = new MavenResolutionResult(randomId(),
                         null,
                         resolvedPom,
@@ -115,22 +159,27 @@ public class MavenParser implements Parser {
                         null,
                         emptyMap(),
                         sanitizedSettings,
-                        effectivelyActiveProfiles,
+                        modelActiveProfiles,
                         properties);
                 if (!skipDependencyResolution) {
                     model = model.resolveDependencies(downloader, ctx);
                 }
                 parsed.add(docToPom.getKey().withMarkers(docToPom.getKey().getMarkers().compute(model, (old, n) -> n)));
             } catch (MavenDownloadingExceptions e) {
+                Xml.Document doc = docToPom.getKey();
+                if (e.getPartialResult() != null) {
+                    // Keep the model with every scope that resolved. The failure is reported below.
+                    doc = doc.withMarkers(doc.getMarkers().compute(e.getPartialResult(), (old, n) -> n));
+                }
                 if (e.getExceptions().size() == 1) {
                     // If there is only a single MavenDownloadingException, report just that as no additional debugging value is gleaned from its wrapper
                     MavenDownloadingException e2 = e.getExceptions().get(0);
-                    String message = e2.warn(docToPom.getKey()).printAll(); // Shows any underlying MavenDownloadingException
-                    parsed.add(docToPom.getKey().withMarkers(docToPom.getKey().getMarkers().add(ParseExceptionResult.build(this, e2, message))));
+                    String message = e2.warn(doc).printAll(); // Shows any underlying MavenDownloadingException
+                    parsed.add(doc.withMarkers(doc.getMarkers().add(ParseExceptionResult.build(this, e2, message))));
                     ctx.getOnError().accept(e2);
                 } else {
-                    String message = e.warn(docToPom.getKey()).printAll(); // Shows any underlying MavenDownloadingException
-                    parsed.add(docToPom.getKey().withMarkers(docToPom.getKey().getMarkers().add(ParseExceptionResult.build(this, e, message))));
+                    String message = e.warn(doc).printAll(); // Shows any underlying MavenDownloadingException
+                    parsed.add(doc.withMarkers(doc.getMarkers().add(ParseExceptionResult.build(this, e, message))));
                     ctx.getOnError().accept(e);
                 }
             } catch (MavenDownloadingException e) {
@@ -178,6 +227,14 @@ public class MavenParser implements Parser {
         return parsed.stream();
     }
 
+    private Pom withInjectedProperties(Pom pom) {
+        if (pom.getProperties().isEmpty()) {
+            pom = pom.withProperties(new LinkedHashMap<>());
+        }
+        pom.getProperties().putAll(properties);
+        return pom;
+    }
+
     @Override
     public boolean accept(Path path) {
         return "pom.xml".equals(path.toString()) || path.toString().endsWith(".pom");
@@ -191,6 +248,7 @@ public class MavenParser implements Parser {
         private final Collection<String> activeProfiles = new HashSet<>();
         private final Map<String, String> properties = new HashMap<>();
         private boolean skipDependencyResolution;
+        private @Nullable String mavenVersion;
 
         public Builder() {
             super(Xml.Document.class);
@@ -226,6 +284,16 @@ public class MavenParser implements Parser {
             return this;
         }
 
+        /**
+         * @param mavenVersion The Maven version that builds the project, such as the one its Maven wrapper names.
+         *                     Maven 3.10 and later add default encoding and output timestamp properties to every
+         *                     project. When null, poms resolve as they do in Maven 3.9.
+         */
+        public Builder mavenVersion(@Nullable String mavenVersion) {
+            this.mavenVersion = mavenVersion;
+            return this;
+        }
+
         public Builder property(@Nullable String key, @Nullable String value) {
             //noinspection ConstantConditions
             if (key != null && value != null) {
@@ -236,7 +304,7 @@ public class MavenParser implements Parser {
 
         @Override
         public MavenParser build() {
-            return new MavenParser(activeProfiles, properties, skipDependencyResolution);
+            return new MavenParser(activeProfiles, properties, skipDependencyResolution, mavenVersion);
         }
 
         @Override

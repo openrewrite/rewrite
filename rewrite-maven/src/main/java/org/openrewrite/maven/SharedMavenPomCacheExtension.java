@@ -97,6 +97,30 @@ public class SharedMavenPomCacheExtension implements BeforeAllCallback {
         }
 
         @Override
+        public @Nullable Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) {
+            return cache.getPomBytes(gav);
+        }
+
+        @Override
+        public void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+            if (bytes != null && isRemote(gav.getRepository())) {
+                cache.putPomBytes(gav, bytes);
+            }
+        }
+
+        @Override
+        public @Nullable Optional<byte[]> getGradleModuleBytes(ResolvedGroupArtifactVersion gav) {
+            return cache.getGradleModuleBytes(gav);
+        }
+
+        @Override
+        public void putGradleModuleBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+            if (bytes != null && isRemote(gav.getRepository())) {
+                cache.putGradleModuleBytes(gav, bytes);
+            }
+        }
+
+        @Override
         public @Nullable Optional<MavenRepository> getNormalizedRepository(MavenRepository repository) {
             return cache.getNormalizedRepository(repository);
         }

@@ -246,7 +246,8 @@ public sealed class AccessorDeclaration(
     public Block? Body { get; } = body;
     // For auto-implemented accessors (e.g. "get ;"), Element is a J.Empty whose Prefix
     // carries any whitespace between the keyword and the trailing ';'. For "get => x;" the
-    // Element is the body expression and Before is the space before '=>'.
+    // Element is the body expression and Before is the space before '=>'. The space before
+    // its ';' is in a SemicolonPrefix marker on the accessor.
     public JLeftPadded<Expression>? ExpressionBody { get; } = expressionBody;
 
     public AccessorDeclaration WithId(Guid id) =>
@@ -415,16 +416,38 @@ public sealed class Struct(
     public void RpcSend(Struct after, RpcSendQueue q)
     {
         q.GetAndSend(after, m => m.Id);
-        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new JavaSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
     }
 
     public Struct RpcReceive(Struct before, RpcReceiveQueue q) =>
         before
             .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
-            .WithPrefix(q.Receive(before.Prefix, s => new JavaReceiver().VisitSpace(s, q)));
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
 
     public bool Equals(Struct? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as Struct);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
+/// Marker indicating a C# 15 union declaration, <c>union Pet(Cat, Dog)</c>.
+/// Applied to ClassDeclaration, whose Permits are the union's case types.
+/// </summary>
+public sealed class Union(
+    Guid id
+) : Marker, IRpcCodec<Union>, IEquatable<Union>
+{
+    public Guid Id { get; } = id;
+
+    public Union WithId(Guid id) =>
+        id == Id ? this : new(id);
+
+    public void RpcSend(Union after, RpcSendQueue q) => q.GetAndSend(after, m => m.Id);
+    public Union RpcReceive(Union before, RpcReceiveQueue q) =>
+        before.WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse));
+
+    public bool Equals(Union? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as Union);
     public override int GetHashCode() => Id.GetHashCode();
 }
 
@@ -450,13 +473,13 @@ public sealed class RecordClass(
     public void RpcSend(RecordClass after, RpcSendQueue q)
     {
         q.GetAndSend(after, m => m.Id);
-        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new JavaSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
     }
 
     public RecordClass RpcReceive(RecordClass before, RpcReceiveQueue q) =>
         before
             .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
-            .WithPrefix(q.Receive(before.Prefix, s => new JavaReceiver().VisitSpace(s, q)));
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
 
     public bool Equals(RecordClass? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as RecordClass);
@@ -484,6 +507,78 @@ public sealed class ExpressionBodied(
 
     public bool Equals(ExpressionBodied? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as ExpressionBodied);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
+/// The space before the <c>;</c> that ends an expression-bodied <see cref="AccessorDeclaration"/>, as in
+/// <c>get =&gt; _x ;</c>. An accessor without it prints the <c>;</c> right after its expression.
+/// </summary>
+public sealed class SemicolonPrefix(
+    Guid id,
+    Space prefix
+) : Marker, IRpcCodec<SemicolonPrefix>, IEquatable<SemicolonPrefix>
+{
+    public Guid Id { get; } = id;
+    public Space Prefix { get; } = prefix;
+
+    public SemicolonPrefix WithId(Guid id) =>
+        id == Id ? this : new(id, Prefix);
+    public SemicolonPrefix WithPrefix(Space prefix) =>
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix);
+
+    public void RpcSend(SemicolonPrefix after, RpcSendQueue q)
+    {
+        q.GetAndSend(after, m => m.Id);
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+    }
+
+    public SemicolonPrefix RpcReceive(SemicolonPrefix before, RpcReceiveQueue q) =>
+        before
+            .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
+
+    public bool Equals(SemicolonPrefix? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as SemicolonPrefix);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
+/// The spaces before each parenthesis of a <see cref="ConstructorConstraint"/>, as in <c>where T : new ( )</c>. One
+/// without it prints <c>new()</c>.
+/// </summary>
+public sealed class ConstraintParentheses(
+    Guid id,
+    Space prefix,
+    Space inside
+) : Marker, IRpcCodec<ConstraintParentheses>, IEquatable<ConstraintParentheses>
+{
+    public Guid Id { get; } = id;
+    public Space Prefix { get; } = prefix;
+    public Space Inside { get; } = inside;
+
+    public ConstraintParentheses WithId(Guid id) =>
+        id == Id ? this : new(id, Prefix, Inside);
+    public ConstraintParentheses WithPrefix(Space prefix) =>
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Inside);
+    public ConstraintParentheses WithInside(Space inside) =>
+        ReferenceEquals(inside, Inside) ? this : new(Id, Prefix, inside);
+
+    public void RpcSend(ConstraintParentheses after, RpcSendQueue q)
+    {
+        q.GetAndSend(after, m => m.Id);
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Inside), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+    }
+
+    public ConstraintParentheses RpcReceive(ConstraintParentheses before, RpcReceiveQueue q) =>
+        before
+            .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)))
+            .WithInside(q.Receive(before.Inside, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
+
+    public bool Equals(ConstraintParentheses? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as ConstraintParentheses);
     public override int GetHashCode() => Id.GetHashCode();
 }
 
@@ -1413,6 +1508,29 @@ public sealed class DirectiveBoundaryMarker(
     public bool Equals(DirectiveBoundaryMarker? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as DirectiveBoundaryMarker);
     public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
+/// A preprocessor directive (<c>#pragma</c>, <c>#region</c>, ...) found inside the trivia of a node
+/// rather than between statements or members, e.g. before <c>catch</c>, <c>else</c> or an opening brace.
+/// It lives in <see cref="Space.Comments"/> so that <see cref="Space.Whitespace"/> and comment suffixes
+/// hold only whitespace; <see cref="Directive"/> is the same node a directive between statements becomes,
+/// with an empty prefix. Printing stops at the end of the directive; the line break is in <see cref="Comment.Suffix"/>.
+/// </summary>
+public sealed class DirectiveComment(Guid id, Markers markers, Statement directive, string suffix)
+    : Comment("", suffix, false)
+{
+    public Guid Id { get; } = id;
+    public Markers Markers { get; } = markers;
+    public Statement Directive { get; } = directive;
+
+    public DirectiveComment WithId(Guid id) => id == Id ? this : new(id, Markers, Directive, Suffix);
+    public DirectiveComment WithMarkers(Markers markers) =>
+        ReferenceEquals(markers, Markers) ? this : new(Id, markers, Directive, Suffix);
+    public DirectiveComment WithDirective(Statement directive) =>
+        ReferenceEquals(directive, Directive) ? this : new(Id, Markers, directive, Suffix);
+    public DirectiveComment WithSuffix(string suffix) =>
+        suffix == Suffix ? this : new(Id, Markers, Directive, suffix);
 }
 
 /// <summary>
@@ -3677,7 +3795,10 @@ public sealed class OperatorDeclaration(
         Plus, Minus, Bang, Tilde, PlusPlus, MinusMinus,
         Star, Division, Percent, LeftShift, RightShift, UnsignedRightShift,
         LessThan, GreaterThan, LessThanEquals, GreaterThanEquals,
-        Equals, NotEquals, Ampersand, Bar, Caret, True, False
+        Equals, NotEquals, Ampersand, Bar, Caret, True, False,
+        // C# 14's compound assignment operators, as void operator +=(int amount).
+        PlusEquals, MinusEquals, StarEquals, DivisionEquals, PercentEquals, AmpersandEquals, BarEquals, CaretEquals,
+        LeftShiftEquals, RightShiftEquals, UnsignedRightShiftEquals
     }
     Tree Tree.WithId(Guid id) => WithId(id);
 

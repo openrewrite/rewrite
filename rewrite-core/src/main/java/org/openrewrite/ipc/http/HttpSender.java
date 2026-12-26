@@ -17,10 +17,11 @@ package org.openrewrite.ipc.http;
 
 import io.micrometer.core.instrument.util.StringUtils;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.internal.ListUtils;
 
 import java.io.*;
 import java.net.MalformedURLException;
-import java.net.Proxy;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -44,13 +45,12 @@ public interface HttpSender {
     Response send(Request request);
 
     /**
-     * A sender using an explicit route, including {@link Proxy#NO_PROXY} for an intentional direct connection.
-     * Implementations must preserve their other settings and must not silently ignore the route. Automatic
-     * redirects must be disabled: a redirect target may require a different route or bypass rule.
-     * The default leaves existing senders unchanged and reports that this capability is unavailable.
+     * A sender which asks the selector for the route of every request. Implementations must preserve their other
+     * settings and must not silently ignore the selector. An implementation which follows redirects must consult the
+     * selector again for each hop. Otherwise it must not follow them, so a redirect target cannot bypass its route.
      */
-    default HttpSender withProxy(Proxy proxy) {
-        throw new UnsupportedOperationException("This HttpSender cannot bind an explicit proxy route");
+    default HttpSender withProxySelector(ProxySelector selector) {
+        throw new UnsupportedOperationException("This HttpSender cannot bind a proxy selector");
     }
 
     default Request.Builder post(String uri) {
@@ -328,14 +328,6 @@ public interface HttpSender {
             }
 
             /**
-             * @deprecated Use withMultipartFile(Path, String) instead.
-             */
-            @Deprecated
-            public final Builder withMultipartFile(File file) throws IOException {
-                return withMultipartFile(file.toPath(), "file");
-            }
-
-            /**
              * Adds a file part to a multipart/form-data request body.
              *
              * @param path      Path of file to add to part.
@@ -437,7 +429,9 @@ public interface HttpSender {
         public Response(int code, @Nullable InputStream body, Map<String, List<String>> headers, Runnable onClose) {
             this.code = code;
             this.body = body;
-            this.headers = headers;
+            // HttpURLConnection has the status line under a null name
+            this.headers = new TreeMap<>(Comparator.nullsFirst(String.CASE_INSENSITIVE_ORDER));
+            headers.forEach((name, values) -> this.headers.merge(name, values, ListUtils::concatAll));
             this.onClose = onClose;
         }
 
@@ -445,6 +439,9 @@ public interface HttpSender {
             return code;
         }
 
+        /**
+         * @return The values of each header, which can be looked up by its name in any case.
+         */
         public Map<String, List<String>> getHeaders() {
             return headers;
         }

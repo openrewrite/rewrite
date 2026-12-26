@@ -24,9 +24,7 @@ import lombok.experimental.NonFinal;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Heavyweight;
-import org.openrewrite.Validated;
 import org.openrewrite.gradle.attributes.Category;
-import org.openrewrite.gradle.attributes.ProjectAttribute;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.maven.attributes.Attributed;
@@ -35,20 +33,16 @@ import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.Version;
 import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
-import org.openrewrite.semver.XRange;
 
 import java.io.Serializable;
-import java.nio.file.Paths;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import static java.util.Collections.*;
-import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toMap;
 
@@ -58,7 +52,6 @@ import static java.util.stream.Collectors.toMap;
 @AllArgsConstructor(onConstructor_ = {@JsonCreator})
 @Builder
 public class GradleDependencyConfiguration implements Heavyweight, Serializable, Attributed {
-    private static final String LATEST_STATUS_PREFIX = "latest.";
 
     /**
      * The name of the dependency configuration. Unique within a given project.
@@ -118,10 +111,8 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     }
 
     /**
-     * Like {@link #getDirectResolved()}, but avoids downloading the transitive closure of each direct dependency.
-     * Each returned dependency has an empty {@link ResolvedDependency#getDependencies()} list unless a full
-     * resolution has already been performed previously. Use this when you only need the declared coordinates of
-     * direct dependencies and do not intend to walk into their transitives.
+     * The same as {@link #getDirectResolved()}. Re-resolution once skipped the transitive dependencies here, but
+     * Gradle's resolver resolves the whole graph at once.
      */
     public List<ResolvedDependency> getDirectResolvedShallow() {
         resolutionContext.resolveDirect();
@@ -194,20 +185,91 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     }
 
     /**
+     * The exclusions declared on this configuration itself, such as {@code configurations.all { exclude group: 'x' }}.
+     * A configuration also applies those of the configurations it extends, which {@link #getAllExclusions()} lists.
+     */
+    @Nullable // null on markers built before configurations recorded their exclusions
+    List<GroupArtifact> exclusions;
+
+    public List<GroupArtifact> getExclusions() {
+        return exclusions == null ? emptyList() : exclusions;
+    }
+
+    /**
+     * What plugins add to this configuration as it resolves, through {@code withDependencies} or
+     * {@code defaultDependencies}; a build or init script rarely does too. {@link #getRequested()} doesn't list them, as
+     * they aren't declared in the build script.
+     */
+    @Nullable // null on markers built before configurations recorded them
+    List<Dependency> pluginDeclared;
+
+    public List<Dependency> getPluginDeclared() {
+        return pluginDeclared == null ? emptyList() : pluginDeclared;
+    }
+
+    /**
+     * The exclusions in effect for this configuration, including those of the configurations it extends.
+     */
+    public List<GroupArtifact> getAllExclusions() {
+        Set<GroupArtifact> all = new LinkedHashSet<>(getExclusions());
+        for (GradleDependencyConfiguration parentConfiguration : allExtendsFrom()) {
+            all.addAll(parentConfiguration.getExclusions());
+        }
+        return new ArrayList<>(all);
+    }
+
+    /**
      * When the current list of directResolved dependencies may have been invalidated by a mutation this stores the
      * state required to lazily re-resolve the new direct dependencies upon request.
      */
     transient LazyResolutionContext resolutionContext = new LazyResolutionContext();
-    public GradleDependencyConfiguration markForReResolution(List<MavenRepository> repositories, ExecutionContext ctx) {
+    GradleDependencyConfiguration markForReResolution(List<MavenRepository> repositories, ExecutionContext ctx) {
         resolutionContext.markForReResolution(repositories, ctx);
         return this;
     }
+
+    /**
+     * Has a configuration marked for re-resolution resolve with Gradle's resolver, together with the rest of its project.
+     */
+    void resolveWith(ProjectResolution project) {
+        if (resolutionContext.isResolveRequired()) {
+            resolutionContext.project = project;
+        }
+    }
+
+    /**
+     * A copy without the constraints that {@code drop} matches. Unlike the getters, this does not resolve the
+     * configuration first.
+     */
+    GradleDependencyConfiguration withoutConstraints(Predicate<GradleDependencyConstraint> drop) {
+        List<GradleDependencyConstraint> kept = constraints == null ? null : new ArrayList<>(constraints);
+        if (kept != null) {
+            kept.removeIf(drop);
+        }
+        return new GradleDependencyConfiguration(name, description, isTransitive, isCanBeResolved, isCanBeConsumed,
+                isCanBeDeclared, extendsFrom, requested, directResolved, exceptionType, message, kept, attributes, exclusions,
+                pluginDeclared);
+    }
+
+    /**
+     * A project of this configuration and those it extends, for one re-resolved outside of its project's marker.
+     */
+    private GradleProject standaloneProject(List<MavenRepository> repositories) {
+        Map<String, GradleDependencyConfiguration> configurations = new LinkedHashMap<>();
+        configurations.put(name, this);
+        for (GradleDependencyConfiguration extended : allExtendsFrom()) {
+            configurations.putIfAbsent(extended.getName(), extended);
+        }
+        return GradleProject.builder().mavenRepositories(repositories).nameToConfiguration(configurations).build();
+    }
+
     private class LazyResolutionContext {
         private boolean resolveRequired;
         private boolean transitivesResolved;
         private @Nullable List<MavenRepository> repositories;
         private @Nullable ExecutionContext ctx;
         private @Nullable List<ResolvedDependency> resolved;
+        private @Nullable ProjectResolution project;
 
         public boolean isResolveRequired() {
             // Resolution (or upgrade-to-deep) is still possible as long as we retain repositories + ctx.
@@ -222,108 +284,64 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         }
 
         /**
-         * Ensure {@code directResolved} is populated with the complete transitive dependency tree under each
-         * direct dependency. If only a shallow resolution has been done previously within this run, this will
-         * upgrade the state to a full resolution. After deep resolution succeeds, the captured repositories and
-         * execution context are released.
-         * It is expected that some dependencies may both be valid and beyond our ability to resolve.
-         * Anything coming from an ivy repository, flat directory, gcp artifact service, etc., OpenRewrite does not support.
-         * This method has not been tested in a Gradle composite build.
-         * So given that circumstances where some dependencies cannot be resolved is unexceptional, this does not throw an
-         * exception if dependency resolution fails. If resolution fails the original resolved dependency is preserved unaltered
-         * and the exception class and message fields on this object are set.
-         * It is the responsibility of recipes to report this to the user, typically via GradleProject.maybeWarn()
+         * Has a copy of this configuration resolve when it is first read, if this one hasn't resolved yet.
+         */
+        void copyTo(GradleDependencyConfiguration copy) {
+            if (isResolveRequired()) {
+                copy.resolutionContext.markForReResolution(Objects.requireNonNull(repositories), Objects.requireNonNull(ctx));
+                copy.resolutionContext.project = project;
+            }
+        }
+
+        /**
+         * Resolves the configuration with Gradle's resolver, together with the rest of its project. A dependency
+         * Gradle can't resolve keeps what it last resolved to, and the configuration records the failure, which
+         * recipes report through {@link GradleProject#maybeWarn}.
          */
         public void resolve() {
             if (transitivesResolved || repositories == null || ctx == null) {
                 return;
             }
-            doResolve(true);
+            doResolve();
             transitivesResolved = true;
             repositories = null;
             ctx = null;
         }
 
         /**
-         * Populate {@code directResolved} with direct dependencies only, skipping the download of their transitive
-         * closure. If a full resolution has already happened this is a no-op. Repositories + ctx are retained so
-         * that a later call to {@link #resolve()} can upgrade the state to a full resolution if a caller that walks
-         * transitive dependencies needs it.
+         * The same as {@link #resolve()}, since Gradle resolves the whole graph at once.
          */
         public void resolveDirect() {
-            if (!resolveRequired) {
-                return;
-            }
-            if (repositories == null || ctx == null) {
-                return;
-            }
-            doResolve(false);
-            resolveRequired = false;
+            resolve();
         }
 
-        private void doResolve(boolean resolveTransitives) {
+        private void doResolve() {
             List<MavenRepository> repositories = this.repositories;
             if (repositories == null || ctx == null) {
                 return;
             }
             if (isCanBeResolved) {
-                MavenPomDownloader mpd = new MavenPomDownloader(ctx);
-                // A platform/BOM dependency manages the versions of every other dependency here, so
-                // selectors are resolved for the whole list rather than only for the dependency being
-                // resolved. One that resolves to nothing is dropped; the failure is recorded when that
-                // dependency's own turn in the loop below throws again.
-                List<Dependency> requestedConcrete = ListUtils.map(requested, dep -> {
-                    try {
-                        return withConcreteVersion(dep, mpd, repositories);
-                    } catch (MavenDownloadingException ignored) {
-                        return null;
+                ProjectResolution resolution = project != null ? project : ProjectResolution.of(standaloneProject(repositories), ctx);
+                GradleDependencyConfiguration gradle = resolution.configuration(name);
+                List<ResolvedDependency> newResolved = new ArrayList<>(gradle.getDirectResolved());
+                if (gradle.getExceptionType() != null) {
+                    // A dependency that no longer resolves keeps what it last resolved to, which recipes such as
+                    // AddExplicitDependencyVersion read
+                    Set<GroupArtifact> resolvedGas = new HashSet<>();
+                    for (ResolvedDependency d : newResolved) {
+                        resolvedGas.add(d.getGav().asGroupArtifact());
                     }
-                });
-                List<ResolvedDependency> newResolved = new ArrayList<>(requested.size());
-                Map<GroupArtifact, ResolvedDependency> gaToOriginalDirectResolved = null;
-                for (Dependency dep : requested) {
-                    try {
-                        if (dep.findAttribute(ProjectAttribute.class).isPresent()) {
-                            // Dependencies representing another project can't be resolved
-                            ResolvedDependency resolved = ResolvedDependency.builder()
-                                    .gav(dep.getGav().asResolved())
-                                    .requested(dep)
-                                    .classifier(dep.getClassifier())
-                                    .build();
-                            newResolved.add(resolved);
-                        } else {
-                            Pom singlePom = singleDependencyPom(withConcreteVersion(dep, mpd, repositories), requestedConcrete, repositories, ctx);
-                            ResolvedPom singleDependencyResolved = singlePom.resolve(emptyList(), mpd, ctx);
-                            List<ResolvedDependency> resolvedList = resolveTransitives
-                                    ? singleDependencyResolved.resolveDependencies(Scope.Compile, mpd, ctx)
-                                    : singleDependencyResolved.resolveDirectDependencies(Scope.Compile, mpd, ctx);
-                            newResolved.add(resolvedList.get(0));
-                        }
-                    } catch (MavenDownloadingException | MavenDownloadingExceptions e) {
-                        MavenDownloadingException m;
-                        if (e instanceof MavenDownloadingException) {
-                            m = (MavenDownloadingException) e;
-                        } else {
-                            m = ((MavenDownloadingExceptions) e).getExceptions().get(0);
-                        }
-                        exceptionType = m.getClass().getName();
-                        message = m.getMessage();
-                        // There are some dependencies that we cannot resolve with a maven resolver
-                        // Perhaps these come from non-maven repositories (ivy, flat directory, gcp, etc.)
-                        // Since we do not support all possible repositories, fall back on leaving the original resolved dependency in place
-                        if (gaToOriginalDirectResolved == null) {
-                            gaToOriginalDirectResolved = directResolved.stream()
-                                    .collect(toMap(it -> it.getGav().asGroupArtifact(), it -> it, GradleDependencyConfiguration::newer));
-                        }
-                        // If a new dependency was added but could not be resolved there may be no pre-existing resolved dependency available
-                        // Add a synthetic resolved dependency so that if a
-                        ResolvedDependency maybeOriginal = gaToOriginalDirectResolved.get(dep.getGav().asGroupArtifact());
-                        if (maybeOriginal != null) {
-                            newResolved.add(maybeOriginal);
+                    for (ResolvedDependency previous : directResolved) {
+                        GroupArtifact ga = previous.getGav().asGroupArtifact();
+                        if (!resolvedGas.contains(ga) && findRequestedDependency(ga.getGroupId(), ga.getArtifactId()) != null) {
+                            newResolved.add(previous);
+                            resolvedGas.add(ga);
                         }
                     }
                 }
                 unsafeSetDirectResolved(newResolved);
+                exceptionType = gradle.getExceptionType();
+                message = gradle.getExceptionMessage();
                 resolved = null;
             }
             resolveRequired = false;
@@ -342,18 +360,6 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         }
     }
 
-    private static ResolvedDependency newer(ResolvedDependency a, ResolvedDependency b) {
-        if (!Semver.isVersion(a.getVersion()) || !Semver.isVersion(b.getVersion())) {
-            // If we can make no meaningful comparison of version numbers then give up and return _something_
-            return a;
-        }
-        String newer = Semver.max(a.getVersion(), b.getVersion());
-        if (Objects.equals(newer, a.getVersion())) {
-            return a;
-        }
-        return b;
-    }
-
     private static GradleDependencyConstraint newer(GradleDependencyConstraint a, GradleDependencyConstraint b) {
         if (!Semver.isVersion(a.approximateEffectiveVersion()) || !Semver.isVersion(b.approximateEffectiveVersion())) {
             // If we can make no meaningful comparison of version numbers then give up and return _something_
@@ -370,12 +376,57 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
      * Lists all the constraints in effect for the current configuration, including those constraints inherited from
      * parent configurations.
      */
-    List<GradleDependencyConstraint> getAllConstraints() {
+    public List<GradleDependencyConstraint> getAllConstraints() {
         Set<GradleDependencyConstraint> constraintSet = constraints != null ? new LinkedHashSet<>(constraints) : new LinkedHashSet<>();
         for (GradleDependencyConfiguration parentConfiguration : allExtendsFrom()) {
             constraintSet.addAll(parentConfiguration.getConstraints());
         }
         return new ArrayList<>(constraintSet);
+    }
+
+    /**
+     * The constructor from before configurations recorded what plugins declare on them.
+     */
+    public GradleDependencyConfiguration(
+            String name,
+            @Nullable String description,
+            boolean isTransitive,
+            boolean isCanBeResolved,
+            boolean isCanBeConsumed,
+            boolean isCanBeDeclared,
+            List<GradleDependencyConfiguration> extendsFrom,
+            List<Dependency> requested,
+            List<ResolvedDependency> directResolved,
+            @Nullable String exceptionType,
+            @Nullable String message,
+            @Nullable List<GradleDependencyConstraint> constraints,
+            @Nullable Map<String, String> attributes,
+            @Nullable List<GroupArtifact> exclusions
+    ) {
+        this(name, description, isTransitive, isCanBeResolved, isCanBeConsumed, isCanBeDeclared, extendsFrom, requested,
+                directResolved, exceptionType, message, constraints, attributes, exclusions, emptyList());
+    }
+
+    /**
+     * The constructor from before configurations recorded their exclusions.
+     */
+    public GradleDependencyConfiguration(
+            String name,
+            @Nullable String description,
+            boolean isTransitive,
+            boolean isCanBeResolved,
+            boolean isCanBeConsumed,
+            boolean isCanBeDeclared,
+            List<GradleDependencyConfiguration> extendsFrom,
+            List<Dependency> requested,
+            List<ResolvedDependency> directResolved,
+            @Nullable String exceptionType,
+            @Nullable String message,
+            @Nullable List<GradleDependencyConstraint> constraints,
+            @Nullable Map<String, String> attributes
+    ) {
+        this(name, description, isTransitive, isCanBeResolved, isCanBeConsumed, isCanBeDeclared, extendsFrom, requested,
+                directResolved, exceptionType, message, constraints, attributes, emptyList());
     }
 
     @Deprecated
@@ -426,6 +477,8 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         this.message = message;
         this.constraints = emptyList();
         this.attributes = emptyMap();
+        this.exclusions = emptyList();
+        this.pluginDeclared = emptyList();
     }
 
     /**
@@ -443,12 +496,15 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
      * When querying "testCompileClasspath" this function will return [testImplementation, implementation].
      */
     public List<GradleDependencyConfiguration> allExtendsFrom() {
-        Set<GradleDependencyConfiguration> result = new LinkedHashSet<>();
+        // By name, as hashing a configuration resolves it
+        Map<String, GradleDependencyConfiguration> result = new LinkedHashMap<>();
         for (GradleDependencyConfiguration parentConfiguration : getExtendsFrom()) {
-            result.add(parentConfiguration);
-            result.addAll(parentConfiguration.allExtendsFrom());
+            result.putIfAbsent(parentConfiguration.getName(), parentConfiguration);
+            for (GradleDependencyConfiguration inherited : parentConfiguration.allExtendsFrom()) {
+                result.putIfAbsent(inherited.getName(), inherited);
+            }
         }
-        return new ArrayList<>(result);
+        return new ArrayList<>(result.values());
     }
 
     public @Nullable Dependency findRequestedDependency(@Nullable String groupId, String artifactId) {
@@ -746,113 +802,6 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     }
 
     /**
-     * Combines the constraints applicable to this configuration with any BOMs found in the provided list of dependencies
-     * to produce a list of managed dependencies which approximately represents all the relevant versions.
-     *
-     * @param maybeContainsBoms a list of dependencies. Those that are marked with an org.gradle.category indicating
-     *                          they are to be treated as BOMs are considered and the rest ignored.
-     */
-    private List<ManagedDependency> managedFrom(List<Dependency> maybeContainsBoms) {
-        List<GradleDependencyConstraint> allConstraints = getAllConstraints();
-        List<ManagedDependency> managed = new ArrayList<>(allConstraints.size() + maybeContainsBoms.size());
-        for (Dependency maybeBom : maybeContainsBoms) {
-            maybeBom.findAttribute(Category.class).ifPresent(category -> {
-                if (category.isBom()) {
-                    managed.add(new ManagedDependency.Imported(maybeBom.getGav()));
-                }
-            });
-        }
-
-        for (GradleDependencyConstraint constraint : allConstraints) {
-            String version = null;
-            if (StringUtils.isNotEmpty(constraint.getStrictVersion())) {
-                version = constraint.getStrictVersion();
-            } else if (StringUtils.isNotEmpty(constraint.getRequiredVersion())) {
-                version = constraint.getRequiredVersion();
-            } else if (StringUtils.isNotEmpty(constraint.getPreferredVersion())) {
-                version = constraint.getPreferredVersion();
-            }
-            if (version == null) {
-                continue;
-            }
-            managed.add(new ManagedDependency.Defined(
-                    new GroupArtifactVersion(constraint.getGroupId(), constraint.getArtifactId(), version),
-                    null,
-                    null,
-                    null,
-                    null
-            ));
-        }
-
-        return managed;
-    }
-
-    /**
-     * Whether a declared version is one of Gradle's dynamic version notations. Maven has no concept of
-     * these, so {@link org.openrewrite.maven.internal.VersionRequirement} carries them through to a POM
-     * request verbatim. Maven version ranges and {@code LATEST}/{@code RELEASE} it does resolve from
-     * metadata itself, so those are deliberately left to it.
-     */
-    private static boolean isGradleDynamicVersion(String version) {
-        return version.regionMatches(true, 0, LATEST_STATUS_PREFIX, 0, LATEST_STATUS_PREFIX.length()) ||
-               XRange.build(version, null).isValid();
-    }
-
-    /**
-     * Resolve a Gradle dynamic version to a concrete version published in the module's
-     * {@code maven-metadata.xml}. The selector names a set of candidate versions rather than an artifact,
-     * so a POM requested at its literal path asks for a file that cannot exist.
-     *
-     * @throws MavenDownloadingException if the selector cannot be resolved, so that no POM is requested for
-     *                                   it and the caller treats it as any other resolution failure.
-     */
-    private static Dependency withConcreteVersion(Dependency dep, MavenPomDownloader mpd, List<MavenRepository> repositories) throws MavenDownloadingException {
-        String declaredVersion = dep.getVersion();
-        if (declaredVersion == null || dep.getGroupId() == null || !isGradleDynamicVersion(declaredVersion)) {
-            return dep;
-        }
-        GroupArtifact ga = dep.getGav().asGroupArtifact();
-        String version = null;
-        // Gradle accepts any status after "latest.", including statuses no comparator models. Such a
-        // selector is unresolvable, so not even metadata is requested for it.
-        Validated<VersionComparator> selector = Semver.validate(declaredVersion, null);
-        if (selector.isValid()) {
-            MavenMetadata metadata = mpd.downloadMetadata(ga, null, repositories);
-            version = requireNonNull(selector.getValue()).maxSatisfying(metadata.getVersioning().getVersions()).orElse(null);
-        }
-        if (version == null) {
-            throw new MavenDownloadingException("Unable to resolve the dynamic version \"" + declaredVersion +
-                                                "\" of " + ga + " to a published version.", null, dep.getGav());
-        }
-        return dep.withGav(dep.getGav().withVersion(version));
-    }
-
-    /**
-     * Produce a Maven POM whose resolution produces results often identical and hopefully at least _similar_ to what Gradle would resolve.
-     */
-    private Pom singleDependencyPom(Dependency requested, List<Dependency> maybeContainsBoms, List<MavenRepository> repositories, ExecutionContext ctx) {
-        // Gradle Dependency tend to list their "scope" as the name of the gradle configuration they are listed in
-        Dependency mavenCompatibleRequested = requested.withScope("compile");
-        if (requested.findAttribute(Category.class).isPresent()) {
-            mavenCompatibleRequested = mavenCompatibleRequested.withType("pom");
-        }
-        GroupArtifactVersion requestedGav = requested.getGav();
-        List<Dependency> bomsOnly = ListUtils.filter(maybeContainsBoms, it -> it.findAttribute(Category.class).isPresent());
-        return Pom.builder()
-                .gav(requestedGav.asResolved()
-                        .withGroupId("sdp-" + requestedGav.getGroupId())
-                        .withArtifactId("sdp-" + requestedGav.getArtifactId())
-                        // Only if all of these things are identical should this be retrieved from a cache
-                        .withVersion(String.valueOf(Objects.hash(requested, getAllConstraints(), bomsOnly, repositories)))
-                )
-                .repositories(repositories)
-                .dependencyManagement(managedFrom(bomsOnly))
-                .dependencies(singletonList(mavenCompatibleRequested))
-                .sourcePath(Paths.get("pom.xml"))
-                .build();
-    }
-
-    /**
      * Recursively update the extendsFrom in the collection to point to only other members of that same collection.
      * This mutates objects in the collections passed in as parameters.
      */
@@ -881,7 +830,7 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         // When I defined GradleDependencyConfiguration I foolishly made extendsFrom() a list of other GradleDependencyConfiguration
         // instead of a list of names, thinking the user-friendliness would be worth the additional complexity.
         // These are the wages of that sin.
-        return new GradleDependencyConfiguration(
+        GradleDependencyConfiguration copy = new GradleDependencyConfiguration(
                 name,
                 description,
                 isTransitive,
@@ -890,11 +839,15 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                 isCanBeDeclared,
                 extendsFrom.stream().map(GradleDependencyConfiguration::clone).collect(toList()),
                 requested,
-                getDirectResolved(),
+                directResolved,
                 exceptionType,
                 message,
                 constraints,
-                attributes
+                attributes,
+                exclusions,
+                pluginDeclared
         );
+        resolutionContext.copyTo(copy);
+        return copy;
     }
 }

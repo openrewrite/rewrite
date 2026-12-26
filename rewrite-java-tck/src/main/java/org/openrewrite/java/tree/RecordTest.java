@@ -57,9 +57,9 @@ class RecordTest implements RewriteTest {
               import java.lang.annotation.Retention;
               import java.lang.annotation.RetentionPolicy;
               import java.lang.annotation.Target;
-              
+
               import static java.lang.annotation.ElementType.*;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target(PARAMETER)
               public @interface A {
@@ -84,9 +84,9 @@ class RecordTest implements RewriteTest {
               import java.lang.annotation.Retention;
               import java.lang.annotation.RetentionPolicy;
               import java.lang.annotation.Target;
-              
+
               import static java.lang.annotation.ElementType.*;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target({PARAMETER})
               public @interface A {
@@ -188,13 +188,13 @@ class RecordTest implements RewriteTest {
               import java.lang.annotation.Retention;
               import java.lang.annotation.RetentionPolicy;
               import java.lang.annotation.Target;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target({ElementType.RECORD_COMPONENT})
               @interface Select {
                   String value() default "";
               }
-              
+
               public record File(@Select("native") String value) {
               }
               """
@@ -212,19 +212,19 @@ class RecordTest implements RewriteTest {
               import java.lang.annotation.Retention;
               import java.lang.annotation.RetentionPolicy;
               import java.lang.annotation.Target;
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target({ElementType.RECORD_COMPONENT})
               @interface A {
                   String value() default "";
               }
-              
+
               @Retention(RetentionPolicy.RUNTIME)
               @Target({ElementType.RECORD_COMPONENT})
               @interface B {
                   String value() default "";
               }
-              
+
               public record File(@A("a") @B("b") String value) {
               }
               """

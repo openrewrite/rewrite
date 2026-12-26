@@ -1,0 +1,2 @@
+org.openrewrite.rpc.DynamicDispatchRpcCodecTest$SharedMarkerCodec
+org.openrewrite.rpc.DynamicDispatchRpcCodecTest$OwnTreeCodec

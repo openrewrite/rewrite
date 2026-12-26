@@ -57,7 +57,7 @@ public class ExtensionMethodAttributionTests
         var largest = calls["list.Largest()"].MethodType!;
         Assert.Equal("Largest", largest.Name);
         Assert.Equal("Ext", Describe(largest.DeclaringType));
-        Assert.Equal(["System.Collections.Generic.IEnumerable<System.String>"],
+        Assert.Equal(["System.Collections.Generic.IEnumerable`1<System.String>"],
             largest.ParameterTypes!.Select(Describe));
         Assert.Equal("System.String", Describe(largest.ReturnType));
     }

@@ -1,0 +1,5 @@
+packages:
+  - a
+  - b
+resolvePeersFromWorkspaceRoot: false
+peersSuffixMaxLength: 20

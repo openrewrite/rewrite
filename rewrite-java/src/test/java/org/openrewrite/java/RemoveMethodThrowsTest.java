@@ -105,7 +105,7 @@ class RemoveMethodThrowsTest implements RewriteTest {
                   public void foo() {
                       // no-op
                   }
-              
+
                   public void bar() throws Exception {
                       foo();
                   }

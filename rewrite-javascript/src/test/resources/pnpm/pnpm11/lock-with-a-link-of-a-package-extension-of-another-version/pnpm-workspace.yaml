@@ -1,0 +1,6 @@
+packages:
+  - .
+packageExtensions:
+  'a@^2':
+    dependencies:
+      b: link:./b

@@ -58,10 +58,6 @@ public class FindMethods extends Recipe {
 
     transient MethodCalls methodCalls = new MethodCalls(this);
 
-    private String dataTableInstanceName() {
-        return "Method calls matching `" + methodPattern + "`";
-    }
-
     String displayName = "Find method usages";
 
     String description = "Find method calls by pattern.";

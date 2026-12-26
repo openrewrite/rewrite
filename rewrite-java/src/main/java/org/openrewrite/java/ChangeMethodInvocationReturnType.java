@@ -36,7 +36,7 @@ import static java.util.Collections.emptyList;
 public class ChangeMethodInvocationReturnType extends Recipe {
 
     @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "org.mockito.Matchers anyVararg()")
     String methodPattern;
 

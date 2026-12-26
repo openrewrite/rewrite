@@ -91,7 +91,7 @@ public class CrefAttributionTests
 
         // An operator and a generic type
         Assert.Equal("op_Addition", Assert.IsType<MethodInvocation>(crefs[6].Reference).MethodType!.Name);
-        Assert.Equal("System.Collections.Generic.List",
+        Assert.Equal("System.Collections.Generic.List`1",
             TypeUtils.GetFullyQualifiedName(Assert.IsType<Identifier>(crefs[7].Reference).Type));
 
         // A name that binds to nothing keeps its name, without types

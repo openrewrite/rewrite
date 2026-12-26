@@ -27,7 +27,7 @@ export class MarkTypes extends Recipe {
             protected async visitLiteral(literal: J.Literal, ctx: ExecutionContext): Promise<J.Literal> {
                 const visited = await super.visitLiteral(literal, ctx) as J.Literal;
                 if (literal.type) {
-                    const typeDescription = Type.isPrimitive(literal.type) 
+                    const typeDescription = Type.isPrimitive(literal.type)
                         ? (literal.type.keyword || 'None')
                         : 'unknown';
                     return foundSearchResult(visited, typeDescription);

@@ -45,7 +45,6 @@ import static java.util.Objects.requireNonNull;
 public class DependencyConstraintToRule extends Recipe {
 
     private static final MethodMatcher DEPENDENCIES_DSL_MATCHER = new MethodMatcher("org.gradle.api.Project dependencies(..)", true);
-    private static final String CONSTRAINT_MATCHER = "org.gradle.api.artifacts.dsl.DependencyHandler *(..)";
 
     String displayName = "Dependency constraint to resolution rule";
 
@@ -208,12 +207,12 @@ public class DependencyConstraintToRule extends Recipe {
             J.Block closureBody = (J.Block) ((J.Lambda) maybeClosure).getBody();
             List<J> params = ((J.Lambda) maybeClosure).getParameters().getParameters();
             J rawParam = params.isEmpty() ? null : params.get(0);
-            J.Identifier p;
+            J.@Nullable Identifier p;
             if (rawParam == null || rawParam instanceof J.Empty) {
                 // A closure without a declared parameter has the details as its receiver in the Kotlin DSL, and as
                 // its implicit parameter in Groovy
-                p = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(),
-                        isKotlinDsl ? "this" : "it", null, null);
+                p = isKotlinDsl ? null : new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(),
+                        "it", null, null);
             } else if (rawParam instanceof J.VariableDeclarations) {
                 p = ((J.VariableDeclarations) rawParam).getVariables().get(0).getName();
             } else {
@@ -221,12 +220,18 @@ public class DependencyConstraintToRule extends Recipe {
             }
 
             // The closure parameter comes from the tree and the coordinates from the recipe's options, so the
-            // predicate is assembled from parameters and needs no declaration of `p` to parse against
-            String predicate = "if (#{any()}.requested.group == #{any(String)} && #{any()}.requested.name == #{any(String)}) {\n}";
+            // predicate is assembled from parameters and needs no declaration of `p` to parse against. A Kotlin
+            // receiver is left implicit.
+            String predicate = p == null ?
+                    "if (requested.group == #{any(String)} && requested.name == #{any(String)}) {\n}" :
+                    "if (#{any()}.requested.group == #{any(String)} && #{any()}.requested.name == #{any(String)}) {\n}";
             JavaTemplate branch = isKotlinDsl ?
                     KotlinTemplate.builder(predicate).build() :
                     GroovyTemplate.builder(predicate).build();
-            Object[] values = {
+            Object[] values = p == null ? new Object[]{
+                    stringLiteral(groupArtifactVersion.getGroupId(), isKotlinDsl),
+                    stringLiteral(groupArtifactVersion.getArtifactId(), isKotlinDsl)
+            } : new Object[]{
                     p.withPrefix(Space.EMPTY),
                     stringLiteral(groupArtifactVersion.getGroupId(), isKotlinDsl),
                     p.withPrefix(Space.EMPTY),
@@ -305,14 +310,21 @@ public class DependencyConstraintToRule extends Recipe {
                 }
 
                 // The variable comes from the tree and the version and reason from the recipe's options, so all
-                // three travel as parameters rather than as text
-                StringBuilder rule = new StringBuilder("#{any()}.useVersion(#{any(String)})");
+                // three travel as parameters rather than as text. A predicate on `requested` alone has an implicit
+                // receiver, which the rule keeps.
+                boolean implicit = "requested".equals(variable.get().getSimpleName());
+                String receiver = implicit ? "" : "#{any()}.";
+                StringBuilder rule = new StringBuilder(receiver + "useVersion(#{any(String)})");
                 List<Object> values = new ArrayList<>();
-                values.add(variable.get().withPrefix(Space.EMPTY));
+                if (!implicit) {
+                    values.add(variable.get().withPrefix(Space.EMPTY));
+                }
                 values.add(stringLiteral(groupArtifactVersionBecause.getVersion(), isKotlinDsl));
                 if (groupArtifactVersionBecause.getBecause() != null) {
-                    rule.append("\n#{any()}.because(#{any(String)})");
-                    values.add(variable.get().withPrefix(Space.EMPTY));
+                    rule.append("\n").append(receiver).append("because(#{any(String)})");
+                    if (!implicit) {
+                        values.add(variable.get().withPrefix(Space.EMPTY));
+                    }
                     values.add(stringLiteral(groupArtifactVersionBecause.getBecause(), isKotlinDsl));
                 }
 
@@ -371,8 +383,9 @@ public class DependencyConstraintToRule extends Recipe {
                         break;
                     }
                 }
+                // The Kotlin DSL gives the closure the details as its receiver, and rejects a named parameter
                 String snippet = "configurations.all {\n" +
-                        "    resolutionStrategy.eachDependency { details ->\n" +
+                        "    resolutionStrategy.eachDependency {" + (isKotlinDsl ? "" : " details ->") + "\n" +
                         "    }\n" +
                         "}";
                 JavaTemplate eachDependency = isKotlinDsl ?

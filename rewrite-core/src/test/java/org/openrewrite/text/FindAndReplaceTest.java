@@ -164,6 +164,28 @@ class FindAndReplaceTest implements RewriteTest {
     }
 
     @Test
+    void dollarSignsToleratedWhenCaseSensitive() {
+        rewriteRun(
+          spec -> spec.recipe(new FindAndReplace("${old.", "${new.", null, true, null, null, null, null)),
+          text(
+            "a=${old.key}",
+            "a=${new.key}"
+          )
+        );
+    }
+
+    @Test
+    void backslashesToleratedWhenCaseInsensitive() {
+        rewriteRun(
+          spec -> spec.recipe(new FindAndReplace("old", "C:\\new\\$1", null, false, null, null, null, null)),
+          text(
+            "path=OLD",
+            "path=C:\\new\\$1"
+          )
+        );
+    }
+
+    @Test
     void successiveReplacement() {
         rewriteRun(
           spec -> spec.recipes(

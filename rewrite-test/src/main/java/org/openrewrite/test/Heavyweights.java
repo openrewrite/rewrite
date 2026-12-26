@@ -26,13 +26,19 @@ import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.*;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicMarkableReference;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.concurrent.atomic.AtomicStampedReference;
 import java.util.regex.Pattern;
 
 import static java.util.Collections.newSetFromMap;
 
-/// Finds the [Heavyweight] objects, such as trees, that what a recipe keeps can reach. The walk reads fields and JDK
-/// collections, and runs no code of the recipe's own.
+/// Finds the [Heavyweight] objects, such as trees, that what a recipe keeps can reach. The walk reads fields, JDK
+/// collections and JDK wrappers of one value, such as soft references, futures and thread locals. It runs no code of
+/// the recipe's own, short of a thread local's initial value.
 final class Heavyweights {
     /// Beyond this many objects in one walk it stops descending.
     private static final int MAX_OBJECTS = 100_000;
@@ -46,7 +52,7 @@ final class Heavyweights {
             AbstractCollection.class, AbstractList.class, AbstractSequentialList.class, AbstractSet.class,
             AbstractQueue.class, AbstractMap.class));
 
-    private enum Kind {RETAINED, LEAF, COLLECTION, MAP, ENTRY, ARRAY, OPTIONAL, ATOMIC_REFERENCE, OBJECT}
+    private enum Kind {RETAINED, LEAF, COLLECTION, MAP, ENTRY, ARRAY, REFERENCE_ARRAY, WRAPPER, OBJECT}
 
     private static final ClassValue<Kind> KINDS = new ClassValue<Kind>() {
         @Override
@@ -61,7 +67,8 @@ final class Heavyweights {
             } else if (type.isArray()) {
                 return type.getComponentType().isPrimitive() ? Kind.LEAF : Kind.ARRAY;
             } else if ((Collection.class.isAssignableFrom(type) || Map.class.isAssignableFrom(type) ||
-                        Map.Entry.class.isAssignableFrom(type)) && !keepsElementsInJdk(type)) {
+                        Map.Entry.class.isAssignableFrom(type) || Future.class.isAssignableFrom(type)) &&
+                       !keepsElementsInJdk(type)) {
                 // read by its fields, since calling a collection class of the recipe's own runs its code
                 return Kind.OBJECT;
             } else if (Collection.class.isAssignableFrom(type)) {
@@ -70,11 +77,17 @@ final class Heavyweights {
                 return Kind.MAP;
             } else if (Map.Entry.class.isAssignableFrom(type)) {
                 return Kind.ENTRY;
-            } else if (Optional.class.equals(type)) {
-                return Kind.OPTIONAL;
-            } else if (AtomicReference.class.isAssignableFrom(type)) {
-                return Kind.ATOMIC_REFERENCE;
-            } else if (Reference.class.isAssignableFrom(type) || ClassLoader.class.isAssignableFrom(type) ||
+            } else if (Optional.class.equals(type) || AtomicReference.class.isAssignableFrom(type) ||
+                       AtomicStampedReference.class.isAssignableFrom(type) ||
+                       AtomicMarkableReference.class.isAssignableFrom(type) ||
+                       Reference.class.isAssignableFrom(type) || ThreadLocal.class.isAssignableFrom(type) ||
+                       Future.class.isAssignableFrom(type)) {
+                // a soft or weak reference keeps what it refers to until memory runs low, and a thread local
+                // keeps its value for as long as a pooled thread lives
+                return Kind.WRAPPER;
+            } else if (AtomicReferenceArray.class.isAssignableFrom(type)) {
+                return Kind.REFERENCE_ARRAY;
+            } else if (ClassLoader.class.isAssignableFrom(type) ||
                        Thread.class.isAssignableFrom(type) || Enum.class.isAssignableFrom(type) || isJdk(type)) {
                 return Kind.LEAF;
             }
@@ -164,7 +177,8 @@ final class Heavyweights {
             while (!queue.isEmpty()) {
                 Node node = queue.poll();
                 Object value = node.getValue();
-                switch (KINDS.get(value.getClass())) {
+                Kind kind = KINDS.get(value.getClass());
+                switch (kind) {
                     case COLLECTION:
                         int i = 0;
                         for (Object element : (Collection<?>) value) {
@@ -196,20 +210,26 @@ final class Heavyweights {
                             }
                         }
                         break;
-                    case OPTIONAL:
-                        visit(((Optional<?>) value).orElse(null), node, ".get()");
-                        break;
-                    case ATOMIC_REFERENCE:
-                        visit(((AtomicReference<?>) value).get(), node, ".get()");
-                        break;
-                    default:
-                        for (Field field : FIELDS.get(value.getClass())) {
-                            try {
-                                visit(field.get(value), node, field);
-                            } catch (IllegalAccessException ignored) {
-                                // a field that can't be read can't be walked
+                    case REFERENCE_ARRAY:
+                        AtomicReferenceArray<?> references = (AtomicReferenceArray<?>) value;
+                        for (int j = 0; j < references.length(); j++) {
+                            Object element = references.get(j);
+                            if (walks(element)) {
+                                visit(element, node, j);
                             }
                         }
+                        break;
+                    case WRAPPER:
+                        visit(wrapped(value), node, ".get()");
+                        break;
+                }
+                // a class of the recipe's own that extends a JDK collection or wrapper may keep more in its fields
+                for (Field field : FIELDS.get(value.getClass())) {
+                    try {
+                        visit(field.get(value), node, field);
+                    } catch (IllegalAccessException ignored) {
+                        // a field that can't be read can't be walked
+                    }
                 }
             }
         }
@@ -244,7 +264,7 @@ final class Heavyweights {
     private static boolean inContainer(@Nullable Node parent) {
         for (Node node = parent; node != null; node = node.parent) {
             Kind kind = KINDS.get(node.getValue().getClass());
-            if (kind == Kind.COLLECTION || kind == Kind.MAP || kind == Kind.ARRAY) {
+            if (kind == Kind.COLLECTION || kind == Kind.MAP || kind == Kind.ARRAY || kind == Kind.REFERENCE_ARRAY) {
                 return true;
             }
         }
@@ -254,6 +274,34 @@ final class Heavyweights {
     /// A visitor at rest is back at the root cursor, which keeps no tree.
     private static boolean isRootCursor(Object value) {
         return value instanceof Cursor && ((Cursor) value).getParent() == null && ((Cursor) value).isRoot();
+    }
+
+    private static @Nullable Object wrapped(Object wrapper) {
+        if (wrapper instanceof Optional) {
+            return ((Optional<?>) wrapper).orElse(null);
+        } else if (wrapper instanceof AtomicReference) {
+            return ((AtomicReference<?>) wrapper).get();
+        } else if (wrapper instanceof AtomicStampedReference) {
+            return ((AtomicStampedReference<?>) wrapper).getReference();
+        } else if (wrapper instanceof AtomicMarkableReference) {
+            return ((AtomicMarkableReference<?>) wrapper).getReference();
+        } else if (wrapper instanceof Reference) {
+            return ((Reference<?>) wrapper).get();
+        } else if (wrapper instanceof ThreadLocal) {
+            return ((ThreadLocal<?>) wrapper).get();
+        }
+        Future<?> future = (Future<?>) wrapper;
+        if (!future.isDone() || future.isCancelled()) {
+            return null;
+        }
+        try {
+            return future.get();
+        } catch (ExecutionException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
     }
 
     private static boolean walks(@Nullable Object value) {

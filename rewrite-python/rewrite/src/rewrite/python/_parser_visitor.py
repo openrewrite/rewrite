@@ -455,7 +455,8 @@ class ParserVisitor(ast.NodeVisitor):
     def map_arg(self, node, default=None, vararg=False, kwarg=False):
         prefix = self.__source_before('**') if kwarg else self.__whitespace()
         vararg_prefix = self.__source_before('*') if vararg else None
-        expr_type, field_type = self._type_mapping.param_type_info(node)
+        expr_type, field_type = self._type_mapping.param_type_info(
+            node, stars=2 if kwarg else 1 if vararg else 0)
         name = self.__convert_name(node.arg, expr_type, field_type)
         after_name = self.__source_before(':') if node.annotation else Space.EMPTY
         type_expression = self.__convert_type(node.annotation) if node.annotation else None

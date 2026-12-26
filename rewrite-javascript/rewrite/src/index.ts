@@ -33,6 +33,7 @@ export * from "./util";
 export * from "./recipe";
 export * from "./run";
 export * from "./marketplace";
+export * from "./source-path";
 export {registerHeavyweight} from "./heavyweight";
 
 // Install all recipes in this package

@@ -17,6 +17,7 @@ package org.openrewrite.maven;
 
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.ManagedDependency;
 import org.openrewrite.maven.tree.MavenResolutionResult;
@@ -114,12 +115,9 @@ public class VersionGovernance {
      * changed, so the edit would no-op. A compound or absent version is treated as editable (best effort).
      */
     private static boolean versionEditable(MavenResolutionResult mrr, @Nullable String version) {
-        if (version == null || !(version.startsWith("${") && version.endsWith("}"))) {
+        String property = MavenProperty.propertyName(version);
+        if (property == null) {
             return true;
-        }
-        String property = version.substring(2, version.length() - 1);
-        if (property.contains("${") || property.contains("}")) {
-            return true; // compound expression; not the simple single-property case this guards
         }
         MavenResolutionResult current = mrr;
         while (current != null) {

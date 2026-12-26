@@ -33,11 +33,6 @@ public class CoalescePropertiesVisitor<P> extends YamlIsoVisitor<P> {
     private final List<JsonPathMatcher> exclusionMatchers;
     private final List<JsonPathMatcher> applyToMatchers;
 
-    @Deprecated
-    public CoalescePropertiesVisitor() {
-        this(null, null);
-    }
-
     @JsonCreator
     public CoalescePropertiesVisitor(@Nullable final List<String> exclusions, @Nullable final List<String> applyTo) {
         exclusionMatchers = exclusions == null ? emptyList() : exclusions.stream().map(JsonPathMatcher::new).collect(toList());

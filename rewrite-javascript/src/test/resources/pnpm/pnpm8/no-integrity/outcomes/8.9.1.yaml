@@ -1,0 +1,16 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+dependencies:
+  bar:
+    specifier: 1.0.0
+    version: 1.0.0
+
+packages:
+
+  /bar@1.0.0:
+    resolution: {registry: http://localhost:5607/, tarball: http://localhost:5607/bar/-/bar-1.0.0.tgz}
+    dev: false

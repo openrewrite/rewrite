@@ -1,0 +1,12 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 13ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERROR] expected a file
+
+This error happened while installing a direct dependency of /project
+
+pnpm: expected a file
+    at getTarballIntegrity (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:126831:13)
+    at async resolveSpec (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:169432:19)
+    at async Object.resolve (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:169594:338)
+    at async run2 (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:192166:31)

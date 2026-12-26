@@ -38,6 +38,7 @@ import {TreeShapes} from "./tree-shapes";
 import {FormattingScope} from "./formatting-scope";
 import {RpcRecipe} from "../rpc/recipe";
 import {DelegatingRecipe} from "../rpc/java-recipe";
+import {expectSameBehavior, isProgramPath, RunProgramOptions} from "./run-program";
 
 export interface SourceSpec<T extends SourceFile> {
     kind: string,
@@ -47,7 +48,13 @@ export interface SourceSpec<T extends SourceFile> {
     parser: (ctx: ExecutionContext) => Parser,
     beforeRecipe?: (sourceFile: T) => T | void | Promise<T> | Promise<void>,
     afterRecipe?: (sourceFile: T) => T | void | Promise<T> | Promise<void>,
-    ext: string
+    ext: string,
+    /**
+     * Runs the program this source is the entry of, made up of the run's JavaScript and TypeScript
+     * sources, before and after the recipe, and fails the test unless both log the same, as
+     * {@link expectSameBehavior} asserts. Options given here extend {@link RecipeSpec.runProgramOptions}.
+     */
+    preservesBehavior?: boolean | RunProgramOptions
 }
 
 /** The fields a test configures on a spec, as opposed to the machinery it runs with. */
@@ -65,6 +72,7 @@ interface RecipeSpecConfiguration {
     recipe: Recipe;
     recipeExecutionContext: ExecutionContext;
     dataTableAssertions: { [key: string]: (rows: any[]) => void | Promise<void> };
+    runProgramOptions?: RunProgramOptions;
 }
 
 export class RecipeSpec {
@@ -120,6 +128,12 @@ export class RecipeSpec {
     recipe: Recipe = new NoopRecipe()
 
     /**
+     * How the programs of the sources that opt into {@link SourceSpec.preservesBehavior} run, such as the
+     * modules they may import.
+     */
+    runProgramOptions?: RunProgramOptions
+
+    /**
      * Used for both parsing and recipe execution unless an alternative recipe execution context is set with
      * recipeExecutionContext.
      */
@@ -165,7 +179,8 @@ export class RecipeSpec {
             expectedCyclesThatMakeChanges: this.expectedCyclesThatMakeChanges,
             recipe: this.recipe,
             recipeExecutionContext: this.recipeExecutionContext,
-            dataTableAssertions: {...this.dataTableAssertions}
+            dataTableAssertions: {...this.dataTableAssertions},
+            runProgramOptions: this.runProgramOptions
         };
     }
 
@@ -283,6 +298,7 @@ export class RecipeSpec {
         accumulatorContents?.assertNoneFound();
         await this.expectResultsToMatchAfter(flattenedSpecs, changeset, allParsed);
         await this.expectGeneratedFiles(flattenedSpecs, changeset);
+        await this.expectBehaviorPreserved(allParsed, changeset);
         if (unsettled) {
             await this.expectNoFurtherChanges(unsettled.changes,
                 `Expected recipe to complete in ${pluralCycles(expectedCycles)}, but cycle ${unsettled.cycle} changed`);
@@ -580,6 +596,39 @@ export class RecipeSpec {
             } else {
                 await this.expectAfter(spec, after, matchingSpec?.[1]);
             }
+        }
+    }
+
+    private async expectBehaviorPreserved(parsed: [SourceSpec<any>, SourceFile][], changeset: Result[]) {
+        const entries = parsed.filter(([spec]) => spec.preservesBehavior);
+        if (entries.length === 0) {
+            return;
+        }
+        const before: Record<string, string> = {};
+        const after: Record<string, string> = {};
+        for (const [spec, sourceFile] of parsed) {
+            if (isProgramPath(sourceFile.sourcePath)) {
+                before[sourceFile.sourcePath] = dedent(spec.before!);
+                if (!changeset.some(c => c.before === sourceFile)) {
+                    after[sourceFile.sourcePath] = before[sourceFile.sourcePath];
+                }
+            }
+        }
+        for (const {after: changed} of changeset) {
+            if (changed && isProgramPath(changed.sourcePath)) {
+                after[changed.sourcePath] = await TreePrinters.print(changed);
+            }
+        }
+        for (const [spec, sourceFile] of entries) {
+            const own: RunProgramOptions = typeof spec.preservesBehavior === "object" ? spec.preservesBehavior : {};
+            const suite = this.runProgramOptions ?? {};
+            await expectSameBehavior(before, after, {
+                ...suite,
+                ...own,
+                modules: {...suite.modules, ...own.modules},
+                globals: {...suite.globals, ...own.globals},
+                entry: sourceFile.sourcePath
+            });
         }
     }
 

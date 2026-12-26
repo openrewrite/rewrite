@@ -15,6 +15,8 @@
  */
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
@@ -118,7 +120,8 @@ internal static class MSBuildEnvironment
             var msbuild = FindSdkMSBuild();
             if (msbuild == null)
             {
-                Log.Debug("MSBuildEnvironment: no .NET SDK found; MSBuild evaluation may fail");
+                Log.Debug("MSBuildEnvironment: no SDK found that .NET {Version} can load; MSBuild evaluation may fail",
+                    Environment.Version);
                 return;
             }
 
@@ -157,19 +160,36 @@ internal static class MSBuildEnvironment
     {
         foreach (var root in CandidateDotnetRoots())
         {
-            var sdkRoot = Path.Combine(root, "sdk");
-            if (!Directory.Exists(sdkRoot))
-                continue;
-            var best = Directory.EnumerateDirectories(sdkRoot)
-                .Select(d => (Dir: d, File: Path.Combine(d, "MSBuild.dll")))
-                .Where(x => File.Exists(x.File))
-                .OrderByDescending(x => ParseVersion(Path.GetFileName(x.Dir)))
-                .Select(x => x.File)
-                .FirstOrDefault();
-            if (best != null)
-                return best;
+            var msbuild = FindSdkMSBuild(Path.Combine(root, "sdk"), Environment.Version.Major, NuGetVersion);
+            if (msbuild != null)
+                return msbuild;
         }
         return null;
+    }
+
+    /// <summary>
+    /// The MSBuild of the newest SDK this process can load. An SDK's tasks run in this process, so they need a .NET and a
+    /// NuGet as new as the SDK's. Where every SDK has a newer NuGet, it's the newest SDK's.
+    /// </summary>
+    internal static string? FindSdkMSBuild(string sdkRoot, int runtimeMajor, Version nuget)
+    {
+        if (!Directory.Exists(sdkRoot))
+            return null;
+        return Directory.EnumerateDirectories(sdkRoot)
+            .Select(d => (Dir: d, Version: ParseVersion(Path.GetFileName(d)), File: Path.Combine(d, "MSBuild.dll")))
+            .Where(x => x.Version.Major <= runtimeMajor && File.Exists(x.File))
+            .OrderByDescending(x => NuGetVersionOf(x.Dir) <= nuget)
+            .ThenByDescending(x => x.Version)
+            .Select(x => x.File)
+            .FirstOrDefault();
+    }
+
+    private static Version NuGetVersion => typeof(NuGetFramework).Assembly.GetName().Version!;
+
+    private static Version? NuGetVersionOf(string sdk)
+    {
+        var nuget = Path.Combine(sdk, "NuGet.Frameworks.dll");
+        return File.Exists(nuget) ? AssemblyName.GetAssemblyName(nuget).Version : null;
     }
 
     private static IEnumerable<string> CandidateDotnetRoots()
@@ -638,13 +658,16 @@ public static class NuGetResolver
         }
     }
 
-    private static Dictionary<string, string> DesignTimeProperties(
+    internal static Dictionary<string, string> DesignTimeProperties(
         string? targetFramework,
         IDictionary<string, string>? extraGlobalProperties)
     {
         var globalProps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["DesignTimeBuild"] = "true",
+            // Husky.Net's restore hook installs git hooks with `dotnet husky install`: a side effect on the repository,
+            // and a failure in a copy of its build files, which has no tool manifest.
+            ["HUSKY"] = "0",
         };
         ApplyWindowsTargetingDefault(globalProps);
         ApplyAndroidDesignTimeDefault(globalProps);
@@ -743,6 +766,8 @@ public static class NuGetResolver
                 ["RestoreIgnoreFailedSources"] = "true",
                 // Avoid restore-time package imports polluting evaluation
                 ["ExcludeRestorePackageImports"] = "true",
+                // Husky.Net's restore hook runs `dotnet husky install`; see DesignTimeProperties.
+                ["HUSKY"] = "0",
             };
             ApplyWindowsTargetingDefault(globalProps);
             ApplyAndroidDesignTimeDefault(globalProps);
@@ -792,7 +817,7 @@ public static class NuGetResolver
                 return null;
             }
 
-            var dgSpec = WithoutUnresolvedPlatforms(DependencyGraphSpec.Load(outputPath));
+            var dgSpec = WithoutUnreadableFrameworks(WithoutUnresolvedPlatforms(DependencyGraphSpec.Load(outputPath)));
             return netCoreAppMaximum == null ? dgSpec : WithoutFrameworksNewerThan(dgSpec, netCoreAppMaximum);
         }
         catch (Exception ex)
@@ -820,6 +845,9 @@ public static class NuGetResolver
                 DisableInProcNode = false,
                 EnableNodeReuse = false,
                 MaxNodeCount = 1,
+                // Each build starts an in-proc node on a thread of its own, which by default waits for a next build
+                // that never reuses it. Every restore graph left a thread behind, until Linux refused the process one.
+                ShutdownInProcNodeOnBuildFinish = true,
                 Loggers = new Microsoft.Build.Framework.ILogger[] { buildLogger },
             };
             var requestData = new BuildRequestData(
@@ -918,19 +946,123 @@ public static class NuGetResolver
         return dgSpec;
     }
 
+    /// <summary>
+    /// Leaves out the target frameworks NuGet can't read, as a test fixture's <c>unknown</c> or a template's
+    /// <c>${CSHARP_APPLICATION_VERSION}</c> that its own build fills in. Restore refuses a graph holding one, and with
+    /// it every other project of the graph.
+    /// </summary>
+    private static DependencyGraphSpec WithoutUnreadableFrameworks(DependencyGraphSpec dgSpec)
+    {
+        foreach (var spec in dgSpec.Projects)
+        {
+            var unreadable = spec.TargetFrameworks.Where(tf => tf.FrameworkName.IsUnsupported).ToList();
+            RemoveTargetFrameworks(spec, unreadable);
+            if (unreadable.Count > 0)
+                Log.Debug("NuGetResolver: not restoring {Frameworks} of {Project}: NuGet does not read them as frameworks",
+                    string.Join(", ", unreadable.Select(f => f.TargetAlias)), spec.FilePath);
+        }
+        return dgSpec;
+    }
+
 
     #endregion
 
     #region Restore execution
 
     /// <summary>
+    /// Writes a NuGet.Config into <paramref name="directory"/> that lists <paramref name="sources"/>, the package sources
+    /// a project's marker recorded when it was built. A restore of a copy of the repository placed below the directory
+    /// then finds them as NuGet found the configuration the repository inherited from outside itself, merged with the
+    /// repository's own.
+    /// </summary>
+    internal static void WriteInheritedPackageSources(string directory, IEnumerable<PackageSource> sources)
+    {
+        var distinct = sources.Where(s => !string.IsNullOrEmpty(s.Url))
+            .DistinctBy(s => s.Url, StringComparer.OrdinalIgnoreCase).ToList();
+        if (distinct.Count == 0)
+            return;
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var adds = distinct.Select(s =>
+        {
+            var key = s.Key;
+            for (var i = 2; !keys.Add(key); i++)
+                key = s.Key + "-" + i;
+            return new System.Xml.Linq.XElement("add", new System.Xml.Linq.XAttribute("key", key), new System.Xml.Linq.XAttribute("value", s.Url));
+        });
+        new System.Xml.Linq.XDocument(new System.Xml.Linq.XElement("configuration",
+            new System.Xml.Linq.XElement("packageSources", adds))).Save(Path.Combine(directory, "NuGet.Config"));
+    }
+
+    /// <summary>
+    /// Downloads a package into the global packages folder, as a restore would install it, for a caller that needs its
+    /// files after a restore read it from its feed only. Returns whether it is there afterwards.
+    /// </summary>
+    internal static async Task<bool> InstallToGlobalPackagesAsync(string packageId, string version, CancellationToken ct)
+    {
+        var settings = LoadSettings(Directory.GetCurrentDirectory());
+        var globalPackagesFolder = SettingsUtility.GetGlobalPackagesFolder(settings);
+        var identity = new PackageIdentity(packageId, NuGetVersion.Parse(version));
+        using var cacheContext = new SourceCacheContext { IgnoreFailedSources = true };
+        var downloadContext = new PackageDownloadContext(cacheContext);
+        foreach (var source in new PackageSourceProvider(settings).LoadPackageSources().Where(s => s.IsEnabled))
+        {
+            try
+            {
+                var download = await Repository.Factory.GetCoreV3(source).GetResourceAsync<DownloadResource>(ct);
+                if (download == null)
+                    continue;
+                using var result = await download.GetDownloadResourceResultAsync(identity, downloadContext, globalPackagesFolder, Logger, ct);
+                if (result.Status == DownloadResourceResultStatus.Available)
+                    return true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Log.Debug("NuGetResolver: {Package} not available from {Source}: {Error}", identity, source.Source, ex.Message);
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Has the restore read packages that are not installed from their feeds: replaces the package file cache the
+    /// provider cache gives every restore's global packages folder. Null, and nothing replaced, when a project uses a
+    /// packages lock file or this NuGet version has no such cache.
+    /// </summary>
+    private static RemotePackageFileCache? ReadPackagesFromFeeds(RestoreCommandProvidersCache providerCache,
+        DependencyGraphSpec restorable, ISettings settings)
+    {
+        // A packages.lock.json records each package's content hash, which a package read from its feed does not have.
+        if (restorable.Projects.Any(PackagesLockFileUtilities.IsNuGetLockFileEnabled))
+            return null;
+        var field = typeof(RestoreCommandProvidersCache).GetField("_fileCache",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (field?.FieldType != typeof(LocalPackageFileCache))
+        {
+            Log.Debug("NuGetResolver: this NuGet has no package file cache to replace; packages are downloaded");
+            return null;
+        }
+        var packagesPath = restorable.Projects.Select(p => p.RestoreMetadata?.PackagesPath).FirstOrDefault(p => !string.IsNullOrEmpty(p))
+                           ?? SettingsUtility.GetGlobalPackagesFolder(settings);
+        var sources = restorable.Projects.SelectMany(p => p.RestoreMetadata?.Sources ?? [])
+            .DistinctBy(s => s.Source, StringComparer.OrdinalIgnoreCase).ToList();
+        var cache = new RemotePackageFileCache(packagesPath, sources, Logger);
+        field.SetValue(providerCache, cache);
+        return cache;
+    }
+
+    /// <summary>
     /// Restores all PackageReference-style projects in the graph. Returns the in-memory
     /// <see cref="LockFile"/> per project path. When <paramref name="commit"/> is true the
     /// standard restore outputs (project.assets.json, nuget props/targets) are also written so
-    /// MSBuildWorkspace can compile the projects.
+    /// MSBuildWorkspace can compile the projects. With <paramref name="readPackagesFromFeeds"/> (never with
+    /// <paramref name="commit"/>), packages that are not installed are read from their feeds with range requests
+    /// instead of downloaded; see <see cref="RemotePackageFileCache"/>.
     /// </summary>
     public static async Task<Dictionary<string, LockFile>> RestoreAsync(
-        DependencyGraphSpec dgSpec, bool commit, CancellationToken ct)
+        DependencyGraphSpec dgSpec, bool commit, CancellationToken ct) => await RestoreAsync(dgSpec, commit, false, ct);
+
+    internal static async Task<Dictionary<string, LockFile>> RestoreAsync(
+        DependencyGraphSpec dgSpec, bool commit, bool readPackagesFromFeeds, CancellationToken ct)
     {
         var lockFiles = new Dictionary<string, LockFile>(StringComparer.OrdinalIgnoreCase);
 
@@ -969,9 +1101,13 @@ public static class NuGetResolver
             .Select(p => Path.GetDirectoryName(p.RestoreMetadata?.ProjectPath ?? p.FilePath))
             .FirstOrDefault(d => d != null) ?? Directory.GetCurrentDirectory();
         var settings = LoadSettings(settingsRoot!);
+        LeaveOutUnreadableSources(restorable, settings);
 
         using var cacheContext = new SourceCacheContext { IgnoreFailedSources = true };
         var providerCache = new RestoreCommandProvidersCache();
+        var remote = !commit && readPackagesFromFeeds && Environment.GetEnvironmentVariable("REWRITE_NUGET_RANGE_READ") != "0"
+            ? ReadPackagesFromFeeds(providerCache, restorable, settings)
+            : null;
         var restoreArgs = new RestoreArgs
         {
             AllowNoOp = true,
@@ -986,6 +1122,9 @@ public static class NuGetResolver
         var sw = Stopwatch.StartNew();
         var results = await RestoreRunner.RunWithoutCommit(requests, restoreArgs);
         Interlocked.Add(ref _restoreExecutionMs, (long)sw.Elapsed.TotalMilliseconds);
+        if (remote?.Statistics is { } read)
+            Log.Information("NuGetResolver: read {Read} packages from feeds with {Requests} range requests ({Bytes} bytes), {Fallback} left to download, in {Ms} ms",
+                read.Read, read.Requests, read.Bytes, read.Fallback, (long)sw.Elapsed.TotalMilliseconds);
 
         var noOpCount = 0;
         foreach (var pair in results)
@@ -1014,12 +1153,34 @@ public static class NuGetResolver
             }
             if (pair.Result.LockFile != null)
                 PackageCompileAssets.RecordPackageFolders(pair.Result.LockFile);
-            if (projectPath != null && pair.Result.LockFile != null)
+            if (projectPath != null && pair.Result.LockFile != null &&
+                pair.SummaryRequest.Request.ProjectStyle != ProjectStyle.DotnetCliTool)
                 lockFiles[Path.GetFullPath(projectPath)] = pair.Result.LockFile;
         }
 
         Log.Debug("NuGetResolver: restored {Count} projects ({NoOp} up to date)", results.Count, noOpCount);
         return lockFiles;
+    }
+
+    /// <summary>
+    /// Leaves out of the restore the local package sources a nuget.config marks <c>protocolVersion="3"</c>, as one named
+    /// by a variable only the repository's own build sets, like Azure-Sentinel's <c>%VEEAM_NUGET_FEED%</c>. NuGet asks
+    /// such a source for a V3 service index, which only an HTTP source has, and the exception stops the restore of every
+    /// project. A package that only such a source has goes unresolved, as one that only an unreachable feed has does.
+    /// The protocol version comes from the settings, as NuGet takes it: the graph names each source by its path alone.
+    /// </summary>
+    private static void LeaveOutUnreadableSources(DependencyGraphSpec dgSpec, ISettings settings)
+    {
+        var unreadable = new PackageSourceProvider(settings).LoadPackageSources()
+            .Where(s => !s.IsHttp && s.ProtocolVersion == 3)
+            .Select(s => s.Source)
+            .ToHashSet(StringComparer.Ordinal);
+        if (unreadable.Count == 0)
+            return;
+        foreach (var metadata in dgSpec.Projects.Select(p => p.RestoreMetadata).OfType<ProjectRestoreMetadata>())
+            metadata.Sources = metadata.Sources.Where(s => !unreadable.Contains(s.Source)).ToList();
+        Log.Debug("NuGetResolver: not restoring from {Sources}: NuGet asks a local source marked protocolVersion 3 for a service index",
+            string.Join(", ", unreadable));
     }
 
     #endregion
@@ -1116,29 +1277,28 @@ public static class NuGetResolver
     #region packages.config folder restore + flat installs (nuget.exe replacement)
 
     /// <summary>
-    /// Materializes the solution-local <c>packages/</c> folder (NuGet v2 side-by-side layout,
-    /// <c>Id.Version/</c>) for legacy packages.config projects, replacing <c>nuget restore</c>.
-    /// The folder location honors <c>repositoryPath</c> from nuget.config, defaulting to
-    /// <c>&lt;solutionDir&gt;/packages</c>.
+    /// Materializes the <c>packages/</c> folder (NuGet v2 side-by-side layout, <c>Id.Version/</c>)
+    /// of each legacy packages.config project, replacing <c>nuget restore</c>. See
+    /// <see cref="PackagesConfigRepositoryPath"/> for where each project's folder is placed.
     /// </summary>
     public static async Task InstallPackagesConfigPackagesAsync(
         string solutionOrProjectDir,
         IEnumerable<string> packagesConfigPaths,
         CancellationToken ct)
     {
-        var settings = LoadSettings(solutionOrProjectDir);
-        var repositoryPath = SettingsUtility.GetRepositoryPath(settings);
-        if (string.IsNullOrEmpty(repositoryPath))
-            repositoryPath = Path.Combine(solutionOrProjectDir, "packages");
-        repositoryPath = Path.GetFullPath(repositoryPath);
-
-        var identities = new HashSet<PackageIdentity>();
+        var byRepository = new Dictionary<string, (ISettings Settings, HashSet<PackageIdentity> Identities)>(
+            StringComparer.OrdinalIgnoreCase);
         foreach (var configPath in packagesConfigPaths)
         {
             try
             {
-                foreach (var entry in ReadPackagesConfig(configPath))
-                    identities.Add(entry.PackageIdentity);
+                var entries = ReadPackagesConfig(configPath);
+                var settings = LoadSettings(Path.GetDirectoryName(Path.GetFullPath(configPath))!);
+                var repositoryPath = PackagesConfigRepositoryPath(configPath, entries, settings, solutionOrProjectDir);
+                if (!byRepository.TryGetValue(repositoryPath, out var group))
+                    byRepository[repositoryPath] = group = (settings, new HashSet<PackageIdentity>());
+                foreach (var entry in entries)
+                    group.Identities.Add(entry.PackageIdentity);
             }
             catch (Exception ex)
             {
@@ -1146,11 +1306,80 @@ public static class NuGetResolver
             }
         }
 
-        if (identities.Count == 0)
-            return;
+        foreach (var (repositoryPath, (settings, identities)) in byRepository)
+        {
+            if (identities.Count > 0)
+                await InstallPackagesAsync(identities, new PackagePathResolver(repositoryPath), settings, ct);
+        }
+    }
 
-        var pathResolver = new PackagePathResolver(repositoryPath);
-        await InstallPackagesAsync(identities, pathResolver, settings, ct);
+    /// <summary>
+    /// The packages folder a packages.config project builds against: <c>repositoryPath</c> from
+    /// nuget.config; otherwise the folder its <c>HintPath</c>s and package imports name (a project
+    /// loaded without its solution still expects the solution's folder, usually
+    /// <c>..\packages</c>); otherwise <c>&lt;solutionOrProjectDir&gt;/packages</c>.
+    /// </summary>
+    private static string PackagesConfigRepositoryPath(
+        string packagesConfigPath,
+        IReadOnlyList<global::NuGet.Packaging.PackageReference> entries,
+        ISettings settings,
+        string solutionOrProjectDir)
+    {
+        var configured = SettingsUtility.GetRepositoryPath(settings);
+        if (!string.IsNullOrEmpty(configured))
+            return Path.GetFullPath(configured);
+
+        var projectDir = Path.GetDirectoryName(Path.GetFullPath(packagesConfigPath))!;
+        foreach (var projectFile in Directory.EnumerateFiles(projectDir, "*.*proj"))
+        {
+            var referenced = ReferencedPackagesFolder(projectFile, entries, solutionOrProjectDir);
+            if (referenced != null)
+                return referenced;
+        }
+        return Path.GetFullPath(Path.Combine(solutionOrProjectDir, "packages"));
+    }
+
+    private static string? ReferencedPackagesFolder(
+        string projectFile,
+        IReadOnlyList<global::NuGet.Packaging.PackageReference> entries,
+        string solutionOrProjectDir)
+    {
+        if (entries.Count == 0)
+            return null;
+        XDocument doc;
+        try
+        {
+            doc = XDocument.Load(projectFile);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("NuGetResolver: failed to read {Project}: {Error}", projectFile, ex.Message);
+            return null;
+        }
+
+        var packageFolders = string.Join("|", entries.Select(e =>
+            Regex.Escape(e.PackageIdentity.Id + "." + e.PackageIdentity.Version.OriginalVersion)));
+        var pattern = new Regex(
+            @"(?<folder>[^'"";|]*?)[\\/](?:" + packageFolders + @")[\\/]",
+            RegexOptions.IgnoreCase);
+        var projectDir = Path.GetDirectoryName(Path.GetFullPath(projectFile))!;
+
+        var values = doc.Descendants().Where(e => !e.HasElements).Select(e => e.Value)
+            .Concat(doc.Descendants().Attributes().Select(a => a.Value));
+        foreach (var value in values)
+        {
+            var match = pattern.Match(value);
+            if (!match.Success)
+                continue;
+            var folder = match.Groups["folder"].Value.Trim()
+                .Replace("$(SolutionDir)", solutionOrProjectDir + "/", StringComparison.OrdinalIgnoreCase)
+                .Replace("$(MSBuildProjectDirectory)", projectDir, StringComparison.OrdinalIgnoreCase)
+                .Replace("$(MSBuildThisFileDirectory)", projectDir + "/", StringComparison.OrdinalIgnoreCase);
+            if (folder.Length == 0 || folder.Contains("$("))
+                continue;
+            return Path.GetFullPath(Path.Combine(projectDir, folder.Replace('\\', '/')));
+        }
+        return null;
     }
 
     /// <summary>
@@ -1274,11 +1503,11 @@ public static class NuGetResolver
         var dgSpec = CreateDependencyGraphSpec(projectPath, extraGlobalProperties);
         if (dgSpec == null)
             return null;
-        var lockFiles = await RestoreAsync(dgSpec, commit: false, ct);
+        var lockFiles = await RestoreAsync(dgSpec, commit: false, readPackagesFromFeeds: true, ct);
         return lockFiles.TryGetValue(Path.GetFullPath(projectPath), out var lockFile) ? lockFile : null;
     }
 
-    private static string WithoutSymbolicLinks(string path, int depth = 0)
+    internal static string WithoutSymbolicLinks(string path, int depth = 0)
     {
         var full = Path.GetFullPath(path);
         var root = Path.GetPathRoot(full);

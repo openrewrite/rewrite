@@ -21,6 +21,7 @@ import org.openrewrite.xml.XmlVisitor;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
+import java.util.Collections;
 import java.util.List;
 import static org.openrewrite.rpc.Reference.asRef;
 
@@ -42,7 +43,7 @@ public class XmlSender extends XmlVisitor<RpcSendQueue> {
         q.getAndSend(document, Xml.Document::getChecksum);
         q.getAndSend(document, Xml.Document::getFileAttributes);
         q.getAndSend(document, Xml.Document::getProlog, p -> visit(p, q));
-        q.getAndSend(document, Xml.Document::getRoot, t -> visit(t, q));
+        q.getAndSendList(document, Xml.Document::getRoots, Tree::getId, r -> visit(r, q));
         q.getAndSend(document, Xml.Document::getEof);
         return document;
     }
@@ -52,9 +53,14 @@ public class XmlSender extends XmlVisitor<RpcSendQueue> {
         q.getAndSend(prolog, Xml.Prolog::getXmlDecl, d -> visit(d, q));
         q.getAndSendList(prolog, Xml.Prolog::getMisc, m -> m.getId(),
                 m -> visit(m, q));
-        q.getAndSendList(prolog, Xml.Prolog::getJspDirectives, j -> j.getId(),
+        q.getAndSendList(prolog, XmlSender::getJspDirectives, j -> j.getId(),
                 j -> visit(j, q));
         return prolog;
+    }
+
+    // The directives are already in misc; the list stays on the wire for peers that still read it
+    private static List<Xml.JspDirective> getJspDirectives(Xml.Prolog prolog) {
+        return Collections.emptyList();
     }
 
     @Override

@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
+import org.openrewrite.gradle.marker.GradleDependencyConstraint;
+import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
@@ -32,7 +34,9 @@ import org.openrewrite.test.RewriteTest;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.RewriteTest.toRecipe;
@@ -41,6 +45,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec
           .beforeRecipe(withToolingApi())
           .recipe(new UpgradeTransitiveDependencyVersion(
@@ -1487,10 +1492,10 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
 
               configurations.all {
-                  resolutionStrategy.eachDependency { details ->
-                      if (details.requested.group == "com.fasterxml.jackson.core" && details.requested.name == "jackson-core") {
-                          details.useVersion("2.12.5")
-                          details.because("CVE-2024-BAD")
+                  resolutionStrategy.eachDependency {
+                      if (requested.group == "com.fasterxml.jackson.core" && requested.name == "jackson-core") {
+                          useVersion("2.12.5")
+                          because("CVE-2024-BAD")
                       }
                   }
               }
@@ -1772,6 +1777,192 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void noConstraintWhenEarlierRecipeAlreadyUpgradesTransitiveDependency() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("ch.qos.logback", "logback-classic", "1.3.16", null),
+            new UpgradeTransitiveDependencyVersion("ch.qos.logback", "logback-core", "1.3.16", null, null, null)
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation 'ch.qos.logback:logback-classic:1.3.12'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation 'ch.qos.logback:logback-classic:1.3.16'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void addConstraintWhenEarlierRecipeUpgradesTransitiveDependencyToOlderVersion() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("ch.qos.logback", "logback-classic", "1.3.14", null),
+            new UpgradeTransitiveDependencyVersion("ch.qos.logback", "logback-core", "1.3.16", null, null, null)
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation 'ch.qos.logback:logback-classic:1.3.12'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  constraints {
+                      implementation('ch.qos.logback:logback-core:1.3.16')
+                  }
+
+                  implementation 'ch.qos.logback:logback-classic:1.3.14'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void noConstraintWhenAnotherDependencyBringsInOlderVersion() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("org.apache.commons", "commons-csv", "1.14.0", null),
+            new UpgradeTransitiveDependencyVersion("commons-io", "commons-io", "2.18.0", null, null, null)
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation 'org.apache.poi:poi-ooxml:5.3.0'
+                  implementation 'org.apache.commons:commons-csv:1.11.0'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation 'org.apache.poi:poi-ooxml:5.3.0'
+                  implementation 'org.apache.commons:commons-csv:1.14.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void constrainOnlyArtifactsEarlierRecipeDidNotUpgrade() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("net.minidev", "accessors-smart", "2.5.1", null),
+            new UpgradeTransitiveDependencyVersion("org.ow2.asm", "asm*", "9.6", null, null, null)
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation 'org.jacoco:org.jacoco.core:0.8.8'
+                  implementation 'net.minidev:accessors-smart:2.4.9'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  constraints {
+                      implementation('org.ow2.asm:asm-tree:9.6')
+                      implementation('org.ow2.asm:asm-analysis:9.6')
+                      implementation('org.ow2.asm:asm-commons:9.6')
+                  }
+
+                  implementation 'org.jacoco:org.jacoco.core:0.8.8'
+                  implementation 'net.minidev:accessors-smart:2.5.1'
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                GradleProject gradleProject = cu.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                assertThat(gradleProject.getConfiguration("implementation").getConstraints())
+                  .extracting(GradleDependencyConstraint::getArtifactId)
+                  .containsExactlyInAnyOrder("asm-analysis", "asm-commons", "asm-tree");
+            })
+          )
+        );
+    }
+
+    @Test
+    void constraintOnArtifactSharingAPrefixDoesNotStandInForIt() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("org.ow2.asm", "asm", "9.6", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  constraints {
+                      implementation('org.ow2.asm:asm-tree:9.6')
+                  }
+
+                  implementation 'net.minidev:accessors-smart:2.4.9'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  constraints {
+                      implementation('org.ow2.asm:asm:9.6')
+                      implementation('org.ow2.asm:asm-tree:9.6')
+                  }
+
+                  implementation 'net.minidev:accessors-smart:2.4.9'
+              }
+              """
+          )
+        );
+    }
+
     /**
      * This test verifies that the recipe correctly prevents downgrading transitive dependencies.
      * <ul>
@@ -1792,7 +1983,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
                 id 'java'
             }
             repositories { mavenCentral() }
-            
+
             dependencies {
                 implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.18.0'
                 implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.15.3'
@@ -1842,6 +2033,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.recipe(new UpgradeTransitiveDependencyVersion(
               "com.fasterxml*", "jackson-core", "2.12.5", null, "CVE-2024-BAD", null));
         }
@@ -1872,6 +2064,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         // gradle-pitest-plugin 1.15 reads ReportingExtension#baseDir, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec
               .beforeRecipe(withToolingApi("8.14.5"))
               .recipe(new UpgradeTransitiveDependencyVersion(
@@ -1993,8 +2186,8 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
                   repositories { mavenCentral() }
                   dependencies {
                       constraints {
-                          pitest('org.apache.commons:commons-lang3:3.14.0')
                           testImplementation('org.apache.commons:commons-lang3:3.14.0')
+                          pitest('org.apache.commons:commons-lang3:3.14.0')
                       }
 
                       testImplementation 'org.apache.activemq:artemis-jakarta-server:2.28.0'

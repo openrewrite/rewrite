@@ -20,6 +20,7 @@ import lombok.experimental.NonFinal;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Tree;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.maven.internal.UriPasswords;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 
@@ -50,6 +51,18 @@ public class MavenDownloadingException extends Exception {
      */
     @NonFinal
     private Map<MavenRepository, String> repositoryResponses = emptyMap();
+
+    /**
+     * Whether every repository answered that it won't serve what was asked for, or doesn't have it. False when one
+     * gave no such answer, such as when it was down.
+     */
+    @NonFinal
+    private boolean refused;
+
+    public MavenDownloadingException setRefused(boolean refused) {
+        this.refused = refused;
+        return this;
+    }
 
     public MavenDownloadingException setRoot(GroupArtifactVersion root) {
         this.root = root;
@@ -87,7 +100,7 @@ public class MavenDownloadingException extends Exception {
         if (!repositoryResponses.isEmpty()) {
             StringJoiner repos = new StringJoiner("\n");
             for (Map.Entry<MavenRepository, String> repoResponse : repositoryResponses.entrySet()) {
-                repos.add(repoResponse.getKey().getUri() + ": " + repoResponse.getValue());
+                repos.add(UriPasswords.redact(repoResponse.getKey().getUri()) + ": " + repoResponse.getValue());
             }
             return message + " Tried repositories:\n" + repos;
         }

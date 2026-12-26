@@ -1,0 +1,8 @@
+? Verifying lockfile against supply-chain policies (2 entries)...
+✓ Lockfile passes supply-chain policies (2 entries in 14ms)
+[ERROR] opts3.ignoredOptionalDependencies?.sort is not a function
+
+pnpm: opts3.ignoredOptionalDependencies?.sort is not a function
+    at detectOutdatedLockfileSettings (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.3/lib/node_modules/pnpm/dist/pnpm.mjs:229249:69)
+    at planLockfileUpdate (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.3/lib/node_modules/pnpm/dist/pnpm.mjs:230834:20)
+    at async runMutations (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.3/lib/node_modules/pnpm/dist/pnpm.mjs:230804:16)

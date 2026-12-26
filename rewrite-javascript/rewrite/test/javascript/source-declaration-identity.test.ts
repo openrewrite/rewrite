@@ -242,6 +242,24 @@ describe('a call into parsed source is attributed as the declaration it calls is
         expect(calls["src/local.ts"].slice(0, 3)).toEqual(["src/local#arrow", "src/local#fn", "src/local#nested"]);
         expect(calls["src/local.ts"][3]).not.toMatch(/^src\/local#/);
     });
+
+    test('a JSDoc @returns types a factory\'s result, so a method called on it is the class method it names', async () => {
+        // given
+        const files = {
+            "package.json": JSON.stringify({name: "axios", version: "1.0.0", type: "module"}),
+            "lib/core/Axios.js": `export default class Axios {\n    request(configOrUrl, config) {\n        return config;\n    }\n}`,
+            "lib/bind.js": `export default function bind(fn, thisArg) {\n    return function wrap() {\n        return fn.apply(thisArg, arguments);\n    };\n}`,
+            "lib/axios.js": `import Axios from './core/Axios.js';\nimport bind from './bind.js';\n\n/**\n * @returns {Axios}\n */\nfunction createInstance() {\n    return bind(Axios.prototype.request, new Axios());\n}\n\nexport default createInstance();`,
+            "test/api.test.js": `import axios from '../lib/axios.js';\naxios.request('/a');`
+        };
+
+        // when
+        const {calls, declarations} = await identities(files);
+
+        // then
+        expect(declarations["lib/core/Axios.js"]).toEqual(["lib/core/Axios.Axios#request"]);
+        expect(calls["test/api.test.js"]).toEqual(["lib/core/Axios.Axios#request"]);
+    });
 });
 
 describe('a function implementing a member of a named type is declared on that member, as a call through the type is', () => {

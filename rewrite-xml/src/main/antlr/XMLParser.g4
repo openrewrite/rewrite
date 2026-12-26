@@ -40,8 +40,14 @@ document
     :   UTF_ENCODING_BOM? prolog element?
     ;
 
+// An HTML or JSP page, which unlike an XML document may have several top-level elements and text between them.
+// XmlParserVisitor keeps everything after the XML declaration as the document's roots.
+htmlDocument
+    :   UTF_ENCODING_BOM? xmldecl? (content | doctypedecl)*
+    ;
+
 prolog
-    :   xmldecl? misc* jspdirective*
+    :   xmldecl? misc*
     ;
 
 xmldecl
@@ -78,8 +84,7 @@ processinginstruction
     ;
 
 content
-    :   (element | reference | processinginstruction | CDATA | COMMENT |
-         jspscriptlet | jspexpression | jspdeclaration | jspcomment | chardata) ;
+    :   (element | reference | processinginstruction | CDATA | COMMENT | jsp | chardata) ;
 
 element
     :   OPEN name=Name attribute*
@@ -96,6 +101,10 @@ element
 // Empty marker rule, present in the parse tree only when an HTML void element was matched.
 voidClose
     :
+    ;
+
+jsp
+    :   jspdirective | jspscriptlet | jspexpression | jspdeclaration | jspcomment
     ;
 
 jspdirective
@@ -122,7 +131,8 @@ reference
     :   (EntityRef | CharRef) ;
 
 attribute
-    :   Name '=' STRING ; // Our STRING is AttValue in spec
+    :   Name ('=' STRING)? ; // Our STRING is AttValue in spec. The value is optional only to admit HTML boolean
+                             // attributes like `<input disabled>`; XmlParserVisitor rejects its absence outside HTML.
 
 chardata
     :   (TEXT | QUESTION_MARK | SEA_WS) ;

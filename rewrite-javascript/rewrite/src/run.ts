@@ -15,7 +15,7 @@
  */
 import {ExecutionContext} from "./execution";
 import {Cursor, rootCursor, SourceFile} from "./tree";
-import {createTwoFilesPatch} from "diff";
+import {DiffSide, unifiedDiff} from "./diff";
 import {TreePrinters} from "./print";
 import {Recipe, ScanningRecipe} from "./recipe";
 
@@ -28,15 +28,9 @@ export class Result {
     }
 
     async diff(): Promise<string> {
-        return createTwoFilesPatch(
-            this.before?.sourcePath ?? "",
-            this.after?.sourcePath ?? "",
-            this.before ? await TreePrinters.print(this.before) : "",
-            this.after ? await TreePrinters.print(this.after) : "",
-            "",
-            "",
-            {context: 3}
-        );
+        const side = async (file?: SourceFile): Promise<DiffSide> =>
+            file ? {path: file.sourcePath, text: await TreePrinters.print(file)} : {text: ""};
+        return unifiedDiff(await side(this.before), await side(this.after));
     }
 }
 

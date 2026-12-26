@@ -213,7 +213,7 @@ class ImportLayoutStyleTest implements RewriteTest {
             """
               import java.util.List;
               import static java.util.Collections.emptyList;
-              
+
               public class Test {
                   List<String> l = emptyList();
               }
@@ -221,9 +221,9 @@ class ImportLayoutStyleTest implements RewriteTest {
             // Checkstyle layout wins: statics on top
             """
               import static java.util.Collections.emptyList;
-              
+
               import java.util.List;
-              
+
               public class Test {
                   List<String> l = emptyList();
               }

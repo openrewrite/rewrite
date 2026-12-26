@@ -28,7 +28,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -38,7 +40,9 @@ import static org.openrewrite.javascript.internal.lock.EcmaScript.repeat;
 /**
  * Port of js-yaml's loader: {@code safeLoad} under {@code FAILSAFE_SCHEMA} of 3.13.1 (yarn 1.22.22) and 3.14.1
  * (@yarnpkg/parsers 3.0.3), {@code load} under {@code DEFAULT_SCHEMA} of @zkochan/js-yaml 0.0.11 (pnpm 11.2.2), whose
- * loader stands for js-yaml 4's {@code load} under {@code FAILSAFE_SCHEMA} too (@yarnpkg/parsers from Yarn 4.18.0).
+ * loader stands for js-yaml 4's {@code load} under {@code FAILSAFE_SCHEMA} too (@yarnpkg/parsers from Yarn 4.18.0);
+ * and what js-yaml 4.3.2 and 5.5.0 (pnpm 11.29.0) read otherwise than the fork, but for the depth and the merge keys
+ * they limit, and the words and position of 5.5.0's errors.
  */
 public final class JsYaml {
 
@@ -48,7 +52,17 @@ public final class JsYaml {
     public enum Release {
         V3_13_1,
         V3_14_1,
-        ZKOCHAN_0_0_11
+        ZKOCHAN_0_0_11,
+
+        /**
+         * Under {@code DEFAULT_SCHEMA}.
+         */
+        V4_3_2,
+
+        /**
+         * Under {@code CORE_SCHEMA} with {@code mergeTag}.
+         */
+        V5_5_0
     }
 
     /**
@@ -139,6 +153,23 @@ public final class JsYaml {
             "|\\.[0-9_]+(?:[eE][-+]?[0-9]+)?" +
             "|[-+]?\\.(?:inf|Inf|INF)" +
             "|\\.(?:nan|NaN|NAN))\\z");
+    // js-yaml 4.3.2 and 5.5.0 read no number of underscores, 5.5.0 one of a sign and a leading dot too
+    private static final Pattern YAML_FLOAT_PATTERN_4_3 = Pattern.compile(
+            "^(?:[-+]?[0-9]+(?:\\.[0-9]*)?(?:[eE][-+]?[0-9]+)?" +
+            "|\\.[0-9]+(?:[eE][-+]?[0-9]+)?" +
+            "|[-+]?\\.(?:inf|Inf|INF)" +
+            "|\\.(?:nan|NaN|NAN))\\z");
+    private static final Pattern YAML_FLOAT_PATTERN_5 = Pattern.compile(
+            "^(?:[-+]?[0-9]+(?:\\.[0-9]*)?(?:[eE][-+]?[0-9]+)?" +
+            "|[-+]?\\.[0-9]+(?:[eE][-+]?[0-9]+)?" +
+            "|[-+]?\\.(?:inf|Inf|INF)" +
+            "|\\.(?:nan|NaN|NAN))\\z");
+    private static final Pattern YAML_INTEGER_IMPLICIT_PATTERN_5 = Pattern.compile(
+            "^(?:0o[0-7]+|0x[0-9a-fA-F]+|[-+]?[0-9]+)\\z");
+    private static final List<String> TAGS_5_DOES_NOT_KNOW = Arrays.asList(TAG_TIMESTAMP, TAG_BINARY, TAG_OMAP,
+            TAG_PAIRS, TAG_SET);
+    private static final List<String> FAILURES_AFTER_A_PROPERTY = Arrays.asList("bad indentation of a mapping entry",
+            "bad indentation of a sequence entry", "end of the stream or a document separator is expected");
     private static final Pattern YAML_DATE_REGEXP = Pattern.compile(
             "^([0-9][0-9][0-9][0-9])-([0-9][0-9])-([0-9][0-9])\\z");
     private static final Pattern YAML_TIMESTAMP_REGEXP = Pattern.compile(
@@ -210,7 +241,27 @@ public final class JsYaml {
      * The fork's {@code load}: the stream's one document, {@link EcmaScript#UNDEFINED} for a stream without documents.
      */
     public static @Nullable Object load(String input) {
-        List<@Nullable Object> documents = loadDocuments(input, PNPM, false);
+        return load(input, Release.ZKOCHAN_0_0_11, () -> false);
+    }
+
+    /**
+     * {@link #load(String)}, or {@code upstream}'s {@code load} where {@code readsWithUpstream}, which is asked only
+     * where the two read the input otherwise. A stream without documents is undefined under both.
+     */
+    public static @Nullable Object load(String input, Release upstream, BooleanSupplier readsWithUpstream) {
+        State state = new State(normalized(input), PNPM, true, upstream, readsWithUpstream);
+        List<@Nullable Object> documents;
+        try {
+            documents = loadDocuments(state);
+        } catch (YamlException e) {
+            // 4.3.2 and 5.5.0 read a property before the first key of a mapping as that key's, which the fork fails on
+            if (state.sawProperty && FAILURES_AFTER_A_PROPERTY.contains(e.getReason()) &&
+                upstream != Release.ZKOCHAN_0_0_11 && readsWithUpstream.getAsBoolean()) {
+                throw new CannotKnow("what js-yaml reads of a file with anchors or tags that its fork does not read (" +
+                                     e.getReason() + ")");
+            }
+            throw e;
+        }
         if (documents.isEmpty()) {
             return EcmaScript.UNDEFINED;
         }
@@ -222,7 +273,8 @@ public final class JsYaml {
      * a stream without any.
      */
     public static @Nullable Object safeLoadFailsafe(String input, Options options) {
-        List<@Nullable Object> documents = loadDocuments(input, options, true);
+        List<@Nullable Object> documents = loadDocuments(new State(normalized(input), options, false,
+                options.getRelease(), () -> false));
         return documents.isEmpty() ? null : single(documents);
     }
 
@@ -234,7 +286,7 @@ public final class JsYaml {
                 "expected a single document in the stream, but found more");
     }
 
-    private static List<@Nullable Object> loadDocuments(String input, Options options, boolean failsafe) {
+    private static String normalized(String input) {
         if (!input.isEmpty()) {
             char last = input.charAt(input.length() - 1);
             if (last != '\n' && last != '\r') {
@@ -244,9 +296,12 @@ public final class JsYaml {
                 input = input.substring(1);
             }
         }
-        State state = new State(input, options, !failsafe);
-        int nullpos = input.indexOf('\0');
-        if (options.getRelease() != Release.V3_13_1 && nullpos != -1) {
+        return input;
+    }
+
+    private static List<@Nullable Object> loadDocuments(State state) {
+        int nullpos = state.input.indexOf('\0');
+        if (state.options.getRelease() != Release.V3_13_1 && nullpos != state.length) {
             state.position = nullpos;
             throw state.error("null byte is not allowed in input");
         }
@@ -271,6 +326,17 @@ public final class JsYaml {
          */
         final boolean defaultSchema;
 
+        /**
+         * The release that reads the input where {@code readsWithUpstream}; the options' own where there is none.
+         */
+        final Release upstream;
+        final BooleanSupplier readsWithUpstream;
+
+        /**
+         * Whether the input gives a node an anchor or a tag.
+         */
+        boolean sawProperty;
+
         final int length;
         int position;
         int line;
@@ -294,12 +360,22 @@ public final class JsYaml {
         @Nullable
         Object result;
 
-        State(String input, Options options, boolean defaultSchema) {
+        State(String input, Options options, boolean defaultSchema, Release upstream,
+              BooleanSupplier readsWithUpstream) {
             this.options = options;
+            this.upstream = upstream;
+            this.readsWithUpstream = readsWithUpstream;
             this.v4 = options.getRelease() == Release.ZKOCHAN_0_0_11;
             this.defaultSchema = defaultSchema;
             this.length = input.length();
             this.input = input + '\0';
+        }
+
+        /**
+         * Whether {@code release} reads the input, asked only where it reads it otherwise than the fork.
+         */
+        boolean readsAs(Release release) {
+            return upstream == release && readsWithUpstream.getAsBoolean();
         }
 
         int ch(int i) {
@@ -440,6 +516,9 @@ public final class JsYaml {
                                                        Set<String> overridableKeys, @Nullable String keyTag,
                                                        @Nullable Object keyNode, @Nullable Object valueNode,
                                                        int startLine, int startLineStart, int startPos) {
+            if ((keyNode instanceof List || keyNode instanceof Map) && readsAs(Release.V5_5_0)) {
+                throw error("object-based map does not support complex keys");
+            }
             if (keyNode instanceof List) {
                 List<@Nullable Object> copy = new ArrayList<>((List<Object>) keyNode);
                 for (int index = 0; index < copy.size(); index++) {
@@ -535,6 +614,16 @@ public final class JsYaml {
             return lineBreaks;
         }
 
+        // a flow collection or quoted scalar over several lines, which 5.5.0 holds to the indent of its parent
+        int skipFlowSeparationSpace(boolean allowComments, int nodeIndent) {
+            int startLine = line;
+            int lineBreaks = skipSeparationSpace(allowComments);
+            if ((line > startLine || firstTabInLine != -1) && lineIndent < nodeIndent && readsAs(Release.V5_5_0)) {
+                throw error("deficient indentation");
+            }
+            return lineBreaks;
+        }
+
         boolean testDocumentSeparator() {
             int p = position;
             int c = ch(p);
@@ -624,7 +713,7 @@ public final class JsYaml {
             return false;
         }
 
-        boolean readSingleQuotedScalar() {
+        boolean readSingleQuotedScalar(int nodeIndent) {
             int c = ch(position);
             if (c != '\'') {
                 return false;
@@ -647,7 +736,7 @@ public final class JsYaml {
                     }
                 } else if (isEol(c)) {
                     captureSegment(captureStart, captureEnd, true);
-                    writeFoldedLines(skipSeparationSpace(false));
+                    writeFoldedLines(skipFlowSeparationSpace(false, nodeIndent));
                     captureStart = captureEnd = position;
                 } else if (position == lineStart && testDocumentSeparator()) {
                     throw error("unexpected end of the document within a single quoted scalar");
@@ -659,7 +748,7 @@ public final class JsYaml {
             throw error("unexpected end of the stream within a single quoted scalar");
         }
 
-        boolean readDoubleQuotedScalar() {
+        boolean readDoubleQuotedScalar(int nodeIndent) {
             int c = ch(position);
             if (c != '"') {
                 return false;
@@ -679,7 +768,7 @@ public final class JsYaml {
                     c = ch(++position);
                     int tmp;
                     if (isEol(c)) {
-                        skipSeparationSpace(false);
+                        skipFlowSeparationSpace(false, nodeIndent);
                     } else if (c >= 0 && c < 256 && SIMPLE_ESCAPES[c] != null) {
                         append(SIMPLE_ESCAPES[c]);
                         position++;
@@ -702,7 +791,7 @@ public final class JsYaml {
                     captureStart = captureEnd = position;
                 } else if (isEol(c)) {
                     captureSegment(captureStart, captureEnd, true);
-                    writeFoldedLines(skipSeparationSpace(false));
+                    writeFoldedLines(skipFlowSeparationSpace(false, nodeIndent));
                     captureStart = captureEnd = position;
                 } else if (position == lineStart && testDocumentSeparator()) {
                     throw error("unexpected end of the document within a double quoted scalar");
@@ -740,7 +829,7 @@ public final class JsYaml {
             }
             c = ch(++position);
             while (c != 0) {
-                skipSeparationSpace(true);
+                skipFlowSeparationSpace(true, nodeIndent);
                 c = ch(position);
                 if (c == terminator) {
                     position++;
@@ -763,7 +852,7 @@ public final class JsYaml {
                     if (isWsOrEol(ch(position + 1))) {
                         isPair = isExplicitPair = true;
                         position++;
-                        skipSeparationSpace(true);
+                        skipFlowSeparationSpace(true, nodeIndent);
                     }
                 }
                 int savedLine = line;
@@ -772,12 +861,12 @@ public final class JsYaml {
                 composeNode(nodeIndent, CONTEXT_FLOW_IN, false, true);
                 keyTag = tag;
                 keyNode = result;
-                skipSeparationSpace(true);
+                skipFlowSeparationSpace(true, nodeIndent);
                 c = ch(position);
-                if ((isExplicitPair || line == savedLine) && c == ':') {
+                if (c == ':' && (isExplicitPair || line == savedLine || isMapping && readsAs(Release.V5_5_0))) {
                     isPair = true;
                     ++position;
-                    skipSeparationSpace(true);
+                    skipFlowSeparationSpace(true, nodeIndent);
                     composeNode(nodeIndent, CONTEXT_FLOW_IN, false, true);
                     valueNode = result;
                 }
@@ -794,7 +883,7 @@ public final class JsYaml {
                 } else {
                     ((List<@Nullable Object>) collection).add(keyNode);
                 }
-                skipSeparationSpace(true);
+                skipFlowSeparationSpace(true, nodeIndent);
                 c = ch(position);
                 if (c == ',') {
                     readNext = true;
@@ -1001,6 +1090,9 @@ public final class JsYaml {
                     } else if (atExplicitKey) {
                         atExplicitKey = false;
                         allowCompact = true;
+                    } else if (readsAs(Release.V5_5_0)) {
+                        detected = true;
+                        allowCompact = true;
                     } else {
                         throw error("incomplete explicit mapping pair; a key node is missed; or followed by a " +
                                     "non-tabulated empty line");
@@ -1097,6 +1189,7 @@ public final class JsYaml {
             if (c != '!') {
                 return false;
             }
+            sawProperty = true;
             if (tag != null) {
                 throw error("duplication of a tag property");
             }
@@ -1178,6 +1271,7 @@ public final class JsYaml {
             if (c != '&') {
                 return false;
             }
+            sawProperty = true;
             if (anchor != null) {
                 throw error("duplication of an anchor property");
             }
@@ -1259,7 +1353,7 @@ public final class JsYaml {
                         hasContent = true;
                     } else {
                         if ((allowBlockScalars && readBlockScalar(flowIndent)) ||
-                            readSingleQuotedScalar() || readDoubleQuotedScalar()) {
+                            readSingleQuotedScalar(flowIndent) || readDoubleQuotedScalar(flowIndent)) {
                             hasContent = true;
                         } else if (readAlias()) {
                             hasContent = true;
@@ -1288,27 +1382,30 @@ public final class JsYaml {
                 if (options.getRelease() != Release.V3_13_1 && result != null && !"scalar".equals(kind)) {
                     throw error("unacceptable node kind for !<?> tag; it should be \"scalar\", not \"" + kind + "\"");
                 }
-                for (String type : defaultSchema ? IMPLICIT : Collections.<String>emptyList()) {
-                    if (resolve(type, result)) {
-                        result = construct(type, result);
-                        tag = type;
-                        if (anchor != null) {
-                            putAnchor(anchor, result);
-                        }
-                        break;
+                String type = defaultSchema ? implicitType((String) result) : null;
+                if (type != null) {
+                    result = construct(type, result);
+                    tag = type;
+                    if (anchor != null) {
+                        putAnchor(anchor, result);
                     }
                 }
             } else if (!"!".equals(tag)) {
                 String typeKind = (defaultSchema ? TYPE_MAP : FAILSAFE_TYPE_MAP).get(kind == null ? "fallback" : kind)
                         .get(tag);
-                if (typeKind == null) {
+                if (typeKind == null || TAGS_5_DOES_NOT_KNOW.contains(tag) && readsAs(Release.V5_5_0)) {
                     throw error("unknown tag !<" + tag + ">");
                 }
                 if (result != null && !typeKind.equals(kind)) {
                     throw error("unacceptable node kind for !<" + tag + "> tag; it should be \"" + typeKind +
                                 "\", not \"" + kind + "\"");
                 }
-                if (!resolve(tag, result)) {
+                boolean resolved = resolve(tag, result);
+                if (resolved && upstream != options.getRelease() && (TAG_INT.equals(tag) || TAG_FLOAT.equals(tag)) &&
+                    !resolvesNumber(tag, (String) result, upstream, true) && readsAs(upstream)) {
+                    resolved = false;
+                }
+                if (!resolved) {
                     throw error("cannot resolve a node with !<" + tag + "> explicit tag");
                 } else {
                     result = result == null && TAG_MAP.equals(tag) ? options.getObjects().get() :
@@ -1319,6 +1416,22 @@ public final class JsYaml {
                 }
             }
             return tag != null || anchor != null || hasContent;
+        }
+
+        // the implicit type of a plain scalar, null for a string
+        private @Nullable String implicitType(@Nullable String data) {
+            String type = null;
+            for (String candidate : IMPLICIT) {
+                if (resolve(candidate, data)) {
+                    type = candidate;
+                    break;
+                }
+            }
+            if (data == null || upstream == options.getRelease()) {
+                return type;
+            }
+            String upstreamType = implicitTypeOf(data, type, upstream);
+            return Objects.equals(type, upstreamType) || !readsAs(upstream) ? type : upstreamType;
         }
 
         void readDocument() {
@@ -1447,6 +1560,46 @@ public final class JsYaml {
             default:
                 return true;
         }
+    }
+
+    /**
+     * The implicit type {@code release}, 4.3.2 or 5.5.0, reads of a plain scalar the fork reads as {@code type}; null
+     * for a string.
+     */
+    private static @Nullable String implicitTypeOf(String data, @Nullable String type, Release release) {
+        if (type != null && !TAG_INT.equals(type) && !TAG_FLOAT.equals(type)) {
+            return TAG_TIMESTAMP.equals(type) && release == Release.V5_5_0 ? null : type;
+        }
+        return resolvesNumber(TAG_INT, data, release, false) ? TAG_INT :
+                resolvesNumber(TAG_FLOAT, data, release, false) ? TAG_FLOAT : null;
+    }
+
+    /**
+     * Whether {@code release}, 4.3.2 or 5.5.0, reads {@code data} as a number of type {@code tag}, {@code explicit}
+     * where the node names the tag: none of underscores, and none too large to be finite.
+     */
+    private static boolean resolvesNumber(String tag, String data, Release release, boolean explicit) {
+        if (TAG_INT.equals(tag)) {
+            return data.indexOf('_') == -1 && resolveInteger(data) &&
+                   (release == Release.V4_3_2 || explicit ||
+                    YAML_INTEGER_IMPLICIT_PATTERN_5.matcher(data).find()) &&
+                   !Double.isInfinite(constructInteger(data));
+        }
+        return (release == Release.V4_3_2 ? YAML_FLOAT_PATTERN_4_3 : YAML_FLOAT_PATTERN_5).matcher(data).find() &&
+               (data.endsWith("f") || data.endsWith("F") || !Double.isInfinite(constructFloat(data)));
+    }
+
+    /**
+     * Whether pnpm 11.29.0's lock serializer ({@code yamlImplicitTypes.ts}) quotes a plain scalar, as one that would
+     * read back as no string.
+     */
+    static boolean resolvesImplicitly(String data) {
+        for (String type : new String[]{TAG_NULL, TAG_BOOL, TAG_TIMESTAMP, TAG_MERGE}) {
+            if (resolve(type, data)) {
+                return true;
+            }
+        }
+        return data.indexOf('_') == -1 && resolveInteger(data) || YAML_FLOAT_PATTERN_5.matcher(data).find();
     }
 
     /**

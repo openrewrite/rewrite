@@ -21,6 +21,8 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.maven.table.MavenMetadataFailures;
+import org.openrewrite.maven.trait.MavenDependency;
+import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
@@ -32,7 +34,6 @@ import org.openrewrite.xml.tree.Xml;
 import java.nio.file.Path;
 import java.util.*;
 
-import static java.util.Collections.max;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toSet;
 import static org.openrewrite.Validated.required;
@@ -177,22 +178,20 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
         }
         return new MavenIsoVisitor<ExecutionContext>() {
             final boolean configuredToChangeManagedDependency = changeManagedDependency == null || changeManagedDependency;
+            private final MavenDependency.Matcher oldDeclarations = new MavenDependency.Matcher()
+                    .groupId(oldGroupId).artifactId(oldArtifactId).pluginDependencies().annotationProcessorPaths();
 
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 if (Boolean.FALSE.equals(changePluginDependencies) && isPluginDependencyTag()) {
                     return tag;
                 }
-                if (!isDependencyTag(oldGroupId, oldArtifactId) &&
-                        !isPluginDependencyTag(oldGroupId, oldArtifactId) &&
-                        !isAnnotationProcessorPathTag(oldGroupId, oldArtifactId)) {
+                MavenDependency old = oldDeclarations.get(getCursor()).orElse(null);
+                String currentVersion = old == null ? null : old.getDeclaredVersion();
+                if (old == null || old.getVersionProperty() == null || isImplicitlyDefinedVersionProperty(currentVersion)) {
                     return super.visitTag(tag, ctx);
                 }
-                String currentVersion = tag.getChildValue("version").orElse(null);
-                if (!isProperty(currentVersion)) {
-                    return super.visitTag(tag, ctx);
-                }
-                String propertyName = currentVersion.substring(2, currentVersion.length() - 1);
+                String propertyName = old.getVersionProperty();
                 if (getResolutionResult().getPom().getRequested().getProperties().containsKey(propertyName)) {
                     return super.visitTag(tag, ctx);
                 }
@@ -202,8 +201,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     return super.visitTag(tag, ctx);
                 }
                 try {
-                    String groupId = Optional.ofNullable(newGroupId).orElse(tag.getChildValue("groupId").orElse(oldGroupId));
-                    String artifactId = Optional.ofNullable(newArtifactId).orElse(tag.getChildValue("artifactId").orElse(oldArtifactId));
+                    String groupId = Optional.ofNullable(newGroupId).orElse(Optional.ofNullable(old.getDeclaredGroupId()).orElse(oldGroupId));
+                    String artifactId = Optional.ofNullable(newArtifactId).orElse(Optional.ofNullable(old.getDeclaredArtifactId()).orElse(oldArtifactId));
                     String resolvedVersion = resolveSemverVersion(ctx, groupId, artifactId, currentVersion);
                     storeParentPomProperty(getResolutionResult().getParent(), propertyName, resolvedVersion, acc);
                 } catch (MavenDownloadingException e) {
@@ -237,20 +236,10 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 return relevantProperties;
             }
 
-            @SuppressWarnings("ConstantConditions")
             private String resolveSemverVersion(ExecutionContext ctx, String groupId, String artifactId, @Nullable String currentVersion) throws MavenDownloadingException {
-                if (versionComparator == null) {
-                    return newVersion;
-                }
-                String finalCurrentVersion = currentVersion != null ? currentVersion : newVersion;
-                List<String> availableVersions = new ArrayList<>();
-                MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> downloadMetadata(groupId, artifactId, ctx));
-                for (String v : mavenMetadata.getVersioning().getVersions()) {
-                    if (versionComparator.isValid(finalCurrentVersion, v)) {
-                        availableVersions.add(v);
-                    }
-                }
-                return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
+                return VersionSelector.of(newVersion, versionPattern, metadataFailures)
+                        .require(new GroupArtifact(groupId, artifactId), getResolutionResult().getPom().getValue(currentVersion),
+                                pomDownloader(ctx), getResolutionResult().getPom().getRepositories(), ctx);
             }
 
             private void storeParentPomProperty(@Nullable MavenResolutionResult parent, String propertyName, String newValue, Accumulator acc) {
@@ -262,7 +251,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     return;
                 }
                 if (pom.getProperties().containsKey(propertyName)) {
-                    acc.getPomProperties().add(new PomProperty(pom.getSourcePath(), propertyName, newValue));
+                    acc.pomProperties.add(new PomProperty(pom.getSourcePath(), propertyName, newValue));
                     return;
                 }
                 storeParentPomProperty(parent.getParent(), propertyName, newValue, acc);
@@ -273,13 +262,15 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
         return new MavenVisitor<ExecutionContext>() {
-            @Nullable
-            final VersionComparator versionComparator = newVersion != null ? Semver.validate(newVersion, versionPattern).getValue() : null;
-            private final Map<String, List<String>> availableVersionsByArtifact = new HashMap<>();
             private Set<String> safeVersionPlaceholdersToChange = new HashSet<>();
             private final String effectiveNewGroupId = renamedGroupId(oldGroupId);
             private final String effectiveNewArtifactId = renamedArtifactId(oldArtifactId);
             private final boolean dedupeEnabled = !effectiveNewGroupId.equals(oldGroupId) || !effectiveNewArtifactId.equals(oldArtifactId);
+            private final MavenDependency.Matcher oldDeclarations = new MavenDependency.Matcher()
+                    .groupId(oldGroupId).artifactId(oldArtifactId).pluginDependencies().annotationProcessorPaths();
+            private final MavenProperty.Matcher properties = new MavenProperty.Matcher().matchProfiles(false);
+            private final MavenDependency.Matcher newDependencies = new MavenDependency.Matcher()
+                    .groupId(effectiveNewGroupId).artifactId(effectiveNewArtifactId);
             private List<ResolvedDependency> existingNewDirectDependencies = new ArrayList<>();
             private List<ResolvedDependency> existingOldDirectDependencies = new ArrayList<>();
             private final boolean configuredToOverrideManagedVersion = overrideManagedVersion != null && overrideManagedVersion; // False by default
@@ -346,24 +337,28 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
 
                 // Update version properties in parent POMs based on scanner results
-                if (isPropertyTag()) {
+                Optional<MavenProperty> property = properties.get(getCursor());
+                if (property.isPresent()) {
                     Path pomSourcePath = getResolutionResult().getPom().getRequested().getSourcePath();
-                    for (PomProperty prop : acc.getPomProperties()) {
-                        if (!prop.getPomFilePath().equals(pomSourcePath) || !prop.getPropertyName().equals(tag.getName())) {
+                    for (PomProperty prop : acc.pomProperties) {
+                        if (!prop.getPomFilePath().equals(pomSourcePath) ||
+                            !prop.getPropertyName().equals(property.get().getName())) {
                             continue;
                         }
-                        Optional<String> value = tag.getValue();
-                        if (!value.isPresent() || !value.get().equals(prop.getNewValue())) {
-                            doAfterVisit(new ChangeTagValueVisitor<>(tag, prop.getNewValue()));
+                        Xml.Tag changed = property.get().withValue(prop.getNewValue()).getTree();
+                        if (changed != tag) {
                             maybeUpdateModel();
                         }
-                        break;
+                        return changed;
                     }
                     return t;
                 }
 
-                boolean isOldDependencyTag = isDependencyTag(oldGroupId, oldArtifactId);
-                boolean isNewDependencyTag = dedupeEnabled && isDependencyTag(effectiveNewGroupId, effectiveNewArtifactId);
+                Cursor cursor = new Cursor(getCursor().getParentOrThrow(), t);
+                Optional<MavenDependency> old = oldDeclarations.get(cursor);
+                boolean isOldDependencyTag = old.filter(d -> !d.isPluginDependency() && !d.isAnnotationProcessorPath()).isPresent();
+                Optional<MavenDependency> existingNew = dedupeEnabled ? newDependencies.get(cursor) : Optional.empty();
+                boolean isNewDependencyTag = existingNew.isPresent();
                 if (isOldDependencyTag && !isNewDependencyTag && renamedOldTagWouldDuplicate(t)) {
                     doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
                     maybeUpdateModel();
@@ -378,62 +373,49 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                             new ChangeTagValueVisitor<>(scopeTag, survivingScope.name().toLowerCase()).visitNonNull(t, ctx));
                     maybeUpdateModel();
                 }
-                boolean isPluginDependency = isPluginDependencyTag(oldGroupId, oldArtifactId);
-                boolean isAnnotationProcessorPath = isAnnotationProcessorPathTag(oldGroupId, oldArtifactId);
-                boolean deferUpdate = false;
-                if (isOldDependencyTag || isPluginDependency || isAnnotationProcessorPath || isSurvivingNewDependencyTag) {
-                    if (newVersion != null) {
-                        String currentVersionValue = t.getChildValue("version").orElse(null);
-                        if (isImplicitlyDefinedVersionProperty(currentVersionValue)) {
-                            return t;
-                        }
+                Optional<MavenDependency> matched = old.isPresent() ? old :
+                        isSurvivingNewDependencyTag ? existingNew : Optional.empty();
+                if (matched.isPresent()) {
+                    // The scope may have just changed, so the declaration wraps the current tag
+                    MavenDependency declaration = new MavenDependency(new Cursor(getCursor().getParentOrThrow(), t),
+                            matched.get().getResolvedDependency());
+                    if (newVersion != null && isImplicitlyDefinedVersionProperty(declaration.getDeclaredVersion())) {
+                        return t;
                     }
 
                     String groupId = newGroupId;
                     if (groupId != null) {
-                        t = (Xml.Tag) new ChangeTagValueVisitor<>(t.getChild("groupId").orElse(null), groupId).visitNonNull(t, ctx);
+                        declaration = declaration.withDeclaredGroupId(groupId);
                     } else {
-                        groupId = t.getChildValue("groupId").orElseThrow(NoSuchElementException::new);
+                        groupId = requireNonNull(declaration.getDeclaredGroupId());
                     }
                     String artifactId = newArtifactId;
                     if (artifactId != null) {
-                        t = (Xml.Tag) new ChangeTagValueVisitor<>(t.getChild("artifactId").orElse(null), artifactId).visitNonNull(t, ctx);
+                        declaration = declaration.withDeclaredArtifactId(artifactId);
                     } else {
-                        artifactId = t.getChildValue("artifactId").orElseThrow(NoSuchElementException::new);
+                        artifactId = requireNonNull(declaration.getDeclaredArtifactId());
                     }
+                    t = declaration.getTree();
 
-                    String currentVersion = t.getChildValue("version").orElse(null);
+                    String currentVersion = declaration.getDeclaredVersion();
                     if (newVersion != null) {
                         try {
-                            String resolvedNewVersion = resolveSemverVersion(ctx, groupId, artifactId, currentVersion);
-                            Optional<Xml.Tag> scopeTag = t.getChild("scope");
-                            Scope scope = scopeTag.map(xml -> Scope.fromName(xml.getValue().orElse("compile"))).orElse(Scope.Compile);
-                            Optional<Xml.Tag> versionTag = t.getChild("version");
-
-                            boolean versionTagPresent = versionTag.isPresent();
+                            Scope scope = Scope.fromName(t.getChildValue("scope").orElse("compile"));
                             // dependencyManagement does not apply to plugin dependencies or annotation processor paths
                             boolean oldDependencyDefinedManaged = isOldDependencyTag && canAffectManagedDependency(getResolutionResult(), scope, oldGroupId, oldArtifactId);
                             boolean newDependencyManaged = (isOldDependencyTag || isSurvivingNewDependencyTag) && isDependencyManaged(scope, groupId, artifactId);
-                            if (versionTagPresent) {
+                            if (t.getChild("version").isPresent()) {
                                 // If the previous dependency had a version but the new artifact is managed, removed the version tag.
                                 if (!configuredToOverrideManagedVersion && newDependencyManaged || (oldDependencyDefinedManaged && configuredToChangeManagedDependency)) {
-                                    t = (Xml.Tag) new RemoveContentVisitor<>(versionTag.get(), false, true).visit(t, ctx);
+                                    t = declaration.removeVersion().getTree();
+                                } else if (currentVersion == null || !safeVersionPlaceholdersToChange.contains(currentVersion)) {
+                                    t = declaration.withDeclaredVersion(resolveSemverVersion(ctx, groupId, artifactId, currentVersion)).getTree();
                                 } else {
-                                    String versionTagValue = t.getChildValue("version").orElse(null);
-                                    if (versionTagValue == null || !safeVersionPlaceholdersToChange.contains(versionTagValue)) {
-                                        t = (Xml.Tag) new ChangeTagValueVisitor<>(versionTag.get(), resolvedNewVersion).visitNonNull(t, ctx);
-                                    } else {
-                                        t = changeChildTagValue(t, "version", resolvedNewVersion, ctx);
-                                    }
+                                    t = changeChildTagValue(t, "version", resolveSemverVersion(ctx, groupId, artifactId, currentVersion), ctx);
                                 }
                             } else if (configuredToOverrideManagedVersion || (!newDependencyManaged && !(oldDependencyDefinedManaged && configuredToChangeManagedDependency))) {
                                 // If the version is not present, add the version if we are explicitly overriding a managed version or if no managed version exists.
-                                Xml.Tag newVersionTag = Xml.Tag.build("<version>" + resolvedNewVersion + "</version>");
-                                //noinspection ConstantConditions
-                                t = (Xml.Tag) new AddToTagVisitor<ExecutionContext>(t, newVersionTag, new MavenTagInsertionComparator(t.getChildren())).visitNonNull(t, ctx, getCursor().getParent());
-                            } else if (!newDependencyManaged) {
-                                // We leave it up to the managed dependency update to call `maybeUpdateModel()` instead to avoid interim dependency resolution failure
-                                deferUpdate = true;
+                                t = declaration.withDeclaredVersion(resolveSemverVersion(ctx, groupId, artifactId, currentVersion)).getTree();
                             }
                         } catch (MavenDownloadingException e) {
                             if (isGlobPattern()) {
@@ -443,7 +425,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                         }
                     }
 
-                    if (t != tag && !deferUpdate) {
+                    if (t != tag) {
                         maybeUpdateModel();
                     }
                 }
@@ -452,22 +434,31 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 return t;
             }
 
+            // A direct dependency goes by the coordinates the pom declares. A relocation resolves it to others.
             private List<ResolvedDependency> directDependencies(String groupId, String artifactId) {
                 List<ResolvedDependency> direct = new ArrayList<>();
-                for (ResolvedDependency rd : findDependencies(groupId, artifactId)) {
-                    if (rd.isDirect()) {
-                        direct.add(rd);
-                    }
+                for (ResolvedDependency rd : findDependencies(rd -> rd.isDirect() &&
+                        matchesGlob(declaredGroupId(rd), groupId) && matchesGlob(declaredArtifactId(rd), artifactId))) {
+                    direct.add(rd);
                 }
                 return direct;
+            }
+
+            private @Nullable String declaredGroupId(ResolvedDependency rd) {
+                String groupId = getResolutionResult().getPom().getValue(rd.getRequested().getGroupId());
+                return groupId == null ? rd.getGroupId() : groupId;
+            }
+
+            private @Nullable String declaredArtifactId(ResolvedDependency rd) {
+                return getResolutionResult().getPom().getValue(rd.getRequested().getArtifactId());
             }
 
             private boolean renamedOldTagWouldDuplicate(Xml.Tag oldTag) {
                 String groupId = renamedGroupId(oldTag.getChildValue("groupId").orElse(null));
                 String artifactId = renamedArtifactId(oldTag.getChildValue("artifactId").orElse(null));
                 for (ResolvedDependency rd : existingNewDirectDependencies) {
-                    if (Objects.equals(groupId, rd.getGroupId()) &&
-                            Objects.equals(artifactId, rd.getArtifactId()) &&
+                    if (Objects.equals(groupId, declaredGroupId(rd)) &&
+                            Objects.equals(artifactId, declaredArtifactId(rd)) &&
                             sameClassifierAndType(oldTag, rd) &&
                             widestScope(scopeOf(oldTag), scopeOf(rd)) != null) {
                         return true;
@@ -483,8 +474,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 String newTagArtifactId = newTag.getChildValue("artifactId").orElse(null);
                 Scope survivingScope = null;
                 for (ResolvedDependency rd : existingOldDirectDependencies) {
-                    if (Objects.equals(newTagGroupId, renamedGroupId(rd.getGroupId())) &&
-                            Objects.equals(newTagArtifactId, renamedArtifactId(rd.getArtifactId())) &&
+                    if (Objects.equals(newTagGroupId, renamedGroupId(declaredGroupId(rd))) &&
+                            Objects.equals(newTagArtifactId, renamedArtifactId(declaredArtifactId(rd))) &&
                             sameClassifierAndType(newTag, rd)) {
                         Scope widest = widestScope(survivingScope == null ? scopeOf(newTag) : survivingScope, scopeOf(rd));
                         if (widest != null) {
@@ -591,26 +582,10 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
             }
 
 
-            @SuppressWarnings("ConstantConditions")
             private String resolveSemverVersion(ExecutionContext ctx, String groupId, String artifactId, @Nullable String currentVersion) throws MavenDownloadingException {
-                if (versionComparator == null) {
-                    return newVersion;
-                }
-                String finalCurrentVersion = currentVersion != null ? currentVersion : newVersion;
-                String key = groupId + ':' + artifactId;
-                List<String> versions = availableVersionsByArtifact.get(key);
-                if (versions == null) {
-                    MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> downloadMetadata(groupId, artifactId, ctx));
-                    versions = mavenMetadata.getVersioning().getVersions();
-                    availableVersionsByArtifact.put(key, versions);
-                }
-                List<String> availableVersions = new ArrayList<>();
-                for (String v : versions) {
-                    if (versionComparator.isValid(finalCurrentVersion, v)) {
-                        availableVersions.add(v);
-                    }
-                }
-                return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
+                return VersionSelector.of(newVersion, versionPattern, metadataFailures)
+                        .require(new GroupArtifact(groupId, artifactId), getResolutionResult().getPom().getValue(currentVersion),
+                                pomDownloader(ctx), getResolutionResult().getPom().getRepositories(), ctx);
             }
         };
     }

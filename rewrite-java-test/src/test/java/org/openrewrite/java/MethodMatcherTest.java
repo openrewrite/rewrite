@@ -19,6 +19,7 @@ import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.Issue;
 import org.openrewrite.Validated;
@@ -28,7 +29,9 @@ import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
@@ -47,6 +50,21 @@ class MethodMatcherTest implements RewriteTest {
         var method = new JavaType.Method(null, 0, build("java.util.concurrent.CompletableFuture"), null,
           JavaType.Primitive.Void, emptyList(), emptyList(), emptyList(), emptyList(), null, emptyList());
         assertThat(new MethodMatcher(pattern).matches(method)).isFalse();
+    }
+
+    @Test
+    void dotNetDeclaringTypesMatchExactArity() {
+        JavaType.Method plain = newMethodType("N.Box", "Put");
+        JavaType.Method generic = newMethodType("N.Box`1", "Put", "int");
+        JavaType.Method otherArity = newMethodType("N.Box`2", "Put", "int", "int");
+        MethodMatcher plainMatcher = new MethodMatcher("N.Box Put(..)");
+        MethodMatcher genericMatcher = new MethodMatcher("N.Box`1 Put(..)");
+
+        assertThat(plainMatcher.matches(plain)).isTrue();
+        assertThat(plainMatcher.matches(generic)).isFalse();
+        assertThat(genericMatcher.matches(generic)).isTrue();
+        assertThat(genericMatcher.matches(plain)).isFalse();
+        assertThat(genericMatcher.matches(otherArity)).isFalse();
     }
 
     @Test
@@ -95,7 +113,7 @@ class MethodMatcherTest implements RewriteTest {
             """
               package a;
               import java.util.function.Supplier;
-              
+
               class A {
                   Supplier<A> a = A::new;
               }
@@ -111,7 +129,7 @@ class MethodMatcherTest implements RewriteTest {
           java(
             """
               package a;
-              
+
               class A {
                   void setInt(int value) {}
                   int getInt() {}
@@ -137,12 +155,12 @@ class MethodMatcherTest implements RewriteTest {
           java(
             """
               package com.abc;
-              
+
               class Parent {
                   public void method(String s) {
                   }
               }
-              
+
               class Test extends Parent {
                   @Override
                   public void method(String s) {
@@ -165,7 +183,7 @@ class MethodMatcherTest implements RewriteTest {
           java(
             """
               package a;
-              
+
               class A {
                   void foo() {}
               }
@@ -267,7 +285,7 @@ class MethodMatcherTest implements RewriteTest {
           java(
             """
               package com.yourorg;
-              
+
               class Foo {
                   void bar(int i, String s) {}
                   void other() {
@@ -464,7 +482,7 @@ class MethodMatcherTest implements RewriteTest {
           java(
             """
               package com.yourorg;
-              
+
               class Foo {
                   void bar(String[] s) {}
                   void test() {
@@ -494,6 +512,34 @@ class MethodMatcherTest implements RewriteTest {
                     assertThat(new MethodMatcher(MethodMatcher.methodPattern(method)).matches(method.getMethodType())).isTrue();
                     return super.visitMethodDeclaration(method, o);
                 }
+            })
+          )
+        );
+    }
+
+    @CsvSource(delimiter = '|', textBlock = """
+      <T> void foo(T t, String s)          | foo(new Object(), "a") | Test foo(*, java.lang.String)
+      <T extends Number> void foo(T t)     | foo(1)                 | Test foo(*)
+      <T> void foo(String s, T[] ts)       | foo("a", new Long[0])  | Test foo(java.lang.String, *[])
+      <T> void foo(T... ts)                | foo("a", "b")          | Test foo(*[])
+      """)
+    @ParameterizedTest
+    void methodPatternOfTypeVariables(String declaration, String call, String methodPattern) {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  %s {}
+                  void test() {
+                      %s;
+                  }
+              }
+              """.formatted(declaration, call),
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Method declared = ((J.MethodDeclaration) cu.getClasses().getFirst().getBody().getStatements().getFirst()).getMethodType();
+                assertThat(MethodMatcher.methodPattern(declared)).isEqualTo(methodPattern);
+                assertThat(new MethodMatcher(methodPattern).matches(declared)).isTrue();
+                assertThat(FindMethods.find(cu, methodPattern)).hasSize(1);
             })
           )
         );
@@ -676,6 +722,160 @@ class MethodMatcherTest implements RewriteTest {
     }
 
     @Nested
+    class MatchOverrides {
+
+        @Language("java")
+        private static final String LIST_CALLS = """
+          import java.util.ArrayList;
+          class A {
+              void m(ArrayList<String> l) {
+                  l.add("x");
+                  l.trimToSize();
+                  l.size();
+                  l.equals(l);
+                  new ArrayList<String>(10);
+              }
+          }
+          """;
+
+        @Issue("https://github.com/openrewrite/rewrite/issues/1215")
+        @Test
+        void matchedSupertypeMustHaveTheMethod() {
+            Map<String, JavaType.Method> calls = calls();
+            assertThat(new MethodMatcher("java.util.Collection add(..)", true).matches(calls.get("add"))).isTrue();
+
+            assertThat(new MethodMatcher("java.util.Collection trimToSize()", true)
+              .matches(calls.get("trimToSize"))).isFalse();
+        }
+
+        @Test
+        void methodInheritedByTheMatchedSupertype() {
+            // AbstractList inherits size() from AbstractCollection.
+            assertThat(new MethodMatcher("java.util.AbstractList size()", true).matches(calls().get("size"))).isTrue();
+        }
+
+        @Test
+        void objectPatternMatchesOnlyObjectMethods() {
+            MethodMatcher matcher = new MethodMatcher("java.lang.Object *(..)", true);
+            assertThat(matcher.matches(calls().get("equals"))).isTrue();
+
+            assertThat(matcher.matches(calls().get("size"))).isFalse();
+        }
+
+        @Test
+        void constructorOfSubtype() {
+            assertThat(new MethodMatcher("java.util.AbstractList <constructor>(int)", true)
+              .matches(calls().get("<constructor>"))).isTrue();
+        }
+
+        @Test
+        void supertypeWithoutListedMethods() {
+            // ChangeType leaves a supertype the classpath lacks as a ShallowClass, which lists no methods.
+            JavaType.Class sub = classType("a.Sub", JavaType.ShallowClass.build("b.Base"), "foo");
+            assertThat(new MethodMatcher("b.Base foo()", true).matches(declaredOn(sub, "foo"))).isTrue();
+        }
+
+        @Test
+        void supertypeWithUnknownAncestor() {
+            JavaType.Class base = classType("b.Base", JavaType.Unknown.getInstance(), "bar");
+            JavaType.Class sub = classType("a.Sub", base, "foo");
+            assertThat(new MethodMatcher("b.Base foo()", true).matches(declaredOn(sub, "foo"))).isTrue();
+        }
+
+        @Test
+        void declarations() {
+            rewriteRun(
+              java(
+                """
+                  import java.util.ArrayList;
+                  class MyList extends ArrayList<String> {
+                      @Override
+                      public boolean add(String s) {
+                          return true;
+                      }
+                      @Override
+                      public void trimToSize() {
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    assertThat(FindMethods.findDeclaration(cu, "java.util.Collection add(..)", true)).hasSize(1);
+
+                    assertThat(FindMethods.findDeclaration(cu, "java.util.Collection trimToSize()", true)).isEmpty();
+                })
+              )
+            );
+        }
+
+        @Test
+        void anonymousClassDeclarations() {
+            rewriteRun(
+              java(
+                """
+                  import java.util.ArrayList;
+                  class A {
+                      Object o = new ArrayList<String>() {
+                          @Override
+                          public boolean add(String s) {
+                              return true;
+                          }
+                          @Override
+                          public void trimToSize() {
+                          }
+                      };
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    Map<String, Boolean> matched = new HashMap<>();
+                    new JavaIsoVisitor<Integer>() {
+                        @Override
+                        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, Integer p) {
+                            MethodMatcher matcher = new MethodMatcher("java.util.Collection *(..)", true);
+                            matched.put(method.getSimpleName(),
+                              matcher.matches(method, getCursor().firstEnclosingOrThrow(J.NewClass.class)));
+                            return method;
+                        }
+                    }.visit(cu, 0);
+                    assertThat(matched).containsEntry("add", true).containsEntry("trimToSize", false);
+                })
+              )
+            );
+        }
+
+        private static Map<String, JavaType.Method> calls() {
+            var cu = JavaParser.fromJavaVersion().build().parse(LIST_CALLS)
+              .findFirst()
+              .map(J.CompilationUnit.class::cast)
+              .orElseThrow();
+            Map<String, JavaType.Method> calls = new HashMap<>();
+            new JavaIsoVisitor<Integer>() {
+                @Override
+                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                    calls.put(method.getSimpleName(), method.getMethodType());
+                    return method;
+                }
+
+                @Override
+                public J.NewClass visitNewClass(J.NewClass newClass, Integer p) {
+                    calls.put("<constructor>", newClass.getMethodType());
+                    return newClass;
+                }
+            }.visit(cu, 0);
+            return calls;
+        }
+
+        private static JavaType.Class classType(String fqn, JavaType.FullyQualified supertype, String method) {
+            return new JavaType.Class(null, 1L, fqn, JavaType.FullyQualified.Kind.Class, null, supertype, null,
+              null, null, null, List.of(declaredOn(build(fqn), method)));
+        }
+
+        private static JavaType.Method declaredOn(JavaType.FullyQualified type, String name) {
+            return new JavaType.Method(null, 1L, type, name, null, null,
+              emptyList(), emptyList(), emptyList(), emptyList(), null);
+        }
+    }
+
+    @Nested
     class InnerClassMatching {
 
         @Test
@@ -800,35 +1000,35 @@ class MethodMatcherTest implements RewriteTest {
           java(
             """
               package com.example;
-              
+
               class Logger {
                   // Method that takes any number of args followed by Object varargs
                   void log(String level, String message, Object... params) {
                       // logging implementation
                   }
-              
+
                   void log(Object... params) {
                       // simpler logging
                   }
-              
+
                   void log(Integer code, String level, String message, Object... params) {
                       // with error code
                   }
               }
-              
+
               class Test {
                   void test() {
                       Logger logger = new Logger();
-              
+
                       // Should match - level, message, then varargs
                       logger.log("INFO", "Hello", "world", 123);
-              
+
                       // Should match - just varargs
                       logger.log("simple", "message");
-              
+
                       // Should match - int, level, message, then varargs
                       logger.log(500, "ERROR", "Server error", new Exception());
-              
+
                       // Should match - with no varargs params
                       logger.log("DEBUG", "No params");
                   }
@@ -836,35 +1036,35 @@ class MethodMatcherTest implements RewriteTest {
               """,
             """
               package com.example;
-              
+
               class Logger {
                   // Method that takes any number of args followed by Object varargs
                   void log(String level, String message, Object... params) {
                       // logging implementation
                   }
-              
+
                   void log(Object... params) {
                       // simpler logging
                   }
-              
+
                   void log(Integer code, String level, String message, Object... params) {
                       // with error code
                   }
               }
-              
+
               class Test {
                   void test() {
                       Logger logger = new Logger();
-              
+
                       // Should match - level, message, then varargs
                       /*~~>*/logger.log("INFO", "Hello", "world", 123);
-              
+
                       // Should match - just varargs
                       /*~~>*/logger.log("simple", "message");
-              
+
                       // Should match - int, level, message, then varargs
                       /*~~>*/logger.log(500, "ERROR", "Server error", new Exception());
-              
+
                       // Should match - with no varargs params
                       /*~~>*/logger.log("DEBUG", "No params");
                   }
@@ -881,13 +1081,13 @@ class MethodMatcherTest implements RewriteTest {
           java(
             """
               package com.example;
-              
+
               class Util {
                   static String format(String template, Object... args) {
                       return String.format(template, args);
                   }
               }
-              
+
               class Test {
                   void test() {
                       String result1 = Util.format("Hello %s %d", "world", 42);
@@ -898,13 +1098,13 @@ class MethodMatcherTest implements RewriteTest {
               """,
             """
               package com.example;
-              
+
               class Util {
                   static String format(String template, Object... args) {
                       return String.format(template, args);
                   }
               }
-              
+
               class Test {
                   void test() {
                       String result1 = /*~~>*/Util.format("Hello %s %d", "world", 42);

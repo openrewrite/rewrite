@@ -181,10 +181,16 @@ public class RewriteRpcServer
             "org.openrewrite.csharp.marker.Implicit");
         RpcSendQueue.RegisterJavaTypeName(typeof(Struct),
             "org.openrewrite.csharp.marker.Struct");
+        RpcSendQueue.RegisterJavaTypeName(typeof(Union),
+            "org.openrewrite.csharp.marker.Union");
         RpcSendQueue.RegisterJavaTypeName(typeof(RecordClass),
             "org.openrewrite.csharp.marker.RecordClass");
         RpcSendQueue.RegisterJavaTypeName(typeof(ExpressionBodied),
             "org.openrewrite.csharp.marker.ExpressionBodied");
+        RpcSendQueue.RegisterJavaTypeName(typeof(SemicolonPrefix),
+            "org.openrewrite.csharp.marker.SemicolonPrefix");
+        RpcSendQueue.RegisterJavaTypeName(typeof(ConstraintParentheses),
+            "org.openrewrite.csharp.marker.ConstraintParentheses");
         RpcSendQueue.RegisterJavaTypeName(typeof(OmitParentheses),
             "org.openrewrite.java.marker.OmitParentheses");
         RpcSendQueue.RegisterJavaTypeName(typeof(AnonymousMethod),
@@ -220,6 +226,8 @@ public class RewriteRpcServer
             "org.openrewrite.csharp.marker.CSharpLanguageVersion$TargetFrameworkVersion");
         RpcSendQueue.RegisterJavaTypeName(typeof(CSharpLanguageVersion),
             "org.openrewrite.csharp.marker.CSharpLanguageVersion");
+        RpcSendQueue.RegisterJavaTypeName(typeof(GeneratedCodeOption),
+            "org.openrewrite.csharp.marker.GeneratedCodeOption");
 
         // DotNetProject marker
         RpcSendQueue.RegisterJavaTypeName(typeof(DotNetProject),
@@ -269,6 +277,8 @@ public class RewriteRpcServer
 
         RpcSendQueue.RegisterJavaTypeName(typeof(ParseError),
             "org.openrewrite.tree.ParseError");
+        RpcSendQueue.RegisterJavaTypeName(typeof(PlainText), PlainTextType);
+        RpcSendQueue.RegisterJavaTypeName(typeof(PlainText.Snippet), PlainTextType + "$Snippet");
         RpcSendQueue.RegisterJavaTypeName(typeof(ParseExceptionResult),
             "org.openrewrite.ParseExceptionResult");
     }
@@ -746,7 +756,11 @@ public class RewriteRpcServer
         }
 
         var folders = PackageCompileAssets.PackageFolders();
+        // A restore that read the package from its feed did not install it: download it now that its files are needed.
         var package = PackageCompileAssets.FindPackageDirectory(request.Id, request.Version, folders)
+            ?? (NuGetResolver.InstallToGlobalPackagesAsync(request.Id, request.Version, CancellationToken.None).GetAwaiter().GetResult()
+                ? PackageCompileAssets.FindPackageDirectory(request.Id, request.Version, PackageCompileAssets.PackageFolders())
+                : null)
             ?? throw new DirectoryNotFoundException(
                 $"Package {request.Id} {request.Version} not found in {string.Join(", ", folders)}");
         var own = PackageCompileAssets.CompileAssemblies(package, NuGetFramework.Parse(request.TargetFramework));
@@ -1573,7 +1587,20 @@ public class RewriteRpcServer
     private static readonly string[] Languages = [
         "org.openrewrite.csharp.tree.Cs$CompilationUnit",
         "org.openrewrite.xml.tree.Xml$Document",
+        PlainTextType,
     ];
+
+    private const string PlainTextType = "org.openrewrite.text.PlainText";
+
+    private async Task ScanPlainText(string treeId, IReadOnlyList<IPlainTextScanner> scanners, ExecutionContext ctx)
+    {
+        if (scanners.Count == 0)
+            return;
+        CaptureRefCheckpoint(treeId);
+        if (await GetObjectFromRemoteAsync(treeId, PlainTextType) is PlainText text)
+            foreach (var scanner in scanners)
+                scanner.Scan(text, ctx);
+    }
 
     [JsonRpcMethod("GetLanguages")]
     public Task<string[]> GetLanguages()
@@ -1781,6 +1808,14 @@ public class RewriteRpcServer
                 VisitorOptions = new() { ["type"] = "org.openrewrite.csharp.tree.Cs" }
             });
         }
+        else if (visitor is OpenRewrite.Xml.XmlVisitor<ExecutionContext> and not IPlainTextScanner)
+        {
+            preconditions.Add(new Precondition
+            {
+                VisitorName = "org.openrewrite.rpc.internal.FindTreesOfType",
+                VisitorOptions = new() { ["type"] = "org.openrewrite.xml.tree.Xml" }
+            });
+        }
     }
 
     /// <summary>
@@ -1970,12 +2005,18 @@ public class RewriteRpcServer
         var ctx = GetOrCreateExecutionContext(request.PId);
         var visitor = VisitorFor(request.VisitorName, ctx);
 
+        if (request.SourceFileType == PlainTextType)
+        {
+            await ScanPlainText(request.TreeId, IPlainTextScanner.Of(visitor) is { } scanner ? [scanner] : [], ctx);
+            return new VisitResponse { Modified = false };
+        }
+
         // Fetch tree from the remote (Java) process
         CaptureRefCheckpoint(request.TreeId);
         var tree = await GetObjectFromRemoteAsync(request.TreeId, request.SourceFileType);
         var cursor = await GetCursorFromRemoteAsync(request.CursorIds, request.SourceFileType);
 
-        var result = visitor.Visit(tree, ctx, cursor);
+        var result = LineEndings.Preserve(tree, visitor.Visit(tree, ctx, cursor));
 
         var modified = !ReferenceEquals(tree, result);
         if (result == null)
@@ -2025,7 +2066,11 @@ public class RewriteRpcServer
         {
             visitor = recipe.GetVisitor();
         }
-        return visitor is Check check && _hoistedVisitors.ContainsKey(visitorName) ? check.Visitor : visitor;
+        if (visitor is Check check && _hoistedVisitors.ContainsKey(visitorName))
+        {
+            visitor = check.Visitor;
+        }
+        return phase == "edit" ? GeneratedCode.Gate(recipe, visitor) : visitor;
     }
 
     [JsonRpcMethod("BatchVisit", UseSingleObjectParameterDeserialization = true)]
@@ -2036,6 +2081,12 @@ public class RewriteRpcServer
             !request.SourceFileType.StartsWith("org.openrewrite.csharp.") &&
             !request.SourceFileType.StartsWith("org.openrewrite.xml."))
         {
+            if (request.SourceFileType == PlainTextType)
+            {
+                var textCtx = GetOrCreateExecutionContext(request.PId);
+                await ScanPlainText(request.TreeId, request.Visitors
+                    .Select(v => IPlainTextScanner.Of(VisitorFor(v.Visitor, textCtx))).OfType<IPlainTextScanner>().ToList(), textCtx);
+            }
             return new BatchVisitResponse
             {
                 Results = request.Visitors.Select(_ => new BatchVisitResult
@@ -2065,7 +2116,7 @@ public class RewriteRpcServer
             var visitor = VisitorFor(item.Visitor, ctx);
 
             var visitStart = sw.ElapsedMilliseconds;
-            var result = visitor.Visit(tree, ctx, cursor);
+            var result = LineEndings.Preserve(tree, visitor.Visit(tree, ctx, cursor));
             visitMs += sw.ElapsedMilliseconds - visitStart;
 
             var modified = !ReferenceEquals(tree, result);
@@ -2160,6 +2211,23 @@ public class RewriteRpcServer
         string? metricsCsv = null,
         CancellationToken cancellationToken = default)
     {
+        using var inputStream = Console.OpenStandardInput();
+        using var outputStream = Console.OpenStandardOutput();
+        await RunAsync(inputStream, outputStream, marketplace, recipeInstallDir, metricsCsv, cancellationToken);
+    }
+
+    /// <summary>
+    /// Serves JSON-RPC requests read from <paramref name="inputStream"/>, writing the messages to
+    /// <paramref name="outputStream"/>, which is stdout when the server runs as its own process.
+    /// </summary>
+    internal static async Task RunAsync(Stream inputStream, Stream outputStream, RecipeMarketplace? marketplace,
+        string? recipeInstallDir, string? metricsCsv, CancellationToken cancellationToken)
+    {
+        // Only the JSON-RPC messages may go to stdout. Code that runs in this process and writes to Console.Out,
+        // such as a project's source generator while its compilation runs, would put stray lines between them,
+        // and the peer closes the connection at the first one.
+        Console.SetOut(new ConsoleOutputLog());
+
         marketplace ??= new RecipeMarketplace();
 
         // Scan current assembly for IRecipeActivator implementations
@@ -2171,9 +2239,6 @@ public class RewriteRpcServer
                 activator.Activate(marketplace);
             }
         }
-
-        using var inputStream = Console.OpenStandardInput();
-        using var outputStream = Console.OpenStandardOutput();
 
         // Stream the JSON-RPC envelope with System.Text.Json (Utf8JsonWriter/Utf8JsonReader)
         // instead of Newtonsoft's JToken-DOM formatter. The wire format stays JSON and matches
@@ -2200,6 +2265,8 @@ public class RewriteRpcServer
         }
 
         using var jsonRpc = new StringErrorDataJsonRpc(handler);
+        jsonRpc.Disconnected += (_, e) =>
+            Log.Information(e.Exception, "JSON-RPC disconnected: {Reason} {Description}", e.Reason, e.Description);
         _current = server;
         server.Connect(jsonRpc);
 
@@ -2448,6 +2515,7 @@ public class RewriteRpcServer
             switch (after)
             {
                 case ParseError pe: pe.RpcSend(pe, q); break;
+                case PlainText pt: pt.RpcSend(pt, q); break;
                 case OpenRewrite.Xml.Xml xml: new OpenRewrite.Xml.Rpc.XmlSender().Visit(xml, q); break;
                 default: new CSharpSender().Visit((J)after, q); break;
             }
@@ -2457,6 +2525,7 @@ public class RewriteRpcServer
             return before switch
             {
                 ParseError pe => pe.RpcReceive(pe, q),
+                PlainText pt => pt.RpcReceive(pt, q),
                 OpenRewrite.Xml.Xml xml => new OpenRewrite.Xml.Rpc.XmlReceiver().Visit(xml, q)!,
                 _ => new CSharpReceiver().Visit((J)before, q)!
             };

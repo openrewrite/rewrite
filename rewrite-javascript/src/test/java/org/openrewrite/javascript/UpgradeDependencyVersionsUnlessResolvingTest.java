@@ -36,7 +36,7 @@ class UpgradeDependencyVersionsUnlessResolvingTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
-        spec.recipe(new UpgradeDependencyVersions(GRID_36, null, List.of("ag-grid-*@<23", "@ag-grid-community/*@*")));
+        spec.recipe(new UpgradeDependencyVersions(GRID_36, null, null, List.of("ag-grid-*@<23", "@ag-grid-community/*@*")));
     }
 
     @Test
@@ -174,10 +174,10 @@ class UpgradeDependencyVersionsUnlessResolvingTest implements RewriteTest {
 
     @Test
     void rejectsAnEntryThatIsNotANameAndARange() {
-        assertThat(new UpgradeDependencyVersions(GRID_36, null, List.of("ag-grid-*@<23")).validate().isValid()).isTrue();
-        assertThat(new UpgradeDependencyVersions(GRID_36, null, null).validate().isValid()).isTrue();
+        assertThat(new UpgradeDependencyVersions(GRID_36, null, null, List.of("ag-grid-*@<23")).validate().isValid()).isTrue();
+        assertThat(new UpgradeDependencyVersions(GRID_36, null, null, null).validate().isValid()).isTrue();
         for (String entry : List.of("ag-grid-community", "@ag-grid-community/core", "ag-grid-*@", "ag-grid-*@not a range")) {
-            assertThat(new UpgradeDependencyVersions(GRID_36, null, List.of(entry)).validate().isInvalid()).as(entry).isTrue();
+            assertThat(new UpgradeDependencyVersions(GRID_36, null, null, List.of(entry)).validate().isInvalid()).as(entry).isTrue();
         }
     }
 

@@ -180,7 +180,7 @@ class GradleParserTest implements RewriteTest {
                   "onlyIf: com.gradle.develocity.agent.gradle.scan.BuildScanPublishingConfiguration",
                   "buildCache: org.gradle.api.initialization.Settings"
                 );
-                assertThat(FindMethods.find(cu, "org.gradle.api.initialization.Settings plugins(..)", true)).isNotEmpty();
+                assertThat(FindMethods.find(cu, "RewriteSettings plugins(..)", true)).isNotEmpty();
             })
           )
         );

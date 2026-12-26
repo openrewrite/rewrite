@@ -29,7 +29,7 @@ class MemberReferenceTest implements RewriteTest {
                 """
                 class Test {
                   def greet(name: String): String = s"Hello, $name"
-                  
+
                   val greeter = greet _
                 }
                 """
@@ -72,7 +72,7 @@ class MemberReferenceTest implements RewriteTest {
                 object Utils {
                   def double(x: Int): Int = x * 2
                 }
-                
+
                 class Test {
                   val doubler = Utils.double _
                 }
@@ -88,7 +88,7 @@ class MemberReferenceTest implements RewriteTest {
                 """
                 class Test {
                   def process(x: Int): String = x.toString
-                  
+
                   val numbers = List(1, 2, 3)
                   val strings = numbers.map(process _)
                 }
@@ -103,7 +103,7 @@ class MemberReferenceTest implements RewriteTest {
             scala(
                 """
                 case class Person(name: String, age: Int)
-                
+
                 class Test {
                   val personConstructor = Person.apply _
                 }
@@ -119,7 +119,7 @@ class MemberReferenceTest implements RewriteTest {
                 """
                 class Test {
                   def add(x: Int, y: Int): Int = x + y
-                  
+
                   val addFive = add(5, _)
                 }
                 """
@@ -134,7 +134,7 @@ class MemberReferenceTest implements RewriteTest {
                 """
                 class Test {
                   def identity[A](x: A): A = x
-                  
+
                   val identityRef = identity _
                 }
                 """
@@ -149,9 +149,9 @@ class MemberReferenceTest implements RewriteTest {
                 """
                 class Test {
                   def twice(x: Int): Int = x * 2
-                  
+
                   def applyFunction(f: Int => Int, x: Int): Int = f(x)
-                  
+
                   val result = applyFunction(twice _, 5)
                 }
                 """

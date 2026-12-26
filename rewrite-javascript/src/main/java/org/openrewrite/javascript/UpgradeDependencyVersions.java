@@ -59,6 +59,16 @@ public class UpgradeDependencyVersions extends ScanningRecipe<NodeDependencyEdit
             required = false)
     @Nullable Boolean reconcileNpmPeerDependencies;
 
+    @Option(displayName = "Only if declaring",
+            description = "Upgrade only in a `package.json` that itself declares, in any scope, a package matching " +
+                    "one of these glob patterns. Declarations are read as they stand before the recipes in a cycle " +
+                    "edit them. A catalog entry is upgraded when at least one such `package.json` references it, " +
+                    "which moves every other `package.json` referencing the entry too. Leave unset to upgrade in " +
+                    "every `package.json`.",
+            example = "@angular/core",
+            required = false)
+    @Nullable List<String> onlyIfDeclaring;
+
     @Option(displayName = "Unless resolving",
             description = "Leave a `package.json` as it is when it declares, in any scope, a package that one of these " +
                     "`name@range` entries holds for. An entry is split at the last `@`, and its name is a glob " +
@@ -75,11 +85,17 @@ public class UpgradeDependencyVersions extends ScanningRecipe<NodeDependencyEdit
         this(versions, reconcileNpmPeerDependencies, null);
     }
 
+    public UpgradeDependencyVersions(Map<String, String> versions, @Nullable Boolean reconcileNpmPeerDependencies,
+                                     @Nullable List<String> onlyIfDeclaring) {
+        this(versions, reconcileNpmPeerDependencies, onlyIfDeclaring, null);
+    }
+
     @JsonCreator
     public UpgradeDependencyVersions(Map<String, String> versions, @Nullable Boolean reconcileNpmPeerDependencies,
-                                     @Nullable List<String> unlessResolving) {
+                                     @Nullable List<String> onlyIfDeclaring, @Nullable List<String> unlessResolving) {
         this.versions = versions;
         this.reconcileNpmPeerDependencies = reconcileNpmPeerDependencies;
+        this.onlyIfDeclaring = onlyIfDeclaring;
         this.unlessResolving = unlessResolving;
     }
 
@@ -204,7 +220,7 @@ public class UpgradeDependencyVersions extends ScanningRecipe<NodeDependencyEdit
     }
 
     private void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
-        if (resolvesAny(decision)) {
+        if (!decision.declaresAMatch(onlyIfDeclaring) || resolvesAny(decision)) {
             return;
         }
         for (Map.Entry<String, String> entry : versions.entrySet()) {
