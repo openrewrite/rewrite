@@ -30,7 +30,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
@@ -61,10 +60,32 @@ public class Environment {
 
         for (Recipe recipe : recipes) {
             if (recipe instanceof DeclarativeRecipe) {
-                ((DeclarativeRecipe) recipe).initialize(availableRecipeMap::get);
+                ((DeclarativeRecipe) recipe).initialize((recipeName, options) -> options.isEmpty() ?
+                        availableRecipeMap.get(recipeName) :
+                        loadRecipeWithOptions(recipeName, options));
             }
         }
         return recipes;
+    }
+
+    /**
+     * A recipe named with options is configured anew for each mention, so it is not shared.
+     * Dependencies come first, as for a recipe named without options.
+     */
+    private @Nullable Recipe loadRecipeWithOptions(String recipeName, Map<String, Object> options) {
+        for (ResourceLoader loader : dependencyResourceLoaders) {
+            Recipe r = loader.loadRecipe(recipeName, options);
+            if (r != null) {
+                return r;
+            }
+        }
+        for (ResourceLoader loader : resourceLoaders) {
+            Recipe r = loader.loadRecipe(recipeName, options);
+            if (r != null) {
+                return r;
+            }
+        }
+        return null;
     }
 
     public Collection<CategoryDescriptor> listCategoryDescriptors() {
@@ -150,9 +171,16 @@ public class Environment {
 
         if (recipe instanceof DeclarativeRecipe) {
             Map<String, Recipe> nameToRecipe = new HashMap<>();
-            Function<String, @Nullable Recipe> loadFunction = new Function<String, Recipe>() {
+            DeclarativeRecipe.RecipeLookup loadFunction = new DeclarativeRecipe.RecipeLookup() {
                 @Override
-                public @Nullable Recipe apply(String key) {
+                public @Nullable Recipe lookup(String key, Map<String, Object> options) {
+                    if (!options.isEmpty()) {
+                        Recipe r = loadRecipeWithOptions(key, options);
+                        if (r instanceof DeclarativeRecipe) {
+                            ((DeclarativeRecipe) r).initialize(this);
+                        }
+                        return r;
+                    }
                     Recipe cached = nameToRecipe.get(key);
                     if (cached != null) {
                         return cached;

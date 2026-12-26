@@ -16,19 +16,31 @@
 package org.openrewrite.config;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.BeanDescription;
+import com.fasterxml.jackson.databind.DeserializationConfig;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyName;
+import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import lombok.*;
 import lombok.experimental.NonFinal;
 import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.ObjectMappers;
+import org.openrewrite.rpc.RpcRecipe;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Parameter;
 import java.net.URI;
 import java.time.Duration;
 import java.util.*;
 import java.util.function.Function;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
+import static java.util.Collections.emptySet;
 import static java.util.Collections.unmodifiableList;
 import static org.openrewrite.Validated.invalid;
 
@@ -100,11 +112,45 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         initialize(recipeMap::get);
     }
 
+    /**
+     * Finds the recipes that a declarative recipe's {@code recipeList} and {@code preconditions} name,
+     * each configured with the options given there.
+     *
+     * @see #initialize(RecipeLookup)
+     */
+    @FunctionalInterface
+    public interface RecipeLookup {
+        /**
+         * @param recipeName the recipe's name
+         * @param options    the options to configure it with, empty for none
+         * @return the configured recipe, or {@code null} when no recipe has that name
+         */
+        @Nullable
+        Recipe lookup(String recipeName, Map<String, Object> options);
+    }
+
+    /**
+     * Resolve the recipes named in {@code recipeList} and {@code preconditions}. A recipe named with options
+     * is configured with them by {@link Recipe#withOptions(Map)}; use
+     * {@link #initialize(RecipeLookup)} to look recipes up with their options.
+     *
+     * @param availableRecipes finds a recipe by name, or returns {@code null}
+     */
     public void initialize(Function<String, @Nullable Recipe> availableRecipes) {
+        initialize((recipeName, options) -> configure(availableRecipes.apply(recipeName), options));
+    }
+
+    /**
+     * Resolve the recipes named in {@code recipeList} and {@code preconditions}, each with the options it is
+     * given there.
+     *
+     * @param availableRecipes finds each recipe by name, configured with its options
+     */
+    public void initialize(RecipeLookup availableRecipes) {
         initialize(availableRecipes, new LinkedHashSet<>());
     }
 
-    private void initialize(Function<String, @Nullable Recipe> availableRecipes, Set<String> initializingRecipes) {
+    private void initialize(RecipeLookup availableRecipes, Set<String> initializingRecipes) {
         if (initialized) {
             return;
         }
@@ -119,20 +165,33 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
     }
 
     private List<Recipe> resolve(List<Recipe> uninitialized, String property,
-                                 Function<String, @Nullable Recipe> availableRecipes, Set<String> initializingRecipes) {
+                                 RecipeLookup availableRecipes,
+                                 Set<String> initializingRecipes) {
         List<Recipe> result = new ArrayList<>();
         for (int i = 0; i < uninitialized.size(); i++) {
             Recipe recipe = uninitialized.get(i);
             if (recipe instanceof LazyLoadedRecipe) {
                 String recipeFqn = ((LazyLoadedRecipe) recipe).getRecipeFqn();
-                recipe = availableRecipes.apply(recipeFqn);
+                Map<String, Object> options = ((LazyLoadedRecipe) recipe).getOptions();
+                String key = name + "." + property + "[" + i + "] (in " + source + ")";
+                try {
+                    recipe = availableRecipes.lookup(recipeFqn, options);
+                } catch (RuntimeException | LinkageError e) {
+                    initValidation = initValidation.and(
+                            invalid(key, recipeFqn, "refers to a recipe that could not be configured with options " +
+                                                    options.keySet() + ": " + e.getMessage(), e));
+                    continue;
+                }
                 if (recipe == null) {
                     initValidation = initValidation.and(
-                            invalid(name + "." + property + "[" + i + "] (in " + source + ")",
+                            invalid(key,
                                     recipeFqn,
                                     "refers to a recipe that doesn't exist.",
                                     null));
                     continue;
+                }
+                if (!options.isEmpty()) {
+                    initValidation = initValidation.and(validateOptionNames(recipeFqn, recipe, options, null));
                 }
             }
             if (recipe instanceof DeclarativeRecipe) {
@@ -631,7 +690,14 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
     }
 
     public void addUninitialized(String recipeName) {
-        uninitializedRecipes.add(new DeclarativeRecipe.LazyLoadedRecipe(recipeName));
+        addUninitialized(recipeName, emptyMap());
+    }
+
+    /**
+     * Name a recipe to resolve on {@link #initialize(RecipeLookup) initialization}, with the options to configure it with.
+     */
+    public void addUninitialized(String recipeName, Map<String, Object> options) {
+        uninitializedRecipes.add(new DeclarativeRecipe.LazyLoadedRecipe(recipeName, options));
     }
 
     public void addUninitializedPrecondition(Recipe recipe) {
@@ -639,7 +705,14 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
     }
 
     public void addUninitializedPrecondition(String recipeName) {
-        uninitializedPreconditions.add(new DeclarativeRecipe.LazyLoadedRecipe(recipeName));
+        addUninitializedPrecondition(recipeName, emptyMap());
+    }
+
+    /**
+     * Name a precondition to resolve on {@link #initialize(RecipeLookup) initialization}, with the options to configure it with.
+     */
+    public void addUninitializedPrecondition(String recipeName, Map<String, Object> options) {
+        uninitializedPreconditions.add(new DeclarativeRecipe.LazyLoadedRecipe(recipeName, options));
     }
 
     public void addValidation(Validated<Object> validated) {
@@ -683,6 +756,8 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
     private static class LazyLoadedRecipe extends Recipe {
         String recipeFqn;
 
+        Map<String, Object> options;
+
         String displayName = "Lazy loaded recipe";
 
         String description = "Recipe that is loaded lazily.";
@@ -714,4 +789,93 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         return emptyList();
     }
 
+    /**
+     * Configure a recipe that a declarative recipe names with options.
+     *
+     * @return {@code found} itself when there are no options or it is a declarative recipe, which takes none
+     * (option name validation then reports each one); otherwise {@link Recipe#withOptions(Map)}
+     */
+    static @Nullable Recipe configure(@Nullable Recipe found, Map<String, Object> options) {
+        if (found == null || options.isEmpty() || found instanceof DeclarativeRecipe) {
+            return found;
+        }
+        return found.withOptions(options);
+    }
+
+    /**
+     * @return an invalid result for each option that the recipe does not take, or {@link Validated#none()}
+     * when all are known or the recipe accepts any option
+     */
+    static Validated<Object> validateOptionNames(String recipeName, Recipe recipe, Map<String, Object> options,
+                                           @Nullable ObjectMapper mapper) {
+        Set<String> optionNames = emptySet();
+        Set<String> ignoredNames = emptySet();
+        if (recipe instanceof RpcRecipe) {
+            // A remote peer describes the options it takes. One that describes none may simply not
+            // say, so its options are checked by the peer alone.
+            List<OptionDescriptor> described = recipe.getDescriptor().getOptions();
+            if (described.isEmpty()) {
+                return Validated.none();
+            }
+            optionNames = new LinkedHashSet<>();
+            for (OptionDescriptor option : described) {
+                optionNames.add(option.getName());
+            }
+        } else if (!(recipe instanceof DeclarativeRecipe)) {
+            try {
+                ObjectMapper m = mapper == null ? ObjectMappers.propertyBasedMapper(recipe.getClass().getClassLoader()) : mapper;
+                DeserializationConfig config = m.getDeserializationConfig();
+                BeanDescription description = config.introspect(m.constructType(recipe.getClass()));
+                if (config.getDefaultPropertyIgnorals(recipe.getClass(), description.getClassInfo()).getIgnoreUnknown() ||
+                    description.findAnySetterAccessor() != null) {
+                    return Validated.none();
+                }
+                optionNames = optionNames(recipe.getClass(), description);
+                ignoredNames = description.getIgnoredPropertyNames();
+            } catch (RuntimeException | LinkageError e) {
+                // Introspection resolves member signatures that construction never touched, so failing
+                // here must not invalidate a recipe that loaded fine
+                return Validated.none();
+            }
+        }
+        Validated<Object> validated = Validated.none();
+        for (Map.Entry<String, Object> option : options.entrySet()) {
+            if (!optionNames.contains(option.getKey()) && !ignoredNames.contains(option.getKey())) {
+                validated = validated.and(invalid(
+                        recipeName + "." + option.getKey(),
+                        option.getValue(),
+                        optionNames.isEmpty() ?
+                                "is not an option of this recipe, which takes no options" :
+                                "is not an option of this recipe; valid options are: " + String.join(", ", optionNames)));
+            }
+        }
+        return validated;
+    }
+
+    private static Set<String> optionNames(Class<?> recipeClass, BeanDescription description) {
+        Set<String> names = new LinkedHashSet<>();
+        for (Constructor<?> constructor : recipeClass.getConstructors()) {
+            for (Parameter parameter : constructor.getParameters()) {
+                if (parameter.isNamePresent()) {
+                    names.add(parameter.getName());
+                }
+            }
+        }
+        for (Class<?> c = recipeClass; c != null && c != Recipe.class; c = c.getSuperclass()) {
+            for (Field field : c.getDeclaredFields()) {
+                if (field.isAnnotationPresent(Option.class)) {
+                    names.add(field.getName());
+                }
+            }
+        }
+        for (BeanPropertyDefinition property : description.findProperties()) {
+            if (property.couldDeserialize() && property.getPrimaryMember().getDeclaringClass() != Recipe.class) {
+                names.add(property.getName());
+                for (PropertyName alias : property.findAliases()) {
+                    names.add(alias.getSimpleName());
+                }
+            }
+        }
+        return names;
+    }
 }
