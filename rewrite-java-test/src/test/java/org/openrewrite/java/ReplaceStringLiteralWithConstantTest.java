@@ -146,6 +146,24 @@ class ReplaceStringLiteralWithConstantTest implements RewriteTest {
     }
 
     @Test
+    void doNotReplaceDefinitionInNestedClass() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceStringLiteralWithConstant(null,
+            ReplaceStringLiteralWithConstantTest.class.getName() + ".Constants.INHERITED_CONSTANT")),
+          java(
+            """
+              package org.openrewrite.java;
+
+              class ReplaceStringLiteralWithConstantTest {
+                  interface Constants {
+                      String INHERITED_CONSTANT = "Inherited";
+                  }
+              }
+              """
+          ));
+    }
+
+    @Test
     void replaceStringLiteralWithConstant() {
         rewriteRun(
           spec -> spec.recipe(new ReplaceStringLiteralWithConstant(EXAMPLE_STRING_CONSTANT, EXAMPLE_STRING_FQN)),
