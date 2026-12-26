@@ -15,6 +15,7 @@
  */
 package org.openrewrite.gradle;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
@@ -279,7 +280,6 @@ class SortDependenciesTest implements RewriteTest {
               dependencies {
                   // Spring web for the controllers
                   implementation("org.springframework:spring-web:5.3.23")
-
                   // Guava for collection helpers
                   api("com.google.guava:guava:31.1-jre")
               }
@@ -296,7 +296,6 @@ class SortDependenciesTest implements RewriteTest {
               dependencies {
                   // Guava for collection helpers
                   api("com.google.guava:guava:31.1-jre")
-
                   // Spring web for the controllers
                   implementation("org.springframework:spring-web:5.3.23")
               }
@@ -306,7 +305,101 @@ class SortDependenciesTest implements RewriteTest {
     }
 
     @Test
-    void preservesCommentsBlocksWithBlankLines() {
+    void sortsWithinEachGroupAndKeepsSectionComments() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation("info.picocli:picocli:4.7.6")
+                  implementation("com.github.luben:zstd-jni:1.5.6-4")
+
+                  // Dependencies formerly from the :modjava subproject
+                  runtimeOnly("org.slf4j:slf4j-nop:2.0.16")
+                  implementation("org.ow2.asm:asm:9.7")
+                  implementation("jakarta.annotation:jakarta.annotation-api:3.0.0")
+
+                  // Embedded Postgres
+                  implementation("org.xerial:sqlite-jdbc:3.46.1.0")
+                  // Used to provision the loopback server
+                  implementation("org.postgresql:postgresql:42.7.4")
+              }
+              """,
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation("com.github.luben:zstd-jni:1.5.6-4")
+                  implementation("info.picocli:picocli:4.7.6")
+
+                  // Dependencies formerly from the :modjava subproject
+                  implementation("jakarta.annotation:jakarta.annotation-api:3.0.0")
+                  implementation("org.ow2.asm:asm:9.7")
+                  runtimeOnly("org.slf4j:slf4j-nop:2.0.16")
+
+                  // Used to provision the loopback server
+                  implementation("org.postgresql:postgresql:42.7.4")
+                  // Embedded Postgres
+                  implementation("org.xerial:sqlite-jdbc:3.46.1.0")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void trailingCommentMovesWithItsDependencyKotlinDsl() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation("org.assertj:assertj-core:3.27.4") // stay below 4.0, see CVE-2026-24400
+                  implementation("com.google.guava:guava:33.0.0-jre")
+                  implementation("commons-io:commons-io:2.16.1")
+              }
+              """,
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation("com.google.guava:guava:33.0.0-jre")
+                  implementation("commons-io:commons-io:2.16.1")
+                  implementation("org.assertj:assertj-core:3.27.4") // stay below 4.0, see CVE-2026-24400
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void trailingCommentOnLastDependencyMovesWithIt() {
         rewriteRun(
           buildGradle(
             """
@@ -319,14 +412,8 @@ class SortDependenciesTest implements RewriteTest {
               }
 
               dependencies {
-                  // Enable the Swing console
-                  implementation "org.springframework:spring-web:5.3.23"
-
-                  // Enable Guava
-                  api "com.google.guava:guava:31.1-jre"
-
-                  // Enable JUnit
-                  testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
+                  implementation "org.assertj:assertj-core:3.27.4"
+                  implementation "com.google.guava:guava:33.0.0-jre" // collection helpers
               }
               """,
             """
@@ -339,17 +426,187 @@ class SortDependenciesTest implements RewriteTest {
               }
 
               dependencies {
-                  // Enable Guava
-                  api "com.google.guava:guava:31.1-jre"
-
-                  // Enable the Swing console
-                  implementation "org.springframework:spring-web:5.3.23"
-
-                  // Enable JUnit
-                  testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
+                  implementation "com.google.guava:guava:33.0.0-jre" // collection helpers
+                  implementation "org.assertj:assertj-core:3.27.4"
               }
               """
           )
         );
+    }
+
+    @Test
+    void keepsIndentationWhenFirstDependencyHadUnindentedComments() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+              //  implementation("com.google.api-client:google-api-client:2.0.0")
+                  compileOnly("org.projectlombok:lombok:1.18.34")
+                  annotationProcessor("org.projectlombok:lombok:1.18.34")
+              }
+              """,
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+              //  implementation("com.google.api-client:google-api-client:2.0.0")
+                  annotationProcessor("org.projectlombok:lombok:1.18.34")
+                  compileOnly("org.projectlombok:lombok:1.18.34")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void detachedSectionHeaderStaysAboveItsSection() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  // Shared libraries
+
+                  // File helpers
+                  implementation("commons-io:commons-io:2.16.1")
+                  // Collection helpers
+                  implementation("com.google.guava:guava:33.0.0-jre")
+              }
+              """,
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  // Shared libraries
+
+                  // Collection helpers
+                  implementation("com.google.guava:guava:33.0.0-jre")
+                  // File helpers
+                  implementation("commons-io:commons-io:2.16.1")
+              }
+              """
+          )
+        );
+    }
+
+    @Nested
+    class NoChange {
+
+        @Test
+        void keepsBlankLineSeparatedGroupsInPlace() {
+            rewriteRun(
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+
+                  repositories {
+                      mavenCentral()
+                  }
+
+                  dependencies {
+                      // Enable the Swing console
+                      implementation "org.springframework:spring-web:5.3.23"
+
+                      // Enable Guava
+                      api "com.google.guava:guava:31.1-jre"
+
+                      // Enable JUnit
+                      testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void variableDeclaredBeforeItsUse() {
+            rewriteRun(
+              buildGradleKts(
+                """
+                  plugins {
+                      `java-library`
+                  }
+
+                  repositories {
+                      mavenCentral()
+                  }
+
+                  dependencies {
+                      val ioVersion = "2.16.1"
+                      implementation("commons-io:commons-io:$ioVersion")
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void trailingCommentWouldSwallowTheClosingBrace() {
+            rewriteRun(
+              buildGradleKts(
+                """
+                  plugins {
+                      `java-library`
+                  }
+
+                  repositories {
+                      mavenCentral()
+                  }
+
+                  dependencies {
+                      implementation("commons-io:commons-io:2.16.1") // file helpers
+                      implementation("com.google.guava:guava:33.0.0-jre") }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void dependenciesOnOneLine() {
+            rewriteRun(
+              buildGradleKts(
+                """
+                  plugins {
+                      `java-library`
+                  }
+
+                  repositories {
+                      mavenCentral()
+                  }
+
+                  dependencies { implementation("commons-io:commons-io:2.16.1"); implementation("com.google.guava:guava:33.0.0-jre") }
+                  """
+              )
+            );
+        }
     }
 }
