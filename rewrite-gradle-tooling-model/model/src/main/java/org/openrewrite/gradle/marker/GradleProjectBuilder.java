@@ -399,6 +399,7 @@ public final class GradleProjectBuilder {
             if (dc != null) {
                 List<GradleDependencyConfiguration> extendsFrom = conf.getExtendsFrom().stream()
                         .map(it -> results.get(it.getName()))
+                        .filter(Objects::nonNull)
                         .collect(toList());
                 dc.unsafeSetExtendsFrom(extendsFrom);
             }
