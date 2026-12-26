@@ -119,8 +119,6 @@ class SourceFileResultsTest implements RewriteTest {
         rewriteRun(
           spec -> spec
             .recipe(recordGradleVersion("9.8.1"))
-            // The marker is a change to the tree, so the cycle made one
-            .expectedCyclesThatMakeChanges(1)
             .afterRecipe(run -> assertThat(run.getDataTableStore().getDataTables())
               .noneMatch(dt -> dt.getName().equals(SourcesFileResults.class.getName()))),
           // The file prints the same, so it has no diff

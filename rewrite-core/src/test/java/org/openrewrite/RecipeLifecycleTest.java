@@ -114,7 +114,6 @@ class RecipeLifecycleTest implements RewriteTest {
           spec -> spec.recipe(new ErrorDuringScanningPhase())
             .executionContext(new InMemoryExecutionContext()),
           text("hello",
-            "hello",
             spec -> spec.afterRecipe(t -> assertThat(t.getMarkers().findFirst(RecipesThatMadeChanges.class))
               .isNotEmpty()
               .get()
