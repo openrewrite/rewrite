@@ -18,12 +18,14 @@ package org.openrewrite.java.search;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.SearchResult;
@@ -68,14 +70,26 @@ public class FindEmptyMethods extends Recipe {
 
             @Override
             public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                Boolean checkConstructor = null;
-                if (method.isConstructor()) {
-                    checkConstructor = getCursor().getNearestMessage("CHECK_CONSTRUCTOR") != null;
-                }
-                if (checkConstructor != null && checkConstructor || isEmptyMethod(method)) {
-                    method = SearchResult.found(method);
+                if (isEmptyMethod(method)) {
+                    method = SearchResult.found(method, "Empty method");
+                } else if (method.isConstructor() && declaringClassHasEmptyConstructor()) {
+                    JavaType.Method type = method.getMethodType();
+                    method = SearchResult.found(method, type != null && !type.isConstructor() ?
+                            "Empty method" : "Empty public no-argument constructor");
                 }
                 return super.visitMethodDeclaration(method, ctx);
+            }
+
+            // Only a direct member of the class counts. A Groovy or Kotlin function without a declared return
+            // type also passes `isConstructor()`, including in anonymous classes and as a local function.
+            private boolean declaringClassHasEmptyConstructor() {
+                Cursor parent = getCursor().getParentTreeCursor();
+                if (!(parent.getValue() instanceof J.Block)) {
+                    return false;
+                }
+                Cursor classCursor = parent.getParentTreeCursor();
+                return classCursor.getValue() instanceof J.ClassDeclaration &&
+                       classCursor.getMessage("CHECK_CONSTRUCTOR") != null;
             }
 
             private boolean hasEmptyBody(J.MethodDeclaration method) {
