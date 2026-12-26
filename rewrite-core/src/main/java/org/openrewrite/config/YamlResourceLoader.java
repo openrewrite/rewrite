@@ -55,6 +55,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static java.util.Collections.*;
@@ -229,6 +230,8 @@ public class YamlResourceLoader implements ResourceLoader {
      * Reads a decimal number as text where the number would print differently, such as the version {@code 3.10}.
      */
     private static class VersionPreservingConstructor extends SafeConstructor {
+        private static final Pattern PLAIN_DECIMAL = Pattern.compile("[0-9]+\\.[0-9]+");
+
         VersionPreservingConstructor() {
             super(new LoaderOptions());
             yamlConstructors.put(Tag.FLOAT, new ConstructYamlFloat() {
@@ -236,7 +239,7 @@ public class YamlResourceLoader implements ResourceLoader {
                 public Object construct(Node node) {
                     Object number = super.construct(node);
                     String text = ((ScalarNode) node).getValue();
-                    return text.matches("[0-9]+\\.[0-9]+") && !text.equals(number.toString()) ? text : number;
+                    return !text.equals(number.toString()) && PLAIN_DECIMAL.matcher(text).matches() ? text : number;
                 }
             });
         }
