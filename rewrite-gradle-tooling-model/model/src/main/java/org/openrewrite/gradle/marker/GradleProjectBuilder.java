@@ -91,7 +91,8 @@ public final class GradleProjectBuilder {
                 ),
                 springDependencyManagementPlugin(project),
                 buildFilePath(project),
-                publication(project));
+                publication(project),
+                testFrameworks(project));
     }
 
     /**
@@ -99,6 +100,38 @@ public final class GradleProjectBuilder {
      */
     public static @Nullable GroupArtifactVersion publication(Project project) {
         return PublishedCoordinate.of(project);
+    }
+
+    /**
+     * What Gradle resolved for each {@code Test} task after running the build's configuration, whichever script, plugin or
+     * included build asked for it. Reflective because {@code Test#getTestFramework()} is internal API, and null when
+     * anything is unavailable so that recipes fall back to what the scripts say.
+     */
+    private static @Nullable Map<String, String> testFrameworks(Project project) {
+        try {
+            Map<String, String> frameworks = new TreeMap<>();
+            for (org.gradle.api.tasks.testing.Test test : project.getTasks().withType(org.gradle.api.tasks.testing.Test.class)) {
+                Object framework = test.getClass().getMethod("getTestFramework").invoke(test);
+                if (framework == null) {
+                    return null;
+                }
+                String className = framework.getClass().getSimpleName();
+                String name;
+                if (className.startsWith("JUnitPlatform")) {
+                    name = GradleProject.TEST_FRAMEWORK_JUNIT_PLATFORM;
+                } else if (className.startsWith("JUnit")) {
+                    name = GradleProject.TEST_FRAMEWORK_JUNIT;
+                } else if (className.startsWith("TestNG")) {
+                    name = GradleProject.TEST_FRAMEWORK_TESTNG;
+                } else {
+                    name = className;
+                }
+                frameworks.put(test.getName(), name);
+            }
+            return frameworks;
+        } catch (Exception | LinkageError ignored) {
+            return null;
+        }
     }
 
     /**
