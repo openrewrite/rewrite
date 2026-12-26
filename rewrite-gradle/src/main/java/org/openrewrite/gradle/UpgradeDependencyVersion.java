@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.AddDependencyVisitor;
 import org.openrewrite.gradle.internal.AffixedVersion;
+import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RequestedVersion;
 import org.openrewrite.gradle.internal.SpringBomProperty;
@@ -423,6 +424,17 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 GradleMultiDependency.matcher()
                         .get(getCursor())
                         .ifPresent(multiDependency -> {
+                            // GradleDependency misses chains like "g:a:" + v + "-alpha", also inside platform().
+                            if (getCursor().firstEnclosing(K.CompilationUnit.class) != null) {
+                                recordAffixedDeclaration(m, m.getSimpleName());
+                            } else {
+                                for (Expression argument : m.getArguments()) {
+                                    Expression notation = argument.unwrap();
+                                    if (notation instanceof J.Binary || notation instanceof J.MethodInvocation) {
+                                        recordAffixedDeclaration(m.withArguments(singletonList(notation)), m.getSimpleName());
+                                    }
+                                }
+                            }
                             DependencyMatcher matcher = new DependencyMatcher(groupId, artifactId, getVersionComparator());
                             multiDependency.forEach(dep -> {
                                 trackVariableUsage(dep);
@@ -440,10 +452,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // The trait for these entries doesn't match a version with text around its variable
                 if (("dependency".equals(m.getSimpleName()) || "mavenBom".equals(m.getSimpleName())) &&
                         isWithin("dependencyManagement")) {
-                    AffixedVersion affixed = AffixedVersion.of(m, getCursor());
-                    if (affixed != null && affixed.getGroupArtifact() != null) {
-                        recordDeclaration(affixed.getGroupArtifact(), "dependencyManagement", null, null, affixed);
-                    }
+                    recordAffixedDeclaration(m, "dependencyManagement");
                 }
 
                 catalogMatcher.get(getCursor()).ifPresent(catalog -> {
@@ -460,6 +469,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                 }
                 return false;
+            }
+
+            private void recordAffixedDeclaration(J.MethodInvocation method, String configurationName) {
+                AffixedVersion affixed = AffixedVersion.of(method, getCursor());
+                if (affixed != null && affixed.getGroupArtifact() != null) {
+                    recordDeclaration(affixed.getGroupArtifact(), configurationName, null, null, affixed);
+                }
             }
 
             private void recordDeclaration(GradleDependency dependency) {
@@ -1787,7 +1803,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // or the new version does not resolve uniformly across all sharers. Detach this
                 // call site to a literal version so its neighbours stay on a working version.
                 if (scanResult instanceof String) {
-                    return dependency.withDeclaredVersion((String) scanResult).getTree();
+                    return detachVersion(dependency, (String) scanResult);
                 }
                 return dependency.getTree();
             }
@@ -1867,6 +1883,30 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             declaredVersions.computeIfAbsent(dependency.getConfigurationName(), k -> new HashMap<>())
                     .put(new GroupArtifact(declaredGroupId, declaredArtifactId), selectedVersion);
             return dependency.withDeclaredVersion(selectedVersion).getTree();
+        }
+
+        private J.MethodInvocation detachVersion(GradleDependency dependency, String version) {
+            J.MethodInvocation call = dependency.withDeclaredVersion(version).getTree();
+            Expression first = call.getArguments().get(0);
+            if (!(first instanceof J.Binary)) {
+                return call;
+            }
+            J.Binary binary = (J.Binary) first;
+            String coordinates = dependency.getDeclaredGroupId() + ":" + dependency.getDeclaredArtifactId() + ":";
+            if (binary.getOperator() != J.Binary.Type.Addition || !J.Literal.isLiteralValue(binary.getLeft(), coordinates) ||
+                    !(binary.getRight() instanceof J.Identifier)) {
+                return call;
+            }
+            J.Literal left = (J.Literal) binary.getLeft();
+            // Keep comments around the operator in place, especially line comments in Groovy command expressions.
+            if (!binary.getPadding().getOperator().getBefore().getComments().isEmpty() || !binary.getRight().getComments().isEmpty()) {
+                J.Literal value = ChangeStringLiteral.withStringValue(left, version)
+                        .withId(Tree.randomId()).withPrefix(binary.getRight().getPrefix());
+                return call.withArguments(ListUtils.mapFirst(call.getArguments(), arg -> binary.withRight(value)));
+            }
+            J.Literal literal = ChangeStringLiteral.withStringValue(left, coordinates + version)
+                    .withId(binary.getId()).withPrefix(binary.getPrefix()).withMarkers(binary.getMarkers());
+            return call.withArguments(ListUtils.mapFirst(call.getArguments(), arg -> literal));
         }
 
         private @Nullable String platformManagedVersion(GroupArtifact ga, String configName, ExecutionContext ctx) {

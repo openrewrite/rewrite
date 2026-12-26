@@ -56,7 +56,7 @@ public class AffixedVersion {
         if (arguments.isEmpty()) {
             return null;
         }
-        Expression first = arguments.get(0);
+        Expression first = arguments.get(0).unwrap();
         if (first instanceof J.MethodInvocation &&
             ("platform".equals(((J.MethodInvocation) first).getSimpleName()) ||
              "enforcedPlatform".equals(((J.MethodInvocation) first).getSimpleName()))) {
@@ -64,7 +64,7 @@ public class AffixedVersion {
         }
         String version = null;
         GroupArtifact groupArtifact = null;
-        if (first instanceof G.GString || first instanceof K.StringTemplate) {
+        if (first instanceof G.GString || first instanceof K.StringTemplate || first instanceof J.Binary) {
             String notation = text(first, cursor);
             String[] parts = notation == null ? new String[0] : notation.split(":");
             if (parts.length > 2) {
@@ -73,6 +73,16 @@ public class AffixedVersion {
                 version = extension < 0 ? parts[2] : parts[2].substring(0, extension);
             }
         } else {
+            // Kotlin also accepts implementation("group", "artifact", v + "-alpha").
+            if (arguments.size() >= 3 && first instanceof J.Literal && arguments.get(1) instanceof J.Literal &&
+                    cursor.firstEnclosing(K.CompilationUnit.class) != null) {
+                Object group = ((J.Literal) first).getValue();
+                Object artifact = ((J.Literal) arguments.get(1)).getValue();
+                if (group instanceof String && artifact instanceof String) {
+                    groupArtifact = new GroupArtifact((String) group, (String) artifact);
+                    version = text(arguments.get(2), cursor);
+                }
+            }
             for (Expression entry : first instanceof G.MapLiteral ?
                     Collections.<Expression>unmodifiableList(((G.MapLiteral) first).getElements()) : arguments) {
                 if (entry instanceof G.MapEntry && J.Literal.isLiteralValue(((G.MapEntry) entry).getKey(), "version")) {
@@ -113,9 +123,18 @@ public class AffixedVersion {
      * An expression's text with each variable as <code>${name}</code>, or null if it holds anything else.
      */
     private static @Nullable String text(@Nullable J tree, Cursor cursor) {
+        if (tree instanceof J.Parentheses) {
+            return text(((J.Parentheses<?>) tree).getTree(), cursor);
+        }
         if (tree instanceof J.Literal) {
             Object value = ((J.Literal) tree).getValue();
             return value == null ? null : value.toString();
+        }
+        if (tree instanceof J.Binary && ((J.Binary) tree).getOperator() == J.Binary.Type.Addition) {
+            J.Binary addition = (J.Binary) tree;
+            String left = text(addition.getLeft(), cursor);
+            String right = text(addition.getRight(), cursor);
+            return left == null || right == null ? null : left + right;
         }
         if (tree instanceof G.GString) {
             return text(((G.GString) tree).getStrings(), cursor);
