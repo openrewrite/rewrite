@@ -456,7 +456,8 @@ public class RewriteRpcServer
 
         private readonly RewriteRpcServer _server;
         private readonly SolutionParser _solutionParser;
-        private readonly Microsoft.CodeAnalysis.Solution _solution;
+        /// <summary>The loaded solution, or null when nothing of it is to be parsed and so it was not loaded.</summary>
+        private readonly Microsoft.CodeAnalysis.Solution? _solution;
         private readonly SolutionParser.SolutionPlan _plan;
         private readonly string _rootDir;
         private readonly bool _requirePrintEqualsInput;
@@ -466,7 +467,7 @@ public class RewriteRpcServer
 
         public long RestoreTimeMs { get; }
 
-        private SolutionParse(RewriteRpcServer server, SolutionParser solutionParser, Microsoft.CodeAnalysis.Solution solution,
+        private SolutionParse(RewriteRpcServer server, SolutionParser solutionParser, Microsoft.CodeAnalysis.Solution? solution,
             SolutionParser.SolutionPlan plan, string rootDir, bool requirePrintEqualsInput,
             GlobalJsonGuard globalJsonGuard, long restoreTimeMs)
         {
@@ -508,9 +509,25 @@ public class RewriteRpcServer
                     };
                 }
 
+                var parsedProjects = (request.ParsedProjects ?? [])
+                    .Select(project => ResolvePath(Path.GetFullPath(project, rootDir)))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (parsedProjects.Count > 0)
+                {
+                    var declared = NuGetResolver.EnumerateProjects(path).Select(ResolvePath).ToList();
+                    if (declared.Count > 0 && declared.All(parsedProjects.Contains))
+                    {
+                        // Restoring and loading it would only find again what the other parses emitted.
+                        Log.Information("{Path} is not loaded: another parse emitted each of its {ProjectCount} projects",
+                            path, declared.Count);
+                        return new SolutionParse(server, solutionParser, null, new SolutionParser.SolutionPlan(),
+                            rootDir, requirePrintEqualsInput, globalJsonGuard, 0);
+                    }
+                }
+
                 var restoreMsBefore = SolutionRestore.TotalRestoreMs;
                 var solution = await solutionParser.LoadAsync(path, CancellationToken.None);
-                var plan = solutionParser.Plan(solution, rootDir);
+                var plan = solutionParser.Plan(solution, rootDir, parsedProjects);
                 Log.Debug("RPC ParseSolution: {ProjectCount} projects to parse", plan.Projects.Count);
                 return new SolutionParse(server, solutionParser, solution, plan, rootDir, requirePrintEqualsInput,
                     globalJsonGuard, SolutionRestore.TotalRestoreMs - restoreMsBefore);
@@ -570,7 +587,7 @@ public class RewriteRpcServer
                         projectIndex, _plan.Projects.Count, Path.GetFileNameWithoutExtension(planned.ProjectPath));
                 }
                 var oversizePaths = new List<string>();
-                using (var sourceFiles = _solutionParser.Parse(_solution, planned, _rootDir, _requirePrintEqualsInput,
+                using (var sourceFiles = _solutionParser.Parse(_solution!, planned, _rootDir, _requirePrintEqualsInput,
                            oversizePaths).GetEnumerator())
                 {
                     while (true)
@@ -2741,6 +2758,9 @@ public class ParseSolutionRequest
     /// answers with every file, as it does when this is false.
     /// </summary>
     public bool Stream { get; set; }
+
+    /// <summary>Project files an earlier parse emitted, full or relative to RootDir, to leave out with their sources.</summary>
+    public List<string>? ParsedProjects { get; set; }
 }
 
 public class ParseSolutionNextRequest

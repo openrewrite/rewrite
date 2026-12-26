@@ -169,7 +169,24 @@ public class CSharpRewriteRpc extends RewriteRpc {
      * @return The parse under way
      */
     public SolutionParse startParseSolution(Path path, Path rootDir, ExecutionContext ctx) {
-        return new SolutionParse(path, rootDir, ctx);
+        return startParseSolution(path, rootDir, ctx, Collections.emptyList());
+    }
+
+    /**
+     * Starts parsing a .sln or .csproj file as {@link #startParseSolution(Path, Path, ExecutionContext)} does, without
+     * the projects another parse of the same repository already emitted. A repository's solutions often share
+     * projects, and each solution would otherwise parse every file of them again.
+     *
+     * @param path           Path to the .sln or .csproj file
+     * @param rootDir        Repository root directory for computing relative source paths
+     * @param ctx            Execution context for parsing
+     * @param parsedProjects The project files earlier parses returned from {@link SolutionParse#getProjectFiles()},
+     *                       as full paths or as paths relative to {@code rootDir}. They and their source files are
+     *                       left out, and a solution that declares no other project is not loaded.
+     * @return The parse under way
+     */
+    public SolutionParse startParseSolution(Path path, Path rootDir, ExecutionContext ctx, Collection<Path> parsedProjects) {
+        return new SolutionParse(path, rootDir, ctx, parsedProjects);
     }
 
     /**
@@ -196,7 +213,7 @@ public class CSharpRewriteRpc extends RewriteRpc {
         private @Nullable String next;
         private boolean sourceFilesTaken;
 
-        private SolutionParse(Path path, Path rootDir, ExecutionContext ctx) {
+        private SolutionParse(Path path, Path rootDir, ExecutionContext ctx, Collection<Path> parsedProjects) {
             this.rootDir = rootDir;
             this.ctx = ctx;
             this.parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
@@ -206,7 +223,7 @@ public class CSharpRewriteRpc extends RewriteRpc {
                     ctx.getMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, true));
 
             parsingListener.intermediateMessage("Starting C# solution parsing: " + path);
-            ParseSolutionResponse response = send("ParseSolution", new ParseSolution(path, rootDir, options, true),
+            ParseSolutionResponse response = send("ParseSolution", new ParseSolution(path, rootDir, options, true, new ArrayList<>(parsedProjects)),
                     ParseSolutionResponse.class);
             restoreTimeMs.addAndGet(response.getRestoreTimeMs());
             next = response.getNext();

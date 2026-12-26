@@ -868,7 +868,8 @@ public class SolutionParser
         IReadOnlyList<string> RecoveredFiles,
         string? UnevaluatedReason);
 
-    public SolutionPlan Plan(Solution solution, string rootDir)
+    /// <param name="parsedProjects">Full paths of project files an earlier parse emitted, left out with their sources.</param>
+    public SolutionPlan Plan(Solution solution, string rootDir, IReadOnlySet<string>? parsedProjects = null)
     {
         var plan = new SolutionPlan();
         var seenProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -889,6 +890,14 @@ public class SolutionParser
             if (!seenProjects.Add(loaded.FilePath!))
                 continue;
             var fullPath = Path.GetFullPath(loaded.FilePath!);
+            if (parsedProjects?.Contains(fullPath) == true)
+            {
+                // Its files stay claimed, so a project recovered from disk around it does not emit them either.
+                if (!_projectsNotParsed.Contains(fullPath))
+                    claimed.UnionWith(UserDocuments(FindProject(solution, loaded.FilePath!), rootDir)
+                        .Select(d => Path.GetRelativePath(rootDir, d.FilePath!)));
+                continue;
+            }
             if (!_projectsNotParsed.Contains(fullPath))
             {
                 var project = FindProject(solution, loaded.FilePath!);
@@ -909,7 +918,8 @@ public class SolutionParser
             // A diagnostic can name a project that nonetheless evaluated far enough to yield its documents, and
             // recovering from disk there would resurrect files the project deliberately excludes.
             var fullPath = Path.GetFullPath(projectPath);
-            if (projectsWithSources.Contains(fullPath) || _projectsNotParsed.Contains(fullPath))
+            if (projectsWithSources.Contains(fullPath) || _projectsNotParsed.Contains(fullPath) ||
+                parsedProjects?.Contains(fullPath) == true)
                 continue;
             var files = RecoverableFiles(projectPath, rootDir, claimed);
             if (files.Count == 0)
