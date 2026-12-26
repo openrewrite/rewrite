@@ -59,6 +59,8 @@ abstract class TypeRpcVisitor<Q> {
                 return this.visitMethod(type as unknown as Type.Method, q) as T | undefined;
             case Type.Kind.Variable:
                 return this.visitVariable(type as unknown as Type.Variable, q) as T | undefined;
+            case Type.Kind.Package:
+                return this.visitPackage(type as unknown as Type.Package, q) as T | undefined;
             default:
                 return type;
         }
@@ -83,6 +85,8 @@ abstract class TypeRpcVisitor<Q> {
     protected abstract visitMethod(method: Type.Method, q: Q): Type | undefined;
 
     protected abstract visitVariable(variable: Type.Variable, q: Q): Type | undefined;
+
+    protected abstract visitPackage(pkg: Type.Package, q: Q): Type | undefined;
 }
 
 /**
@@ -362,7 +366,14 @@ class TypeSender extends TypeRpcVisitor<RpcSendQueue> {
         q.getAndSendList(cls, c => (c.interfaces || []).map(i => asRef(i)), t => Type.signature(t), i => this.visit(i, q));
         q.getAndSendList(cls, c => (c.members || []).map(m => asRef(m)), t => Type.signature(t), m => this.visit(m, q));
         q.getAndSendList(cls, c => (c.methods || []).map(m => asRef(m)), t => Type.signature(t), m => this.visit(m, q));
+        q.getAndSend(cls, c => asRef(c.package), p => this.visit(p, q));
         return cls;
+    }
+
+    protected visitPackage(pkg: Type.Package, q: RpcSendQueue): Type | undefined {
+        q.getAndSend(pkg, p => p.fullyQualifiedName);
+        q.getAndSendList(pkg, p => (p.annotations || []).map(a => asRef(a)), t => Type.signature(t), a => this.visit(a, q));
+        return pkg;
     }
 
     protected visitVariable(variable: Type.Variable, q: RpcSendQueue): Type | undefined {
@@ -489,7 +500,14 @@ class TypeReceiver extends TypeRpcVisitor<RpcReceiveQueue> {
         cls.interfaces = q.receiveList(cls.interfaces, i => this.visit(i, q)) || [];
         cls.members = q.receiveList(cls.members, m => this.visit(m, q)) || [];
         cls.methods = q.receiveList(cls.methods, m => this.visit(m, q)) || [];
+        cls.package = q.receive(cls.package, p => this.visit(p, q));
         return cls;
+    }
+
+    protected visitPackage(pkg: Type.Package, q: RpcReceiveQueue): Type | undefined {
+        pkg.fullyQualifiedName = q.receive(pkg.fullyQualifiedName);
+        pkg.annotations = q.receiveList(pkg.annotations, a => this.visit(a, q)) || [];
+        return pkg;
     }
 
     protected visitVariable(variable: Type.Variable, q: RpcReceiveQueue): Type | undefined {

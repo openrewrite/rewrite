@@ -749,6 +749,14 @@ public class JavaSender : JavaVisitor<RpcSendQueue>
                     t => TypeSignature(t), t => VisitType(t, q));
                 q.GetAndSendListAsRef(cls, c => c.Methods,
                     t => TypeSignature(t), t => VisitType(t, q));
+                q.GetAndSend(cls, c => AsRef(c.Package),
+                    t => VisitType(GetValueNonNull<JavaType>(t), q));
+                break;
+
+            case JavaType.Package pkg:
+                q.GetAndSend(pkg, p => p.FullyQualifiedName);
+                q.GetAndSendListAsRef(pkg, p => p.Annotations,
+                    t => TypeSignature(t), t => VisitType(t, q));
                 break;
 
             case JavaType.Parameterized parameterized:
@@ -870,6 +878,7 @@ public class JavaSender : JavaVisitor<RpcSendQueue>
                     (mc.ThrowableTypes ?? []).Select(TypeSignature)),
                 JavaType.Intersection i => string.Join(" & ",
                     (i.Bounds ?? []).Select(TypeSignature)),
+                JavaType.Package p => "<package> " + p.FullyQualifiedName,
                 JavaType.Annotation a => AnnotationSignature(a),
                 JavaType.Unknown => "{undefined}",
                 _ => "{undefined}"

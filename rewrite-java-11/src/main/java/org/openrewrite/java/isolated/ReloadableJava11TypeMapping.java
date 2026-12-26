@@ -297,7 +297,7 @@ class ReloadableJava11TypeMapping implements JavaTypeMapping<Tree> {
             }
             c.unsafeSet(sym.flags_field & Flag.VALID_FLAGS,
                     getKind(sym), fqn, typeParameters, supertype, owner, listAnnotations(sym),
-                    interfaces, fields, methods);
+                    interfaces, fields, methods).unsafeSetPackage(packageType(sym));
         });
 
         if (parameterized) {
@@ -682,13 +682,44 @@ class ReloadableJava11TypeMapping implements JavaTypeMapping<Tree> {
         }
     }
 
+    /**
+     * The package of a class, when its {@code package-info} declares annotations, such as JSpecify's
+     * {@code @NullMarked}, shared by every class of the package.
+     */
+    private JavaType.@Nullable Package packageType(Symbol.ClassSymbol sym) {
+        return packageType(sym.packge());
+    }
+
+    public JavaType.@Nullable Package packageType(Symbol.@Nullable PackageSymbol packge) {
+        if (packge == null || packge.isUnnamed()) {
+            return null;
+        }
+        List<Attribute.Compound> annotations;
+        try {
+            // Unlike getDeclarationAttributes(), this completes the package so a dependency's package-info is read
+            annotations = packge.getAnnotationMirrors();
+        } catch (Symbol.CompletionFailure ignore) {
+            return null;
+        }
+        if (annotations.isEmpty()) {
+            return null;
+        }
+        String fqn = packge.fullname.toString();
+        return typeFactory.computePackage(fqn, pkg -> pkg.unsafeSet(fqn, listAnnotations(annotations)));
+    }
+
     private @Nullable List<JavaType.FullyQualified> listAnnotations(Symbol sym) {
-        List<JavaType.FullyQualified> annotations = null;
-        if (!sym.getDeclarationAttributes().isEmpty()) {
-            annotations = new ArrayList<>(sym.getDeclarationAttributes().size());
-            for (Attribute.Compound a : sym.getDeclarationAttributes()) {
-                JavaType.Annotation annotation = annotationType(a);
-                if (annotation == null) continue;
+        return listAnnotations(sym.getDeclarationAttributes());
+    }
+
+    private @Nullable List<JavaType.FullyQualified> listAnnotations(List<Attribute.Compound> compounds) {
+        if (compounds.isEmpty()) {
+            return null;
+        }
+        List<JavaType.FullyQualified> annotations = new ArrayList<>(compounds.size());
+        for (Attribute.Compound a : compounds) {
+            JavaType.Annotation annotation = annotationType(a);
+            if (annotation != null) {
                 annotations.add(annotation);
             }
         }
