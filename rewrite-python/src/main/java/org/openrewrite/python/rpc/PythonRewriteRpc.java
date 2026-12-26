@@ -252,6 +252,7 @@ public class PythonRewriteRpc extends RewriteRpc {
         // The server relativizes only against this, so without it source paths land on the LST absolute.
         Path relativeTo = options.getRelativeTo() == null ? projectPath : options.getRelativeTo();
         @Nullable Path dependencyPath = options.getDependencyPath();
+        @Nullable String dependencyFailure = options.getDependencyFailure();
         if (dependencyPath == null && options.isProvisionDependencies()) {
             // Before the parse request, so that ty reads the env the dependency markers resolve against
             DependencyWorkspace.Result provisioned = DependencyWorkspace.provision(projectPath,
@@ -261,6 +262,7 @@ public class PythonRewriteRpc extends RewriteRpc {
                         projectPath + " got no dependency environment: " + provisioned.getFailure()));
             }
             dependencyPath = provisioned.getEnv();
+            dependencyFailure = provisioned.getFailure();
         }
         @Nullable Path env = dependencyPath;
         ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
@@ -359,7 +361,8 @@ public class PythonRewriteRpc extends RewriteRpc {
             }
         }
 
-        Stream<SourceFile> manifestStream = parseManifest(projectPath, relativeTo, manifest, env, ctx);
+        Stream<SourceFile> manifestStream = parseManifest(projectPath, relativeTo, manifest, env,
+                env == null ? dependencyFailure : null, ctx);
         String requiresPython = DependencyManifest.requiresPython(projectPath);
         // Manifests first, so a consumer can read the resolved dependencies before the sources.
         return Stream.concat(manifestStream, rpcStream).map(sf -> withRequiresPython(sf, requiresPython));
@@ -564,10 +567,12 @@ public class PythonRewriteRpc extends RewriteRpc {
      * The chosen manifest's files get markers that resolve against {@code env}. pyproject.toml is parsed
      * whichever manifest the env is installed from, and so is a setup.cfg with no pyproject.toml or
      * Pipfile beside it. Such a setup.cfg resolves against an env only when setuptools installed it.
+     * A pyproject.toml or requirements file whose dependencies stay unresolved carries
+     * {@code dependencyFailure} in its {@link org.openrewrite.ParseWarning}.
      */
-    private Stream<SourceFile> parseManifest(Path projectPath, @Nullable Path relativeTo,
-                                             @Nullable DependencyManifest manifest, @Nullable Path env,
-                                             ExecutionContext ctx) {
+    static Stream<SourceFile> parseManifest(Path projectPath, @Nullable Path relativeTo,
+                                            @Nullable DependencyManifest manifest, @Nullable Path env,
+                                            @Nullable String dependencyFailure, ExecutionContext ctx) {
         Path effectiveRelativeTo = relativeTo != null ? relativeTo : projectPath;
         // setup.py is NOT handled here — it's already in the RPC stream as Py.CompilationUnit
         Stream<SourceFile> result = Stream.empty();
@@ -576,7 +581,7 @@ public class PythonRewriteRpc extends RewriteRpc {
         boolean hasPyproject = Files.exists(pyprojectPath);
         if (hasPyproject) {
             Parser.Input pyprojectInput = Parser.Input.fromFile(pyprojectPath);
-            result = new PyProjectTomlParser(env).parseInputs(
+            result = new PyProjectTomlParser(env, dependencyFailure).parseInputs(
                     singletonList(pyprojectInput), effectiveRelativeTo, ctx);
 
             for (String lockFileName : Arrays.asList("uv.lock", "poetry.lock", "pdm.lock")) {
@@ -615,7 +620,7 @@ public class PythonRewriteRpc extends RewriteRpc {
         }
 
         if (manifest == DependencyManifest.RequirementsFiles) {
-            RequirementsTxtParser reqsParser = new RequirementsTxtParser(env);
+            RequirementsTxtParser reqsParser = new RequirementsTxtParser(env, dependencyFailure);
             try (Stream<Path> entries = Files.list(projectPath)) {
                 List<Parser.Input> reqInputs = new ArrayList<>();
                 entries.filter(p -> reqsParser.accept(p.getFileName()))
