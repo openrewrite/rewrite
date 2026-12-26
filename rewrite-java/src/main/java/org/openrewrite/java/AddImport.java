@@ -618,7 +618,9 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
             JavaType.Method m = (JavaType.Method) memberToShorten;
             JavaType.FullyQualified targetType = m.getDeclaringType();
 
-            if (isFullyQualifiedClassReference(mi.getSelect(), targetType.getFullyQualifiedName()) && mi.getSimpleName().equals(m.getName())) {
+            if (isFullyQualifiedClassReference(mi.getSelect(), targetType.getFullyQualifiedName()) &&
+                    mi.getSimpleName().equals(m.getName()) &&
+                    !UseStaticImport.hasConflictingMethod(m.getName(), getCursor())) {
                 return methodInvocation.withSelect(null);
             }
             return mi;
