@@ -225,7 +225,7 @@ class ReloadableJava8Parser implements JavaParser {
         List<Java8ParserInputFileObject> inputFileObjects = acceptedInputs(sourceFiles)
                 .map(input -> new Java8ParserInputFileObject(input, ctx))
                 .collect(toList());
-        if (!annotationProcessors.isEmpty()) {
+        if (typeAttribution && !annotationProcessors.isEmpty()) {
             compiler.initProcessAnnotations(annotationProcessors);
         }
         try {
@@ -237,26 +237,25 @@ class ReloadableJava8Parser implements JavaParser {
             for (int i = 0; i < inputFileObjects.size(); i++) {
                 cus.put(inputFileObjects.get(i).getInput(), jcCompilationUnits.get(i));
             }
-            try {
-                enterAll(cus.values());
-                JavaCompiler delegate = annotationProcessors.isEmpty() ? compiler : compiler.processAnnotations(jcCompilationUnits, nil());
-                if (!typeAttribution) {
-                    delegate.todo.clear();
-                }
-                while (!delegate.todo.isEmpty()) {
-                    try {
-                        if (compilerLog.compilationErrors == null) {
-                            delegate.attribute(delegate.todo);
-                        } else {
-                            // javac reports some errors, such as an unreported exception, as it analyzes the flow
-                            delegate.flow(delegate.attribute(delegate.todo));
+            if (typeAttribution) {
+                try {
+                    enterAll(cus.values());
+                    JavaCompiler delegate = annotationProcessors.isEmpty() ? compiler : compiler.processAnnotations(jcCompilationUnits, nil());
+                    while (!delegate.todo.isEmpty()) {
+                        try {
+                            if (compilerLog.compilationErrors == null) {
+                                delegate.attribute(delegate.todo);
+                            } else {
+                                // javac reports some errors, such as an unreported exception, as it analyzes the flow
+                                delegate.flow(delegate.attribute(delegate.todo));
+                            }
+                        } catch (Throwable t) {
+                            handleParsingException(ctx, t);
                         }
-                    } catch (Throwable t) {
-                        handleParsingException(ctx, t);
                     }
+                } catch (Throwable t) {
+                    handleParsingException(ctx, t);
                 }
-            } catch (Throwable t) {
-                handleParsingException(ctx, t);
             }
         } catch (IllegalStateException e) {
             if ("endPosTable already set".equals(e.getMessage())) {

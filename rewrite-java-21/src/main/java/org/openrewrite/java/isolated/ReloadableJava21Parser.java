@@ -239,7 +239,7 @@ public class ReloadableJava21Parser implements JavaParser {
         List<ReloadableJava21ParserInputFileObject> inputFileObjects = acceptedInputs(sourceFiles)
                 .map(input -> new ReloadableJava21ParserInputFileObject(input, ctx))
                 .toList();
-        if (!annotationProcessors.isEmpty()) {
+        if (typeAttribution && !annotationProcessors.isEmpty()) {
             compiler.initProcessAnnotations(annotationProcessors, inputFileObjects, emptyList());
         }
         try {
@@ -248,36 +248,35 @@ public class ReloadableJava21Parser implements JavaParser {
             for (int i = 0; i < inputFileObjects.size(); i++) {
                 cus.put(inputFileObjects.get(i).getInput(), jcCompilationUnits.get(i));
             }
-            try {
-                initModules(cus.values());
-                enterAll(cus.values());
-
-                // For some reason this is necessary in JDK 9+, where the internal block counter that
-                // annotationsBlocked() tests against remains >0 after attribution.
-                Annotate annotate = Annotate.instance(context);
-                while (annotate.annotationsBlocked()) {
-                    annotate.unblockAnnotations(); // also flushes once unblocked
-                }
-                if (!annotationProcessors.isEmpty()) {
-                    compiler.processAnnotations(jcCompilationUnits, emptyList());
-                }
-            } catch (Throwable t) {
-                handleParsingException(ctx, t);
-            }
-
-            if (!typeAttribution) {
-                compiler.todo.clear();
-            }
-            while (!compiler.todo.isEmpty()) {
+            if (typeAttribution) {
                 try {
-                    if (compilerLog.compilationErrors == null) {
-                        compiler.attribute(compiler.todo);
-                    } else {
-                        // javac reports some errors, such as an unreported exception, as it analyzes the flow
-                        compiler.flow(compiler.attribute(compiler.todo));
+                    initModules(cus.values());
+                    enterAll(cus.values());
+
+                    // For some reason this is necessary in JDK 9+, where the internal block counter that
+                    // annotationsBlocked() tests against remains >0 after attribution.
+                    Annotate annotate = Annotate.instance(context);
+                    while (annotate.annotationsBlocked()) {
+                        annotate.unblockAnnotations(); // also flushes once unblocked
+                    }
+                    if (!annotationProcessors.isEmpty()) {
+                        compiler.processAnnotations(jcCompilationUnits, emptyList());
                     }
                 } catch (Throwable t) {
                     handleParsingException(ctx, t);
+                }
+
+                while (!compiler.todo.isEmpty()) {
+                    try {
+                        if (compilerLog.compilationErrors == null) {
+                            compiler.attribute(compiler.todo);
+                        } else {
+                            // javac reports some errors, such as an unreported exception, as it analyzes the flow
+                            compiler.flow(compiler.attribute(compiler.todo));
+                        }
+                    } catch (Throwable t) {
+                        handleParsingException(ctx, t);
+                    }
                 }
             }
         } catch (IllegalStateException e) {

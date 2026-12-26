@@ -326,8 +326,10 @@ public interface JavaParser extends Parser {
         }
 
         /**
-         * When false, javac stops after entering symbols: declarations are typed, but expressions are not.
-         * Attributing code whose dependencies are missing can take hours in javac's error recovery.
+         * When false, javac stops right after parsing syntax trees, skipping module initialization,
+         * symbol entry, annotation processing, and type attribution. Neither declarations nor
+         * expressions are typed, avoiding the overhead of classpath lookup and javac's error-recovery
+         * attribution when dependencies are missing.
          */
         public B typeAttribution(boolean typeAttribution) {
             this.typeAttribution = typeAttribution;
