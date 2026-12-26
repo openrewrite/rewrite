@@ -24,6 +24,7 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.javascript.internal.lock.LockDirectory;
 import org.openrewrite.javascript.internal.lock.ManifestRules;
 import org.openrewrite.javascript.internal.lock.NativeLockEngine;
+import org.openrewrite.javascript.internal.lock.LockPrinter;
 import org.openrewrite.javascript.internal.lock.Port;
 import org.openrewrite.javascript.marker.NodeResolutionResult;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
@@ -140,6 +141,11 @@ public final class LockFileRegeneration {
          */
         boolean runAtLockRoot;
 
+        /**
+         * Files not in hand, as the package manager parses them ({@link #readBeside}), by path.
+         */
+        Map<Path, Object> reads;
+
         // editedFiles: the files the edit changes or creates beside the manifest, which the other fields then hold
         @Builder
         private Request(String packageJson, @Nullable String lock, @Nullable NodeResolutionResult marker,
@@ -147,7 +153,8 @@ public final class LockFileRegeneration {
                         @Singular("manifest") Map<Path, String> manifests,
                         @Singular("packageManagerFile") Map<Path, String> packageManagerFiles,
                         @Singular("editedFile") Map<Path, String> editedFiles, @Nullable Set<Path> projectPaths,
-                        boolean runAtLockRoot) {
+                        boolean runAtLockRoot, @Singular("read") Map<Path, Object> reads) {
+            this.reads = reads;
             this.packageJson = packageJson;
             this.lock = lock;
             this.marker = marker;
@@ -264,6 +271,23 @@ public final class LockFileRegeneration {
          */
         Map<String, String> files;
 
+        /**
+         * Of those files, the ones held as the values they are printed from, which outlive their text.
+         */
+        Map<String, Object> printed;
+
+        public Result(@Nullable String lockFileContent, @Nullable Failure failure, Map<String, String> files) {
+            this(lockFileContent, failure, files, emptyMap());
+        }
+
+        Result(@Nullable String lockFileContent, @Nullable Failure failure, Map<String, String> files,
+               Map<String, Object> printed) {
+            this.lockFileContent = lockFileContent;
+            this.failure = failure;
+            this.files = files;
+            this.printed = printed;
+        }
+
         public static Result success(String lockFileContent) {
             return new Result(lockFileContent, null, emptyMap());
         }
@@ -272,8 +296,22 @@ public final class LockFileRegeneration {
             return new Result(lockFileContent, null, unmodifiableMap(new LinkedHashMap<>(files)));
         }
 
+        public static Result success(String lockFileContent, Map<String, String> files, Map<String, Object> printed) {
+            return new Result(lockFileContent, null, unmodifiableMap(new LinkedHashMap<>(files)),
+                    unmodifiableMap(new LinkedHashMap<>(printed)));
+        }
+
         public static Result failure(Failure failure) {
             return new Result(null, failure, emptyMap());
+        }
+
+        /**
+         * A file written besides the lock, from its text or the value it is printed from; null when none is.
+         */
+        @Nullable String file(String path) {
+            String text = files.get(path);
+            Object value = text == null ? printed.get(path) : null;
+            return text != null ? text : value == null ? null : value.toString();
         }
 
         public boolean isSuccess() {
@@ -358,18 +396,31 @@ public final class LockFileRegeneration {
     }
 
     /**
-     * Regenerate a lock for a recipe, including npm's normalization on subsequent installs. Each candidate must
-     * still pass the port's unchanged-install check. Rejections, missing inputs, cycles and a bounded failure to
-     * converge retain their original diagnostics.
+     * What the package manager reads of {@code text}, a file of this name beside its lock that it rewrites, without
+     * the text; null when it needs the text.
      */
-    public Result regenerateStable(Request request, ExecutionContext ctx) {
-        return regenerateStable(request, ctx, false);
+    @Nullable Object readBeside(String fileName, String text) {
+        return port.readBeside(fileName, text);
     }
 
-    /** Only opted-in coordinated updates may recover a peer conflict caused by a stale npm lock. */
+    /**
+     * Regenerate a lock for a recipe, including npm's normalization on subsequent installs. Each candidate must
+     * still pass the port's unchanged-install check. Rejections, missing inputs, cycles and a bounded failure to
+     * converge retain their original diagnostics, without the lock that failed.
+     *
+     * @param reconcileNpmPeerDependencies only opted-in coordinated updates may recover a peer conflict caused by a
+     *                                     stale npm lock
+     */
     public Result regenerateStable(Request request, ExecutionContext ctx, boolean reconcileNpmPeerDependencies) {
-        return pm == PackageManager.Npm ? stabilize(request,
-                r -> NativeLockEngine.regenerate(port, r, ctx, reconcileNpmPeerDependencies)) : regenerate(request, ctx);
+        return withoutWritten(pm == PackageManager.Npm ? stabilize(request,
+                r -> NativeLockEngine.regenerate(port, r, ctx, reconcileNpmPeerDependencies)) : regenerate(request, ctx));
+    }
+
+    // callers keep the failure for the run, which holds no lock's text
+    static Result withoutWritten(Result result) {
+        Failure failure = result.failure;
+        return failure == null || failure.written == null ? result : Result.failure(
+                new Failure(failure.kind, failure.reason, failure.packageName, failure.detail));
     }
 
     static Result stabilize(Request request, Function<Request, Result> regenerate) {
@@ -400,6 +451,13 @@ public final class LockFileRegeneration {
      */
     public Result regenerate(Request request, ExecutionContext ctx) {
         return NativeLockEngine.regenerate(port, request, ctx);
+    }
+
+    /**
+     * What may print {@code written}, a lock the package manager wrote.
+     */
+    List<LockPrinter> printers(String written) {
+        return port.printers(written);
     }
 
     /**

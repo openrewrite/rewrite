@@ -482,12 +482,13 @@ public final class PackageJsonOverrides {
     }
 
     private static @Nullable Json member(Json.JsonObject obj, String name) {
+        Json value = null;
         for (Json m : obj.getMembers()) {
             if (m instanceof Json.Member && name.equals(literalString(((Json.Member) m).getKey()))) {
-                return ((Json.Member) m).getValue();
+                value = ((Json.Member) m).getValue();
             }
         }
-        return null;
+        return value;
     }
 
     private static @Nullable String literal(Json obj, String name) {
@@ -525,7 +526,8 @@ public final class PackageJsonOverrides {
 
     private static Json.JsonObject replaceMemberValue(Json.JsonObject obj, String key, JsonValue newValue) {
         List<JsonRightPadded<Json>> members = new ArrayList<>(obj.getPadding().getMembers());
-        for (int i = 0; i < members.size(); i++) {
+        // the last of repeated members, as JSON.parse reads them
+        for (int i = members.size() - 1; i >= 0; i--) {
             Json elem = members.get(i).getElement();
             if (elem instanceof Json.Member && key.equals(literalString(((Json.Member) elem).getKey()))) {
                 Json.Member member = (Json.Member) elem;

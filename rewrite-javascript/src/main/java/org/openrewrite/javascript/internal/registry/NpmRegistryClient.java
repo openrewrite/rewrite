@@ -22,11 +22,18 @@ import org.openrewrite.ipc.http.HttpUrlConnectionSender;
 import org.openrewrite.javascript.NodeRegistry;
 import org.openrewrite.javascript.internal.registry.NodeRegistryException.Reason;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import java.util.zip.Deflater;
+import java.util.zip.DeflaterOutputStream;
+import java.util.zip.InflaterOutputStream;
 
 /**
  * The registry documents and tarballs the lock regeneration ports read, as the registry serves them, cached in
@@ -44,7 +51,10 @@ public class NpmRegistryClient {
     // Never let a response obtained with one credential bypass another project's registry authorization.
     // Registry values are memory-only keys; credentials are not embedded in printable URL/cache-key strings.
     private final Map<NodeRegistry, Map<String, byte[]>> tarballCache = new ConcurrentHashMap<>();
-    private final Map<NodeRegistry, Map<String, String>> documentCache = new ConcurrentHashMap<>();
+    // deflated, as a large lock reads hundreds of megabytes of packuments
+    private final Map<NodeRegistry, Map<String, byte[]>> documentCache = new ConcurrentHashMap<>();
+    // each regeneration asks for its route again
+    private final Map<RegistryTransport, NpmRegistryClient> bound = new ConcurrentHashMap<>();
 
     public NpmRegistryClient(HttpSender httpSender) {
         this(httpSender, RegistryTransport.DEFAULT);
@@ -56,11 +66,11 @@ public class NpmRegistryClient {
     }
 
     /**
-     * A transport-bound client with its own credential and response caches. No response fetched on another route
+     * The client bound to a transport, with its own credential and response caches. No response fetched on another route
      * can satisfy a request on this route, including one whose configuration must be refused.
      */
     public NpmRegistryClient withTransport(RegistryTransport transport) {
-        return new NpmRegistryClient(httpSender, transport);
+        return bound.computeIfAbsent(transport, t -> new NpmRegistryClient(httpSender, t));
     }
 
     /**
@@ -69,16 +79,8 @@ public class NpmRegistryClient {
      */
     public String getPackumentText(NodeRegistry registry, String name, boolean fullMetadata) {
         String key = (fullMetadata ? "full:" : "corgi:") + registry.getUrl() + "#" + name;
-        Map<String, String> cache = documentCache.computeIfAbsent(registry, r -> new ConcurrentHashMap<>());
-        String cached = cache.get(key);
-        if (cached == null) {
-            guard(registry);
-            String url = base(registry) + "/" + Urls.encodeName(name);
-            cached = new String(send(registry, name, null, url, fullMetadata ? FULL_ACCEPT : PACKUMENT_ACCEPT, true),
-                    StandardCharsets.UTF_8);
-            cache.put(key, cached);
-        }
-        return cached;
+        return document(registry, key, () -> send(registry, name, null, base(registry) + "/" + Urls.encodeName(name),
+                fullMetadata ? FULL_ACCEPT : PACKUMENT_ACCEPT, true));
     }
 
     /**
@@ -86,15 +88,8 @@ public class NpmRegistryClient {
      */
     public String getManifestText(NodeRegistry registry, String name, String version) {
         String key = "manifest:" + registry.getUrl() + "#" + name + "@" + version;
-        Map<String, String> cache = documentCache.computeIfAbsent(registry, r -> new ConcurrentHashMap<>());
-        String cached = cache.get(key);
-        if (cached == null) {
-            guard(registry);
-            String url = base(registry) + "/" + Urls.encodeName(name) + "/" + version;
-            cached = new String(send(registry, name, version, url, FULL_ACCEPT, false), StandardCharsets.UTF_8);
-            cache.put(key, cached);
-        }
-        return cached;
+        return document(registry, key, () -> send(registry, name, version,
+                base(registry) + "/" + Urls.encodeName(name) + "/" + version, FULL_ACCEPT, false));
     }
 
     /**
@@ -102,15 +97,42 @@ public class NpmRegistryClient {
      * per run.
      */
     public String getDocumentText(NodeRegistry registry, String name, String version, String url) {
-        String key = "document:" + url;
-        Map<String, String> cache = documentCache.computeIfAbsent(registry, r -> new ConcurrentHashMap<>());
-        String cached = cache.get(key);
-        if (cached == null) {
-            guard(registry);
-            cached = new String(send(registry, name, version, url, FULL_ACCEPT, false), StandardCharsets.UTF_8);
-            cache.put(key, cached);
+        return document(registry, "document:" + url, () -> send(registry, name, version, url, FULL_ACCEPT, false));
+    }
+
+    private String document(NodeRegistry registry, String key, Supplier<byte[]> fetch) {
+        Map<String, byte[]> cache = documentCache.computeIfAbsent(registry, r -> new ConcurrentHashMap<>());
+        byte[] deflated = cache.get(key);
+        if (deflated != null) {
+            return new String(inflate(deflated), StandardCharsets.UTF_8);
         }
-        return cached;
+        guard(registry);
+        byte[] body = fetch.get();
+        cache.put(key, deflate(body));
+        return new String(body, StandardCharsets.UTF_8);
+    }
+
+    private static byte[] deflate(byte[] body) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Deflater fast = new Deflater(Deflater.BEST_SPEED);
+        try (DeflaterOutputStream deflating = new DeflaterOutputStream(out, fast)) {
+            deflating.write(body);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } finally {
+            fast.end();
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] inflate(byte[] deflated) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(deflated.length * 8);
+        try (InflaterOutputStream inflating = new InflaterOutputStream(out)) {
+            inflating.write(deflated);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out.toByteArray();
     }
 
     /**

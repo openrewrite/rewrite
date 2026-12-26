@@ -160,7 +160,11 @@ class RepositoryScenarioTest extends LockScenarioTest {
         assertThat(edits.decideAll(ctx, decider)).as("files created for %s", label).isEmpty();
         TreeVisitor<Tree, ExecutionContext> visitor = edits.visitor(decider);
         Map<String, String> written = new LinkedHashMap<>();
-        for (Map.Entry<Path, SourceFile> file : repository.entrySet()) {
+        // one pass with no recipe cycle around it: the lock first, as a manifest visited before it waits for the next
+        Map<Path, SourceFile> visitOrder = new LinkedHashMap<>();
+        visitOrder.put(lock, repository.get(lock));
+        visitOrder.putAll(repository);
+        for (Map.Entry<Path, SourceFile> file : visitOrder.entrySet()) {
             SourceFile out = (SourceFile) requireNonNull(visitor.visit(file.getValue(), ctx));
             written.put(file.getKey().toString().replace('\\', '/'), PackageJsonHelper.printed(out));
         }

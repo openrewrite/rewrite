@@ -83,6 +83,13 @@ class LockFileRegenerationStabilityTest {
         assertThat(result.getFailure()).isNotNull();
     }
 
+    @Test
+    void theFailureACallerKeepsHoldsNoLock() {
+        Failure kept = LockFileRegeneration.withoutWritten(rewrites("lock")).getFailure();
+        assertThat(kept).isEqualTo(new Failure(Kind.SECOND_INSTALL, Reason.RESOLUTION_REQUIRED, null,
+          "a second npm install would rewrite it"));
+    }
+
     private static Request request() {
         return Request.builder().packageJson("edited").lock("before").build();
     }

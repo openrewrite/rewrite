@@ -26,7 +26,9 @@ import org.openrewrite.Tree;
 import org.openrewrite.javascript.internal.NodeDependencyScan.Manifest;
 import org.openrewrite.javascript.marker.NodeResolutionResult;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
+import org.openrewrite.javascript.marker.NodeRuntime;
 import org.openrewrite.json.JsonParser;
+import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.quark.Quark;
 import org.openrewrite.text.PlainText;
@@ -36,8 +38,12 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
@@ -86,7 +92,31 @@ class NodeDependencyScanTest {
         NodeDependencyScan.capturePackageManagerFile(acc, parseError(withoutText, ""));
 
         assertThat(acc.paths).containsExactlyInAnyOrder(withText, withoutText);
-        assertThat(acc.packageManagerFiles).containsOnly(entry(withText, "packages:\n  - &a 'packages/*'\n"));
+        assertThat(acc.packageManagerFiles).containsOnly(entry(withText,
+          ConfigFileFacts.of(withText, "packages:\n  - &a 'packages/*'\n")));
+    }
+
+    /**
+     * A verdict is reused only while the package manager, the npmrc settings and the Node runtime are the ones it was
+     * made with.
+     */
+    @Test
+    void theHostOfAManifestIsItsPackageManagerNpmrcAndRuntime() {
+        NodeResolutionResult pnpm = new NodeResolutionResult(Tree.randomId(), "p", null, null, "package.json", null,
+          emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), PackageManager.Pnpm, null, null);
+        NodeResolutionResult npmrc = pnpm.withNpmrcConfigs(singletonList(new NodeResolutionResult.Npmrc(
+          NodeResolutionResult.NpmrcScope.User, singletonMap("registry", "https://r.example/"))));
+        NodeRuntime node = new NodeRuntime(Tree.randomId(), "v24.0.0", "linux", "x64", null, null, null);
+
+        assertThat(host(pnpm)).isEqualTo(host(pnpm.withId(Tree.randomId())));
+        assertThat(host(pnpm, node)).isEqualTo(host(pnpm, node.withId(Tree.randomId())));
+        assertThat(Stream.of(host(pnpm), host(pnpm.withPackageManager(PackageManager.Npm)), host(npmrc),
+          host(pnpm, node), host(pnpm, node.withNodeVersion("v22.0.0")))).doesNotHaveDuplicates();
+    }
+
+    private static String host(Marker... markers) {
+        return Manifest.of(PlainText.builder().sourcePath(Paths.get("package.json")).text("{}")
+          .markers(Markers.build(Arrays.asList(markers))).build()).host();
     }
 
     private static ParseError parseError(Path path, String text) {
@@ -205,7 +235,6 @@ class NodeDependencyScanTest {
 
         assertThat(NodeDependencyScan.lockFor(acc, MEMBER)).isEqualTo(rootLock);
         assertThat(files.getManifests()).containsOnlyKeys(ROOT, MEMBER);
-        assertThat(acc.projects.get(MEMBER).capturedLockContent).isEqualTo("root lock");
         assertThat(NodeDependencyScan.lockImporters(acc, rootLock)).containsExactly(ROOT, MEMBER);
         assertThat(NodeDependencyScan.lockImporters(acc, memberLock)).isEmpty();
     }
@@ -227,10 +256,10 @@ class NodeDependencyScanTest {
                                                                          PackageManager installs,
                                                                          @Nullable String lock) {
         NodeDependencyScan.Accumulator acc = new NodeDependencyScan.Accumulator();
-        NodeDependencyScan.captureLock(acc,
+        captureLock(acc,
           PlainText.builder().sourcePath(Paths.get("pnpm-lock.yaml")).text("root lock").build());
         if (ownLock) {
-            NodeDependencyScan.captureLock(acc, PlainText.builder()
+            captureLock(acc, PlainText.builder()
               .sourcePath(Paths.get("packages/a/package-lock.json")).text("member lock").build());
         }
         acc.projects.computeIfAbsent(ROOT, k -> new NodeDependencyScan.ProjectState()).capturedPackageJson =
@@ -273,9 +302,9 @@ class NodeDependencyScanTest {
                                                                      String configFile, String written) {
         String lockName = Paths.get(written).getFileName().toString();
         NodeDependencyScan.Accumulator acc = new NodeDependencyScan.Accumulator();
-        NodeDependencyScan.captureLock(acc,
+        captureLock(acc,
           PlainText.builder().sourcePath(Paths.get(lockName)).text("root lock").build());
-        NodeDependencyScan.captureLock(acc, PlainText.builder().sourcePath(Paths.get("packages/a/" + lockName))
+        captureLock(acc, PlainText.builder().sourcePath(Paths.get("packages/a/" + lockName))
           .text("member lock").build());
         acc.projects.get(ROOT).capturedPackageJson = Manifest.of(PlainText.builder().sourcePath(ROOT)
           .text("{\"name\":\"root\",\"private\":true,\"workspaces\":[\"" + pattern + "\"]}")
@@ -302,8 +331,6 @@ class NodeDependencyScanTest {
 
         Path lock = Paths.get(written);
         assertThat(NodeDependencyScan.lockFor(acc, MEMBER)).isEqualTo(lock);
-        assertThat(acc.projects.get(MEMBER).capturedLockContent).isEqualTo(lock.getNameCount() == 1 ? "root lock" :
-          "member lock");
         assertThat(NodeDependencyScan.lockImporters(acc, lock)).contains(MEMBER);
     }
 
@@ -329,10 +356,10 @@ class NodeDependencyScanTest {
                                                             String written, String reported) {
         NodeDependencyScan.Accumulator acc = new NodeDependencyScan.Accumulator();
         Path project = Paths.get(dir + "/package.json");
-        NodeDependencyScan.captureLock(acc, PlainText.builder().sourcePath(Paths.get("pnpm-lock.yaml"))
+        captureLock(acc, PlainText.builder().sourcePath(Paths.get("pnpm-lock.yaml"))
           .text("root lock").build());
         if (ownLock) {
-            NodeDependencyScan.captureLock(acc, PlainText.builder().sourcePath(Paths.get(dir + "/pnpm-lock.yaml"))
+            captureLock(acc, PlainText.builder().sourcePath(Paths.get(dir + "/pnpm-lock.yaml"))
               .text("own lock").build());
         }
         acc.projects.get(ROOT).capturedPackageJson = Manifest.of(PlainText.builder().sourcePath(ROOT)
@@ -357,12 +384,11 @@ class NodeDependencyScanTest {
 
         Path lock = written == null ? null : Paths.get(written);
         assertThat(NodeDependencyScan.lockFor(acc, project)).isEqualTo(lock);
-        assertThat(acc.projects.get(project).capturedLockContent).isEqualTo(lock == null ? null :
-          lock.getNameCount() == 1 ? "root lock" : "own lock");
         if (reported != null) {
             ExecutionContext ctx = new InMemoryExecutionContext();
             LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(manifest,
-              ps.capturedLockContent, NodeDependencyScan.projectFiles(acc, SCANNED, project), emptyMap(), ctx);
+              lock == null ? null : lock.getNameCount() == 1 ? "root lock" : "own lock",
+              NodeDependencyScan.projectFiles(acc, SCANNED, project), emptyMap(), ctx, false);
             assertThat(result).isNotNull();
             assertThat(result.isSuccess()).isFalse();
             assertThat(result.getErrorMessage()).contains(reported);
@@ -402,10 +428,10 @@ class NodeDependencyScanTest {
         for (boolean shared : new boolean[]{true, false}) {
             for (boolean ownLock : new boolean[]{false, true}) {
                 NodeDependencyScan.Accumulator acc = new NodeDependencyScan.Accumulator();
-                NodeDependencyScan.captureLock(acc, PlainText.builder().sourcePath(Paths.get("pnpm-lock.yaml"))
+                captureLock(acc, PlainText.builder().sourcePath(Paths.get("pnpm-lock.yaml"))
                   .text("root lock").build());
                 if (ownLock) {
-                    NodeDependencyScan.captureLock(acc, PlainText.builder()
+                    captureLock(acc, PlainText.builder()
                       .sourcePath(Paths.get("packages/a/pnpm-lock.yaml")).text("own lock").build());
                 }
                 acc.projects.get(ROOT).capturedPackageJson = Manifest.of(PlainText.builder().sourcePath(ROOT)
@@ -433,11 +459,9 @@ class NodeDependencyScanTest {
                 NodeDependencyScan.linkWorkspaceMembers(acc);
                 ExecutionContext ctx = new InMemoryExecutionContext();
                 LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
-                  acc.projects.get(MEMBER).capturedLockContent, NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
-                  emptyMap(), ctx);
+                  "root lock", NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER), emptyMap(), ctx, false);
 
                 assertThat(NodeDependencyScan.lockFor(acc, MEMBER)).isEqualTo(Paths.get("pnpm-lock.yaml"));
-                assertThat(acc.projects.get(MEMBER).capturedLockContent).isEqualTo("root lock");
                 assertThat(result).isNotNull();
                 assertThat(result.isSuccess()).isFalse();
                 assertThat(result.getErrorMessage()).contains(reported);
@@ -454,7 +478,7 @@ class NodeDependencyScanTest {
         for (boolean ownLock : new boolean[]{false, true}) {
             NodeDependencyScan.Accumulator acc = new NodeDependencyScan.Accumulator();
             if (ownLock) {
-                NodeDependencyScan.captureLock(acc, PlainText.builder()
+                captureLock(acc, PlainText.builder()
                   .sourcePath(Paths.get("packages/a/pnpm-lock.yaml")).text("own lock").build());
             }
             NodeDependencyScan.ProjectState root = acc.projects.computeIfAbsent(ROOT,
@@ -478,8 +502,7 @@ class NodeDependencyScanTest {
             if (ownLock) {
                 ExecutionContext ctx = new InMemoryExecutionContext();
                 LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
-                  acc.projects.get(MEMBER).capturedLockContent, NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
-                  emptyMap(), ctx);
+                  "own lock", NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER), emptyMap(), ctx, false);
                 assertThat(result).isNotNull();
                 assertThat(result.getErrorMessage()).contains("pnpm fails on this edit");
             }
@@ -495,10 +518,10 @@ class NodeDependencyScanTest {
       "false, true, packages/a/pnpm-lock.yaml"})
     void theMarkersNpmrcStandsInForTheRepositoryRootsInTheWalk(boolean shared, boolean ownLock, String written) {
         NodeDependencyScan.Accumulator acc = new NodeDependencyScan.Accumulator();
-        NodeDependencyScan.captureLock(acc, PlainText.builder().sourcePath(Paths.get("pnpm-lock.yaml"))
+        captureLock(acc, PlainText.builder().sourcePath(Paths.get("pnpm-lock.yaml"))
           .text("root lock").build());
         if (ownLock) {
-            NodeDependencyScan.captureLock(acc, PlainText.builder()
+            captureLock(acc, PlainText.builder()
               .sourcePath(Paths.get("packages/a/pnpm-lock.yaml")).text("own lock").build());
         }
         acc.projects.get(ROOT).capturedPackageJson = Manifest.of(PlainText.builder().sourcePath(ROOT)
@@ -543,7 +566,7 @@ class NodeDependencyScanTest {
         assertThat(NodeDependencyScan.lockFor(acc, MEMBER)).isEqualTo(memberLock);
         assertThat(files.getManifests()).containsOnlyKeys(MEMBER);
         assertThat(files.getPackageManagerFiles()).containsOnlyKeys(ROOT);
-        assertThat(acc.projects.get(MEMBER).capturedLockContent).isEqualTo("member lock");
+        assertThat(lockText(acc, MEMBER)).isEqualTo("member lock");
         assertThat(NodeDependencyScan.lockImporters(acc, Paths.get("yarn.lock"))).containsExactly(ROOT);
         assertThat(NodeDependencyScan.lockImporters(acc, memberLock)).containsExactly(MEMBER);
     }
@@ -593,8 +616,8 @@ class NodeDependencyScanTest {
         }
         ExecutionContext ctx = new InMemoryExecutionContext();
         LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
-          acc.projects.get(MEMBER).capturedLockContent, NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
-          emptyMap(), ctx);
+          lockText(acc, MEMBER), NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
+          emptyMap(), ctx, false);
         assertThat(result).isNotNull();
         assertThat(result.getFailure()).isNotNull();
         assertThat(result.getFailure().getKind()).isEqualTo(LockFileRegeneration.Kind.CANNOT_KNOW);
@@ -643,8 +666,8 @@ class NodeDependencyScanTest {
         }
         ExecutionContext ctx = new InMemoryExecutionContext();
         LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
-          acc.projects.get(MEMBER).capturedLockContent, NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
-          emptyMap(), ctx);
+          lockText(acc, MEMBER), NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
+          emptyMap(), ctx, false);
         assertThat(result).isNotNull();
         assertThat(result.getFailure()).isNotNull();
         assertThat(result.getFailure().getKind()).isEqualTo(LockFileRegeneration.Kind.CANNOT_KNOW);
@@ -709,12 +732,12 @@ class NodeDependencyScanTest {
 
         Path lock = written == null ? null : Paths.get(written);
         assertThat(NodeDependencyScan.lockFor(acc, MEMBER)).isEqualTo(lock);
-        assertThat(acc.projects.get(MEMBER).capturedLockContent).isEqualTo(lock == null ? null : lockText);
+        assertThat(lockText(acc, MEMBER)).isEqualTo(lock == null ? null : lockText);
         if (pm == PackageManager.YarnBerry && !listed) {
             ExecutionContext ctx = new InMemoryExecutionContext();
             LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
-              acc.projects.get(MEMBER).capturedLockContent, NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
-              emptyMap(), ctx);
+              lockText(acc, MEMBER), NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
+              emptyMap(), ctx, false);
             assertThat(result).isNotNull();
             assertThat(result.getFailure()).isNotNull();
             assertThat(result.getFailure().getKind()).isEqualTo(LockFileRegeneration.Kind.PM_REJECTS);
@@ -750,8 +773,8 @@ class NodeDependencyScanTest {
         NodeDependencyScan.linkWorkspaceMembers(acc);
         ExecutionContext ctx = new InMemoryExecutionContext();
         LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
-          acc.projects.get(MEMBER).capturedLockContent, NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
-          emptyMap(), ctx);
+          lockText(acc, MEMBER), NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER),
+          emptyMap(), ctx, false);
 
         assertThat(NodeDependencyScan.lockFor(acc, MEMBER)).isEqualTo(Paths.get(lockName));
         assertThat(result).isNotNull();
@@ -781,7 +804,7 @@ class NodeDependencyScanTest {
         ExecutionContext ctx = new InMemoryExecutionContext();
         NodeDependencyScan.ProjectFiles files = NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER);
         LockFileRegeneration.Result result = PackageJsonHelper.regenerateLockContent(member,
-          acc.projects.get(MEMBER).capturedLockContent, files, emptyMap(), ctx);
+          lockText(acc, MEMBER), files, emptyMap(), ctx, false);
 
         assertThat(files.getPaths()).contains(unread);
         assertThat(result).isNotNull();
@@ -811,7 +834,7 @@ class NodeDependencyScanTest {
 
     /**
      * pnpm installs every project of a workspace whose projects keep their own locks in one run, so a member's
-     * regeneration gets the other projects' locks; npm's gets none.
+     * regeneration gets the other projects' locks in hand; npm's gets none.
      */
     @ParameterizedTest
     @CsvSource({"Pnpm, pnpm-lock.yaml, true", "Npm, package-lock.json, false"})
@@ -827,9 +850,13 @@ class NodeDependencyScanTest {
         capture(acc, "pnpm-workspace.yaml", "packages:\n  - packages/*\nsharedWorkspaceLockfile: false\n");
 
         NodeDependencyScan.linkWorkspaceMembers(acc);
-        NodeDependencyScan.ProjectFiles files = NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER);
+        Map<Path, String> inHand = LOCKS.get(acc);
+        NodeDependencyScan.ProjectFiles files = NodeDependencyScan.projectFiles(acc, inHand::get, MEMBER);
 
         assertThat(NodeDependencyScan.lockFor(acc, MEMBER)).isEqualTo(Paths.get("packages/a/" + lockName));
+        // the scan holds no lock's text
+        assertThat(NodeDependencyScan.projectFiles(acc, SCANNED, MEMBER).getPackageManagerFiles().keySet())
+          .noneMatch(p -> p.endsWith(lockName));
         if (read) {
             assertThat(files.getPackageManagerFiles()).containsEntry(Paths.get(lockName), "root lock")
               .containsEntry(Paths.get("packages/b/" + lockName), "b lock")
@@ -842,7 +869,7 @@ class NodeDependencyScanTest {
     private static void captureFile(NodeDependencyScan.Accumulator acc, String path, String text) {
         SourceFile file = PlainText.builder().sourcePath(Paths.get(path)).text(text).build();
         NodeDependencyScan.capturePackageManagerFile(acc, file);
-        NodeDependencyScan.captureLock(acc, file);
+        captureLock(acc, file);
     }
 
     private static SourceFile project(NodeDependencyScan.Accumulator acc, Path path, String text,
@@ -862,9 +889,9 @@ class NodeDependencyScanTest {
       PackageManager memberPm,
                                                                         String rootLock, String memberLock) {
         NodeDependencyScan.Accumulator acc = new NodeDependencyScan.Accumulator();
-        NodeDependencyScan.captureLock(acc,
+        captureLock(acc,
           PlainText.builder().sourcePath(Paths.get(rootLock)).text("root lock").build());
-        NodeDependencyScan.captureLock(acc, PlainText.builder().sourcePath(Paths.get("packages/a/" + memberLock))
+        captureLock(acc, PlainText.builder().sourcePath(Paths.get("packages/a/" + memberLock))
           .text("member lock").build());
         acc.projects.get(ROOT).capturedPackageJson = Manifest.of(PlainText.builder().sourcePath(ROOT)
           .text("{\"private\":true,\"workspaces\":[\"packages/*\"]}")
@@ -901,13 +928,13 @@ class NodeDependencyScanTest {
             NodeDependencyScan.Accumulator acc = new NodeDependencyScan.Accumulator();
             SourceFile lock = PlainText.builder().sourcePath(Paths.get("app/" + lockName)).text("lock").build();
             if (lockFirst) {
-                NodeDependencyScan.captureLock(acc, lock);
+                captureLock(acc, lock);
             }
             for (String name : CANDIDATES) {
                 capture(acc, "app/" + name, name.startsWith(".env") ? "NPM_CONFIG_TOKEN=secret" : "");
             }
             if (!lockFirst) {
-                NodeDependencyScan.captureLock(acc, lock);
+                captureLock(acc, lock);
             }
             acc.projects.get(manifest).capturedPackageJson = Manifest.of(PlainText.builder().sourcePath(manifest)
               .text("{\"name\":\"app\"}").markers(Markers.build(singletonList(nodeResolutionResult(pm)))).build());
@@ -956,7 +983,7 @@ class NodeDependencyScanTest {
     void aMembersManifestInAnotherFormatIsKeptWhereItsPackageManagerReadsIt(PackageManager pm, String lockName,
                                                                            boolean kept) {
         NodeDependencyScan.Accumulator acc = new NodeDependencyScan.Accumulator();
-        NodeDependencyScan.captureLock(acc, PlainText.builder().sourcePath(Paths.get(lockName)).text("lock").build());
+        captureLock(acc, PlainText.builder().sourcePath(Paths.get(lockName)).text("lock").build());
         capture(acc, "packages/c/package.yaml", "name: c\n");
         capture(acc, "packages/d/package.json5", "{name: 'd'}\n");
         acc.projects.get(ROOT).capturedPackageJson = Manifest.of(PlainText.builder().sourcePath(ROOT)
@@ -981,5 +1008,18 @@ class NodeDependencyScanTest {
             paths.add(Paths.get(dir + name));
         }
         return paths;
+    }
+
+    // the text of each lock a test captured, which the scan keeps no more of than facts
+    private static final Map<NodeDependencyScan.Accumulator, Map<Path, String>> LOCKS = new IdentityHashMap<>();
+
+    private static void captureLock(NodeDependencyScan.Accumulator acc, SourceFile lock) {
+        NodeDependencyScan.captureLock(acc, lock);
+        LOCKS.computeIfAbsent(acc, k -> new HashMap<>()).put(lock.getSourcePath(), PackageJsonHelper.printed(lock));
+    }
+
+    private static @Nullable String lockText(NodeDependencyScan.Accumulator acc, Path project) {
+        Path lock = NodeDependencyScan.lockFor(acc, project);
+        return lock == null ? null : LOCKS.getOrDefault(acc, emptyMap()).get(lock);
     }
 }

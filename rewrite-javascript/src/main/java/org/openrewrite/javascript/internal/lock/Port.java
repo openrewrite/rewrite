@@ -15,9 +15,13 @@
  */
 package org.openrewrite.javascript.internal.lock;
 
+import org.jspecify.annotations.Nullable;
+
 import org.openrewrite.javascript.internal.LockFileRegeneration.InstallRoot;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
+
+import java.util.List;
 
 /**
  * What a regeneration asks one package manager's port: its lock, the project files it reads, where it installs, its
@@ -67,6 +71,19 @@ public interface Port {
     default boolean writesBesideLock(String fileName) {
         return false;
     }
+
+    /**
+     * What its install reads of {@code text}, a file of this name beside its lock, parsed so that the text need not
+     * be kept; null when it needs the text.
+     */
+    default @Nullable Object readBeside(String fileName, String text) {
+        return null;
+    }
+
+    /**
+     * What may print {@code written}, a lock its install wrote, by what the text shows of the release and the layout.
+     */
+    List<LockPrinter> printers(String written);
 
     /**
      * Where the package manager installs when run in the edited manifest's directory, by its own walk.

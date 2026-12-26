@@ -15,6 +15,7 @@
  */
 package org.openrewrite.javascript.internal;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
@@ -131,6 +132,19 @@ class PackageJsonHelperTest {
                 "    \"uuid\": \"^9.0.0\"\n" +
                 "  }\n" +
                 "}\n");
+    }
+
+    @Test
+    void addDependencyToAnEmptyManifest() {
+        assertThat(PackageJsonHelper.addDependency(parsePackageJson("{}"), "a", "^1.0.0", "dependencies").printAll())
+                .isEqualTo("{\n  \"dependencies\": {\n    \"a\": \"^1.0.0\"\n  }\n}");
+    }
+
+    @Test
+    void addDependencyToTheScopeJsonParseReads() {
+        assertThat(PackageJsonHelper.addDependency(parsePackageJson(
+                "{\"dependencies\": {\"a\": \"1\"}, \"dependencies\": {\"b\": \"1\"}}"), "c", "1", "dependencies").printAll())
+                .isEqualTo("{\"dependencies\": {\"a\": \"1\"}, \"dependencies\": {\"b\": \"1\",\"c\": \"1\"}}");
     }
 
     @Test
@@ -261,7 +275,7 @@ class PackageJsonHelperTest {
                 "    \"node_modules/lodash\": { \"version\": \"4.17.21\", \"license\": \"MIT\" }\n" +
                 "  }\n" +
                 "}";
-        SourceFile result = PackageJsonHelper.overlayResolvedDeps(
+        SourceFile result = overlayResolvedDeps(
                 withMarker, lock, NodeResolutionResult.PackageManager.Npm);
 
         NodeResolutionResult resultMarker = result.getMarkers()
@@ -301,7 +315,7 @@ class PackageJsonHelperTest {
                 "    \"node_modules/c\": { \"version\": \"1.0.0\" }\n" +
                 "  }\n" +
                 "}";
-        SourceFile result = PackageJsonHelper.overlayResolvedDeps(
+        SourceFile result = overlayResolvedDeps(
                 withMarker, lock, NodeResolutionResult.PackageManager.Npm);
 
         NodeResolutionResult m = result.getMarkers()
@@ -347,7 +361,7 @@ class PackageJsonHelperTest {
                 "    \"node_modules/a/node_modules/b\": { \"version\": \"1.5.0\" }\n" +
                 "  }\n" +
                 "}";
-        SourceFile result = PackageJsonHelper.overlayResolvedDeps(
+        SourceFile result = overlayResolvedDeps(
                 withMarker, lock, NodeResolutionResult.PackageManager.Npm);
 
         NodeResolutionResult m = result.getMarkers()
@@ -363,14 +377,13 @@ class PackageJsonHelperTest {
     @Test
     void overlayResolvedDepsReturnsUnchangedWhenNoMarker() {
         Json.Document doc = parsePackageJson("{\"name\":\"x\"}");
-        SourceFile result = PackageJsonHelper.overlayResolvedDeps(
+        SourceFile result = overlayResolvedDeps(
                 doc, "{\"packages\":{}}", NodeResolutionResult.PackageManager.Npm);
         assertThat(result).isSameAs(doc);
     }
 
     @Test
-    void editAndRegenerateSkipsOverlayForUnsupportedPm() {
-        // a Yarn classic edit keeps the marker's resolved dependencies: no lock, so no overlay
+    void anEditWithoutALockKeepsTheResolvedDependencies() {
         String json = "{\n" +
                 "  \"name\": \"x\",\n" +
                 "  \"dependencies\": { \"lodash\": \"^4.17.21\" }\n" +
@@ -391,20 +404,12 @@ class PackageJsonHelperTest {
                 null, null);
         Json.Document withMarker = doc.withMarkers(doc.getMarkers().add(marker));
 
-        // Use editAndRegenerate with capturedLockContent=null so no regen runs.
-        // The overlay path is skipped; the document round-trips unchanged.
-        PackageJsonHelper.EditAndRegenerateResult result = PackageJsonHelper.editAndRegenerate(
-                withMarker,
-                d -> PackageJsonHelper.addDependency(d, "uuid", "^9.0.0", "dependencies"),
-                Collections.emptyMap(),
-                null,
-                NodeDependencyScan.ProjectFiles.NONE,
-                new InMemoryExecutionContext());
+        SourceFile result = overlayResolvedDeps(PackageJsonHelper.refreshMarker(
+                PackageJsonHelper.addDependency(withMarker, "uuid", "^9.0.0", "dependencies")),
+                null, NodeResolutionResult.PackageManager.YarnClassic);
 
-        assertThat(result.isChanged()).isTrue();
-        NodeResolutionResult after = result.getModifiedPackageJson().getMarkers()
+        NodeResolutionResult after = result.getMarkers()
                 .findFirst(NodeResolutionResult.class).orElseThrow();
-        // Stale resolved dep is preserved (we did not overlay).
         assertThat(after.getResolvedDependencies()).hasSize(1);
         assertThat(after.getResolvedDependencies().get(0).getVersion()).isEqualTo("4.17.20");
     }
@@ -430,7 +435,7 @@ class PackageJsonHelperTest {
 
         String yarnLock = "lodash@^4.17.21:\n" +
                 "  version \"4.17.21\"\n";
-        SourceFile result = PackageJsonHelper.overlayResolvedDeps(
+        SourceFile result = overlayResolvedDeps(
                 withMarker, yarnLock, NodeResolutionResult.PackageManager.YarnClassic);
         NodeResolutionResult m = result.getMarkers()
                 .findFirst(NodeResolutionResult.class).orElseThrow();
@@ -463,7 +468,7 @@ class PackageJsonHelperTest {
                 "\"lodash@npm:^4.17.21\":\n" +
                 "  version: 4.17.21\n" +
                 "  resolution: \"lodash@npm:4.17.21\"\n";
-        SourceFile result = PackageJsonHelper.overlayResolvedDeps(
+        SourceFile result = overlayResolvedDeps(
                 withMarker, yarnLock, NodeResolutionResult.PackageManager.YarnBerry);
         NodeResolutionResult m = result.getMarkers()
                 .findFirst(NodeResolutionResult.class).orElseThrow();
@@ -499,7 +504,7 @@ class PackageJsonHelperTest {
                 "packages:\n" +
                 "  /lodash@4.17.21:\n" +
                 "    resolution: {integrity: sha512-x}\n";
-        SourceFile result = PackageJsonHelper.overlayResolvedDeps(
+        SourceFile result = overlayResolvedDeps(
                 withMarker, pnpmLock, NodeResolutionResult.PackageManager.Pnpm);
         NodeResolutionResult m = result.getMarkers()
                 .findFirst(NodeResolutionResult.class).orElseThrow();
@@ -516,5 +521,11 @@ class PackageJsonHelperTest {
                 null,
                 new InMemoryExecutionContext(Throwable::printStackTrace))
                 .findFirst().orElseThrow();
+    }
+
+    private static SourceFile overlayResolvedDeps(SourceFile pkg, @Nullable String lock,
+                                                  NodeResolutionResult.PackageManager pm) {
+        return PackageJsonHelper.withResolvedDeps(pkg, PackageJsonHelper.resolved(pkg,
+                lock == null ? null : LockFileRegeneration.Result.success(lock), pm));
     }
 }

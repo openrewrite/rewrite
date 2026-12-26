@@ -37,6 +37,7 @@ import org.openrewrite.json.JsonIsoVisitor;
 import org.openrewrite.json.JsonParser;
 import org.openrewrite.json.tree.Json;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainText;
@@ -91,13 +92,16 @@ class RegenerateLockFilesTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
-        spec.executionContext(ctx);
+        // the dependency recipes keep a lock's verdict for the next cycle when the edits it installs are visited first
+        spec.executionContext(ctx)
+          .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build());
     }
 
     @Test
     void regeneratesLockAfterEarlierRecipeRemovedDependency() {
         rewriteRun(
-                spec -> spec.recipes(new DeleteKey("$.dependencies.left-pad"), new RegenerateLockFiles()),
+                spec -> spec.recipes(new DeleteKey("$.dependencies.left-pad"), new RegenerateLockFiles())
+                        .expectedCyclesThatMakeChanges(2),
                 packageJson(
                         """
                         {
@@ -190,7 +194,8 @@ class RegenerateLockFilesTest implements RewriteTest {
     @Test
     void regeneratesLockAfterEarlierRecipeChangedEngines() {
         rewriteRun(
-                spec -> spec.recipes(new ChangeValue("$.engines.node", "\">=20\""), new RegenerateLockFiles()),
+                spec -> spec.recipes(new ChangeValue("$.engines.node", "\">=20\""), new RegenerateLockFiles())
+                        .expectedCyclesThatMakeChanges(2),
                 packageJson(
                         """
                         {
@@ -403,7 +408,8 @@ class RegenerateLockFilesTest implements RewriteTest {
     void regeneratesLockAfterEarlierRecipeChangedOverride() {
         routePackuments();
         rewriteRun(
-                spec -> spec.recipes(new ChangeValue("$.overrides.ms", "\"2.1.3\""), new RegenerateLockFiles()),
+                spec -> spec.recipes(new ChangeValue("$.overrides.ms", "\"2.1.3\""), new RegenerateLockFiles())
+                        .expectedCyclesThatMakeChanges(2),
                 packageJson(
                         DEBUG_MANIFEST.formatted(OVERRIDES_MS_2_1_2),
                         DEBUG_MANIFEST.formatted(OVERRIDES_MS_2_1_2.replace("2.1.2", "2.1.3")),
@@ -423,7 +429,7 @@ class RegenerateLockFilesTest implements RewriteTest {
         rewriteRun(
                 spec -> spec.recipes(toRecipe(() -> Preconditions.check(new FindSourceFiles("package.json"),
                                 new AddKeyValue("$", "overrides", "{\"ms\": \"2.1.3\"}", null).getVisitor())),
-                        new RegenerateLockFiles()),
+                        new RegenerateLockFiles()).expectedCyclesThatMakeChanges(2),
                 packageJson(
                         DEBUG_MANIFEST.formatted(""),
                         DEBUG_MANIFEST.formatted(OVERRIDES_MS_2_1_2.replace("2.1.2", "2.1.3")),
@@ -438,7 +444,8 @@ class RegenerateLockFilesTest implements RewriteTest {
     void regeneratesLockAfterEarlierRecipeRemovedOverride() {
         routePackuments();
         rewriteRun(
-                spec -> spec.recipes(new DeleteKey("$.overrides"), new RegenerateLockFiles()),
+                spec -> spec.recipes(new DeleteKey("$.overrides"), new RegenerateLockFiles())
+                        .expectedCyclesThatMakeChanges(2),
                 packageJson(
                         DEBUG_MANIFEST.formatted(OVERRIDES_MS_2_1_2),
                         """
