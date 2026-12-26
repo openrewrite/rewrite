@@ -52,6 +52,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptySet;
 import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.*;
 import static org.openrewrite.internal.ListUtils.concatAll;
@@ -378,7 +379,9 @@ public class ImportLayoutStyle implements JavaStyle {
     public List<JRightPadded<J.Import>> orderImports(List<JRightPadded<J.Import>> originalImports, Collection<JavaType.FullyQualified> classpath, boolean classpathDirty, @Nullable Cursor cursor) {
         LayoutState layoutState = new LayoutState();
         layoutState.importComments = cursor == null ? null : cursor.getNearestMessage(ImportComments.CURSOR_MESSAGE_KEY);
-        ImportLayoutConflictDetection importLayoutConflictDetection = new ImportLayoutConflictDetection(classpath, originalImports, classpathDirty);
+        JavaSourceFile sourceFile = cursor == null ? null : cursor.firstEnclosing(JavaSourceFile.class);
+        ImportLayoutConflictDetection importLayoutConflictDetection = new ImportLayoutConflictDetection(classpath, originalImports, classpathDirty,
+                sourceFile == null ? emptySet() : sourceFile.getTypesInUse().getTypesInUse());
         List<JRightPadded<J.Import>> orderedImports = new ArrayList<>();
 
         List<Block> effectiveLayout = getLayout();
@@ -589,6 +592,7 @@ public class ImportLayoutStyle implements JavaStyle {
         private final Collection<JavaType.FullyQualified> classpath;
         private final List<JRightPadded<J.Import>> originalImports;
         private final boolean classpathDirty;
+        private final Set<JavaType> typesInUse;
         private final Set<String> jvmClasspathNames = new HashSet<>();
         private @Nullable Set<String> containsClassNameConflict = null;
 
@@ -597,9 +601,15 @@ public class ImportLayoutStyle implements JavaStyle {
         }
 
         ImportLayoutConflictDetection(Collection<JavaType.FullyQualified> classpath, List<JRightPadded<J.Import>> originalImports, boolean classpathDirty) {
+            this(classpath, originalImports, classpathDirty, emptySet());
+        }
+
+        ImportLayoutConflictDetection(Collection<JavaType.FullyQualified> classpath, List<JRightPadded<J.Import>> originalImports,
+                                      boolean classpathDirty, Set<JavaType> typesInUse) {
             this.classpath = classpath;
             this.originalImports = originalImports;
             this.classpathDirty = classpathDirty;
+            this.typesInUse = typesInUse;
         }
 
         /**
@@ -655,10 +665,20 @@ public class ImportLayoutStyle implements JavaStyle {
                                 .add(anImport.getElement().getPackageName());
             }
 
+            // The source set's own member types are not on the classpath, but the ones this file uses are in use
+            for (JavaType type : typesInUse) {
+                if (type instanceof JavaType.FullyQualified) {
+                    addMemberTypeName((JavaType.FullyQualified) type, checkPackageForClasses, nameToPackages);
+                }
+            }
+
             if (index != null) {
                 for (String packageOrType : checkPackageForClasses) {
                     for (String className : index.classNamesByPackage.getOrDefault(packageOrType, emptyList())) {
                         nameToPackages.computeIfAbsent(className, p -> new HashSet<>(3)).add(packageOrType);
+                    }
+                    for (String memberType : index.memberTypeNamesByOwner.getOrDefault(packageOrType, emptyList())) {
+                        nameToPackages.computeIfAbsent(memberType, p -> new HashSet<>(3)).add(packageOrType);
                     }
                     for (int position : index.positionsByName.getOrDefault(packageOrType, ClasspathIndex.NONE)) {
                         JavaType.FullyQualified type = ((List<JavaType.FullyQualified>) classpath).get(position);
@@ -679,8 +699,17 @@ public class ImportLayoutStyle implements JavaStyle {
                 } else if (checkPackageForClasses.contains(classGraphFqn.getFullyQualifiedName())) {
                     addStaticMemberNames(classGraphFqn, classGraphFqn.getFullyQualifiedName(), nameToPackages);
                 }
+                addMemberTypeName(classGraphFqn, checkPackageForClasses, nameToPackages);
             }
             return nameToPackages;
+        }
+
+        private static void addMemberTypeName(JavaType.FullyQualified type, Set<String> checkPackageForClasses,
+                                              Map<String, Set<String>> nameToPackages) {
+            String owner = ownerName(type);
+            if (owner != null && checkPackageForClasses.contains(owner)) {
+                nameToPackages.computeIfAbsent(simpleName(type), p -> new HashSet<>(3)).add(owner);
+            }
         }
 
         private static void addStaticMemberNames(JavaType.FullyQualified type, String typeName,
@@ -712,6 +741,7 @@ public class ImportLayoutStyle implements JavaStyle {
 
         final Map<String, List<String>> classNamesByPackage = new HashMap<>();
         final Map<String, int[]> positionsByName = new HashMap<>();
+        final Map<String, List<String>> memberTypeNamesByOwner = new HashMap<>();
         final Set<String> javaLangClassNames = new HashSet<>();
 
         private ClasspathIndex(List<JavaType.FullyQualified> classpath) {
@@ -720,6 +750,10 @@ public class ImportLayoutStyle implements JavaStyle {
                 String packageName = type.getPackageName();
                 classNamesByPackage.computeIfAbsent(packageName, p -> new ArrayList<>()).add(type.getClassName());
                 positionsByName.merge(type.getFullyQualifiedName(), new int[]{i}, ClasspathIndex::concat);
+                String owner = ownerName(type);
+                if (owner != null) {
+                    memberTypeNamesByOwner.computeIfAbsent(owner, o -> new ArrayList<>()).add(simpleName(type));
+                }
                 if ("java.lang".equals(packageName)) {
                     javaLangClassNames.add(type.getClassName());
                 }
@@ -1096,6 +1130,21 @@ public class ImportLayoutStyle implements JavaStyle {
 
     private static boolean isStar(J.Import anImport) {
         return "*".equals(anImport.getQualid().getSimpleName());
+    }
+
+    /**
+     * The type declaring this member type, named as {@link #packageOrOuterClassName} names a static import's owner,
+     * since a static import on demand of the owner imports its member types too. Null for a top-level type.
+     */
+    private static @Nullable String ownerName(JavaType.FullyQualified type) {
+        String fqn = type.getFullyQualifiedName();
+        int separator = fqn.lastIndexOf('$');
+        return separator < 0 ? null : fqn.substring(0, separator);
+    }
+
+    private static String simpleName(JavaType.FullyQualified type) {
+        String fqn = type.getFullyQualifiedName();
+        return fqn.substring(fqn.lastIndexOf('$') + 1);
     }
 
     private static String packageOrOuterClassName(JRightPadded<J.Import> anImport) {
