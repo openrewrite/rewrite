@@ -122,6 +122,14 @@ public class Pom {
     @Nullable
     List<String> subprojects = emptyList();
 
+    /**
+     * The {@code <scm>} this POM itself declares, with its values as written, so that property placeholders are
+     * still in place and nothing is inherited from a parent. {@code null} when this POM declares none, and on
+     * models serialized before this field existed. See {@link ResolvedPom#getScm()} for the effective one.
+     */
+    @Nullable
+    Scm scm;
+
     public String getGroupId() {
         return gav.getGroupId();
     }
@@ -214,7 +222,8 @@ public class Pom {
                 dependencies,
                 plugins,
                 pluginManagement,
-                subprojects)
+                subprojects,
+                null)
                 .resolve(ctx, downloader);
     }
 
