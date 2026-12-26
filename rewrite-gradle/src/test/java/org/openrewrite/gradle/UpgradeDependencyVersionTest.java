@@ -178,7 +178,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                /*~~(org.checkerframework:checker-qual:3.19.0)~~>*/implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+                /*~~(- `com.github.ben-manes.caffeine:caffeine:2.9.3`
+                - **`org.checkerframework:checker-qual:3.19.0`**)~~>*/implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
               }
               """
           )
