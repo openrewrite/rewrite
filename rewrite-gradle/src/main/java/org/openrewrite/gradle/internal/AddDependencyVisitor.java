@@ -466,10 +466,10 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
     }
 
     /**
-     * The Groovy notation in the quotes most strings of the block have. A reference to a version variable needs double quotes.
+     * The Groovy notation in the quotes most strings of the code have. A reference to a version variable needs double quotes.
      */
-    private static String withQuotesOf(J.@Nullable Block body, String dependencyNotation) {
-        if (body == null || dependencyNotation.contains("$")) {
+    public static String withQuotesOf(@Nullable J code, String dependencyNotation) {
+        if (code == null || dependencyNotation.contains("$")) {
             return dependencyNotation;
         }
         AtomicInteger singleOverDouble = new AtomicInteger();
@@ -484,7 +484,7 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
                 }
                 return literal;
             }
-        }.visit(body, singleOverDouble);
+        }.visit(code, singleOverDouble);
         return singleOverDouble.get() > 0 ? dependencyNotation.replace('"', '\'') : dependencyNotation;
     }
 
@@ -536,11 +536,11 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
 
     /// A whitespace split into the comments that trail the preceding token on its line, and the rest.
     @Value
-    private static class CommentSplit {
+    public static class CommentSplit {
         Space sameLine;
         Space rest;
 
-        static CommentSplit of(Space space) {
+        public static CommentSplit of(Space space) {
             List<Comment> comments = space.getComments();
             if (comments.isEmpty() || space.getWhitespace().contains("\n")) {
                 return new CommentSplit(Space.EMPTY, space);
@@ -563,7 +563,7 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
                     Space.build(suffix.substring(lineBreak), comments.subList(last + 1, comments.size())));
         }
 
-        <J2 extends J> J2 prependSameLineTo(J2 tree) {
+        public <J2 extends J> J2 prependSameLineTo(J2 tree) {
             if (sameLine.getComments().isEmpty()) {
                 return tree;
             }
