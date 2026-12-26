@@ -51,7 +51,7 @@ import static java.util.Objects.requireNonNull;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class AddSpringBomImport extends Recipe {
+public class AddBomImport extends Recipe {
 
     @EqualsAndHashCode.Exclude
     transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
@@ -219,7 +219,7 @@ public class AddSpringBomImport extends Recipe {
         String indent = statements.isEmpty() ? unit + unit : statements.get(statements.size() - 1).getPrefix().getIndent();
         CommentSplit split = CommentSplit.of(block.getEnd());
         return endingOnNewLine(block.withEnd(split.getRest())
-                .withStatements(ListUtils.concat(ListUtils.mapLast(statements, AddSpringBomImport::withoutReturn),
+                .withStatements(ListUtils.concat(ListUtils.mapLast(statements, AddBomImport::withoutReturn),
                         split.prependSameLineTo(added.<Statement>withPrefix(Space.format("\n" + indent))))), unit);
     }
 

@@ -24,12 +24,12 @@ import static org.openrewrite.gradle.Assertions.buildGradleKts;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
-class AddSpringBomImportTest implements RewriteTest {
+class AddBomImportTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
         spec.beforeRecipe(withToolingApi())
           .afterRecipe(matchesRealGradle())
-          .recipe(new AddSpringBomImport("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null));
+          .recipe(new AddBomImport("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null));
     }
 
     @Test
@@ -222,7 +222,7 @@ class AddSpringBomImportTest implements RewriteTest {
     @Test
     void overridesBomOfSpringBootPlugin() {
         rewriteRun(
-          spec -> spec.recipe(new AddSpringBomImport("org.springframework.boot", "spring-boot-dependencies", "3.2.5", null)),
+          spec -> spec.recipe(new AddBomImport("org.springframework.boot", "spring-boot-dependencies", "3.2.5", null)),
           buildGradle(
             """
               plugins {
@@ -277,7 +277,7 @@ class AddSpringBomImportTest implements RewriteTest {
     @Test
     void leavesBomThePluginImportsAtThatVersion() {
         rewriteRun(
-          spec -> spec.recipe(new AddSpringBomImport("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null)),
+          spec -> spec.recipe(new AddBomImport("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null)),
           buildGradle(
             """
               plugins {
