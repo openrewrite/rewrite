@@ -1713,6 +1713,10 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             // Print the select (e.g., "arr" or "f")
             visitRightPadded(method.getPadding().getSelect(), JRightPadded.Location.METHOD_SELECT, "", p);
 
+            if (method.getTypeParameters() != null && !method.getTypeParameters().isEmpty()) {
+                visitContainer("[", method.getPadding().getTypeParameters(), JContainer.Location.TYPE_PARAMETERS, ",", "]", p);
+            }
+
             // Print arguments directly with parentheses (no ".apply")
             visitContainer("(", method.getPadding().getArguments(), JContainer.Location.METHOD_INVOCATION_ARGUMENTS, ",", ")", p);
 
