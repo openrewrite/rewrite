@@ -25,67 +25,67 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class WhileLoopTest implements RewriteTest {
 
-    @SuppressWarnings("ControlFlowWithEmptyBody")
-    @Test
-    void whileLoop() {
-        rewriteRun(
-          kotlin(
-            """
-              fun test ( ) {
-                  while ( true ) { }
-              }
-              """
-          )
-        );
-    }
+  @SuppressWarnings("ControlFlowWithEmptyBody")
+  @Test
+  void whileLoop() {
+    rewriteRun(
+      kotlin(
+        """
+          fun test ( ) {
+              while ( true ) { }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void statementTerminatorForSingleLineWhileLoops() {
-        rewriteRun(
-          kotlin(
-            """
-              fun test ( ) {
-                  while ( true ) test ( )
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void statementTerminatorForSingleLineWhileLoops() {
+    rewriteRun(
+      kotlin(
+        """
+          fun test ( ) {
+              while ( true ) test ( )
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/139")
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "-- len",
-      "len --"
-    })
-    void unaryOp(String op) {
-        rewriteRun(
-          kotlin(
-            """
-              fun method() {
-                  val len = 10
-                  while (%s > 0) {
-                  }
-                  while (0 < %s) {
-                  }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/139")
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "-- len",
+    "len --"
+  })
+  void unaryOp(String op) {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              val len = 10
+              while (%s > 0) {
               }
-              """.formatted(op, op)
-          )
-        );
-    }
+              while (0 < %s) {
+              }
+          }
+          """.formatted(op, op)
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/561")
-    @SuppressWarnings("ControlFlowWithEmptyBody")
-    @Test
-    void noBody() {
-        rewriteRun(
-          kotlin(
-            """
-              fun test ( ) {
-                  while ( true )   ;
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/561")
+  @SuppressWarnings("ControlFlowWithEmptyBody")
+  @Test
+  void noBody() {
+    rewriteRun(
+      kotlin(
+        """
+          fun test ( ) {
+              while ( true )   ;
+          }
+          """
+      )
+    );
+  }
 }

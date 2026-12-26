@@ -39,119 +39,119 @@ import static org.openrewrite.maven.internal.resolution.SyntheticHarness.rootPom
  * repositories are dropped once a settings object is present.
  */
 class AuthFallbackTest {
-    private static final String G = "org.example";
-    private static final String X_POM = pomPath(G, "x", "1.0", "1.0");
-    private static final String BASIC = "Basic " + Base64.getEncoder().encodeToString("admin:secret".getBytes());
+  private static final String G = "org.example";
+  private static final String X_POM = pomPath(G, "x", "1.0", "1.0");
+  private static final String BASIC = "Basic " + Base64.getEncoder().encodeToString("admin:secret".getBytes());
 
-    /** 200 only when the request carries exactly the expected basic-auth header, 401 otherwise. */
-    private static MockMavenRepo authenticatedRepo() {
-        return new MockMavenRepo().serve(X_POM, request ->
-          BASIC.equals(request.getHeader("Authorization")) ?
-            new MockResponse().setResponseCode(200).setBody(pomXml(G, "x", "1.0")) :
-            new MockResponse().setResponseCode(401));
+  /** 200 only when the request carries exactly the expected basic-auth header, 401 otherwise. */
+  private static MockMavenRepo authenticatedRepo() {
+    return new MockMavenRepo().serve(X_POM, request ->
+      BASIC.equals(request.getHeader("Authorization")) ?
+        new MockResponse().setResponseCode(200).setBody(pomXml(G, "x", "1.0")) :
+        new MockResponse().setResponseCode(401));
+  }
+
+  /** Inverted server: rejects credentialed requests, accepts anonymous ones. */
+  private static MockMavenRepo anonymousOnlyRepo() {
+    return new MockMavenRepo().serve(X_POM, request -> request.getHeader("Authorization") != null ?
+      new MockResponse().setResponseCode(401) :
+      new MockResponse().setResponseCode(200).setBody(pomXml(G, "x", "1.0")));
+  }
+
+  private static String pomWithRepo(MockMavenRepo repo) {
+    return rootPom(repositories("auth-repo=" + repo.url()) + dependencies(G + ":x:1.0"));
+  }
+
+  private static Consumer<MavenExecutionContextView> settingsWithServer(String serverId, String username, String password) {
+    return ctx -> {
+      MavenSettings settings = MavenSettings.parse(Parser.Input.fromString(Paths.get("settings.xml"),
+        //language=xml
+        """
+          <settings>
+              <servers>
+                  <server>
+                      <id>%s</id>
+                      <username>%s</username>
+                      <password>%s</password>
+                  </server>
+              </servers>
+          </settings>
+          """.formatted(serverId, username, password)), ctx);
+      ctx.setMavenSettings(settings);
+    };
+  }
+
+  @Test
+  void anonymousRequestRejectedWithoutCredentials() {
+    try (MockMavenRepo repo = authenticatedRepo()) {
+      SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+        rootPom(dependencies(G + ":x:1.0")),
+        ctx -> ctx.setRepositories(List.of(repo.repo("auth-repo"))));
+
+      assertThat(resolution.failed()).isFalse();
+      assertThat(resolution.errored()).isTrue();
+      assertThat(resolution.errors()).isNotEmpty();
+      // 401 is a deterministic client error: one pom GET, then negatively cached (the descriptor
+      // is read once and there is no pom-less-jar HEAD probe)
+      assertThat(repo.requests()).containsExactly("GET " + X_POM);
     }
+  }
 
-    /** Inverted server: rejects credentialed requests, accepts anonymous ones. */
-    private static MockMavenRepo anonymousOnlyRepo() {
-        return new MockMavenRepo().serve(X_POM, request -> request.getHeader("Authorization") != null ?
-          new MockResponse().setResponseCode(401) :
-          new MockResponse().setResponseCode(200).setBody(pomXml(G, "x", "1.0")));
+  @Test
+  void credentialsResolvedByServerId() {
+    try (MockMavenRepo repo = authenticatedRepo()) {
+      SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+        pomWithRepo(repo), settingsWithServer("auth-repo", "admin", "secret"));
+
+      assertThat(resolution.failed()).isFalse();
+      // Anonymous first, then with credentials once challenged
+      assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM, "GET " + X_POM);
+      assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isNull();
+      assertThat(repo.recordedArtifacts().get(1).getHeader("Authorization")).isEqualTo(BASIC);
+      assertThat(resolution.canonical().getJson().at("/scopes/Compile/0/gav").asText())
+        .isEqualTo(G + ":x:1.0");
     }
+  }
 
-    private static String pomWithRepo(MockMavenRepo repo) {
-        return rootPom(repositories("auth-repo=" + repo.url()) + dependencies(G + ":x:1.0"));
+  @Test
+  void mismatchedServerIdSendsNoCredentials() {
+    try (MockMavenRepo repo = authenticatedRepo()) {
+      SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+        pomWithRepo(repo), settingsWithServer("some-other-repo", "admin", "secret"));
+
+      assertThat(resolution.failed()).isFalse();
+      assertThat(resolution.errored()).isTrue();
+      assertThat(repo.recordedArtifacts()).isNotEmpty()
+        .allMatch(r -> r.getHeader("Authorization") == null);
     }
+  }
 
-    private static Consumer<MavenExecutionContextView> settingsWithServer(String serverId, String username, String password) {
-        return ctx -> {
-            MavenSettings settings = MavenSettings.parse(Parser.Input.fromString(Paths.get("settings.xml"),
-              //language=xml
-              """
-                <settings>
-                    <servers>
-                        <server>
-                            <id>%s</id>
-                            <username>%s</username>
-                            <password>%s</password>
-                        </server>
-                    </servers>
-                </settings>
-                """.formatted(serverId, username, password)), ctx);
-            ctx.setMavenSettings(settings);
-        };
+  @Test
+  void credentialsNotSentUnlessAsked() {
+    try (MockMavenRepo repo = anonymousOnlyRepo()) {
+      SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+        pomWithRepo(repo), settingsWithServer("auth-repo", "admin", "secret"));
+
+      assertThat(resolution.failed()).isFalse();
+      assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM);
+      assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isNull();
     }
+  }
 
-    @Test
-    void anonymousRequestRejectedWithoutCredentials() {
-        try (MockMavenRepo repo = authenticatedRepo()) {
-            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
-              rootPom(dependencies(G + ":x:1.0")),
-              ctx -> ctx.setRepositories(List.of(repo.repo("auth-repo"))));
+  /**
+   * As in Maven, credentials with an unresolvable {@code ${...}} placeholder are never sent.
+   */
+  @Test
+  void unresolvedPlaceholderCredentialsAreNeverSent() {
+    try (MockMavenRepo repo = authenticatedRepo()) {
+      SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+        pomWithRepo(repo),
+        settingsWithServer("auth-repo", "${env.NO_SUCH_USER}", "${env.NO_SUCH_PASSWORD}"));
 
-            assertThat(resolution.failed()).isFalse();
-            assertThat(resolution.errored()).isTrue();
-            assertThat(resolution.errors()).isNotEmpty();
-            // 401 is a deterministic client error: one pom GET, then negatively cached (the descriptor
-            // is read once and there is no pom-less-jar HEAD probe)
-            assertThat(repo.requests()).containsExactly("GET " + X_POM);
-        }
+      assertThat(resolution.failed()).isFalse();
+      assertThat(resolution.errored()).isTrue();
+      assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM);
+      assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isNull();
     }
-
-    @Test
-    void credentialsResolvedByServerId() {
-        try (MockMavenRepo repo = authenticatedRepo()) {
-            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
-              pomWithRepo(repo), settingsWithServer("auth-repo", "admin", "secret"));
-
-            assertThat(resolution.failed()).isFalse();
-            // Anonymous first, then with credentials once challenged
-            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM, "GET " + X_POM);
-            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isNull();
-            assertThat(repo.recordedArtifacts().get(1).getHeader("Authorization")).isEqualTo(BASIC);
-            assertThat(resolution.canonical().getJson().at("/scopes/Compile/0/gav").asText())
-              .isEqualTo(G + ":x:1.0");
-        }
-    }
-
-    @Test
-    void mismatchedServerIdSendsNoCredentials() {
-        try (MockMavenRepo repo = authenticatedRepo()) {
-            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
-              pomWithRepo(repo), settingsWithServer("some-other-repo", "admin", "secret"));
-
-            assertThat(resolution.failed()).isFalse();
-            assertThat(resolution.errored()).isTrue();
-            assertThat(repo.recordedArtifacts()).isNotEmpty()
-              .allMatch(r -> r.getHeader("Authorization") == null);
-        }
-    }
-
-    @Test
-    void credentialsNotSentUnlessAsked() {
-        try (MockMavenRepo repo = anonymousOnlyRepo()) {
-            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
-              pomWithRepo(repo), settingsWithServer("auth-repo", "admin", "secret"));
-
-            assertThat(resolution.failed()).isFalse();
-            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM);
-            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isNull();
-        }
-    }
-
-    /**
-     * As in Maven, credentials with an unresolvable {@code ${...}} placeholder are never sent.
-     */
-    @Test
-    void unresolvedPlaceholderCredentialsAreNeverSent() {
-        try (MockMavenRepo repo = authenticatedRepo()) {
-            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
-              pomWithRepo(repo),
-              settingsWithServer("auth-repo", "${env.NO_SUCH_USER}", "${env.NO_SUCH_PASSWORD}"));
-
-            assertThat(resolution.failed()).isFalse();
-            assertThat(resolution.errored()).isTrue();
-            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM);
-            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isNull();
-        }
-    }
+  }
 }

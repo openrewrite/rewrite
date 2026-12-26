@@ -27,90 +27,90 @@ import static org.openrewrite.kotlin.Assertions.kotlinScript;
 
 class CompilationUnitTest implements RewriteTest {
 
-    @Test
-    void emptyFile() {
-        rewriteRun(
-          kotlin("")
-        );
-    }
+  @Test
+  void emptyFile() {
+    rewriteRun(
+      kotlin("")
+    );
+  }
 
-    @Test
-    void packageDecl() {
-        rewriteRun(
-          kotlin("package kotlin")
-        );
-    }
+  @Test
+  void packageDecl() {
+    rewriteRun(
+      kotlin("package kotlin")
+    );
+  }
 
-    @Test
-    void imports() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.util.List
-              import java.io.*
-              class A
-              """
-          )
-        );
-    }
-
-    @Test
-    void packageAndComments() {
-        rewriteRun(
-          kotlin(
-            """
-              /* C0 */
-              package a
-              import java.util.List
-
-              class A /*C1*/
-              // C2
-              """,
-            SourceSpec::noTrim
-          )
-        );
-    }
-
-    @Test
-    void unresolvedCallableReference() {
-        rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false).methodInvocations(false)),
-          kotlinScript(
-            """
-              kotlin { jvmToolchain { languageVersion.set(libs.versions.jdk.map(JavaLanguageVersion::of)) } }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "class Foo",
-      "val x = 1",
-      """
-        import java.util.Objects
-
-        class A
-        """,
-      """
-        package x.y
-
-        class A
-        """,
-      """
-        package x.y
-        import java.util.Objects
-
-        class A
+  @Test
+  void imports() {
+    rewriteRun(
+      kotlin(
         """
-    })
-    void shebang(String fileContent) {
-        rewriteRun(
-          kotlin("""
-            #!/usr/bin/env who
+          import java.util.List
+          import java.io.*
+          class A
+          """
+      )
+    );
+  }
 
-            %s
-            """.formatted(fileContent))
-        );
-    }
+  @Test
+  void packageAndComments() {
+    rewriteRun(
+      kotlin(
+        """
+          /* C0 */
+          package a
+          import java.util.List
+
+          class A /*C1*/
+          // C2
+          """,
+        SourceSpec::noTrim
+      )
+    );
+  }
+
+  @Test
+  void unresolvedCallableReference() {
+    rewriteRun(
+      spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false).methodInvocations(false)),
+      kotlinScript(
+        """
+          kotlin { jvmToolchain { languageVersion.set(libs.versions.jdk.map(JavaLanguageVersion::of)) } }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "class Foo",
+    "val x = 1",
+    """
+      import java.util.Objects
+
+      class A
+      """,
+    """
+      package x.y
+
+      class A
+      """,
+    """
+      package x.y
+      import java.util.Objects
+
+      class A
+      """
+  })
+  void shebang(String fileContent) {
+    rewriteRun(
+      kotlin("""
+        #!/usr/bin/env who
+
+        %s
+        """.formatted(fileContent))
+    );
+  }
 }

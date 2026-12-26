@@ -33,47 +33,47 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class BuildConstraintIntegTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(Paths.get("build/rewrite-go-rpc").toAbsolutePath())
-                .log(tempDir.resolve("go-rpc.log")));
-    }
+  @BeforeEach
+  void before() {
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(Paths.get("build/rewrite-go-rpc").toAbsolutePath())
+      .log(tempDir.resolve("go-rpc.log")));
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void goBuildConstraintIsMarkedOnTheCompilationUnit() {
-        SourceFile cu = GolangParser.builder().build().parse(
-          """
-            //go:build linux
+  @Test
+  void goBuildConstraintIsMarkedOnTheCompilationUnit() {
+    SourceFile cu = GolangParser.builder().build().parse(
+      """
+        //go:build linux
 
-            package main
+        package main
 
-            func main() {
-            }
-            """).findFirst().orElseThrow();
+        func main() {
+        }
+        """).findFirst().orElseThrow();
 
-        assertThat(cu.getMarkers().findFirst(BuildConstraint.class))
-          .hasValueSatisfying(m -> assertThat(m.getConstraint()).contains("//go:build linux"));
-    }
+    assertThat(cu.getMarkers().findFirst(BuildConstraint.class))
+      .hasValueSatisfying(m -> assertThat(m.getConstraint()).contains("//go:build linux"));
+  }
 
-    @Test
-    void unconstrainedCompilationUnitIsUnmarked() {
-        SourceFile cu = GolangParser.builder().build().parse(
-          """
-            package main
+  @Test
+  void unconstrainedCompilationUnitIsUnmarked() {
+    SourceFile cu = GolangParser.builder().build().parse(
+      """
+        package main
 
-            func main() {
-            }
-            """).findFirst().orElseThrow();
+        func main() {
+        }
+        """).findFirst().orElseThrow();
 
-        assertThat(cu.getMarkers().findFirst(BuildConstraint.class)).isEmpty();
-    }
+    assertThat(cu.getMarkers().findFirst(BuildConstraint.class)).isEmpty();
+  }
 }

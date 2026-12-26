@@ -32,142 +32,142 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class EffectiveMavenRepositoriesTest implements RewriteTest {
 
-    @SuppressWarnings("ConstantConditions")
-    //language=xml
-    private static final MavenSettings SPRING_MILESTONES_SETTINGS = MavenSettings.parse(Parser.Input.fromString("""
-        <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
-            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-            xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 http://maven.apache.org/xsd/settings-1.0.0.xsd">
-            <activeProfiles>
-                <activeProfile>
-                    repo
-                </activeProfile>
-            </activeProfiles>
-            <profiles>
-                <profile>
-                    <id>repo</id>
-                    <repositories>
-                        <repository>
-                            <id>spring-milestones</id>
-                            <name>Spring Milestones</name>
-                            <url>https://repo.spring.io/milestone</url>
-                        </repository>
-                    </repositories>
-                </profile>
-            </profiles>
-        </settings>
-      """), new InMemoryExecutionContext());
+  @SuppressWarnings("ConstantConditions")
+  //language=xml
+  private static final MavenSettings SPRING_MILESTONES_SETTINGS = MavenSettings.parse(Parser.Input.fromString("""
+      <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 http://maven.apache.org/xsd/settings-1.0.0.xsd">
+          <activeProfiles>
+              <activeProfile>
+                  repo
+              </activeProfile>
+          </activeProfiles>
+          <profiles>
+              <profile>
+                  <id>repo</id>
+                  <repositories>
+                      <repository>
+                          <id>spring-milestones</id>
+                          <name>Spring Milestones</name>
+                          <url>https://repo.spring.io/milestone</url>
+                      </repository>
+                  </repositories>
+              </profile>
+          </profiles>
+      </settings>
+    """), new InMemoryExecutionContext());
 
-    private static final Pattern EFFECTIVE_REPOS_COMMENT = Pattern.compile("<!--~~\\(([^)]*)\\)~~>-->");
+  private static final Pattern EFFECTIVE_REPOS_COMMENT = Pattern.compile("<!--~~\\(([^)]*)\\)~~>-->");
 
-    /**
-     * The recipe annotates the POM with the effective repository URLs, which depend on the host's
-     * Maven settings (mirrors, proxies). To keep the test environment-agnostic, we extract the
-     * comment from the actual output and assert only on its shape (URL count) plus the unchanged body.
-     */
-    private static String expectedWithUrls(String actual, int expectedUrlCount, String body) {
-        Matcher m = EFFECTIVE_REPOS_COMMENT.matcher(actual);
-        assertThat(m.find()).as("expected effective repositories comment, got:\n%s", actual).isTrue();
-        long urlCount = m.group(1).lines().count();
-        assertThat(urlCount).as("number of effective repository URLs").isEqualTo(expectedUrlCount);
-        return m.group() + body;
-    }
+  /**
+   * The recipe annotates the POM with the effective repository URLs, which depend on the host's
+   * Maven settings (mirrors, proxies). To keep the test environment-agnostic, we extract the
+   * comment from the actual output and assert only on its shape (URL count) plus the unchanged body.
+   */
+  private static String expectedWithUrls(String actual, int expectedUrlCount, String body) {
+    Matcher m = EFFECTIVE_REPOS_COMMENT.matcher(actual);
+    assertThat(m.find()).as("expected effective repositories comment, got:\n%s", actual).isTrue();
+    long urlCount = m.group(1).lines().count();
+    assertThat(urlCount).as("number of effective repository URLs").isEqualTo(expectedUrlCount);
+    return m.group() + body;
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new EffectiveMavenRepositories(true));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new EffectiveMavenRepositories(true));
+  }
 
-    @DocumentExample
-    @Test
-    void fromExecutionContextSettings() {
-        rewriteRun(
-          spec -> spec.executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
-            .setMavenSettings(SPRING_MILESTONES_SETTINGS, "repo")),
-          pomXml(
-            """
-              <project>
-                <groupId>org.openrewrite.example</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual, 2, """
-              <project>
-                <groupId>org.openrewrite.example</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """))
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void fromExecutionContextSettings() {
+    rewriteRun(
+      spec -> spec.executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
+        .setMavenSettings(SPRING_MILESTONES_SETTINGS, "repo")),
+      pomXml(
+        """
+          <project>
+            <groupId>org.openrewrite.example</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual, 2, """
+          <project>
+            <groupId>org.openrewrite.example</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """))
+      )
+    );
+  }
 
-    @Test
-    void fromMavenSettingsOnAst() {
-        rewriteRun(
-          spec -> spec
-            .executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
-              .setMavenSettings(SPRING_MILESTONES_SETTINGS, "repo"))
-            .recipeExecutionContext(new InMemoryExecutionContext()),
-          pomXml(
-            """
-              <project>
-                <groupId>org.openrewrite.example</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual, 2, """
-              <project>
-                <groupId>org.openrewrite.example</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """))
-          )
-        );
-    }
+  @Test
+  void fromMavenSettingsOnAst() {
+    rewriteRun(
+      spec -> spec
+        .executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
+          .setMavenSettings(SPRING_MILESTONES_SETTINGS, "repo"))
+        .recipeExecutionContext(new InMemoryExecutionContext()),
+      pomXml(
+        """
+          <project>
+            <groupId>org.openrewrite.example</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual, 2, """
+          <project>
+            <groupId>org.openrewrite.example</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """))
+      )
+    );
+  }
 
-    @Test
-    void producesDataTable() {
-        rewriteRun(
-          spec -> spec
-            .recipe(new EffectiveMavenRepositories(false))
-            .executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
-              .setMavenSettings(SPRING_MILESTONES_SETTINGS, "repo"))
-            .dataTable(EffectiveMavenRepositoriesTable.Row.class, rows -> {
-                assertThat(rows).hasSize(4);
-                assertThat(rows).extracting(EffectiveMavenRepositoriesTable.Row::getPomPath)
-                  .containsExactly("pom.xml", "pom.xml", "module/pom.xml", "module/pom.xml");
-                assertThat(rows).extracting(EffectiveMavenRepositoriesTable.Row::getRepositoryUri)
-                  .allSatisfy(uri -> assertThat(uri).startsWith("http"));
-            })
-            .recipeExecutionContext(new InMemoryExecutionContext()),
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite.example</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <packaging>pom</packaging>
-                  <modules>
-                      <module>module</module>
-                  </modules>
-              </project>
-              """,
-            spec -> spec.path("pom.xml")
-          ),
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite.example</groupId>
-                  <artifactId>module</artifactId>
-                  <version>1</version>
-              </project>
-              """,
-            spec -> spec.path("module/pom.xml")
-          )
-        );
-    }
+  @Test
+  void producesDataTable() {
+    rewriteRun(
+      spec -> spec
+        .recipe(new EffectiveMavenRepositories(false))
+        .executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
+          .setMavenSettings(SPRING_MILESTONES_SETTINGS, "repo"))
+        .dataTable(EffectiveMavenRepositoriesTable.Row.class, rows -> {
+          assertThat(rows).hasSize(4);
+          assertThat(rows).extracting(EffectiveMavenRepositoriesTable.Row::getPomPath)
+            .containsExactly("pom.xml", "pom.xml", "module/pom.xml", "module/pom.xml");
+          assertThat(rows).extracting(EffectiveMavenRepositoriesTable.Row::getRepositoryUri)
+            .allSatisfy(uri -> assertThat(uri).startsWith("http"));
+        })
+        .recipeExecutionContext(new InMemoryExecutionContext()),
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite.example</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <packaging>pom</packaging>
+              <modules>
+                  <module>module</module>
+              </modules>
+          </project>
+          """,
+        spec -> spec.path("pom.xml")
+      ),
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite.example</groupId>
+              <artifactId>module</artifactId>
+              <version>1</version>
+          </project>
+          """,
+        spec -> spec.path("module/pom.xml")
+      )
+    );
+  }
 }

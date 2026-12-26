@@ -22,31 +22,31 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class ExtensionsTest implements RewriteTest {
 
-    @Test
-    void ranges() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                extensions 100 to 999, 2000;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void ranges() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            extensions 100 to 999, 2000;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void toMax() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                extensions 1000 to max;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void toMax() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            extensions 1000 to max;
+          }
+          """
+      )
+    );
+  }
 }

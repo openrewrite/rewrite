@@ -20,14 +20,14 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 
 public class AutoFormat extends Recipe {
-    @Getter
-    final String displayName = "Format JSON";
+  @Getter
+  final String displayName = "Format JSON";
 
-    @Getter
-    final String description = "Format JSON code using a standard comprehensive set of JSON formatting recipes.";
+  @Getter
+  final String description = "Format JSON code using a standard comprehensive set of JSON formatting recipes.";
 
-    @Override
-    public AutoFormatVisitor<ExecutionContext> getVisitor() {
-        return new AutoFormatVisitor<>();
-    }
+  @Override
+  public AutoFormatVisitor<ExecutionContext> getVisitor() {
+    return new AutoFormatVisitor<>();
+  }
 }

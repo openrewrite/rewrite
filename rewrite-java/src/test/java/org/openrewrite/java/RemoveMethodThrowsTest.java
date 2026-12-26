@@ -26,310 +26,310 @@ import static org.openrewrite.java.Assertions.java;
 
 class RemoveMethodThrowsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveMethodThrows("A foo(..)", true, "java.io.IOException"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveMethodThrows("A foo(..)", true, "java.io.IOException"));
+  }
 
-    @DocumentExample
-    @Test
-    void removeSingleException() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import java.io.IOException;
+  @DocumentExample
+  @Test
+  void removeSingleException() {
+    rewriteRun(
+      //language=java
+      java(
+        """
+          import java.io.IOException;
 
-              class A {
-                  public void foo() throws IOException {
-                      // no-op
-                  }
+          class A {
+              public void foo() throws IOException {
+                  // no-op
               }
-              """,
-            """
-              class A {
-                  public void foo() {
-                      // no-op
-                  }
+          }
+          """,
+        """
+          class A {
+              public void foo() {
+                  // no-op
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeExceptionSubclass() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import java.io.FileNotFoundException;
+  @Test
+  void removeExceptionSubclass() {
+    rewriteRun(
+      //language=java
+      java(
+        """
+          import java.io.FileNotFoundException;
 
-              class A {
-                  public void foo() throws FileNotFoundException {
-                      // no-op
-                  }
+          class A {
+              public void foo() throws FileNotFoundException {
+                  // no-op
               }
-              """,
-            """
-              class A {
-                  public void foo() {
-                      // no-op
-                  }
+          }
+          """,
+        """
+          class A {
+              public void foo() {
+                  // no-op
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void updateTypeInformationForInvocations() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import java.io.IOException;
+  @Test
+  void updateTypeInformationForInvocations() {
+    rewriteRun(
+      //language=java
+      java(
+        """
+          import java.io.IOException;
 
-              class A {
-                  public void foo() throws IOException {
-                      // no-op
-                  }
-
-                  public void bar() throws Exception {
-                      foo();
-                  }
-              }
-              """,
-            """
-              class A {
-                  public void foo() {
-                      // no-op
-                  }
-
-                  public void bar() throws Exception {
-                      foo();
-                  }
-              }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                var bar = (J.MethodDeclaration) cu.getClasses().getFirst().getBody().getStatements().getLast();
-                var fooCall = (J.MethodInvocation) bar.getBody().getStatements().getFirst();
-                assertThat(fooCall.getMethodType().getThrownExceptions()).isEmpty();
-            })
-          )
-        );
-    }
-
-    @Test
-    void removeSingleExceptionOverrides() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveMethodThrows("Itf foo(..)", true, "java.io.IOException")),
-          //language=java
-          java(
-            """
-              import java.io.IOException;
-
-              interface Itf {
-                  void foo();
+          class A {
+              public void foo() throws IOException {
+                  // no-op
               }
 
-              class A implements Itf {
+              public void bar() throws Exception {
+                  foo();
+              }
+          }
+          """,
+        """
+          class A {
+              public void foo() {
+                  // no-op
+              }
+
+              public void bar() throws Exception {
+                  foo();
+              }
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          var bar = (J.MethodDeclaration) cu.getClasses().getFirst().getBody().getStatements().getLast();
+          var fooCall = (J.MethodInvocation) bar.getBody().getStatements().getFirst();
+          assertThat(fooCall.getMethodType().getThrownExceptions()).isEmpty();
+        })
+      )
+    );
+  }
+
+  @Test
+  void removeSingleExceptionOverrides() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveMethodThrows("Itf foo(..)", true, "java.io.IOException")),
+      //language=java
+      java(
+        """
+          import java.io.IOException;
+
+          interface Itf {
+              void foo();
+          }
+
+          class A implements Itf {
+              @Override
+              public void foo() throws IOException {
+                  // no-op
+              }
+          }
+          """,
+        """
+          interface Itf {
+              void foo();
+          }
+
+          class A implements Itf {
+              @Override
+              public void foo() {
+                  // no-op
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeSingleExceptionCascadingOverrides() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveMethodThrows("ItfA foo(..)", true, "java.lang.Exception")),
+      //language=java
+      java(
+        """
+          interface ItfA {
+              void foo() throws Exception;
+          }
+
+          abstract class AbsB implements ItfA {
+              @Override
+              public void foo() throws Exception {
+                  // no-op
+              }
+          }
+
+          class C extends AbsB {
+              @Override
+              public void foo() throws Exception {
+                  // no-op
+              }
+          }
+          """,
+        """
+          interface ItfA {
+              void foo();
+          }
+
+          abstract class AbsB implements ItfA {
+              @Override
+              public void foo() {
+                  // no-op
+              }
+          }
+
+          class C extends AbsB {
+              @Override
+              public void foo() {
+                  // no-op
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeSingleExceptionAnonymousClassOverride() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveMethodThrows("Itf foo(..)", true, "java.io.IOException")),
+      //language=java
+      java(
+        """
+          import java.io.IOException;
+
+          interface Itf {
+              void foo();
+          }
+
+          class Holder {
+              Itf itf = new Itf() {
                   @Override
                   public void foo() throws IOException {
                       // no-op
                   }
-              }
-              """,
-            """
-              interface Itf {
-                  void foo();
-              }
+              };
+          }
+          """,
+        """
+          interface Itf {
+              void foo();
+          }
 
-              class A implements Itf {
+          class Holder {
+              Itf itf = new Itf() {
                   @Override
                   public void foo() {
                       // no-op
                   }
-              }
-              """
-          )
-        );
-    }
+              };
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeSingleExceptionCascadingOverrides() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveMethodThrows("ItfA foo(..)", true, "java.lang.Exception")),
-          //language=java
-          java(
-            """
-              interface ItfA {
-                  void foo() throws Exception;
+  @Test
+  void removeExceptionWithMultipleExceptions() {
+    rewriteRun(
+      //language=java
+      java(
+        """
+          class A {
+              public void foo() throws java.io.IOException, java.lang.IllegalArgumentException {
+                  // no-op
               }
+          }
+          """,
+        """
+          class A {
+              public void foo() throws java.lang.IllegalArgumentException {
+                  // no-op
+              }
+          }
+          """
+      ));
+  }
 
-              abstract class AbsB implements ItfA {
-                  @Override
-                  public void foo() throws Exception {
-                      // no-op
-                  }
-              }
+  @Test
+  void removeAllExceptions() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveMethodThrows("A foo(..)", false, "*")),
+      //language=java
+      java(
+        """
+          import java.io.IOException;
+          import java.lang.IllegalArgumentException;
 
-              class C extends AbsB {
-                  @Override
-                  public void foo() throws Exception {
-                      // no-op
-                  }
+          class A {
+              public void foo() throws IOException, IllegalArgumentException {
+                  // no-op
               }
-              """,
-            """
-              interface ItfA {
-                  void foo();
+          }
+          """,
+        """
+          class A {
+              public void foo() {
+                  // no-op
               }
+          }
+          """
+      )
+    );
+  }
 
-              abstract class AbsB implements ItfA {
-                  @Override
-                  public void foo() {
-                      // no-op
-                  }
+  @Test
+  void noThrows() {
+    rewriteRun(
+      //language=java
+      java(
+        """
+          class A {
+              public void foo() {
+                  // no-op
               }
+          }
+          """
+      )
+    );
+  }
 
-              class C extends AbsB {
-                  @Override
-                  public void foo() {
-                      // no-op
-                  }
+  @Test
+  void noMatchingExceptionInThrows() {
+    rewriteRun(
+      //language=java
+      java(
+        """
+          class A {
+              public void foo() throws java.lang.IllegalArgumentException {
+                  // no-op
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeSingleExceptionAnonymousClassOverride() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveMethodThrows("Itf foo(..)", true, "java.io.IOException")),
-          //language=java
-          java(
-            """
-              import java.io.IOException;
-
-              interface Itf {
-                  void foo();
-              }
-
-              class Holder {
-                  Itf itf = new Itf() {
-                      @Override
-                      public void foo() throws IOException {
-                          // no-op
-                      }
-                  };
-              }
-              """,
-            """
-              interface Itf {
-                  void foo();
-              }
-
-              class Holder {
-                  Itf itf = new Itf() {
-                      @Override
-                      public void foo() {
-                          // no-op
-                      }
-                  };
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeExceptionWithMultipleExceptions() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              class A {
-                  public void foo() throws java.io.IOException, java.lang.IllegalArgumentException {
-                      // no-op
-                  }
-              }
-              """,
-            """
-              class A {
-                  public void foo() throws java.lang.IllegalArgumentException {
-                      // no-op
-                  }
-              }
-              """
-          ));
-    }
-
-    @Test
-    void removeAllExceptions() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveMethodThrows("A foo(..)", false, "*")),
-          //language=java
-          java(
-            """
-              import java.io.IOException;
-              import java.lang.IllegalArgumentException;
-
-              class A {
-                  public void foo() throws IOException, IllegalArgumentException {
-                      // no-op
-                  }
-              }
-              """,
-            """
-              class A {
-                  public void foo() {
-                      // no-op
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void noThrows() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              class A {
-                  public void foo() {
-                      // no-op
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void noMatchingExceptionInThrows() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              class A {
-                  public void foo() throws java.lang.IllegalArgumentException {
-                      // no-op
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void instanceName() {
-        assertThat(new RemoveMethodThrows("A foo(..)", true, "java.io.IOException").getInstanceName())
-          .isEqualTo("Remove `java.io.IOException` from the `throws` clause of `A foo(..)`");
-        assertThat(new RemoveMethodThrows(null, null, null).getInstanceName())
-          .isEqualTo("Remove elements from a method declaration `throws` clause");
-    }
+  @Test
+  void instanceName() {
+    assertThat(new RemoveMethodThrows("A foo(..)", true, "java.io.IOException").getInstanceName())
+      .isEqualTo("Remove `java.io.IOException` from the `throws` clause of `A foo(..)`");
+    assertThat(new RemoveMethodThrows(null, null, null).getInstanceName())
+      .isEqualTo("Remove elements from a method declaration `throws` clause");
+  }
 }

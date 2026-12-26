@@ -34,115 +34,115 @@ import java.util.Collection;
 import java.util.stream.Stream;
 
 public class Java8Parser implements JavaParser {
-    private final JavaParser delegate;
+  private final JavaParser delegate;
 
-    Java8Parser(JavaParser delegate) {
-        this.delegate = delegate;
-    }
+  Java8Parser(JavaParser delegate) {
+    this.delegate = delegate;
+  }
 
-    @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
-        return delegate.parseInputs(sourceFiles, relativeTo, ctx);
-    }
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
+    return delegate.parseInputs(sourceFiles, relativeTo, ctx);
+  }
 
-    @Override
-    public JavaParser reset() {
-        delegate.reset();
-        return this;
-    }
+  @Override
+  public JavaParser reset() {
+    delegate.reset();
+    return this;
+  }
 
-    @Override
-    public JavaParser reset(Collection<URI> cus) {
-        delegate.reset(cus);
-        return this;
-    }
+  @Override
+  public JavaParser reset(Collection<URI> cus) {
+    delegate.reset(cus);
+    return this;
+  }
 
-    @Override
-    public void setClasspath(Collection<Path> classpath) {
-        delegate.setClasspath(classpath);
-    }
+  @Override
+  public void setClasspath(Collection<Path> classpath) {
+    delegate.setClasspath(classpath);
+  }
 
-    public static Builder builder() {
-        return new Builder();
-    }
+  public static Builder builder() {
+    return new Builder();
+  }
 
-    public static class Builder extends JavaParser.Builder<Java8Parser, Builder> {
+  public static class Builder extends JavaParser.Builder<Java8Parser, Builder> {
 
-        @Nullable
-        private static ClassLoader toolsClassLoader;
+    @Nullable
+    private static ClassLoader toolsClassLoader;
 
-        @Nullable
-        private static ClassLoader toolsAwareClassLoader;
+    @Nullable
+    private static ClassLoader toolsAwareClassLoader;
 
-        static synchronized void lazyInitClassLoaders() {
-            if (toolsClassLoader != null && toolsAwareClassLoader != null) {
-                return;
-            }
+    static synchronized void lazyInitClassLoaders() {
+      if (toolsClassLoader != null && toolsAwareClassLoader != null) {
+        return;
+      }
 
-            try {
-                File tools = Paths.get(System.getProperty("java.home")).resolve("../lib/tools.jar").toFile();
-                if (!tools.exists()) {
-                    throw new IllegalStateException("To use Java8Parser, you must run the process with a JDK and not a JRE.");
-                }
-
-                toolsClassLoader = new URLClassLoader(new URL[]{tools.toURI().toURL()}, Java8Parser.class.getClassLoader());
-                URLClassLoader appClassLoader = (URLClassLoader) Java8Parser.class.getClassLoader();
-
-                toolsAwareClassLoader = new URLClassLoader(appClassLoader.getURLs(), toolsClassLoader) {
-                    @Override
-                    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-                        if (!name.contains("ReloadableJava8") &&
-                                !name.startsWith("com.sun.tools") &&
-                                !name.startsWith("com.sun.source") &&
-                                !name.contains("ReloadableTypeMapping")) {
-                            return toolsClassLoader.loadClass(name);
-                        }
-
-                        Class<?> loadedClass = findLoadedClass(name);
-
-                        if (loadedClass == null) {
-                            try {
-                                loadedClass = findClass(name);
-                            } catch (ClassNotFoundException e) {
-                                loadedClass = super.loadClass(name, resolve);
-                            }
-                        }
-
-                        if (resolve) {
-                            resolveClass(loadedClass);
-                        }
-
-                        return loadedClass;
-                    }
-                };
-            } catch (MalformedURLException e) {
-                throw new IllegalStateException("To use Java8Parser, you must run the process with a JDK and not a JRE.", e);
-            }
+      try {
+        File tools = Paths.get(System.getProperty("java.home")).resolve("../lib/tools.jar").toFile();
+        if (!tools.exists()) {
+          throw new IllegalStateException("To use Java8Parser, you must run the process with a JDK and not a JRE.");
         }
 
-        @Override
-        public Java8Parser build() {
-            lazyInitClassLoaders();
+        toolsClassLoader = new URLClassLoader(new URL[]{tools.toURI().toURL()}, Java8Parser.class.getClassLoader());
+        URLClassLoader appClassLoader = (URLClassLoader) Java8Parser.class.getClassLoader();
 
-            try {
-                // need to reverse this parent/child relationship
-                Class<?> reloadableParser = Class.forName("org.openrewrite.java.ReloadableJava8Parser", true,
-                        toolsAwareClassLoader);
-
-                Constructor<?> delegateParserConstructor = reloadableParser
-                        .getDeclaredConstructor(Collection.class, Collection.class, Collection.class, Charset.class,
-                                Boolean.TYPE, Boolean.TYPE, Collection.class, JavaTypeCache.class, JavaTypeFactory.class);
-
-                delegateParserConstructor.setAccessible(true);
-
-                JavaParser delegate = (JavaParser) delegateParserConstructor
-                        .newInstance(resolvedClasspath(), classBytesClasspath, dependsOn, charset, logCompilationWarningsAndErrors, typeAttribution, styles, resolvedTypeCache(), resolvedTypeFactory());
-
-                return new Java8Parser(delegate);
-            } catch (Exception e) {
-                throw new IllegalStateException("Unable to construct Java8Parser. java.version: " + System.getProperty("java.version") + ", classpath: " + resolvedClasspath() +
-                                                "\nhttps://docs.openrewrite.org/reference/faq#im-getting-unable-to-construct-java21parser-or-similar-when-running-my-recipe-what-does-this-mean", e);
+        toolsAwareClassLoader = new URLClassLoader(appClassLoader.getURLs(), toolsClassLoader) {
+          @Override
+          protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (!name.contains("ReloadableJava8") &&
+              !name.startsWith("com.sun.tools") &&
+              !name.startsWith("com.sun.source") &&
+              !name.contains("ReloadableTypeMapping")) {
+              return toolsClassLoader.loadClass(name);
             }
-        }
+
+            Class<?> loadedClass = findLoadedClass(name);
+
+            if (loadedClass == null) {
+              try {
+                loadedClass = findClass(name);
+              } catch (ClassNotFoundException e) {
+                loadedClass = super.loadClass(name, resolve);
+              }
+            }
+
+            if (resolve) {
+              resolveClass(loadedClass);
+            }
+
+            return loadedClass;
+          }
+        };
+      } catch (MalformedURLException e) {
+        throw new IllegalStateException("To use Java8Parser, you must run the process with a JDK and not a JRE.", e);
+      }
     }
+
+    @Override
+    public Java8Parser build() {
+      lazyInitClassLoaders();
+
+      try {
+        // need to reverse this parent/child relationship
+        Class<?> reloadableParser = Class.forName("org.openrewrite.java.ReloadableJava8Parser", true,
+          toolsAwareClassLoader);
+
+        Constructor<?> delegateParserConstructor = reloadableParser
+          .getDeclaredConstructor(Collection.class, Collection.class, Collection.class, Charset.class,
+            Boolean.TYPE, Boolean.TYPE, Collection.class, JavaTypeCache.class, JavaTypeFactory.class);
+
+        delegateParserConstructor.setAccessible(true);
+
+        JavaParser delegate = (JavaParser) delegateParserConstructor
+          .newInstance(resolvedClasspath(), classBytesClasspath, dependsOn, charset, logCompilationWarningsAndErrors, typeAttribution, styles, resolvedTypeCache(), resolvedTypeFactory());
+
+        return new Java8Parser(delegate);
+      } catch (Exception e) {
+        throw new IllegalStateException("Unable to construct Java8Parser. java.version: " + System.getProperty("java.version") + ", classpath: " + resolvedClasspath() +
+          "\nhttps://docs.openrewrite.org/reference/faq#im-getting-unable-to-construct-java21parser-or-similar-when-running-my-recipe-what-does-this-mean", e);
+      }
+    }
+  }
 }

@@ -29,63 +29,63 @@ import java.util.List;
 @With
 public class UvLock {
 
-    int version;
+  int version;
 
-    /**
-     * Lockfile revision: absent for uv &lt; 0.6 locks, 2 for ~0.7, 3 up to uv 0.12.21, 5 from 0.12.22.
-     * Drives whether artifacts carry {@code upload-time}; in-place edits must match it.
-     */
-    @Nullable
-    Integer revision;
+  /**
+   * Lockfile revision: absent for uv &lt; 0.6 locks, 2 for ~0.7, 3 up to uv 0.12.21, 5 from 0.12.22.
+   * Drives whether artifacts carry {@code upload-time}; in-place edits must match it.
+   */
+  @Nullable
+  Integer revision;
 
-    @Nullable
-    String requiresPython;
+  @Nullable
+  String requiresPython;
 
-    @Nullable
-    List<String> resolutionMarkers;
+  @Nullable
+  List<String> resolutionMarkers;
 
-    /**
-     * The forks the resolution supports (from {@code [tool.uv] environments}); same shape as
-     * {@code resolutionMarkers}, emitted just after it.
-     */
-    @Nullable
-    List<String> supportedMarkers;
+  /**
+   * The forks the resolution supports (from {@code [tool.uv] environments}); same shape as
+   * {@code resolutionMarkers}, emitted just after it.
+   */
+  @Nullable
+  List<String> supportedMarkers;
 
-    /**
-     * The forks a resolution must cover (from {@code [tool.uv] required-environments}); emitted
-     * after {@code supportedMarkers}.
-     */
-    @Nullable
-    List<String> requiredMarkers;
+  /**
+   * The forks a resolution must cover (from {@code [tool.uv] required-environments}); emitted
+   * after {@code supportedMarkers}.
+   */
+  @Nullable
+  List<String> requiredMarkers;
 
-    /**
-     * Mutually-exclusive extra/group sets (from {@code [tool.uv] conflicts}); an array of arrays
-     * of inline tables, emitted as the last header key before {@code [options]}.
-     */
-    @Nullable
-    List<List<UvLockConflictItem>> conflicts;
+  /**
+   * Mutually-exclusive extra/group sets (from {@code [tool.uv] conflicts}); an array of arrays
+   * of inline tables, emitted as the last header key before {@code [options]}.
+   */
+  @Nullable
+  List<List<UvLockConflictItem>> conflicts;
 
-    @Nullable
-    UvLockOptions options;
+  @Nullable
+  UvLockOptions options;
 
-    @Nullable
-    UvLockManifest manifest;
+  @Nullable
+  UvLockManifest manifest;
 
-    List<UvLockPackage> packages;
+  List<UvLockPackage> packages;
 
-    /**
-     * Whether artifacts in this lock's style carry {@code upload-time} (revision >= 2).
-     */
-    public boolean expectsUploadTime() {
-        return revision != null && revision >= 2;
+  /**
+   * Whether artifacts in this lock's style carry {@code upload-time} (revision >= 2).
+   */
+  public boolean expectsUploadTime() {
+    return revision != null && revision >= 2;
+  }
+
+  public @Nullable UvLockPackage getPackage(String name) {
+    for (UvLockPackage pkg : packages) {
+      if (pkg.getName().equals(name)) {
+        return pkg;
+      }
     }
-
-    public @Nullable UvLockPackage getPackage(String name) {
-        for (UvLockPackage pkg : packages) {
-            if (pkg.getName().equals(name)) {
-                return pkg;
-            }
-        }
-        return null;
-    }
+    return null;
+  }
 }

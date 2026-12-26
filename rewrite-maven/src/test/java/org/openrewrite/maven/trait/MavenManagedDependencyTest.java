@@ -26,141 +26,90 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class MavenManagedDependencyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(RewriteTest.toRecipe(() -> new MavenManagedDependency.Matcher().asVisitor(managed -> {
-            ResolvedManagedDependency resolved = managed.getResolvedManagedDependency();
-            String found = managed.isImport() ? "imports " + managed.getBomGav() :
-              resolved == null ? "no managed version" :
-                "manages " + resolved.getGroupId() + ":" + resolved.getArtifactId() + ":" + resolved.getVersion();
-            return SearchResult.found(managed.getTree(), found + ", declares " + managed.getDeclaredVersion());
-        })));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(RewriteTest.toRecipe(() -> new MavenManagedDependency.Matcher().asVisitor(managed -> {
+      ResolvedManagedDependency resolved = managed.getResolvedManagedDependency();
+      String found = managed.isImport() ? "imports " + managed.getBomGav() :
+        resolved == null ? "no managed version" :
+          "manages " + resolved.getGroupId() + ":" + resolved.getArtifactId() + ":" + resolved.getVersion();
+      return SearchResult.found(managed.getTree(), found + ", declares " + managed.getDeclaredVersion());
+    })));
+  }
 
-    @DocumentExample
-    @Test
-    void managedVersionAndBomImport() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <guava.version>28.2-jre</guava.version>
-                </properties>
-                <dependencyManagement>
-                  <dependencies>
-                    <dependency>
-                      <groupId>com.google.guava</groupId>
-                      <artifactId>guava</artifactId>
-                      <version>${guava.version}</version>
-                    </dependency>
-                    <dependency>
-                      <groupId>org.junit</groupId>
-                      <artifactId>junit-bom</artifactId>
-                      <version>5.10.0</version>
-                      <type>pom</type>
-                      <scope>import</scope>
-                    </dependency>
-                  </dependencies>
-                </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <guava.version>28.2-jre</guava.version>
-                </properties>
-                <dependencyManagement>
-                  <dependencies>
-                    <!--~~(manages com.google.guava:guava:28.2-jre, declares ${guava.version})~~>--><dependency>
-                      <groupId>com.google.guava</groupId>
-                      <artifactId>guava</artifactId>
-                      <version>${guava.version}</version>
-                    </dependency>
-                    <!--~~(imports org.junit:junit-bom:5.10.0, declares 5.10.0)~~>--><dependency>
-                      <groupId>org.junit</groupId>
-                      <artifactId>junit-bom</artifactId>
-                      <version>5.10.0</version>
-                      <type>pom</type>
-                      <scope>import</scope>
-                    </dependency>
-                  </dependencies>
-                </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void managedVersionAndBomImport() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <guava.version>28.2-jre</guava.version>
+            </properties>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>com.google.guava</groupId>
+                  <artifactId>guava</artifactId>
+                  <version>${guava.version}</version>
+                </dependency>
+                <dependency>
+                  <groupId>org.junit</groupId>
+                  <artifactId>junit-bom</artifactId>
+                  <version>5.10.0</version>
+                  <type>pom</type>
+                  <scope>import</scope>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <guava.version>28.2-jre</guava.version>
+            </properties>
+            <dependencyManagement>
+              <dependencies>
+                <!--~~(manages com.google.guava:guava:28.2-jre, declares ${guava.version})~~>--><dependency>
+                  <groupId>com.google.guava</groupId>
+                  <artifactId>guava</artifactId>
+                  <version>${guava.version}</version>
+                </dependency>
+                <!--~~(imports org.junit:junit-bom:5.10.0, declares 5.10.0)~~>--><dependency>
+                  <groupId>org.junit</groupId>
+                  <artifactId>junit-bom</artifactId>
+                  <version>5.10.0</version>
+                  <type>pom</type>
+                  <scope>import</scope>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void entryInAProfileThatIsNotActive() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <profiles>
-                  <profile>
-                    <id>guava</id>
-                    <dependencyManagement>
-                      <dependencies>
-                        <dependency>
-                          <groupId>com.google.guava</groupId>
-                          <artifactId>guava</artifactId>
-                          <version>28.2-jre</version>
-                        </dependency>
-                      </dependencies>
-                    </dependencyManagement>
-                  </profile>
-                </profiles>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <profiles>
-                  <profile>
-                    <id>guava</id>
-                    <dependencyManagement>
-                      <dependencies>
-                        <!--~~(no managed version, declares 28.2-jre)~~>--><dependency>
-                          <groupId>com.google.guava</groupId>
-                          <artifactId>guava</artifactId>
-                          <version>28.2-jre</version>
-                        </dependency>
-                      </dependencies>
-                    </dependencyManagement>
-                  </profile>
-                </profiles>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void importMatchesByTheBomsCoordinates() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new MavenManagedDependency.Matcher()
-            .groupId("org.junit")
-            .artifactId("junit-bom")
-            .asVisitor(managed -> managed.withDeclaredVersion("5.10.1").getTree()))),
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+  @Test
+  void entryInAProfileThatIsNotActive() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <profiles>
+              <profile>
+                <id>guava</id>
                 <dependencyManagement>
                   <dependencies>
                     <dependency>
@@ -168,41 +117,92 @@ class MavenManagedDependencyTest implements RewriteTest {
                       <artifactId>guava</artifactId>
                       <version>28.2-jre</version>
                     </dependency>
-                    <dependency>
-                      <groupId>org.junit</groupId>
-                      <artifactId>junit-bom</artifactId>
-                      <version>5.10.0</version>
-                      <type>pom</type>
-                      <scope>import</scope>
-                    </dependency>
                   </dependencies>
                 </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+              </profile>
+            </profiles>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <profiles>
+              <profile>
+                <id>guava</id>
                 <dependencyManagement>
                   <dependencies>
-                    <dependency>
+                    <!--~~(no managed version, declares 28.2-jre)~~>--><dependency>
                       <groupId>com.google.guava</groupId>
                       <artifactId>guava</artifactId>
                       <version>28.2-jre</version>
                     </dependency>
-                    <dependency>
-                      <groupId>org.junit</groupId>
-                      <artifactId>junit-bom</artifactId>
-                      <version>5.10.1</version>
-                      <type>pom</type>
-                      <scope>import</scope>
-                    </dependency>
                   </dependencies>
                 </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
+              </profile>
+            </profiles>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void importMatchesByTheBomsCoordinates() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new MavenManagedDependency.Matcher()
+        .groupId("org.junit")
+        .artifactId("junit-bom")
+        .asVisitor(managed -> managed.withDeclaredVersion("5.10.1").getTree()))),
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>com.google.guava</groupId>
+                  <artifactId>guava</artifactId>
+                  <version>28.2-jre</version>
+                </dependency>
+                <dependency>
+                  <groupId>org.junit</groupId>
+                  <artifactId>junit-bom</artifactId>
+                  <version>5.10.0</version>
+                  <type>pom</type>
+                  <scope>import</scope>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>com.google.guava</groupId>
+                  <artifactId>guava</artifactId>
+                  <version>28.2-jre</version>
+                </dependency>
+                <dependency>
+                  <groupId>org.junit</groupId>
+                  <artifactId>junit-bom</artifactId>
+                  <version>5.10.1</version>
+                  <type>pom</type>
+                  <scope>import</scope>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
 }

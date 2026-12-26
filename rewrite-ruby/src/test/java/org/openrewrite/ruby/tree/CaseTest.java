@@ -22,85 +22,85 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class CaseTest implements RewriteTest {
 
-    @Test
-    void caseSelect() {
-        rewriteRun(
-          ruby(
-            """
-              response = gets
-              case response
-              when /^[nN]/, /^$/
-                  return false
-              when /^[yY]/
-                  return true
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void caseSelect() {
+    rewriteRun(
+      ruby(
+        """
+          response = gets
+          case response
+          when /^[nN]/, /^$/
+              return false
+          when /^[yY]/
+              return true
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void caseSelectElse() {
-        rewriteRun(
-          ruby(
-            """
-              response = gets
-              case response
-              when /^[yY]/
-                  return true
-              else
-                  return false
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void caseSelectElse() {
+    rewriteRun(
+      ruby(
+        """
+          response = gets
+          case response
+          when /^[yY]/
+              return true
+          else
+              return false
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void casePatternMatching() {
-        rewriteRun(
-          ruby(
-            """
-              case %i[a b c d]
-                  in Symbol then puts "Single"
-                  else puts "Unable to match input."
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void casePatternMatching() {
+    rewriteRun(
+      ruby(
+        """
+          case %i[a b c d]
+              in Symbol then puts "Single"
+              else puts "Unable to match input."
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void casePatternMatchingOverMultipleLines() {
-        rewriteRun(
-          ruby(
-            """
-              expected = 42
-              case config
-              in {db: {host: String => host}} if host.start_with?("prod")
-                connect(host)
-              in :draft | :pending
-                wait
-              in ^expected
-                exact
-              else
-                raise ArgumentError
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void casePatternMatchingOverMultipleLines() {
+    rewriteRun(
+      ruby(
+        """
+          expected = 42
+          case config
+          in {db: {host: String => host}} if host.start_with?("prod")
+            connect(host)
+          in :draft | :pending
+            wait
+          in ^expected
+            exact
+          else
+            raise ArgumentError
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void caseWithSemicolonAfterPattern() {
-        rewriteRun(
-          ruby(
-            """
-              case value
-              in Integer => n; n
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void caseWithSemicolonAfterPattern() {
+    rewriteRun(
+      ruby(
+        """
+          case value
+          in Integer => n; n
+          end
+          """
+      )
+    );
+  }
 }

@@ -25,19 +25,19 @@ import java.util.UUID;
  * The printer outputs {@code #} instead of {@code .} as the separator.
  */
 public class TypeProjection implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public TypeProjection(UUID id) {
-        this.id = id;
-    }
+  public TypeProjection(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public TypeProjection withId(UUID id) {
-        return new TypeProjection(id);
-    }
+  @Override
+  public TypeProjection withId(UUID id) {
+    return new TypeProjection(id);
+  }
 }

@@ -24,73 +24,73 @@ import static org.openrewrite.python.Assertions.python;
 
 class YieldTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "yield",
-      "yield x",
-      "yield  x",
-      "yield x, y",
-      "yield  x, y",
-      "yield x , y",
-      "yield x,  y",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "yield",
+    "yield x",
+    "yield  x",
+    "yield x, y",
+    "yield  x, y",
+    "yield x , y",
+    "yield x,  y",
     })
-    void yieldStatement(String arg) {
-        rewriteRun(python(
-          """
-            def foo():
-                %s
-            """.formatted(arg)
-        ));
-    }
+  void yieldStatement(String arg) {
+    rewriteRun(python(
+      """
+        def foo():
+            %s
+        """.formatted(arg)
+    ));
+  }
 
-    @ParameterizedTest
-    @Python3Only
-    @ValueSource(strings = {
-      "yield from x",
-      "yield  from x",
-      "yield from  x",
+  @ParameterizedTest
+  @Python3Only
+  @ValueSource(strings = {
+    "yield from x",
+    "yield  from x",
+    "yield from  x",
     })
-    void yieldFromStatement(String arg) {
-        rewriteRun(python(
-          """
-            def foo():
-                %s
-            """.formatted(arg)
-        ));
-    }
+  void yieldFromStatement(String arg) {
+    rewriteRun(python(
+      """
+        def foo():
+            %s
+        """.formatted(arg)
+    ));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "yield x",
-      "yield  x",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "yield x",
+    "yield  x",
 //      "yield x, y",
 //      "yield  x, y",
 //      "yield x , y",
 //      "yield x,  y",
     })
-    void yieldExpression(String arg) {
-        rewriteRun(python(
-          """
-            def foo():
-                it = (%s)
-            """.formatted(arg)
-        ));
-    }
+  void yieldExpression(String arg) {
+    rewriteRun(python(
+      """
+        def foo():
+            it = (%s)
+        """.formatted(arg)
+    ));
+  }
 
-    @ParameterizedTest
-    @Python3Only
-    @ValueSource(strings = {
-      "yield from x",
-      "yield  from x",
-      "yield from  x",
+  @ParameterizedTest
+  @Python3Only
+  @ValueSource(strings = {
+    "yield from x",
+    "yield  from x",
+    "yield from  x",
     })
-    void yieldFromExpression(String arg) {
-        rewriteRun(python(
-          """
-            def foo():
-                it = (%s)
-            """.formatted(arg)
-        ));
-    }
+  void yieldFromExpression(String arg) {
+    rewriteRun(python(
+      """
+        def foo():
+            it = (%s)
+        """.formatted(arg)
+    ));
+  }
 
 }

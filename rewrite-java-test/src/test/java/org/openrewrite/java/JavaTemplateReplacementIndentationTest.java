@@ -37,405 +37,405 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 class JavaTemplateReplacementIndentationTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void replacedStatementKeepsItsTabInAFileIndentedWithSpaces() {
-        rewriteRun(
-          spec -> spec.recipe(replaceFooWith("bar()")),
-          java(
-            """
-              class A {
-                  void foo() {
-                  }
-
-                  void bar() {
-                  }
-
-                  void test() {
-                      int i = 0;
-              \t\tfoo();
-                      i++;
-                  }
+  @DocumentExample
+  @Test
+  void replacedStatementKeepsItsTabInAFileIndentedWithSpaces() {
+    rewriteRun(
+      spec -> spec.recipe(replaceFooWith("bar()")),
+      java(
+        """
+          class A {
+              void foo() {
               }
-              """,
-            """
-              class A {
-                  void foo() {
-                  }
 
-                  void bar() {
-                  }
-
-                  void test() {
-                      int i = 0;
-              \t\tbar();
-                      i++;
-                  }
+              void bar() {
               }
-              """
-          )
-        );
-    }
 
-    @Test
-    void replacedStatementKeepsTheCommentAndIndentationItStartedWith() {
-        rewriteRun(
-          spec -> spec.recipe(replaceFooWith("bar()")),
-          java(
-            """
-              class A {
-                  void foo() {
-                  }
-
-                  void bar() {
-                  }
-
-                  void test() {
-                        // the call that changes
-                        foo();
-                  }
+              void test() {
+                  int i = 0;
+          \t\tfoo();
+                  i++;
               }
-              """,
-            """
-              class A {
-                  void foo() {
-                  }
-
-                  void bar() {
-                  }
-
-                  void test() {
-                        // the call that changes
-                        bar();
-                  }
+          }
+          """,
+        """
+          class A {
+              void foo() {
               }
-              """
-          )
-        );
-    }
 
-    @Test
-    void replacedArgumentKeepsTheIndentationOfItsLine() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
-              @Override
-              public J visitLiteral(J.Literal literal, ExecutionContext ctx) {
-                  if (!"first".equals(literal.getValue())) {
-                      return literal;
-                  }
-                  return JavaTemplate.apply("\"FIRST\"", getCursor(), literal.getCoordinates().replace());
+              void bar() {
               }
-          })),
-          java(
-            """
-              class A {
-                  void log(String a, String b) {
-                  }
 
-                  void test() {
-                      log(
-                        "first",
-                        "second");
-                  }
+              void test() {
+                  int i = 0;
+          \t\tbar();
+                  i++;
               }
-              """,
-            """
-              class A {
-                  void log(String a, String b) {
-                  }
+          }
+          """
+      )
+    );
+  }
 
-                  void test() {
-                      log(
-                        "FIRST",
-                        "second");
-                  }
+  @Test
+  void replacedStatementKeepsTheCommentAndIndentationItStartedWith() {
+    rewriteRun(
+      spec -> spec.recipe(replaceFooWith("bar()")),
+      java(
+        """
+          class A {
+              void foo() {
               }
-              """
-          )
-        );
-    }
 
-    @Test
-    void replacedStatementKeepsTheBlankLinesAboveIt() {
-        rewriteRun(
-          spec -> spec.recipe(replaceFooWith("bar()")),
-          java(
-            """
-              class A {
-              \tvoid foo() {
-              \t}
+              void bar() {
+              }
 
-              \tvoid bar() {
-              \t}
-
-              \tvoid test() {
-              \t
+              void test() {
+                    // the call that changes
                     foo();
+              }
+          }
+          """,
+        """
+          class A {
+              void foo() {
+              }
+
+              void bar() {
+              }
+
+              void test() {
+                    // the call that changes
                     bar();
-              \t}
               }
-              """,
-            """
-              class A {
-              \tvoid foo() {
-              \t}
+          }
+          """
+      )
+    );
+  }
 
-              \tvoid bar() {
-              \t}
+  @Test
+  void replacedArgumentKeepsTheIndentationOfItsLine() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
+        @Override
+        public J visitLiteral(J.Literal literal, ExecutionContext ctx) {
+          if (!"first".equals(literal.getValue())) {
+            return literal;
+          }
+          return JavaTemplate.apply("\"FIRST\"", getCursor(), literal.getCoordinates().replace());
+        }
+      })),
+      java(
+        """
+          class A {
+              void log(String a, String b) {
+              }
 
-              \tvoid test() {
-              \t
-                    bar();
-                    bar();
-              \t}
+              void test() {
+                  log(
+                    "first",
+                    "second");
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class A {
+              void log(String a, String b) {
+              }
 
-    @Test
-    void maybeAutoFormatKeepsTheIndentationOfWhatChangedInPlace() {
-        rewriteRun(
-          spec -> spec.recipe(makeLocalVariablesFinal()),
-          java(
-            """
-              class A {
-                  void test() {
-                      int i = 0;
-              \t\tint j = 1;
-                        // a comment indented by hand
-                        int k = 2;
-                  }
+              void test() {
+                  log(
+                    "FIRST",
+                    "second");
               }
-              """,
-            """
-              class A {
-                  void test() {
-                      final int i = 0;
-              \t\tfinal int j = 1;
-                        // a comment indented by hand
-                        final int k = 2;
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void maybeAutoFormatKeepsTheBlankLinesAboveWhatChangedInPlace() {
-        rewriteRun(
-          spec -> spec.recipe(makeLocalVariablesFinal()),
-          java(
-            """
-              class A {
-                  void test() {
-                      int i = 0;
-                \s
+  @Test
+  void replacedStatementKeepsTheBlankLinesAboveIt() {
+    rewriteRun(
+      spec -> spec.recipe(replaceFooWith("bar()")),
+      java(
+        """
+          class A {
+          \tvoid foo() {
+          \t}
 
-                      int j = 1;
-                  }
-              }
-              """,
-            """
-              class A {
-                  void test() {
-                      final int i = 0;
-                \s
+          \tvoid bar() {
+          \t}
 
-                      final int j = 1;
-                  }
-              }
-              """
-          )
-        );
-    }
+          \tvoid test() {
+          \t
+                foo();
+                bar();
+          \t}
+          }
+          """,
+        """
+          class A {
+          \tvoid foo() {
+          \t}
 
-    @Test
-    void addedAnnotationKeepsTheLinesOfItsDeclaration() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations field, ExecutionContext ctx) {
-                  if (!"value".equals(field.getVariables().getFirst().getSimpleName()) || !field.getLeadingAnnotations().isEmpty()) {
-                      return field;
-                  }
-                  return JavaTemplate.apply("@Deprecated", getCursor(),
-                    field.getCoordinates().addAnnotation(comparing(J.Annotation::getSimpleName)));
-              }
-          })),
-          java(
-            """
-              class A {
-                  int first;
-              \t
-              \t/**
-              \t * A field.
-              \t */
-              \tprivate int value;
-                  int last;
-              }
-              """,
-            """
-              class A {
-                  int first;
-              \t
-              \t/**
-              \t * A field.
-              \t */
-              \t@Deprecated
-              \tprivate int value;
-                  int last;
-              }
-              """
-          )
-        );
-    }
+          \tvoid bar() {
+          \t}
 
-    @Test
-    void replacedDeclarationKeepsTheLineUnderItsAnnotation() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  if (!"foo".equals(method.getSimpleName())) {
-                      return method;
-                  }
-                  return JavaTemplate.builder("@Deprecated\npublic abstract void bar();").contextSensitive().build()
-                    .apply(getCursor(), method.getCoordinates().replace());
-              }
-          })),
-          java(
-            """
-              abstract class A {
-                  abstract void x();
+          \tvoid test() {
+          \t
+                bar();
+                bar();
+          \t}
+          }
+          """
+      )
+    );
+  }
 
-              \t@Deprecated
-              \tpublic abstract void foo();
+  @Test
+  void maybeAutoFormatKeepsTheIndentationOfWhatChangedInPlace() {
+    rewriteRun(
+      spec -> spec.recipe(makeLocalVariablesFinal()),
+      java(
+        """
+          class A {
+              void test() {
+                  int i = 0;
+          \t\tint j = 1;
+                    // a comment indented by hand
+                    int k = 2;
+              }
+          }
+          """,
+        """
+          class A {
+              void test() {
+                  final int i = 0;
+          \t\tfinal int j = 1;
+                    // a comment indented by hand
+                    final int k = 2;
+              }
+          }
+          """
+      )
+    );
+  }
 
-                  abstract void y();
-              }
-              """,
-            """
-              abstract class A {
-                  abstract void x();
+  @Test
+  void maybeAutoFormatKeepsTheBlankLinesAboveWhatChangedInPlace() {
+    rewriteRun(
+      spec -> spec.recipe(makeLocalVariablesFinal()),
+      java(
+        """
+          class A {
+              void test() {
+                  int i = 0;
+            \s
 
-              \t@Deprecated
-              \tpublic abstract void bar();
+                  int j = 1;
+              }
+          }
+          """,
+        """
+          class A {
+              void test() {
+                  final int i = 0;
+            \s
 
-                  abstract void y();
+                  final int j = 1;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void maybeAutoFormatKeepsTheLineUnderTheAnnotations() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable,
-                                                                      ExecutionContext ctx) {
-                  J.VariableDeclarations v = super.visitVariableDeclarations(multiVariable, ctx);
-                  if (!v.hasModifier(J.Modifier.Type.Final)) {
-                      return v;
-                  }
-                  return maybeAutoFormat(v, v.withModifiers(ListUtils.filter(v.getModifiers(),
-                    m -> m.getType() != J.Modifier.Type.Final)), ctx);
-              }
-          })),
-          java(
-            """
-              class A {
-              \t@Deprecated
-              \tstatic final int x = 1;
-                  int y;
-                  int z;
-              }
-              """,
-            """
-              class A {
-              \t@Deprecated
-              \tstatic int x = 1;
-                  int y;
-                  int z;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void addedAnnotationKeepsTheLinesOfItsDeclaration() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations field, ExecutionContext ctx) {
+          if (!"value".equals(field.getVariables().getFirst().getSimpleName()) || !field.getLeadingAnnotations().isEmpty()) {
+            return field;
+          }
+          return JavaTemplate.apply("@Deprecated", getCursor(),
+            field.getCoordinates().addAnnotation(comparing(J.Annotation::getSimpleName)));
+        }
+      })),
+      java(
+        """
+          class A {
+              int first;
+          \t
+          \t/**
+          \t * A field.
+          \t */
+          \tprivate int value;
+              int last;
+          }
+          """,
+        """
+          class A {
+              int first;
+          \t
+          \t/**
+          \t * A field.
+          \t */
+          \t@Deprecated
+          \tprivate int value;
+              int last;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void maybeAutoFormatIndentsCodeMovedToAnotherLevel() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
-              @Override
-              public J visitIf(J.If iff, ExecutionContext ctx) {
-                  // Hoists the then branch's only statement into the place of the if, one level out
-                  if (iff.getElsePart() != null || !(iff.getThenPart() instanceof J.Block)) {
-                      return iff;
-                  }
-                  J.Block then = (J.Block) iff.getThenPart();
-                  if (then.getStatements().size() != 1) {
-                      return iff;
-                  }
-                  J inner = then.getStatements().get(0);
-                  return maybeAutoFormat(inner, inner.withPrefix(iff.getPrefix()), ctx, getCursor().getParentTreeCursor());
-              }
-          })),
-          java(
-            """
-              class A {
-                  void test(boolean b) {
-                      if (b) {
-                          System.out.println(b);
-                      }
-                  }
-              }
-              """,
-            """
-              class A {
-                  void test(boolean b) {
+  @Test
+  void replacedDeclarationKeepsTheLineUnderItsAnnotation() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          if (!"foo".equals(method.getSimpleName())) {
+            return method;
+          }
+          return JavaTemplate.builder("@Deprecated\npublic abstract void bar();").contextSensitive().build()
+            .apply(getCursor(), method.getCoordinates().replace());
+        }
+      })),
+      java(
+        """
+          abstract class A {
+              abstract void x();
+
+          \t@Deprecated
+          \tpublic abstract void foo();
+
+              abstract void y();
+          }
+          """,
+        """
+          abstract class A {
+              abstract void x();
+
+          \t@Deprecated
+          \tpublic abstract void bar();
+
+              abstract void y();
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void maybeAutoFormatKeepsTheLineUnderTheAnnotations() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable,
+          ExecutionContext ctx) {
+          J.VariableDeclarations v = super.visitVariableDeclarations(multiVariable, ctx);
+          if (!v.hasModifier(J.Modifier.Type.Final)) {
+            return v;
+          }
+          return maybeAutoFormat(v, v.withModifiers(ListUtils.filter(v.getModifiers(),
+            m -> m.getType() != J.Modifier.Type.Final)), ctx);
+        }
+      })),
+      java(
+        """
+          class A {
+          \t@Deprecated
+          \tstatic final int x = 1;
+              int y;
+              int z;
+          }
+          """,
+        """
+          class A {
+          \t@Deprecated
+          \tstatic int x = 1;
+              int y;
+              int z;
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void maybeAutoFormatIndentsCodeMovedToAnotherLevel() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
+        @Override
+        public J visitIf(J.If iff, ExecutionContext ctx) {
+          // Hoists the then branch's only statement into the place of the if, one level out
+          if (iff.getElsePart() != null || !(iff.getThenPart() instanceof J.Block)) {
+            return iff;
+          }
+          J.Block then = (J.Block) iff.getThenPart();
+          if (then.getStatements().size() != 1) {
+            return iff;
+          }
+          J inner = then.getStatements().get(0);
+          return maybeAutoFormat(inner, inner.withPrefix(iff.getPrefix()), ctx, getCursor().getParentTreeCursor());
+        }
+      })),
+      java(
+        """
+          class A {
+              void test(boolean b) {
+                  if (b) {
                       System.out.println(b);
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class A {
+              void test(boolean b) {
+                  System.out.println(b);
+              }
+          }
+          """
+      )
+    );
+  }
 
-    private static Recipe makeLocalVariablesFinal() {
-        return toRecipe(() -> new JavaIsoVisitor<>() {
-            @Override
-            public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable,
-                                                                    ExecutionContext ctx) {
-                J.VariableDeclarations v = super.visitVariableDeclarations(multiVariable, ctx);
-                if (!(getCursor().getParentTreeCursor().getValue() instanceof J.Block) || v.hasModifier(J.Modifier.Type.Final)) {
-                    return v;
-                }
-                J.Modifier finalModifier = new J.Modifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, null,
-                  J.Modifier.Type.Final, emptyList());
-                J.VariableDeclarations withFinal = v.withModifiers(ListUtils.concat(finalModifier, v.getModifiers()));
-                if (withFinal.getTypeExpression() != null) {
-                    withFinal = withFinal.withTypeExpression(withFinal.getTypeExpression().withPrefix(Space.SINGLE_SPACE));
-                }
-                return maybeAutoFormat(v, withFinal, ctx);
-            }
-        });
-    }
+  private static Recipe makeLocalVariablesFinal() {
+    return toRecipe(() -> new JavaIsoVisitor<>() {
+      @Override
+      public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable,
+        ExecutionContext ctx) {
+        J.VariableDeclarations v = super.visitVariableDeclarations(multiVariable, ctx);
+        if (!(getCursor().getParentTreeCursor().getValue() instanceof J.Block) || v.hasModifier(J.Modifier.Type.Final)) {
+          return v;
+        }
+        J.Modifier finalModifier = new J.Modifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, null,
+          J.Modifier.Type.Final, emptyList());
+        J.VariableDeclarations withFinal = v.withModifiers(ListUtils.concat(finalModifier, v.getModifiers()));
+        if (withFinal.getTypeExpression() != null) {
+          withFinal = withFinal.withTypeExpression(withFinal.getTypeExpression().withPrefix(Space.SINGLE_SPACE));
+        }
+        return maybeAutoFormat(v, withFinal, ctx);
+      }
+    });
+  }
 
-    private static Recipe replaceFooWith(String code) {
-        return toRecipe(() -> new JavaVisitor<>() {
-            @Override
-            public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                if (!"foo".equals(method.getSimpleName())) {
-                    return method;
-                }
-                return JavaTemplate.builder(code).contextSensitive().build()
-                  .apply(getCursor(), method.getCoordinates().replace());
-            }
-        });
-    }
+  private static Recipe replaceFooWith(String code) {
+    return toRecipe(() -> new JavaVisitor<>() {
+      @Override
+      public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        if (!"foo".equals(method.getSimpleName())) {
+          return method;
+        }
+        return JavaTemplate.builder(code).contextSensitive().build()
+          .apply(getCursor(), method.getCoordinates().replace());
+      }
+    });
+  }
 }

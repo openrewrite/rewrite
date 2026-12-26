@@ -28,15 +28,15 @@ import java.util.List;
 @With
 public class UvLockManifest {
 
-    @Nullable
-    List<String> members;
+  @Nullable
+  List<String> members;
 
-    @Nullable
-    List<UvLockRequirement> constraints;
+  @Nullable
+  List<UvLockRequirement> constraints;
 
-    @Nullable
-    List<UvLockRequirement> overrides;
+  @Nullable
+  List<UvLockRequirement> overrides;
 
-    @Nullable
-    List<UvLockRequirement> buildConstraints;
+  @Nullable
+  List<UvLockRequirement> buildConstraints;
 }

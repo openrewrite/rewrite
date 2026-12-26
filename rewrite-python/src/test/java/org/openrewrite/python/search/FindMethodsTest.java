@@ -25,20 +25,20 @@ import static org.openrewrite.python.Assertions.python;
 @DisabledIfEnvironmentVariable(named = "CI", matches = "true", disabledReason = "No remote client/server available")
 class FindMethodsTest implements RewriteTest {
 
-    @Test
-    void findsClassInstantiationAsConstructor() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("collections.OrderedDict <constructor>(..)", false)),
-          python(
-            """
-              import collections
-              x = collections.OrderedDict()
-              """,
-            """
-              import collections
-              x = /*~~>*/collections.OrderedDict()
-              """
-          )
-        );
-    }
+  @Test
+  void findsClassInstantiationAsConstructor() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("collections.OrderedDict <constructor>(..)", false)),
+      python(
+        """
+          import collections
+          x = collections.OrderedDict()
+          """,
+        """
+          import collections
+          x = /*~~>*/collections.OrderedDict()
+          """
+      )
+    );
+  }
 }

@@ -32,92 +32,92 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 class ColdFusionVisitorTest implements RewriteTest {
 
-    @Test
-    void renameCallsInTagsInterpolationsAndScript() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ColdFusionIsoVisitor<>() {
-              @Override
-              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                  J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                  if ("dateFormat".equalsIgnoreCase(m.getSimpleName())) {
-                      return m.withName(m.getName().withSimpleName("formatDate"));
-                  }
-                  return m;
-              }
-          })),
-          cfm(
-            """
-              <cfset today = dateFormat(now(), "yyyy-mm-dd")>
-              <cfoutput>#dateFormat(created, "long")#</cfoutput>
-              <cfscript>
-                  stamp = "Made #dateFormat(now())#";
-              </cfscript>
-              """,
-            """
-              <cfset today = formatDate(now(), "yyyy-mm-dd")>
-              <cfoutput>#formatDate(created, "long")#</cfoutput>
-              <cfscript>
-                  stamp = "Made #formatDate(now())#";
-              </cfscript>
-              """
-          )
-        );
-    }
+  @Test
+  void renameCallsInTagsInterpolationsAndScript() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ColdFusionIsoVisitor<>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+          if ("dateFormat".equalsIgnoreCase(m.getSimpleName())) {
+            return m.withName(m.getName().withSimpleName("formatDate"));
+          }
+          return m;
+        }
+      })),
+      cfm(
+        """
+          <cfset today = dateFormat(now(), "yyyy-mm-dd")>
+          <cfoutput>#dateFormat(created, "long")#</cfoutput>
+          <cfscript>
+              stamp = "Made #dateFormat(now())#";
+          </cfscript>
+          """,
+        """
+          <cfset today = formatDate(now(), "yyyy-mm-dd")>
+          <cfoutput>#formatDate(created, "long")#</cfoutput>
+          <cfscript>
+              stamp = "Made #formatDate(now())#";
+          </cfscript>
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeTagAttribute() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ColdFusionIsoVisitor<>() {
-              @Override
-              public Cf.TagAttribute visitTagAttribute(Cf.TagAttribute attribute, ExecutionContext ctx) {
-                  Cf.TagAttribute a = super.visitTagAttribute(attribute, ctx);
-                  if ("datasource".equalsIgnoreCase(a.getName().getSimpleName()) && a.getValue() instanceof J.Literal &&
-                      "legacy".equals(((J.Literal) a.getValue()).getValue())) {
-                      return a.withValue(((J.Literal) a.getValue()).withValue("main").withValueSource("\"main\""));
-                  }
-                  return a;
-              }
-          })),
-          cfm(
-            """
-              <cfquery name="q" datasource="legacy">SELECT 1</cfquery>
-              """,
-            """
-              <cfquery name="q" datasource="main">SELECT 1</cfquery>
-              """
-          )
-        );
-    }
+  @Test
+  void changeTagAttribute() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ColdFusionIsoVisitor<>() {
+        @Override
+        public Cf.TagAttribute visitTagAttribute(Cf.TagAttribute attribute, ExecutionContext ctx) {
+          Cf.TagAttribute a = super.visitTagAttribute(attribute, ctx);
+          if ("datasource".equalsIgnoreCase(a.getName().getSimpleName()) && a.getValue() instanceof J.Literal &&
+            "legacy".equals(((J.Literal) a.getValue()).getValue())) {
+            return a.withValue(((J.Literal) a.getValue()).withValue("main").withValueSource("\"main\""));
+          }
+          return a;
+        }
+      })),
+      cfm(
+        """
+          <cfquery name="q" datasource="legacy">SELECT 1</cfquery>
+          """,
+        """
+          <cfquery name="q" datasource="main">SELECT 1</cfquery>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addFunctionToComponent() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ColdFusionIsoVisitor<>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
-                  if ("legacy".equals(m.getSimpleName())) {
-                      return m.withName(m.getName().withSimpleName("modern")).withPrefix(Space.format("\n    "));
-                  }
-                  return m;
+  @Test
+  void addFunctionToComponent() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ColdFusionIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
+          if ("legacy".equals(m.getSimpleName())) {
+            return m.withName(m.getName().withSimpleName("modern")).withPrefix(Space.format("\n    "));
+          }
+          return m;
+        }
+      })),
+      cfc(
+        """
+          component {
+              function legacy() {
+                  return 1;
               }
-          })),
-          cfc(
-            """
-              component {
-                  function legacy() {
-                      return 1;
-                  }
+          }
+          """,
+        """
+          component {
+              function modern() {
+                  return 1;
               }
-              """,
-            """
-              component {
-                  function modern() {
-                      return 1;
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

@@ -31,113 +31,113 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class ScalaParenthesizeVisitorTest implements RewriteTest {
 
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(Reparenthesize::new));
+  }
+
+  @DocumentExample
+  @Test
+  void operatorsRankByTheirFirstCharacter() {
+    rewriteRun(
+      scala(
+        """
+          object T {
+            def f(a: Int, b: Int, c: Int, x: Boolean, y: Boolean, z: Boolean): Unit = {
+              val r1 = x && (y & z)
+              val r2 = (x & y) && z
+              val r3 = x || (y | z)
+              val r4 = (x ^ y) && z
+              val r5 = x | (y && z)
+              val r6 = a < (b << c)
+              val r7 = (a < b) == x
+              val r8 = (a + b) << c
+              val r9 = (a * b) + c
+              val r10 = a - (b - c)
+            }
+          }
+          """,
+        """
+          object T {
+            def f(a: Int, b: Int, c: Int, x: Boolean, y: Boolean, z: Boolean): Unit = {
+              val r1 = x && (y & z)
+              val r2 = (x & y) && z
+              val r3 = x || (y | z)
+              val r4 = (x ^ y) && z
+              val r5 = x | y && z
+              val r6 = a < (b << c)
+              val r7 = a < b == x
+              val r8 = a + b << c
+              val r9 = a * b + c
+              val r10 = a - (b - c)
+            }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void infixCallsAndPrefixOperators() {
+    rewriteRun(
+      scala(
+        """
+          object T {
+            def f(a: Int, b: Int, c: Int, x: Boolean, l: List[Int]): Unit = {
+              val i1 = c + (a max b)
+              val i2 = (a + b) max c
+              val i3 = a max (b min c)
+              val i4 = a :: (b :: l)
+              val i5 = (a + b) +: l
+              val i6 = (a max b).toString
+              val u1 = -(a.abs)
+              val u2 = (-a).abs
+              val u3 = -(-a)
+              val u4 = !(!x)
+              val u5 = (-a).asInstanceOf[Long]
+            }
+          }
+          """,
+        """
+          object T {
+            def f(a: Int, b: Int, c: Int, x: Boolean, l: List[Int]): Unit = {
+              val i1 = c + (a max b)
+              val i2 = a + b max c
+              val i3 = a max (b min c)
+              val i4 = a :: b :: l
+              val i5 = (a + b) +: l
+              val i6 = (a max b).toString
+              val u1 = -a.abs
+              val u2 = (-a).abs
+              val u3 = -(-a)
+              val u4 = !(!x)
+              val u5 = (-a).asInstanceOf[Long]
+            }
+          }
+          """
+      )
+    );
+  }
+
+  static class Reparenthesize extends ScalaVisitor<ExecutionContext> {
     @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(Reparenthesize::new));
+    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+      J j = super.visit(tree, ctx);
+      // restoring parentheses that were all needed rebuilds a tree that prints the same
+      return tree instanceof SourceFile sf && j instanceof SourceFile after &&
+        after.printAll().equals(sf.printAll()) ? (J) tree : j;
     }
 
-    @DocumentExample
-    @Test
-    void operatorsRankByTheirFirstCharacter() {
-        rewriteRun(
-          scala(
-            """
-              object T {
-                def f(a: Int, b: Int, c: Int, x: Boolean, y: Boolean, z: Boolean): Unit = {
-                  val r1 = x && (y & z)
-                  val r2 = (x & y) && z
-                  val r3 = x || (y | z)
-                  val r4 = (x ^ y) && z
-                  val r5 = x | (y && z)
-                  val r6 = a < (b << c)
-                  val r7 = (a < b) == x
-                  val r8 = (a + b) << c
-                  val r9 = (a * b) + c
-                  val r10 = a - (b - c)
-                }
-              }
-              """,
-            """
-              object T {
-                def f(a: Int, b: Int, c: Int, x: Boolean, y: Boolean, z: Boolean): Unit = {
-                  val r1 = x && (y & z)
-                  val r2 = (x & y) && z
-                  val r3 = x || (y | z)
-                  val r4 = (x ^ y) && z
-                  val r5 = x | y && z
-                  val r6 = a < (b << c)
-                  val r7 = a < b == x
-                  val r8 = a + b << c
-                  val r9 = a * b + c
-                  val r10 = a - (b - c)
-                }
-              }
-              """
-          )
-        );
+    @Override
+    public @Nullable J postVisit(J tree, ExecutionContext ctx) {
+      return tree instanceof S.CompilationUnit ?
+        new ScalaParenthesizeVisitor<>().visit(tree, ctx) : super.postVisit(tree, ctx);
     }
 
-    @Test
-    void infixCallsAndPrefixOperators() {
-        rewriteRun(
-          scala(
-            """
-              object T {
-                def f(a: Int, b: Int, c: Int, x: Boolean, l: List[Int]): Unit = {
-                  val i1 = c + (a max b)
-                  val i2 = (a + b) max c
-                  val i3 = a max (b min c)
-                  val i4 = a :: (b :: l)
-                  val i5 = (a + b) +: l
-                  val i6 = (a max b).toString
-                  val u1 = -(a.abs)
-                  val u2 = (-a).abs
-                  val u3 = -(-a)
-                  val u4 = !(!x)
-                  val u5 = (-a).asInstanceOf[Long]
-                }
-              }
-              """,
-            """
-              object T {
-                def f(a: Int, b: Int, c: Int, x: Boolean, l: List[Int]): Unit = {
-                  val i1 = c + (a max b)
-                  val i2 = a + b max c
-                  val i3 = a max (b min c)
-                  val i4 = a :: b :: l
-                  val i5 = (a + b) +: l
-                  val i6 = (a max b).toString
-                  val u1 = -a.abs
-                  val u2 = (-a).abs
-                  val u3 = -(-a)
-                  val u4 = !(!x)
-                  val u5 = (-a).asInstanceOf[Long]
-                }
-              }
-              """
-          )
-        );
+    @Override
+    public <T extends J> J visitParentheses(J.Parentheses<T> parens, ExecutionContext ctx) {
+      J j = super.visitParentheses(parens, ctx);
+      return j instanceof J.Parentheses<?> p ? p.getTree().withPrefix(p.getPrefix()) : j;
     }
-
-    static class Reparenthesize extends ScalaVisitor<ExecutionContext> {
-        @Override
-        public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-            J j = super.visit(tree, ctx);
-            // restoring parentheses that were all needed rebuilds a tree that prints the same
-            return tree instanceof SourceFile sf && j instanceof SourceFile after &&
-                   after.printAll().equals(sf.printAll()) ? (J) tree : j;
-        }
-
-        @Override
-        public @Nullable J postVisit(J tree, ExecutionContext ctx) {
-            return tree instanceof S.CompilationUnit ?
-              new ScalaParenthesizeVisitor<>().visit(tree, ctx) : super.postVisit(tree, ctx);
-        }
-
-        @Override
-        public <T extends J> J visitParentheses(J.Parentheses<T> parens, ExecutionContext ctx) {
-            J j = super.visitParentheses(parens, ctx);
-            return j instanceof J.Parentheses<?> p ? p.getTree().withPrefix(p.getPrefix()) : j;
-        }
-    }
+  }
 }

@@ -23,20 +23,20 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class InlineMethodCallsTest implements RewriteTest {
 
-    @Test
-    void leavesGroovyUnchanged() {
-        rewriteRun(
-          spec -> spec.recipe(new InlineMethodCalls("Lib cmp(long, long)", "Long.compare(a, b)", null, null, null)),
-          groovy(
-            """
-              class Lib {
-                  static int cmp(long a, long b) { 0 }
-                  static int usage(long x, long y) {
-                      return Lib.cmp(x, y)
-                  }
+  @Test
+  void leavesGroovyUnchanged() {
+    rewriteRun(
+      spec -> spec.recipe(new InlineMethodCalls("Lib cmp(long, long)", "Long.compare(a, b)", null, null, null)),
+      groovy(
+        """
+          class Lib {
+              static int cmp(long a, long b) { 0 }
+              static int usage(long x, long y) {
+                  return Lib.cmp(x, y)
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

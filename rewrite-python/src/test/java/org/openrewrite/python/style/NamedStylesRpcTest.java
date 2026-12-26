@@ -30,30 +30,30 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class NamedStylesRpcTest implements RewriteTest {
 
-    @Test
-    void stylesOnTheSourceFileReachThePythonFormatter() {
-        SpacesStyle spaces = IntelliJ.spaces();
-        NamedStyles spaceBeforeComma = new NamedStyles(randomId(), "test", "test", null, emptySet(),
-          singletonList(spaces.withOther(spaces.getOther().withBeforeComma(true))));
+  @Test
+  void stylesOnTheSourceFileReachThePythonFormatter() {
+    SpacesStyle spaces = IntelliJ.spaces();
+    NamedStyles spaceBeforeComma = new NamedStyles(randomId(), "test", "test", null, emptySet(),
+      singletonList(spaces.withOther(spaces.getOther().withBeforeComma(true))));
 
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new PythonIsoVisitor<>() {
-              @Override
-              public Py.CompilationUnit visitCompilationUnit(Py.CompilationUnit cu, ExecutionContext ctx) {
-                  return autoFormat(cu, ctx);
-              }
-          })),
-          python(
-            """
-              def f(a,b):
-                  pass
-              """,
-            """
-              def f(a , b):
-                  pass
-              """,
-            spec -> spec.mapBeforeRecipe(cu -> cu.withMarkers(cu.getMarkers().add(spaceBeforeComma)))
-          )
-        );
-    }
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new PythonIsoVisitor<>() {
+        @Override
+        public Py.CompilationUnit visitCompilationUnit(Py.CompilationUnit cu, ExecutionContext ctx) {
+          return autoFormat(cu, ctx);
+        }
+      })),
+      python(
+        """
+          def f(a,b):
+              pass
+          """,
+        """
+          def f(a , b):
+              pass
+          """,
+        spec -> spec.mapBeforeRecipe(cu -> cu.withMarkers(cu.getMarkers().add(spaceBeforeComma)))
+      )
+    );
+  }
 }

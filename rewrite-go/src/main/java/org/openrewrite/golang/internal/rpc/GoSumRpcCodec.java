@@ -39,100 +39,100 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Getter
 public class GoSumRpcCodec extends DynamicDispatchRpcCodec<GoSumTree> {
 
-    @Override
-    public String getSourceFileType() {
-        return GoSum.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return GoSum.class.getName();
+  }
 
-    @Override
-    public Class<? extends GoSumTree> getType() {
-        return GoSumTree.class;
-    }
+  @Override
+  public Class<? extends GoSumTree> getType() {
+    return GoSumTree.class;
+  }
 
-    // A peer that names a line by id, to print or visit it, is sent that line on its own.
-    @Override
-    public void rpcSend(GoSumTree after, RpcSendQueue q) {
-        GolangSender sender = new GolangSender();
-        if (after instanceof GoSum) {
-            sendGoSum(sender, (GoSum) after, q);
-        } else if (after instanceof GoSum.Line) {
-            sendLine(sender, (GoSum.Line) after, q);
-        }
+  // A peer that names a line by id, to print or visit it, is sent that line on its own.
+  @Override
+  public void rpcSend(GoSumTree after, RpcSendQueue q) {
+    GolangSender sender = new GolangSender();
+    if (after instanceof GoSum) {
+      sendGoSum(sender, (GoSum) after, q);
+    } else if (after instanceof GoSum.Line) {
+      sendLine(sender, (GoSum.Line) after, q);
     }
+  }
 
-    private static void sendGoSum(GolangSender sender, GoSum after, RpcSendQueue q) {
-        q.getAndSend(after, Tree::getId);
-        q.getAndSend(after, x -> spaceRef(x.getPrefix()), space -> sender.visitSpace(getValueNonNull(space), q));
-        q.getAndSend(after, mk -> asRef(mk.getMarkers()));
-        q.getAndSend(after, (GoSum g) -> g.getSourcePath().toString());
-        q.getAndSend(after, (GoSum g) -> g.getCharset().name());
-        q.getAndSend(after, GoSum::isCharsetBomMarked);
-        q.getAndSend(after, GoSum::getChecksum);
-        q.getAndSend(after, GoSum::getFileAttributes);
-        q.getAndSendList(after, GoSum::getLines,
-                rp -> rp.getElement().getId(),
-                rp -> sendRightPadded(sender, rp, q));
-        q.getAndSend(after, x -> spaceRef(x.getEof()), space -> sender.visitSpace(getValueNonNull(space), q));
-    }
+  private static void sendGoSum(GolangSender sender, GoSum after, RpcSendQueue q) {
+    q.getAndSend(after, Tree::getId);
+    q.getAndSend(after, x -> spaceRef(x.getPrefix()), space -> sender.visitSpace(getValueNonNull(space), q));
+    q.getAndSend(after, mk -> asRef(mk.getMarkers()));
+    q.getAndSend(after, (GoSum g) -> g.getSourcePath().toString());
+    q.getAndSend(after, (GoSum g) -> g.getCharset().name());
+    q.getAndSend(after, GoSum::isCharsetBomMarked);
+    q.getAndSend(after, GoSum::getChecksum);
+    q.getAndSend(after, GoSum::getFileAttributes);
+    q.getAndSendList(after, GoSum::getLines,
+      rp -> rp.getElement().getId(),
+      rp -> sendRightPadded(sender, rp, q));
+    q.getAndSend(after, x -> spaceRef(x.getEof()), space -> sender.visitSpace(getValueNonNull(space), q));
+  }
 
-    private static void sendRightPadded(GolangSender sender, JRightPadded<GoSum.Line> rp, RpcSendQueue q) {
-        q.getAndSend(rp, JRightPadded::getElement, el -> sendLine(sender, el, q));
-        q.getAndSend(rp, x -> spaceRef(x.getAfter()), space -> sender.visitSpace(getValueNonNull(space), q));
-        q.getAndSend(rp, mk -> asRef(mk.getMarkers()));
-    }
+  private static void sendRightPadded(GolangSender sender, JRightPadded<GoSum.Line> rp, RpcSendQueue q) {
+    q.getAndSend(rp, JRightPadded::getElement, el -> sendLine(sender, el, q));
+    q.getAndSend(rp, x -> spaceRef(x.getAfter()), space -> sender.visitSpace(getValueNonNull(space), q));
+    q.getAndSend(rp, mk -> asRef(mk.getMarkers()));
+  }
 
-    private static void sendLine(GolangSender sender, GoSum.Line l, RpcSendQueue q) {
-        q.getAndSend(l, GoSum.Line::getId);
-        q.getAndSend(l, x -> spaceRef(x.getPrefix()), space -> sender.visitSpace(getValueNonNull(space), q));
-        q.getAndSend(l, mk -> asRef(mk.getMarkers()));
-        q.getAndSend(l, GoSum.Line::getModulePath);
-        q.getAndSend(l, GoSum.Line::getVersion);
-        q.getAndSend(l, GoSum.Line::isGoMod);
-        q.getAndSend(l, GoSum.Line::getHash);
-    }
+  private static void sendLine(GolangSender sender, GoSum.Line l, RpcSendQueue q) {
+    q.getAndSend(l, GoSum.Line::getId);
+    q.getAndSend(l, x -> spaceRef(x.getPrefix()), space -> sender.visitSpace(getValueNonNull(space), q));
+    q.getAndSend(l, mk -> asRef(mk.getMarkers()));
+    q.getAndSend(l, GoSum.Line::getModulePath);
+    q.getAndSend(l, GoSum.Line::getVersion);
+    q.getAndSend(l, GoSum.Line::isGoMod);
+    q.getAndSend(l, GoSum.Line::getHash);
+  }
 
-    @Override
-    public GoSumTree rpcReceive(GoSumTree before, RpcReceiveQueue q) {
-        GolangReceiver receiver = new GolangReceiver();
-        if (before instanceof GoSum) {
-            return receiveGoSum(receiver, (GoSum) before, q);
-        } else if (before instanceof GoSum.Line) {
-            return receiveLine(receiver, (GoSum.Line) before, q);
-        }
-        return before;
+  @Override
+  public GoSumTree rpcReceive(GoSumTree before, RpcReceiveQueue q) {
+    GolangReceiver receiver = new GolangReceiver();
+    if (before instanceof GoSum) {
+      return receiveGoSum(receiver, (GoSum) before, q);
+    } else if (before instanceof GoSum.Line) {
+      return receiveLine(receiver, (GoSum.Line) before, q);
     }
+    return before;
+  }
 
-    private static GoSum receiveGoSum(GolangReceiver receiver, GoSum before, RpcReceiveQueue q) {
-        GoSum t = before;
-        t = t.withId(q.receiveAndGet(t.getId(), UUID::fromString));
-        t = t.withPrefix(q.receive(t.getPrefix(), space -> receiver.visitSpace(space, q)));
-        t = t.withMarkers(q.receive(t.getMarkers()));
-        t = t.withSourcePath(q.<Path, String>receiveAndGet(t.getSourcePath(), Paths::get));
-        t = (GoSum) t.withCharset(q.<Charset, String>receiveAndGet(t.getCharset(), Charset::forName));
-        t = t.withCharsetBomMarked(q.receive(t.isCharsetBomMarked()));
-        t = t.withChecksum(q.receive(t.getChecksum()));
-        t = t.withFileAttributes(q.receive(t.getFileAttributes()));
-        t = t.withLines(q.receiveList(t.getLines(), rp -> receiveRightPadded(receiver, rp, q)));
-        return t.withEof(q.receive(t.getEof(), space -> receiver.visitSpace(space, q)));
-    }
+  private static GoSum receiveGoSum(GolangReceiver receiver, GoSum before, RpcReceiveQueue q) {
+    GoSum t = before;
+    t = t.withId(q.receiveAndGet(t.getId(), UUID::fromString));
+    t = t.withPrefix(q.receive(t.getPrefix(), space -> receiver.visitSpace(space, q)));
+    t = t.withMarkers(q.receive(t.getMarkers()));
+    t = t.withSourcePath(q.<Path, String>receiveAndGet(t.getSourcePath(), Paths::get));
+    t = (GoSum) t.withCharset(q.<Charset, String>receiveAndGet(t.getCharset(), Charset::forName));
+    t = t.withCharsetBomMarked(q.receive(t.isCharsetBomMarked()));
+    t = t.withChecksum(q.receive(t.getChecksum()));
+    t = t.withFileAttributes(q.receive(t.getFileAttributes()));
+    t = t.withLines(q.receiveList(t.getLines(), rp -> receiveRightPadded(receiver, rp, q)));
+    return t.withEof(q.receive(t.getEof(), space -> receiver.visitSpace(space, q)));
+  }
 
-    private static JRightPadded<GoSum.Line> receiveRightPadded(GolangReceiver receiver,
-                                                               @Nullable JRightPadded<GoSum.Line> rp,
-                                                               RpcReceiveQueue q) {
-        GoSum.Line beforeElem = rp == null ? null : rp.getElement();
-        GoSum.Line elem = q.receive(beforeElem, el -> receiveLine(receiver, el, q));
-        Space after = q.receive(rp == null ? null : rp.getAfter(), space -> receiver.visitSpace(space, q));
-        Markers markers = q.receive(rp == null ? null : rp.getMarkers());
-        return new JRightPadded<>(elem, after, markers);
-    }
+  private static JRightPadded<GoSum.Line> receiveRightPadded(GolangReceiver receiver,
+    @Nullable JRightPadded<GoSum.Line> rp,
+    RpcReceiveQueue q) {
+    GoSum.Line beforeElem = rp == null ? null : rp.getElement();
+    GoSum.Line elem = q.receive(beforeElem, el -> receiveLine(receiver, el, q));
+    Space after = q.receive(rp == null ? null : rp.getAfter(), space -> receiver.visitSpace(space, q));
+    Markers markers = q.receive(rp == null ? null : rp.getMarkers());
+    return new JRightPadded<>(elem, after, markers);
+  }
 
-    private static GoSum.Line receiveLine(GolangReceiver receiver, GoSum.Line l, RpcReceiveQueue q) {
-        return l.withId(q.receiveAndGet(l.getId(), UUID::fromString))
-                .withPrefix(q.receive(l.getPrefix(), space -> receiver.visitSpace(space, q)))
-                .withMarkers(q.receive(l.getMarkers()))
-                .withModulePath(q.receive(l.getModulePath()))
-                .withVersion(q.receive(l.getVersion()))
-                .withGoMod(q.receive(l.isGoMod()))
-                .withHash(q.receive(l.getHash()));
-    }
+  private static GoSum.Line receiveLine(GolangReceiver receiver, GoSum.Line l, RpcReceiveQueue q) {
+    return l.withId(q.receiveAndGet(l.getId(), UUID::fromString))
+      .withPrefix(q.receive(l.getPrefix(), space -> receiver.visitSpace(space, q)))
+      .withMarkers(q.receive(l.getMarkers()))
+      .withModulePath(q.receive(l.getModulePath()))
+      .withVersion(q.receive(l.getVersion()))
+      .withGoMod(q.receive(l.isGoMod()))
+      .withHash(q.receive(l.getHash()));
+  }
 }

@@ -40,75 +40,75 @@ import java.time.LocalDate;
 @EqualsAndHashCode(callSuper = false)
 public class FindEndOfLifeImages extends Recipe {
 
-    transient EolDockerImages eolImages = new EolDockerImages(this);
+  transient EolDockerImages eolImages = new EolDockerImages(this);
 
-    @Option(displayName = "Include approaching EOL",
-            description = "If true, also flag images that will reach EOL within the next 6 months.",
-            example = "true",
-            required = false)
-    @Nullable
-    Boolean includeApproaching;
+  @Option(displayName = "Include approaching EOL",
+    description = "If true, also flag images that will reach EOL within the next 6 months.",
+    example = "true",
+    required = false)
+  @Nullable
+  Boolean includeApproaching;
 
-    @Override
-    public String getDisplayName() {
-        return "Find end-of-life Docker base images";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Find end-of-life Docker base images";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Identifies Docker base images that have reached end-of-life. " +
-                "Using EOL images poses security risks as they no longer receive security updates. " +
-                "Detected images include EOL versions of Debian, Ubuntu, Alpine, Python, and Node.js. " +
-                "An image given by build arguments is checked with their default values.";
-    }
+  @Override
+  public String getDescription() {
+    return "Identifies Docker base images that have reached end-of-life. " +
+      "Using EOL images poses security risks as they no longer receive security updates. " +
+      "Detected images include EOL versions of Debian, Ubuntu, Alpine, Python, and Node.js. " +
+      "An image given by build arguments is checked with their default values.";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        boolean checkApproaching = Boolean.TRUE.equals(includeApproaching);
-        LocalDate cutoffDate = checkApproaching ?
-                LocalDate.now().plusMonths(6) : LocalDate.now();
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    boolean checkApproaching = Boolean.TRUE.equals(includeApproaching);
+    LocalDate cutoffDate = checkApproaching ?
+      LocalDate.now().plusMonths(6) : LocalDate.now();
 
-        return new DockerFrom.Matcher()
-                .excludeScratch()
-                .asVisitor((image, ctx) -> {
-                    DockerFrom resolved = image.resolveArgs().orElse(image);
-                    String imageName = resolved.getImageName().orElse(null);
-                    String tag = resolved.getTag().orElse(null);
-                    Docker.From from = image.getTree();
+    return new DockerFrom.Matcher()
+      .excludeScratch()
+      .asVisitor((image, ctx) -> {
+        DockerFrom resolved = image.resolveArgs().orElse(image);
+        String imageName = resolved.getImageName().orElse(null);
+        String tag = resolved.getTag().orElse(null);
+        Docker.From from = image.getTree();
 
-                    if (imageName == null || tag == null) {
-                        return from;
-                    }
+        if (imageName == null || tag == null) {
+          return from;
+        }
 
-                    EolImage eol = EolImage.findMatch(imageName, tag);
-                    if (eol == null) {
-                        return from;
-                    }
+        EolImage eol = EolImage.findMatch(imageName, tag);
+        if (eol == null) {
+          return from;
+        }
 
-                    // Check if EOL date is before cutoff
-                    if (eol.getEolDate().isAfter(cutoffDate)) {
-                        return from;
-                    }
+        // Check if EOL date is before cutoff
+        if (eol.getEolDate().isAfter(cutoffDate)) {
+          return from;
+        }
 
-                    String stageName = image.getStageName();
+        String stageName = image.getStageName();
 
-                    // Record in data table
-                    eolImages.insertRow(ctx, new EolDockerImages.Row(
-                            image.getCursor().firstEnclosingOrThrow(Docker.File.class)
-                                    .getSourcePath().toString(),
-                            stageName,
-                            imageName,
-                            tag,
-                            eol.getEolDate().toString(),
-                            eol.getSuggestedReplacement()
-                    ));
+        // Record in data table
+        eolImages.insertRow(ctx, new EolDockerImages.Row(
+          image.getCursor().firstEnclosingOrThrow(Docker.File.class)
+            .getSourcePath().toString(),
+          stageName,
+          imageName,
+          tag,
+          eol.getEolDate().toString(),
+          eol.getSuggestedReplacement()
+        ));
 
-                    // Build search result message
-                    String message = String.format("EOL: %s:%s%s (ended %s, suggest %s)",
-                            imageName, tag, resolved == image ? "" : " by default",
-                            eol.getEolDate(), eol.getSuggestedReplacement());
+        // Build search result message
+        String message = String.format("EOL: %s:%s%s (ended %s, suggest %s)",
+          imageName, tag, resolved == image ? "" : " by default",
+          eol.getEolDate(), eol.getSuggestedReplacement());
 
-                    return SearchResult.found(from, message);
-                });
-    }
+        return SearchResult.found(from, message);
+      });
+  }
 }

@@ -28,58 +28,58 @@ import java.util.function.Consumer;
 @SuppressWarnings("unused")
 @CheckReturnValue
 public interface SourceSpecs extends Iterable<SourceSpec<?>> {
-    static SourceSpecs dir(String dir, SourceSpecs... sources) {
-        return dir(dir, s -> {
-        }, sources);
-    }
+  static SourceSpecs dir(String dir, SourceSpecs... sources) {
+    return dir(dir, s -> {
+    }, sources);
+  }
 
-    static SourceSpecs dir(String dir, Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... sources) {
-        return new Dir(dir, spec, sources);
-    }
+  static SourceSpecs dir(String dir, Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... sources) {
+    return new Dir(dir, spec, sources);
+  }
 
-    static SourceSpecs other(@Nullable String before) {
-        return other(before, s -> {
-        });
-    }
+  static SourceSpecs other(@Nullable String before) {
+    return other(before, s -> {
+    });
+  }
 
-    static SourceSpecs other(@Nullable String before, Consumer<SourceSpec<Quark>> spec) {
-        SourceSpec<Quark> quark = new SourceSpec<>(Quark.class, null, QuarkParser.builder(), before, null);
-        spec.accept(quark);
-        return quark;
-    }
+  static SourceSpecs other(@Nullable String before, Consumer<SourceSpec<Quark>> spec) {
+    SourceSpec<Quark> quark = new SourceSpec<>(Quark.class, null, QuarkParser.builder(), before, null);
+    spec.accept(quark);
+    return quark;
+  }
 
-    static SourceSpecs other(@Nullable String before, @Nullable String after) {
-        return other(before, after, s -> {
-        });
-    }
+  static SourceSpecs other(@Nullable String before, @Nullable String after) {
+    return other(before, after, s -> {
+    });
+  }
 
-    static SourceSpecs other(@Nullable String before, @Nullable String after,
-                             Consumer<SourceSpec<Quark>> spec) {
-        SourceSpec<Quark> quark = new SourceSpec<>(Quark.class, null, QuarkParser.builder(), before, s -> after);
-        spec.accept(quark);
-        return quark;
-    }
+  static SourceSpecs other(@Nullable String before, @Nullable String after,
+    Consumer<SourceSpec<Quark>> spec) {
+    SourceSpec<Quark> quark = new SourceSpec<>(Quark.class, null, QuarkParser.builder(), before, s -> after);
+    spec.accept(quark);
+    return quark;
+  }
 
-    static SourceSpecs text(@Nullable String before) {
-        return text(before, s -> {
-        });
-    }
+  static SourceSpecs text(@Nullable String before) {
+    return text(before, s -> {
+    });
+  }
 
-    static SourceSpecs text(@Nullable String before, Consumer<SourceSpec<PlainText>> spec) {
-        SourceSpec<PlainText> text = new SourceSpec<>(PlainText.class, null, PlainTextParser.builder(), before, null);
-        spec.accept(text);
-        return text;
-    }
+  static SourceSpecs text(@Nullable String before, Consumer<SourceSpec<PlainText>> spec) {
+    SourceSpec<PlainText> text = new SourceSpec<>(PlainText.class, null, PlainTextParser.builder(), before, null);
+    spec.accept(text);
+    return text;
+  }
 
-    static SourceSpecs text(@Nullable String before, @Nullable String after) {
-        return text(before, after, s -> {
-        });
-    }
+  static SourceSpecs text(@Nullable String before, @Nullable String after) {
+    return text(before, after, s -> {
+    });
+  }
 
-    static SourceSpecs text(@Nullable String before, @Nullable String after,
-                            Consumer<SourceSpec<PlainText>> spec) {
-        SourceSpec<PlainText> text = new SourceSpec<>(PlainText.class, null, PlainTextParser.builder(), before, s-> after);
-        spec.accept(text);
-        return text;
-    }
+  static SourceSpecs text(@Nullable String before, @Nullable String after,
+    Consumer<SourceSpec<PlainText>> spec) {
+    SourceSpec<PlainText> text = new SourceSpec<>(PlainText.class, null, PlainTextParser.builder(), before, s -> after);
+    spec.accept(text);
+    return text;
+  }
 }

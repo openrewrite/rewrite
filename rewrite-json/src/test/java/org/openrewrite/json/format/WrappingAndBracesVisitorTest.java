@@ -26,130 +26,129 @@ import static org.openrewrite.json.Assertions.json;
 import static org.openrewrite.json.style.WrappingAndBracesStyle.OBJECTS_WRAP_ARRAYS_DONT;
 
 class WrappingAndBracesVisitorTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new WrappingAndBraces());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new WrappingAndBraces());
+  }
 
-    @DocumentExample
-    @Test
-    void simple() {
-        rewriteRun(
-          json(
-            """
-            {"a": 3,"b": 5}
-            """,
-            """
-            {
-            "a": 3,
-            "b": 5
-            }
-            """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void simple() {
+    rewriteRun(
+      json(
+        """
+          {"a": 3,"b": 5}
+          """,
+        """
+          {
+          "a": 3,
+          "b": 5
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepWrongIndentsIfTheLinesAreFine() {
-        rewriteRun(
-          json(
-            """
-            {
-               "x": "x",
-                   "key": {
-               "a": "b"
-                   }
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void keepWrongIndentsIfTheLinesAreFine() {
+    rewriteRun(
+      json(
+        """
+          {
+             "x": "x",
+                 "key": {
+             "a": "b"
+                 }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void splitBracesToNewLines() {
-        rewriteRun(
-          json(
-            """
-            {
-               "x": "x",
-               "key": {"a": "b"}}
-            """,
-            """
-            {
-               "x": "x",
-               "key": {
-            "a": "b"
-               }
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void splitBracesToNewLines() {
+    rewriteRun(
+      json(
+        """
+          {
+             "x": "x",
+             "key": {"a": "b"}}
+          """,
+        """
+          {
+             "x": "x",
+             "key": {
+          "a": "b"
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void wrapArrays() {
-        rewriteRun(
-          json(
-            """
-            {
-               "one": [1,
-               11,
-               111
-               ],
-               "two": [2, 22, 222],
-               "three": [
-                3,
-                33,
-                333
-               ]
-            }
-            """,
-            """
-            {
-               "one": [
-            1,
-               11,
-               111
-               ],
-               "two": [
-            2,
-             22,
-             222
-               ],
-               "three": [
-                3,
-                33,
-                333
-               ]
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void wrapArrays() {
+    rewriteRun(
+      json(
+        """
+          {
+             "one": [1,
+             11,
+             111
+             ],
+             "two": [2, 22, 222],
+             "three": [
+              3,
+              33,
+              333
+             ]
+          }
+          """,
+        """
+          {
+             "one": [
+          1,
+             11,
+             111
+             ],
+             "two": [
+          2,
+           22,
+           222
+             ],
+             "three": [
+              3,
+              33,
+              333
+             ]
+          }
+          """
+      )
+    );
+  }
 
 
-
-    @Test
-    void oneLineArrays() {
-        rewriteRun(
-          recipeSpec -> recipeSpec.recipe(new WrappingAndBraces(OBJECTS_WRAP_ARRAYS_DONT, TabsAndIndentsStyle.DEFAULT, GeneralFormatStyle.DEFAULT)),
-          json(
-            """
-            {
-               "one": [1, 11, 111        ],
-               "two": [2, 22         , 222],
-               "three": [3         , 33, 333]
-            }
-            """,
-            """
-            {
-               "one": [1, 11, 111],
-               "two": [2, 22, 222],
-               "three": [3, 33, 333]
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void oneLineArrays() {
+    rewriteRun(
+      recipeSpec -> recipeSpec.recipe(new WrappingAndBraces(OBJECTS_WRAP_ARRAYS_DONT, TabsAndIndentsStyle.DEFAULT, GeneralFormatStyle.DEFAULT)),
+      json(
+        """
+          {
+             "one": [1, 11, 111        ],
+             "two": [2, 22         , 222],
+             "three": [3         , 33, 333]
+          }
+          """,
+        """
+          {
+             "one": [1, 11, 111],
+             "two": [2, 22, 222],
+             "three": [3, 33, 333]
+          }
+          """
+      )
+    );
+  }
 
 }

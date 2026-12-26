@@ -31,218 +31,218 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclAttributeTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void attributeValue() {
-        rewriteRun(
-          spec -> spec
-            .recipe(RewriteTest.toRecipe(() -> new HclVisitor<ExecutionContext>() {
-                  @Override
-                  public Hcl visitBlock(Hcl.Block block, ExecutionContext executionContext) {
-                      assertThat(block.<String>getAttributeValue("key"))
-                        .isEqualTo("hello");
-                      return block.withAttributeValue("key", "goodbye");
-                  }
-              }
-            ).withMaxCycles(1)),
-          hcl(
-            """
-              provider {
-                  key = "hello"
-              }
-              """,
-            """
-              provider {
-                  key = "goodbye"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void attributeValueIsWrittenAsGivenAndHoldsTheTextItStandsFor() {
-        rewriteRun(
-          spec -> spec.recipe(withAttributeValue("key", "say \\\"hi\\\"")),
-          hcl(
-            """
-              provider {
-                  key = "hello"
-              }
-              """,
-            """
-              provider {
-                  key = "say \\"hi\\""
-              }
-              """,
-            spec -> spec.afterRecipe(config -> {
-                List<Object> values = new ArrayList<>();
-                new HclIsoVisitor<List<Object>>() {
-                    @Override
-                    public Hcl.Literal visitLiteral(Hcl.Literal literal, List<Object> found) {
-                        found.add(literal.getValue());
-                        return literal;
-                    }
-                }.visit(config, values);
-                assertThat(values).containsExactly("say \"hi\"");
-            })
-          )
-        );
-    }
-
-    @Test
-    void booleanAttributeValue() {
-        rewriteRun(
-          spec -> spec.recipe(withAttributeValue("enabled", false)),
-          hcl(
-            """
-              provider {
-                  enabled = true
-              }
-              """,
-            """
-              provider {
-                  enabled = false
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void numericAttributeValue() {
-        rewriteRun(
-          spec -> spec.recipe(withAttributeValue("count", 3)),
-          hcl(
-            """
-              provider {
-                  count = 1
-              }
-              """,
-            """
-              provider {
-                  count = 3
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void unchangedNumericAttributeValue() {
-        rewriteRun(
-          spec -> spec.recipe(withAttributeValue("count", 1)),
-          hcl(
-            """
-              provider {
-                  count = 1
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void nonLiteralAttributeValueIsLeftAlone() {
-        rewriteRun(
-          spec -> spec.recipe(withAttributeValue("key", "goodbye")),
-          hcl(
-            """
-              provider {
-                  key = var.key
-              }
-              """
-          )
-        );
-    }
-
-    private static Recipe withAttributeValue(String attrName, Object value) {
-        return RewriteTest.toRecipe(() -> new HclVisitor<ExecutionContext>() {
+  @DocumentExample
+  @Test
+  void attributeValue() {
+    rewriteRun(
+      spec -> spec
+        .recipe(RewriteTest.toRecipe(() -> new HclVisitor<ExecutionContext>() {
             @Override
-            public Hcl visitBlock(Hcl.Block block, ExecutionContext ctx) {
-                return block.withAttributeValue(attrName, value);
+            public Hcl visitBlock(Hcl.Block block, ExecutionContext executionContext) {
+              assertThat(block.<String>getAttributeValue("key"))
+                .isEqualTo("hello");
+              return block.withAttributeValue("key", "goodbye");
             }
-        });
-    }
+          }
+        ).withMaxCycles(1)),
+      hcl(
+        """
+          provider {
+              key = "hello"
+          }
+          """,
+        """
+          provider {
+              key = "goodbye"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void attribute() {
-        rewriteRun(
-          hcl("a = true")
-        );
-    }
-
-    @Test
-    void objectValueAttributes() {
-        rewriteRun(
-          hcl(
-                """
-            locals {
-                simple_str = "str1"
-                objectvalue = {
-                  simple_attr = "value1"
-                  "quoted_attr" = "value2"
-                  (template_attr) = "value3"
-                  "${local.simple_str}quoted_template" = "value4"
-                }
+  @Test
+  void attributeValueIsWrittenAsGivenAndHoldsTheTextItStandsFor() {
+    rewriteRun(
+      spec -> spec.recipe(withAttributeValue("key", "say \\\"hi\\\"")),
+      hcl(
+        """
+          provider {
+              key = "hello"
+          }
+          """,
+        """
+          provider {
+              key = "say \\"hi\\""
+          }
+          """,
+        spec -> spec.afterRecipe(config -> {
+          List<Object> values = new ArrayList<>();
+          new HclIsoVisitor<List<Object>>() {
+            @Override
+            public Hcl.Literal visitLiteral(Hcl.Literal literal, List<Object> found) {
+              found.add(literal.getValue());
+              return literal;
             }
-            """
-          )
-        );
-    }
+          }.visit(config, values);
+          assertThat(values).containsExactly("say \"hi\"");
+        })
+      )
+    );
+  }
 
-    @Test
-    void objectKey() {
-        rewriteRun(
-          hcl(
-            """
-              terraform {
-                required_providers {
-                  null = {
-                    source = "hashicorp/null"
-                    version = "=3.2.3"
-                  }
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void booleanAttributeValue() {
+    rewriteRun(
+      spec -> spec.recipe(withAttributeValue("enabled", false)),
+      hcl(
+        """
+          provider {
+              enabled = true
+          }
+          """,
+        """
+          provider {
+              enabled = false
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void simpleNameOfObjectKeys() {
-        List<String> names = new ArrayList<>();
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new HclVisitor<ExecutionContext>() {
-              @Override
-              public Hcl visitAttribute(Hcl.Attribute attribute, ExecutionContext ctx) {
-                  names.add(attribute.getSimpleName());
-                  return super.visitAttribute(attribute, ctx);
+  @Test
+  void numericAttributeValue() {
+    rewriteRun(
+      spec -> spec.recipe(withAttributeValue("count", 3)),
+      hcl(
+        """
+          provider {
+              count = 1
+          }
+          """,
+        """
+          provider {
+              count = 3
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void unchangedNumericAttributeValue() {
+    rewriteRun(
+      spec -> spec.recipe(withAttributeValue("count", 1)),
+      hcl(
+        """
+          provider {
+              count = 1
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void nonLiteralAttributeValueIsLeftAlone() {
+    rewriteRun(
+      spec -> spec.recipe(withAttributeValue("key", "goodbye")),
+      hcl(
+        """
+          provider {
+              key = var.key
+          }
+          """
+      )
+    );
+  }
+
+  private static Recipe withAttributeValue(String attrName, Object value) {
+    return RewriteTest.toRecipe(() -> new HclVisitor<ExecutionContext>() {
+      @Override
+      public Hcl visitBlock(Hcl.Block block, ExecutionContext ctx) {
+        return block.withAttributeValue(attrName, value);
+      }
+    });
+  }
+
+  @Test
+  void attribute() {
+    rewriteRun(
+      hcl("a = true")
+    );
+  }
+
+  @Test
+  void objectValueAttributes() {
+    rewriteRun(
+      hcl(
+        """
+          locals {
+              simple_str = "str1"
+              objectvalue = {
+                simple_attr = "value1"
+                "quoted_attr" = "value2"
+                (template_attr) = "value3"
+                "${local.simple_str}quoted_template" = "value4"
               }
-          })),
-          hcl(
-            """
-              locals {
-                  objectvalue = {
-                    simple_attr = "value1"
-                    "quoted-attr" = "value2"
-                    (template_attr) = "value3"
-                    "${local.simple_str}quoted_template" = "value4"
-                    (local.a) = "value5"
-                    "" = "value6"
-                  }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void objectKey() {
+    rewriteRun(
+      hcl(
+        """
+          terraform {
+            required_providers {
+              null = {
+                source = "hashicorp/null"
+                version = "=3.2.3"
               }
-              """
-          )
-        );
-        assertThat(names).containsExactly(
-          "objectvalue",
-          "simple_attr",
-          "quoted-attr",
-          "template_attr",
-          "\"${local.simple_str}quoted_template\"",
-          "(local.a)",
-          ""
-        );
-    }
+            }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void simpleNameOfObjectKeys() {
+    List<String> names = new ArrayList<>();
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new HclVisitor<ExecutionContext>() {
+        @Override
+        public Hcl visitAttribute(Hcl.Attribute attribute, ExecutionContext ctx) {
+          names.add(attribute.getSimpleName());
+          return super.visitAttribute(attribute, ctx);
+        }
+      })),
+      hcl(
+        """
+          locals {
+              objectvalue = {
+                simple_attr = "value1"
+                "quoted-attr" = "value2"
+                (template_attr) = "value3"
+                "${local.simple_str}quoted_template" = "value4"
+                (local.a) = "value5"
+                "" = "value6"
+              }
+          }
+          """
+      )
+    );
+    assertThat(names).containsExactly(
+      "objectvalue",
+      "simple_attr",
+      "quoted-attr",
+      "template_attr",
+      "\"${local.simple_str}quoted_template\"",
+      "(local.a)",
+      ""
+    );
+  }
 }

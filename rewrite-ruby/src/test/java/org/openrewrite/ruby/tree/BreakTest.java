@@ -26,56 +26,56 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class BreakTest implements RewriteTest {
 
-    @Test
-    void breakStatement() {
-        rewriteRun(
-          ruby(
-            """
-              for i in 0..5
-                 if i > 2 then
-                    break
-                 end
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void breakStatement() {
+    rewriteRun(
+      ruby(
+        """
+          for i in 0..5
+             if i > 2 then
+                break
+             end
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void breakIfStatement() {
-        rewriteRun(
-          ruby(
-            """
-              for i in 0..5
-                 break if i > 2
-                 puts "hello"
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void breakIfStatement() {
+    rewriteRun(
+      ruby(
+        """
+          for i in 0..5
+             break if i > 2
+             puts "hello"
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleArrayValues() {
-        rewriteRun(
-          ruby(
-            """
-              loop { break [], [] }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                AtomicInteger values = new AtomicInteger();
-                new RubyIsoVisitor<Integer>() {
-                    @Override
-                    public Rb.Break visitBreak(Rb.Break control, Integer p) {
-                        assertThat(control.getValue()).isInstanceOfSatisfying(Rb.Array.class,
-                          array -> assertThat(array.getElements()).hasSize(2));
-                        values.incrementAndGet();
-                        return super.visitBreak(control, p);
-                    }
-                }.visit(cu, 0);
-                assertThat(values).hasValue(1);
-            })
-          )
-        );
-    }
+  @Test
+  void multipleArrayValues() {
+    rewriteRun(
+      ruby(
+        """
+          loop { break [], [] }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          AtomicInteger values = new AtomicInteger();
+          new RubyIsoVisitor<Integer>() {
+            @Override
+            public Rb.Break visitBreak(Rb.Break control, Integer p) {
+              assertThat(control.getValue()).isInstanceOfSatisfying(Rb.Array.class,
+                array -> assertThat(array.getElements()).hasSize(2));
+              values.incrementAndGet();
+              return super.visitBreak(control, p);
+            }
+          }.visit(cu, 0);
+          assertThat(values).hasValue(1);
+        })
+      )
+    );
+  }
 }

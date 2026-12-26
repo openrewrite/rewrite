@@ -26,19 +26,19 @@ import java.util.UUID;
  * {@code { case ... => ... }} form instead of the desugared lambda shape.
  */
 public class PartialFunctionLiteral implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public PartialFunctionLiteral(UUID id) {
-        this.id = id;
-    }
+  public PartialFunctionLiteral(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public PartialFunctionLiteral withId(UUID id) {
-        return new PartialFunctionLiteral(id);
-    }
+  @Override
+  public PartialFunctionLiteral withId(UUID id) {
+    return new PartialFunctionLiteral(id);
+  }
 }

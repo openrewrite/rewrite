@@ -24,54 +24,54 @@ import java.util.List;
  */
 public final class RootRelativePath {
 
-    private RootRelativePath() {
-    }
+  private RootRelativePath() {
+  }
 
-    /**
-     * Without {@code .} segments, {@code ..} resolved, no trailing slash.
-     */
-    public static String normalize(String path) {
-        List<String> out = new ArrayList<>();
-        for (String segment : path.split("/")) {
-            if (segment.isEmpty() || ".".equals(segment)) {
-                continue;
-            }
-            if ("..".equals(segment) && !out.isEmpty() && !"..".equals(out.get(out.size() - 1))) {
-                out.remove(out.size() - 1);
-            } else {
-                out.add(segment);
-            }
-        }
-        return String.join("/", out);
+  /**
+   * Without {@code .} segments, {@code ..} resolved, no trailing slash.
+   */
+  public static String normalize(String path) {
+    List<String> out = new ArrayList<>();
+    for (String segment : path.split("/")) {
+      if (segment.isEmpty() || ".".equals(segment)) {
+        continue;
+      }
+      if ("..".equals(segment) && !out.isEmpty() && !"..".equals(out.get(out.size() - 1))) {
+        out.remove(out.size() - 1);
+      } else {
+        out.add(segment);
+      }
     }
+    return String.join("/", out);
+  }
 
-    public static String join(String dir, String path) {
-        return dir.isEmpty() ? normalize(path) : normalize(dir + "/" + path);
-    }
+  public static String join(String dir, String path) {
+    return dir.isEmpty() ? normalize(path) : normalize(dir + "/" + path);
+  }
 
-    public static String relative(String from, String to) {
-        String[] f = normalize(from).isEmpty() ? new String[0] : normalize(from).split("/");
-        String[] t = normalize(to).isEmpty() ? new String[0] : normalize(to).split("/");
-        int common = 0;
-        while (common < f.length && common < t.length && f[common].equals(t[common])) {
-            common++;
-        }
-        List<String> out = new ArrayList<>();
-        for (int i = common; i < f.length; i++) {
-            out.add("..");
-        }
-        for (int i = common; i < t.length; i++) {
-            out.add(t[i]);
-        }
-        return String.join("/", out);
+  public static String relative(String from, String to) {
+    String[] f = normalize(from).isEmpty() ? new String[0] : normalize(from).split("/");
+    String[] t = normalize(to).isEmpty() ? new String[0] : normalize(to).split("/");
+    int common = 0;
+    while (common < f.length && common < t.length && f[common].equals(t[common])) {
+      common++;
     }
+    List<String> out = new ArrayList<>();
+    for (int i = common; i < f.length; i++) {
+      out.add("..");
+    }
+    for (int i = common; i < t.length; i++) {
+      out.add(t[i]);
+    }
+    return String.join("/", out);
+  }
 
-    public static String dirname(String path) {
-        int slash = path.lastIndexOf('/');
-        return slash < 0 ? "" : path.substring(0, slash);
-    }
+  public static String dirname(String path) {
+    int slash = path.lastIndexOf('/');
+    return slash < 0 ? "" : path.substring(0, slash);
+  }
 
-    public static boolean climbsAboveRoot(String normalized) {
-        return "..".equals(normalized) || normalized.startsWith("../");
-    }
+  public static boolean climbsAboveRoot(String normalized) {
+    return "..".equals(normalized) || normalized.startsWith("../");
+  }
 }

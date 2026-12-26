@@ -31,132 +31,132 @@ import java.util.function.Supplier;
 @JsonIgnoreType
 @RequiredArgsConstructor
 public class DataTable<Row> {
-    @Language("markdown")
-    private final @NlsRewrite.DisplayName String displayName;
+  @Language("markdown")
+  private final @NlsRewrite.DisplayName String displayName;
 
-    @Language("markdown")
-    private final @NlsRewrite.Description String description;
+  @Language("markdown")
+  private final @NlsRewrite.Description String description;
 
-    /**
-     * The recipe that owns this data table. Null when transferred over RPC.
-     */
-    private transient @Nullable Recipe recipe;
+  /**
+   * The recipe that owns this data table. Null when transferred over RPC.
+   */
+  private transient @Nullable Recipe recipe;
 
-    /**
-     * Community group name. When set, multiple recipes contributing to the same
-     * group and data table class share one storage bucket.
-     */
-    private @Nullable String group;
+  /**
+   * Community group name. When set, multiple recipes contributing to the same
+   * group and data table class share one storage bucket.
+   */
+  private @Nullable String group;
 
-    /**
-     * Lazy supplier for the instance name. Evaluated on first access to
-     * {@link #getInstanceName()}, allowing recipe options to be set after
-     * DataTable construction.
-     */
-    private transient @Nullable Supplier<String> instanceNameSupplier;
+  /**
+   * Lazy supplier for the instance name. Evaluated on first access to
+   * {@link #getInstanceName()}, allowing recipe options to be set after
+   * DataTable construction.
+   */
+  private transient @Nullable Supplier<String> instanceNameSupplier;
 
 
-    /**
-     * Construct a new data table.
-     *
-     * @param recipe      The recipe that this data table is associated with.
-     * @param displayName The display name of this data table.
-     * @param description The description of this data table.
-     */
-    public DataTable(@Nullable Recipe recipe,
-                     @NlsRewrite.DisplayName @Language("markdown") String displayName,
-                     @NlsRewrite.Description @Language("markdown") String description) {
-        this.displayName = displayName;
-        this.description = description;
-        this.recipe = recipe;
+  /**
+   * Construct a new data table.
+   *
+   * @param recipe      The recipe that this data table is associated with.
+   * @param displayName The display name of this data table.
+   * @param description The description of this data table.
+   */
+  public DataTable(@Nullable Recipe recipe,
+    @NlsRewrite.DisplayName @Language("markdown") String displayName,
+    @NlsRewrite.Description @Language("markdown") String description) {
+    this.displayName = displayName;
+    this.description = description;
+    this.recipe = recipe;
 
-        // Only null when transferring DataTables over RPC.
-        if (recipe != null) {
-            recipe.addDataTable(this);
-        }
+    // Only null when transferring DataTables over RPC.
+    if (recipe != null) {
+      recipe.addDataTable(this);
     }
+  }
 
-    public Class<Row> getType() {
-        //noinspection unchecked
-        return (Class<Row>) ((ParameterizedType) getClass().getGenericSuperclass())
-                .getActualTypeArguments()[0];
+  public Class<Row> getType() {
+    //noinspection unchecked
+    return (Class<Row>) ((ParameterizedType) getClass().getGenericSuperclass())
+      .getActualTypeArguments()[0];
+  }
+
+  /**
+   * The fully qualified class name of this data table.
+   */
+  public String getName() {
+    return getClass().getName();
+  }
+
+  /**
+   * The instance name for this data table. Never null.
+   * <p>
+   * When a {@link #withInstanceName(Supplier) lazy supplier} has been set,
+   * it is evaluated on first access (after recipe options are populated).
+   * Otherwise, defaults to {@link #displayName}.
+   * <p>
+   * When no {@link #group} is set, this name is used by the store
+   * to identify the data table bucket. Also exposed in the GraphQL API.
+   */
+  public String getInstanceName() {
+    if (instanceNameSupplier != null) {
+      return instanceNameSupplier.get();
     }
+    return displayName;
+  }
 
-    /**
-     * The fully qualified class name of this data table.
-     */
-    public String getName() {
-        return getClass().getName();
-    }
+  /**
+   * Set a community group for this data table. All recipes that put the same
+   * data table class into the same group share one storage bucket.
+   *
+   * @param group the group name
+   * @return this data table for fluent chaining
+   */
+  @SuppressWarnings("unchecked")
+  public <T extends DataTable<Row>> T withGroup(String group) {
+    this.group = group;
+    return (T) this;
+  }
 
-    /**
-     * The instance name for this data table. Never null.
-     * <p>
-     * When a {@link #withInstanceName(Supplier) lazy supplier} has been set,
-     * it is evaluated on first access (after recipe options are populated).
-     * Otherwise, defaults to {@link #displayName}.
-     * <p>
-     * When no {@link #group} is set, this name is used by the store
-     * to identify the data table bucket. Also exposed in the GraphQL API.
-     */
-    public String getInstanceName() {
-        if (instanceNameSupplier != null) {
-            return instanceNameSupplier.get();
-        }
-        return displayName;
-    }
-
-    /**
-     * Set a community group for this data table. All recipes that put the same
-     * data table class into the same group share one storage bucket.
-     *
-     * @param group the group name
-     * @return this data table for fluent chaining
-     */
-    @SuppressWarnings("unchecked")
-    public <T extends DataTable<Row>> T withGroup(String group) {
-        this.group = group;
-        return (T) this;
-    }
-
-    /**
-     * Set the instance name for this data table using a lazy supplier.
-     * The supplier is evaluated on first access to {@link #getInstanceName()},
-     * which allows it to reference recipe options that are populated after
-     * DataTable construction.
-     * <p>
-     * Example:
-     * <pre>{@code
+  /**
+   * Set the instance name for this data table using a lazy supplier.
+   * The supplier is evaluated on first access to {@link #getInstanceName()},
+   * which allows it to reference recipe options that are populated after
+   * DataTable construction.
+   * <p>
+   * Example:
+   * <pre>{@code
      * transient MethodCalls methodCalls = new MethodCalls(this)
      *     .withInstanceName(() -> "Method calls matching `" + methodPattern + "`");
      * }</pre>
-     *
-     * @param instanceName a supplier that returns the instance name
-     * @return this data table for fluent chaining
-     */
-    @SuppressWarnings("unchecked")
-    public <T extends DataTable<Row>> T withInstanceName(Supplier<String> instanceName) {
-        this.instanceNameSupplier = instanceName;
-        return (T) this;
-    }
+   *
+   * @param instanceName a supplier that returns the instance name
+   * @return this data table for fluent chaining
+   */
+  @SuppressWarnings("unchecked")
+  public <T extends DataTable<Row>> T withInstanceName(Supplier<String> instanceName) {
+    this.instanceNameSupplier = instanceName;
+    return (T) this;
+  }
 
 
-    public void insertRow(ExecutionContext ctx, Row row) {
-        if (!allowWritingInThisCycle(ctx)) {
-            return;
-        }
-        DataTableExecutionContextView.view(ctx).getDataTableStore().insertRow(this, ctx, row);
+  public void insertRow(ExecutionContext ctx, Row row) {
+    if (!allowWritingInThisCycle(ctx)) {
+      return;
     }
+    DataTableExecutionContextView.view(ctx).getDataTableStore().insertRow(this, ctx, row);
+  }
 
-    /**
-     * This method is used to decide whether to ignore any row insertions in the current cycle.
-     * This prevents (by default) data table producing recipes from having to keep track of state across
-     * multiple cycles to prevent duplicate row entries.
-     *
-     * @param ctx the execution context
-     * @return whether to allow writing in this cycle
-     */
-    protected boolean allowWritingInThisCycle(ExecutionContext ctx) {
-        return ctx.getCycle() <= 1;
-    }
+  /**
+   * This method is used to decide whether to ignore any row insertions in the current cycle.
+   * This prevents (by default) data table producing recipes from having to keep track of state across
+   * multiple cycles to prevent duplicate row entries.
+   *
+   * @param ctx the execution context
+   * @return whether to allow writing in this cycle
+   */
+  protected boolean allowWritingInThisCycle(ExecutionContext ctx) {
+    return ctx.getCycle() <= 1;
+  }
 }

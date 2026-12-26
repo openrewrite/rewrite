@@ -23,15 +23,15 @@ import org.openrewrite.javascript.internal.lock.EventLoop.Promise;
  */
 final class RegistryResolver {
 
-    private final PackageRequest request;
-    private final ExoticResolvers.RegistryFragment fragment;
+  private final PackageRequest request;
+  private final ExoticResolvers.RegistryFragment fragment;
 
-    RegistryResolver(PackageRequest request, String fragment) {
-        this.request = request;
-        this.fragment = ExoticResolvers.parseRegistryFragment(fragment, request.config.getRelease());
-    }
+  RegistryResolver(PackageRequest request, String fragment) {
+    this.request = request;
+    this.fragment = ExoticResolvers.parseRegistryFragment(fragment, request.config.getRelease());
+  }
 
-    Promise<Manifest> resolve() {
-        return new NpmResolver(request, fragment.getName(), fragment.getRange()).resolve();
-    }
+  Promise<Manifest> resolve() {
+    return new NpmResolver(request, fragment.getName(), fragment.getRange()).resolve();
+  }
 }

@@ -29,123 +29,123 @@ import static org.openrewrite.properties.Assertions.properties;
 @SuppressWarnings("UnusedProperty")
 class ChangePropertyKeyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ChangePropertyKey(
-          "management.metrics.binders.files.enabled",
-          "management.metrics.enable.process.files",
-          null,
-          null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ChangePropertyKey(
+      "management.metrics.binders.files.enabled",
+      "management.metrics.enable.process.files",
+      null,
+      null));
+  }
 
-    @DocumentExample
-    @Test
-    void changeKey() {
-        rewriteRun(
-          properties(
-            "management.metrics.binders.files.enabled=true",
-            "management.metrics.enable.process.files=true"
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void changeKey() {
+    rewriteRun(
+      properties(
+        "management.metrics.binders.files.enabled=true",
+        "management.metrics.enable.process.files=true"
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/575")
-    @Test
-    void preserveComment() {
-        rewriteRun(
-          properties(
-            """
-              # comment
-              management.metrics.binders.files.enabled=true
-              """,
-            """
-              # comment
-              management.metrics.enable.process.files=true
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/575")
+  @Test
+  void preserveComment() {
+    rewriteRun(
+      properties(
+        """
+          # comment
+          management.metrics.binders.files.enabled=true
+          """,
+        """
+          # comment
+          management.metrics.enable.process.files=true
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1168")
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "acme.my-project.person.first-name",
-      "acme.myProject.person.firstName",
-      "acme.my_project.person.first_name",
+  @Issue("https://github.com/openrewrite/rewrite/issues/1168")
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "acme.my-project.person.first-name",
+    "acme.myProject.person.firstName",
+    "acme.my_project.person.first_name",
     })
-    void relaxedBinding(String propertyKey) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePropertyKey(
-            propertyKey,
-            "acme.my-project.person.change-to",
-            true,
-            null)),
-          properties(
-            """
-              acme.my-project.person.first-name=example
-              management.contextPath=/manage
-              """,
-            """
-              acme.my-project.person.change-to=example
-              management.contextPath=/manage
-              """
-          )
-        );
-    }
+  void relaxedBinding(String propertyKey) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePropertyKey(
+        propertyKey,
+        "acme.my-project.person.change-to",
+        true,
+        null)),
+      properties(
+        """
+          acme.my-project.person.first-name=example
+          management.contextPath=/manage
+          """,
+        """
+          acme.my-project.person.change-to=example
+          management.contextPath=/manage
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1168")
-    @Test
-    void exactMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePropertyKey(
-            "acme.my-project.person.first-name",
-            "acme.my-project.person.change-to",
-            false,
-            null)),
-          properties(
-            """
-              acme.my-project.person.first-name=example
-              acme.myProject.person.firstName=example
-              acme.my_project.person.first_name=example
-              """,
-            """
-              acme.my-project.person.change-to=example
-              acme.myProject.person.firstName=example
-              acme.my_project.person.first_name=example
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1168")
+  @Test
+  void exactMatch() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePropertyKey(
+        "acme.my-project.person.first-name",
+        "acme.my-project.person.change-to",
+        false,
+        null)),
+      properties(
+        """
+          acme.my-project.person.first-name=example
+          acme.myProject.person.firstName=example
+          acme.my_project.person.first_name=example
+          """,
+        """
+          acme.my-project.person.change-to=example
+          acme.myProject.person.firstName=example
+          acme.my_project.person.first_name=example
+          """
+      )
+    );
+  }
 
-    @Test
-    void regexMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePropertyKey("spring\\.resources\\.(.+)", "spring.web.resources.$1", null, true)),
-          properties(
-            "spring.resources.chain.strategy.content.enabled=true",
-            "spring.web.resources.chain.strategy.content.enabled=true"
-          ),
-          properties(
-            "springzresourceszchain.strategy.content.enabled=true"
-          )
-        );
-    }
+  @Test
+  void regexMatch() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePropertyKey("spring\\.resources\\.(.+)", "spring.web.resources.$1", null, true)),
+      properties(
+        "spring.resources.chain.strategy.content.enabled=true",
+        "spring.web.resources.chain.strategy.content.enabled=true"
+      ),
+      properties(
+        "springzresourceszchain.strategy.content.enabled=true"
+      )
+    );
+  }
 
 
-    @Test
-    void regexMatchDefaultDisabled() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePropertyKey("spring\\.resources\\.(.+)", "spring.web.resources.$1", null, null)),
-          properties(
-            "spring.resources.chain.strategy.content.enabled=true"
-          )
-        );
-    }
+  @Test
+  void regexMatchDefaultDisabled() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePropertyKey("spring\\.resources\\.(.+)", "spring.web.resources.$1", null, null)),
+      properties(
+        "spring.resources.chain.strategy.content.enabled=true"
+      )
+    );
+  }
 
-    @Test
-    void instanceName() {
-        assertThat(new ChangePropertyKey(
-          "datanucleus.autoCreateSchema", "datanucleus.schema.autoCreateAll", null, null).getInstanceName())
-          .isEqualTo("Change property key `datanucleus.autoCreateSchema` to `datanucleus.schema.autoCreateAll`");
-    }
+  @Test
+  void instanceName() {
+    assertThat(new ChangePropertyKey(
+      "datanucleus.autoCreateSchema", "datanucleus.schema.autoCreateAll", null, null).getInstanceName())
+      .isEqualTo("Change property key `datanucleus.autoCreateSchema` to `datanucleus.schema.autoCreateAll`");
+  }
 }

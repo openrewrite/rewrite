@@ -30,96 +30,96 @@ import static org.openrewrite.Tree.randomId;
  * which also has a codec of its own. The other has codecs only for its own trees.
  */
 class DynamicDispatchRpcCodecTest {
-    private static final String WITH_SHARED_CODEC = "test.WithSharedCodec$SourceFile";
-    private static final String WITHOUT_SHARED_CODEC = "test.WithoutSharedCodec$SourceFile";
+  private static final String WITH_SHARED_CODEC = "test.WithSharedCodec$SourceFile";
+  private static final String WITHOUT_SHARED_CODEC = "test.WithoutSharedCodec$SourceFile";
 
-    @Test
-    void aLanguageUsesItsOwnCodecForASharedMarker() {
-        SharedMarker marker = new SharedMarker(randomId());
-        assertThat(RpcCodec.forInstance(marker, WITH_SHARED_CODEC)).isInstanceOf(SharedMarkerCodec.class);
+  @Test
+  void aLanguageUsesItsOwnCodecForASharedMarker() {
+    SharedMarker marker = new SharedMarker(randomId());
+    assertThat(RpcCodec.forInstance(marker, WITH_SHARED_CODEC)).isInstanceOf(SharedMarkerCodec.class);
+  }
+
+  @Test
+  void aLanguageWithNoCodecForASharedMarkerUsesTheMarkersOwn() {
+    SharedMarker marker = new SharedMarker(randomId());
+    assertThat(DynamicDispatchRpcCodec.<SharedMarker>getCodec(marker, WITHOUT_SHARED_CODEC)).isNull();
+    assertThat(RpcCodec.forInstance(marker, WITHOUT_SHARED_CODEC)).isSameAs(marker);
+  }
+
+  @Test
+  void aTreeOfAnotherLanguageFindsThatLanguagesCodec() {
+    // such as a source a recipe converted to plain text
+    OwnTree tree = new OwnTree() {
+    };
+    assertThat(RpcCodec.forInstance(tree, WITH_SHARED_CODEC)).isInstanceOf(OwnTreeCodec.class);
+  }
+
+  @Test
+  void aNameNoCodecIsRegisteredUnderSearchesEveryLanguage() {
+    // such as the class name of a proxy, which can arrive from a remote
+    SharedMarker marker = new SharedMarker(randomId());
+    assertThat(RpcCodec.forInstance(marker, "test.Lazy_SourceFile")).isInstanceOf(SharedMarkerCodec.class);
+  }
+
+  @Value
+  @With
+  public static class SharedMarker implements Marker, RpcCodec<SharedMarker> {
+    UUID id;
+
+    @Override
+    public void rpcSend(SharedMarker after, RpcSendQueue q) {
+      q.getAndSend(after, Marker::getId);
     }
 
-    @Test
-    void aLanguageWithNoCodecForASharedMarkerUsesTheMarkersOwn() {
-        SharedMarker marker = new SharedMarker(randomId());
-        assertThat(DynamicDispatchRpcCodec.<SharedMarker>getCodec(marker, WITHOUT_SHARED_CODEC)).isNull();
-        assertThat(RpcCodec.forInstance(marker, WITHOUT_SHARED_CODEC)).isSameAs(marker);
+    @Override
+    public SharedMarker rpcReceive(SharedMarker before, RpcReceiveQueue q) {
+      return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+    }
+  }
+
+  public interface OwnTree {
+  }
+
+  public static class SharedMarkerCodec extends DynamicDispatchRpcCodec<SharedMarker> {
+    @Override
+    public String getSourceFileType() {
+      return WITH_SHARED_CODEC;
     }
 
-    @Test
-    void aTreeOfAnotherLanguageFindsThatLanguagesCodec() {
-        // such as a source a recipe converted to plain text
-        OwnTree tree = new OwnTree() {
-        };
-        assertThat(RpcCodec.forInstance(tree, WITH_SHARED_CODEC)).isInstanceOf(OwnTreeCodec.class);
+    @Override
+    public Class<? extends SharedMarker> getType() {
+      return SharedMarker.class;
     }
 
-    @Test
-    void aNameNoCodecIsRegisteredUnderSearchesEveryLanguage() {
-        // such as the class name of a proxy, which can arrive from a remote
-        SharedMarker marker = new SharedMarker(randomId());
-        assertThat(RpcCodec.forInstance(marker, "test.Lazy_SourceFile")).isInstanceOf(SharedMarkerCodec.class);
+    @Override
+    public void rpcSend(SharedMarker after, RpcSendQueue q) {
+      after.rpcSend(after, q);
     }
 
-    @Value
-    @With
-    public static class SharedMarker implements Marker, RpcCodec<SharedMarker> {
-        UUID id;
+    @Override
+    public SharedMarker rpcReceive(SharedMarker before, RpcReceiveQueue q) {
+      return before.rpcReceive(before, q);
+    }
+  }
 
-        @Override
-        public void rpcSend(SharedMarker after, RpcSendQueue q) {
-            q.getAndSend(after, Marker::getId);
-        }
-
-        @Override
-        public SharedMarker rpcReceive(SharedMarker before, RpcReceiveQueue q) {
-            return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-        }
+  public static class OwnTreeCodec extends DynamicDispatchRpcCodec<OwnTree> {
+    @Override
+    public String getSourceFileType() {
+      return WITHOUT_SHARED_CODEC;
     }
 
-    public interface OwnTree {
+    @Override
+    public Class<? extends OwnTree> getType() {
+      return OwnTree.class;
     }
 
-    public static class SharedMarkerCodec extends DynamicDispatchRpcCodec<SharedMarker> {
-        @Override
-        public String getSourceFileType() {
-            return WITH_SHARED_CODEC;
-        }
-
-        @Override
-        public Class<? extends SharedMarker> getType() {
-            return SharedMarker.class;
-        }
-
-        @Override
-        public void rpcSend(SharedMarker after, RpcSendQueue q) {
-            after.rpcSend(after, q);
-        }
-
-        @Override
-        public SharedMarker rpcReceive(SharedMarker before, RpcReceiveQueue q) {
-            return before.rpcReceive(before, q);
-        }
+    @Override
+    public void rpcSend(OwnTree after, RpcSendQueue q) {
     }
 
-    public static class OwnTreeCodec extends DynamicDispatchRpcCodec<OwnTree> {
-        @Override
-        public String getSourceFileType() {
-            return WITHOUT_SHARED_CODEC;
-        }
-
-        @Override
-        public Class<? extends OwnTree> getType() {
-            return OwnTree.class;
-        }
-
-        @Override
-        public void rpcSend(OwnTree after, RpcSendQueue q) {
-        }
-
-        @Override
-        public OwnTree rpcReceive(OwnTree before, RpcReceiveQueue q) {
-            return before;
-        }
+    @Override
+    public OwnTree rpcReceive(OwnTree before, RpcReceiveQueue q) {
+      return before;
     }
+  }
 }

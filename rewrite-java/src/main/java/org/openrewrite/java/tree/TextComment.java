@@ -26,43 +26,43 @@ import java.util.function.UnaryOperator;
 
 @Value
 public class TextComment implements Comment {
-    @With
-    boolean multiline;
+  @With
+  boolean multiline;
 
-    String text;
+  String text;
 
-    public TextComment withText(String text) {
-        if(!text.equals(this.text)) {
-            return new TextComment(multiline, text, suffix, markers);
-        }
-        return this;
+  public TextComment withText(String text) {
+    if (!text.equals(this.text)) {
+      return new TextComment(multiline, text, suffix, markers);
     }
+    return this;
+  }
 
-    String suffix;
+  String suffix;
 
-    @Override
-    @SuppressWarnings("unchecked")
-    public TextComment withSuffix(String suffix) {
-        if(!suffix.equals(this.suffix)) {
-            return new TextComment(multiline, text, suffix, markers);
-        }
-        return this;
+  @Override
+  @SuppressWarnings("unchecked")
+  public TextComment withSuffix(String suffix) {
+    if (!suffix.equals(this.suffix)) {
+      return new TextComment(multiline, text, suffix, markers);
     }
+    return this;
+  }
 
-    @With
-    Markers markers;
+  @With
+  Markers markers;
 
-    private static final UnaryOperator<String> JAVA_MARKER_WRAPPER =
-            out -> "/*~~" + out + (out.isEmpty() ? "" : "~~") + ">*/";
+  private static final UnaryOperator<String> JAVA_MARKER_WRAPPER =
+    out -> "/*~~" + out + (out.isEmpty() ? "" : "~~") + ">*/";
 
-    @Override
-    public <P> void printComment(Cursor cursor, PrintOutputCapture<P> p) {
-        for (Marker marker : markers.getMarkers()) {
-            p.append(p.getMarkerPrinter().beforeSyntax(marker, new Cursor(cursor, this), JAVA_MARKER_WRAPPER));
-        }
-        p.append(multiline ? "/*" + text + "*/" : "//" + text);
-        for (Marker marker : markers.getMarkers()) {
-            p.append(p.getMarkerPrinter().afterSyntax(marker, new Cursor(cursor, this), JAVA_MARKER_WRAPPER));
-        }
+  @Override
+  public <P> void printComment(Cursor cursor, PrintOutputCapture<P> p) {
+    for (Marker marker : markers.getMarkers()) {
+      p.append(p.getMarkerPrinter().beforeSyntax(marker, new Cursor(cursor, this), JAVA_MARKER_WRAPPER));
     }
+    p.append(multiline ? "/*" + text + "*/" : "//" + text);
+    for (Marker marker : markers.getMarkers()) {
+      p.append(p.getMarkerPrinter().afterSyntax(marker, new Cursor(cursor, this), JAVA_MARKER_WRAPPER));
+    }
+  }
 }

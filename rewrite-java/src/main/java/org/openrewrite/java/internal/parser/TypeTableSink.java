@@ -31,24 +31,24 @@ import java.util.List;
  */
 public interface TypeTableSink {
 
-    void visitClass(String groupId, String artifactId, String version,
-                    int classAccess, String className,
-                    @Nullable String classSignature,
-                    @Nullable String superName,
-                    String @Nullable [] interfaces,
-                    List<AnnotationDeserializer.AnnotationInfo> annotations);
+  void visitClass(String groupId, String artifactId, String version,
+    int classAccess, String className,
+    @Nullable String classSignature,
+    @Nullable String superName,
+    String @Nullable [] interfaces,
+    List<AnnotationDeserializer.AnnotationInfo> annotations);
 
-    void visitMethod(int access, String name, String descriptor,
-                     @Nullable String signature,
-                     List<String> parameterNames,
-                     String @Nullable [] exceptions,
-                     List<AnnotationDeserializer.AnnotationInfo> annotations,
-                     @Nullable String constantValue);
+  void visitMethod(int access, String name, String descriptor,
+    @Nullable String signature,
+    List<String> parameterNames,
+    String @Nullable [] exceptions,
+    List<AnnotationDeserializer.AnnotationInfo> annotations,
+    @Nullable String constantValue);
 
-    void visitField(int access, String name, String descriptor,
-                    @Nullable String signature,
-                    List<AnnotationDeserializer.AnnotationInfo> annotations,
-                    @Nullable String constantValue);
+  void visitField(int access, String name, String descriptor,
+    @Nullable String signature,
+    List<AnnotationDeserializer.AnnotationInfo> annotations,
+    @Nullable String constantValue);
 
-    void visitEndClass();
+  void visitEndClass();
 }

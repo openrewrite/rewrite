@@ -32,92 +32,92 @@ import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 
 public class AutoFormatVisitor<P> extends JavaIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    private final List<NamedStyles> styles;
+  private final List<NamedStyles> styles;
 
-    public AutoFormatVisitor() {
-        this(null);
+  public AutoFormatVisitor() {
+    this(null);
+  }
+
+  public AutoFormatVisitor(@Nullable Tree stopAfter, NamedStyles ... style) {
+    this.stopAfter = stopAfter;
+    this.styles = Arrays.stream(style).collect(toList());
+  }
+
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof J.CompilationUnit;
+  }
+
+  @Override
+  public J visit(@Nullable Tree tree, P p, Cursor cursor) {
+    JavaSourceFile cu = (tree instanceof JavaSourceFile) ? (JavaSourceFile) tree : cursor.firstEnclosingOrThrow(JavaSourceFile.class);
+    if (tree == null) {
+      tree = cursor.getValue();
+    }
+    List<NamedStyles> activeStyles = new ArrayList<>(cu.getMarkers().findAll(NamedStyles.class));
+    activeStyles.addAll(styles);
+
+    // Format the tree in multiple passes to visitors that "enlarge" the space (Eg. first spaces, then wrapping, then indents...)
+    J t = new NormalizeFormatVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
+    t = new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new SpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new WrappingAndBracesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new NormalizeTabsOrSpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new TabsAndIndentsVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
+
+    // With the updated tree, overwrite the original space with the newly computed space
+    tree = new MergeSpacesVisitor(activeStyles).visitNonNull(tree, t, cursor.fork());
+
+    // Then apply formatting that applies on line-endings / #lines / ...
+    tree = new BlankLinesVisitor<>(activeStyles, stopAfter).visitNonNull(tree, p, cursor.fork());
+    tree = new NormalizeLineBreaksVisitor<>(activeStyles, cu, stopAfter).visitNonNull(tree, p, cursor.fork());
+    tree = new RemoveTrailingWhitespaceVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
+
+    if (tree instanceof JavaSourceFile) {
+      return StyleHelper.addStyleMarker((JavaSourceFile) tree, styles);
     }
 
-    public AutoFormatVisitor(@Nullable Tree stopAfter, NamedStyles ... style) {
-        this.stopAfter = stopAfter;
-        this.styles = Arrays.stream(style).collect(toList());
+    return (J) tree;
+  }
+
+  @Override
+  public J visit(@Nullable Tree tree, P p) {
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+      // Avoid reformatting entire Groovy source files, or other J-derived ASTs
+      // Java AutoFormat does OK for a snippet of Groovy, But whole-file reformatting is inadvisable and there is
+      // currently no easy way to customize or fine-tune for Groovy
+      if (!(cu instanceof J.CompilationUnit)) {
+        return cu;
+      }
+      FormattingListener.beforeFormat(cu, stopAfter, getCursor());
+      List<NamedStyles> activeStyles = new ArrayList<>(cu.getMarkers().findAll(NamedStyles.class));
+      activeStyles.addAll(styles);
+
+      // Format the tree in multiple passes to visitors that "enlarge" the space (Eg. first spaces, then wrapping, then indents...)
+      JavaSourceFile t = (JavaSourceFile) new NormalizeFormatVisitor<>(stopAfter).visitNonNull(tree, p);
+      t = (JavaSourceFile) new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(t, p);
+      t = (JavaSourceFile) new SpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p);
+      t = (JavaSourceFile) new WrappingAndBracesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p);
+      t = (JavaSourceFile) new NormalizeTabsOrSpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p);
+      t = (JavaSourceFile) new TabsAndIndentsVisitor<>(activeStyles, stopAfter).visitNonNull(t, p);
+
+      // With the updated tree, overwrite the original space with the newly computed space
+      tree = new MergeSpacesVisitor(activeStyles).visitNonNull(tree, t);
+
+      // Then apply formatting that applies on line-endings / #lines / ...
+      tree = new BlankLinesVisitor<>(activeStyles, stopAfter).visitNonNull(tree, p);
+      tree = new NormalizeLineBreaksVisitor<>(activeStyles, cu, stopAfter).visitNonNull(tree, p);
+      tree = new RemoveTrailingWhitespaceVisitor<>(stopAfter).visitNonNull(tree, p);
+
+      if (tree instanceof J.CompilationUnit) {
+        return StyleHelper.addStyleMarker((JavaSourceFile) tree, styles);
+      }
     }
-
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof J.CompilationUnit;
-    }
-
-    @Override
-    public J visit(@Nullable Tree tree, P p, Cursor cursor) {
-        JavaSourceFile cu = (tree instanceof JavaSourceFile) ? (JavaSourceFile) tree : cursor.firstEnclosingOrThrow(JavaSourceFile.class);
-        if (tree == null) {
-            tree = cursor.getValue();
-        }
-        List<NamedStyles> activeStyles = new ArrayList<>(cu.getMarkers().findAll(NamedStyles.class));
-        activeStyles.addAll(styles);
-
-        // Format the tree in multiple passes to visitors that "enlarge" the space (Eg. first spaces, then wrapping, then indents...)
-        J t = new NormalizeFormatVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
-        t = new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new SpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new WrappingAndBracesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new NormalizeTabsOrSpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new TabsAndIndentsVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-
-        // With the updated tree, overwrite the original space with the newly computed space
-        tree = new MergeSpacesVisitor(activeStyles).visitNonNull(tree, t, cursor.fork());
-
-        // Then apply formatting that applies on line-endings / #lines / ...
-        tree = new BlankLinesVisitor<>(activeStyles, stopAfter).visitNonNull(tree, p, cursor.fork());
-        tree = new NormalizeLineBreaksVisitor<>(activeStyles, cu, stopAfter).visitNonNull(tree, p, cursor.fork());
-        tree = new RemoveTrailingWhitespaceVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
-
-        if (tree instanceof JavaSourceFile) {
-            return StyleHelper.addStyleMarker((JavaSourceFile) tree, styles);
-        }
-
-        return (J) tree;
-    }
-
-    @Override
-    public J visit(@Nullable Tree tree, P p) {
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-            // Avoid reformatting entire Groovy source files, or other J-derived ASTs
-            // Java AutoFormat does OK for a snippet of Groovy, But whole-file reformatting is inadvisable and there is
-            // currently no easy way to customize or fine-tune for Groovy
-            if (!(cu instanceof J.CompilationUnit)) {
-                return cu;
-            }
-            FormattingListener.beforeFormat(cu, stopAfter, getCursor());
-            List<NamedStyles> activeStyles = new ArrayList<>(cu.getMarkers().findAll(NamedStyles.class));
-            activeStyles.addAll(styles);
-
-            // Format the tree in multiple passes to visitors that "enlarge" the space (Eg. first spaces, then wrapping, then indents...)
-            JavaSourceFile t = (JavaSourceFile) new NormalizeFormatVisitor<>(stopAfter).visitNonNull(tree, p);
-            t = (JavaSourceFile) new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(t, p);
-            t = (JavaSourceFile) new SpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p);
-            t = (JavaSourceFile) new WrappingAndBracesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p);
-            t = (JavaSourceFile) new NormalizeTabsOrSpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p);
-            t = (JavaSourceFile) new TabsAndIndentsVisitor<>(activeStyles, stopAfter).visitNonNull(t, p);
-
-            // With the updated tree, overwrite the original space with the newly computed space
-            tree = new MergeSpacesVisitor(activeStyles).visitNonNull(tree, t);
-
-            // Then apply formatting that applies on line-endings / #lines / ...
-            tree = new BlankLinesVisitor<>(activeStyles, stopAfter).visitNonNull(tree, p);
-            tree = new NormalizeLineBreaksVisitor<>(activeStyles, cu, stopAfter).visitNonNull(tree, p);
-            tree = new RemoveTrailingWhitespaceVisitor<>(stopAfter).visitNonNull(tree, p);
-
-            if (tree instanceof J.CompilationUnit) {
-                return StyleHelper.addStyleMarker((JavaSourceFile) tree, styles);
-            }
-        }
-        //noinspection DataFlowIssue
-        return (J) tree;
-    }
+    //noinspection DataFlowIssue
+    return (J) tree;
+  }
 }

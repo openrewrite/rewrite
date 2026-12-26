@@ -21,13 +21,13 @@ import org.openrewrite.rpc.request.RpcRequest;
 
 @Value
 class InstallRecipesByPackage implements RpcRequest {
-    Package recipes;
+  Package recipes;
 
-    @Value
-    public static class Package {
-        String packageName;
+  @Value
+  public static class Package {
+    String packageName;
 
-        @Nullable
-        String version;
-    }
+    @Nullable
+    String version;
+  }
 }

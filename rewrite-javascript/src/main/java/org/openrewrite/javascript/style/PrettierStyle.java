@@ -45,71 +45,71 @@ import static java.util.Collections.emptySet;
 @Getter
 @EqualsAndHashCode(callSuper = true)
 public class PrettierStyle extends NamedStyles implements RpcCodec<PrettierStyle> {
-    private static final String NAME = "org.openrewrite.javascript.Prettier";
-    private static final String DISPLAY_NAME = "Prettier";
-    private static final String DESCRIPTION = "Prettier code formatter configuration.";
+  private static final String NAME = "org.openrewrite.javascript.Prettier";
+  private static final String DISPLAY_NAME = "Prettier";
+  private static final String DESCRIPTION = "Prettier code formatter configuration.";
 
-    /**
-     * The resolved Prettier options for this file (with overrides applied).
-     */
-    private final Map<String, Object> config;
+  /**
+   * The resolved Prettier options for this file (with overrides applied).
+   */
+  private final Map<String, Object> config;
 
-    /**
-     * The Prettier version from the project's package.json.
-     * At formatting time, this version of Prettier will be loaded dynamically
-     * (similar to npx) to ensure consistent formatting.
-     */
-    private final @Nullable String prettierVersion;
+  /**
+   * The Prettier version from the project's package.json.
+   * At formatting time, this version of Prettier will be loaded dynamically
+   * (similar to npx) to ensure consistent formatting.
+   */
+  private final @Nullable String prettierVersion;
 
-    /**
-     * Whether this file is ignored by .prettierignore.
-     * When true, Prettier formatting should be skipped for this file.
-     */
-    private final boolean ignored;
+  /**
+   * Whether this file is ignored by .prettierignore.
+   * When true, Prettier formatting should be skipped for this file.
+   */
+  private final boolean ignored;
 
-    public PrettierStyle(UUID id, Map<String, Object> config, @Nullable String prettierVersion, boolean ignored) {
-        super(id, NAME, DISPLAY_NAME, DESCRIPTION, emptySet(), emptyList());
-        this.config = config;
-        this.prettierVersion = prettierVersion;
-        this.ignored = ignored;
-    }
+  public PrettierStyle(UUID id, Map<String, Object> config, @Nullable String prettierVersion, boolean ignored) {
+    super(id, NAME, DISPLAY_NAME, DESCRIPTION, emptySet(), emptyList());
+    this.config = config;
+    this.prettierVersion = prettierVersion;
+    this.ignored = ignored;
+  }
 
-    @Override
-    public PrettierStyle withId(UUID id) {
-        return id == getId() ? this : new PrettierStyle(id, config, prettierVersion, ignored);
-    }
+  @Override
+  public PrettierStyle withId(UUID id) {
+    return id == getId() ? this : new PrettierStyle(id, config, prettierVersion, ignored);
+  }
 
-    public PrettierStyle withConfig(Map<String, Object> config) {
-        return config == this.config ? this : new PrettierStyle(getId(), config, prettierVersion, ignored);
-    }
+  public PrettierStyle withConfig(Map<String, Object> config) {
+    return config == this.config ? this : new PrettierStyle(getId(), config, prettierVersion, ignored);
+  }
 
-    public PrettierStyle withPrettierVersion(@Nullable String prettierVersion) {
-        return Objects.equals(prettierVersion, this.prettierVersion) ? this : new PrettierStyle(getId(), config, prettierVersion, ignored);
-    }
+  public PrettierStyle withPrettierVersion(@Nullable String prettierVersion) {
+    return Objects.equals(prettierVersion, this.prettierVersion) ? this : new PrettierStyle(getId(), config, prettierVersion, ignored);
+  }
 
-    public PrettierStyle withIgnored(boolean ignored) {
-        return ignored == this.ignored ? this : new PrettierStyle(getId(), config, prettierVersion, ignored);
-    }
+  public PrettierStyle withIgnored(boolean ignored) {
+    return ignored == this.ignored ? this : new PrettierStyle(getId(), config, prettierVersion, ignored);
+  }
 
-    @Override
-    public PrettierStyle withStyles(Collection<Style> styles) {
-        // PrettierStyle doesn't use the styles collection
-        return this;
-    }
+  @Override
+  public PrettierStyle withStyles(Collection<Style> styles) {
+    // PrettierStyle doesn't use the styles collection
+    return this;
+  }
 
-    @Override
-    public void rpcSend(PrettierStyle after, RpcSendQueue q) {
-        q.getAndSend(after, NamedStyles::getId);
-        q.getAndSend(after, PrettierStyle::getConfig);
-        q.getAndSend(after, PrettierStyle::getPrettierVersion);
-        q.getAndSend(after, PrettierStyle::isIgnored);
-    }
+  @Override
+  public void rpcSend(PrettierStyle after, RpcSendQueue q) {
+    q.getAndSend(after, NamedStyles::getId);
+    q.getAndSend(after, PrettierStyle::getConfig);
+    q.getAndSend(after, PrettierStyle::getPrettierVersion);
+    q.getAndSend(after, PrettierStyle::isIgnored);
+  }
 
-    @Override
-    public PrettierStyle rpcReceive(PrettierStyle before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withConfig(q.receive(before.getConfig()))
-                .withPrettierVersion(q.receive(before.getPrettierVersion()))
-                .withIgnored(q.receive(before.isIgnored()));
-    }
+  @Override
+  public PrettierStyle rpcReceive(PrettierStyle before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withConfig(q.receive(before.getConfig()))
+      .withPrettierVersion(q.receive(before.getPrettierVersion()))
+      .withIgnored(q.receive(before.isIgnored()));
+  }
 }

@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class LogicalComma implements Marker {
-    UUID id;
+  UUID id;
 
-    public LogicalComma(UUID id) {
-        this.id = id;
-    }
+  public LogicalComma(UUID id) {
+    this.id = id;
+  }
 }

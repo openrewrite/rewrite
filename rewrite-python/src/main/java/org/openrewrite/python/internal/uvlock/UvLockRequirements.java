@@ -29,36 +29,36 @@ import java.util.regex.Pattern;
  */
 final class UvLockRequirements {
 
-    /**
-     * Sentinel group for markers gating on more than one extra, which cannot be
-     * attributed to a single optional-dependencies group.
-     */
-    static final String MULTI_EXTRA = "\0multi-extra";
+  /**
+   * Sentinel group for markers gating on more than one extra, which cannot be
+   * attributed to a single optional-dependencies group.
+   */
+  static final String MULTI_EXTRA = "\0multi-extra";
 
-    private static final Pattern EXTRA_CLAUSE = Pattern.compile("extra == '([^']+)'");
+  private static final Pattern EXTRA_CLAUSE = Pattern.compile("extra == '([^']+)'");
 
-    private UvLockRequirements() {
+  private UvLockRequirements() {
+  }
+
+  static @Nullable String extraGroupOf(UvLockRequirement req) {
+    if (req.getMarker() == null) {
+      return null;
     }
-
-    static @Nullable String extraGroupOf(UvLockRequirement req) {
-        if (req.getMarker() == null) {
-            return null;
-        }
-        Matcher m = EXTRA_CLAUSE.matcher(req.getMarker());
-        if (!m.find()) {
-            return null;
-        }
-        String first = m.group(1);
-        return m.find() ? MULTI_EXTRA : first;
+    Matcher m = EXTRA_CLAUSE.matcher(req.getMarker());
+    if (!m.find()) {
+      return null;
     }
+    String first = m.group(1);
+    return m.find() ? MULTI_EXTRA : first;
+  }
 
-    static List<String> rendered(List<UvLockRequirement> reqs) {
-        List<String> rendered = new ArrayList<>(reqs.size());
-        for (UvLockRequirement req : reqs) {
-            rendered.add(req.getName() + "|" + req.getExtras() + "|" + req.getEditable() + "|" +
-                    req.getMarker() + "|" + req.getSpecifier() + "|" + req.getIndex() + "|" +
-                    req.getUrl() + "|" + req.getGit() + "|" + req.getDirectory());
-        }
-        return rendered;
+  static List<String> rendered(List<UvLockRequirement> reqs) {
+    List<String> rendered = new ArrayList<>(reqs.size());
+    for (UvLockRequirement req : reqs) {
+      rendered.add(req.getName() + "|" + req.getExtras() + "|" + req.getEditable() + "|" +
+        req.getMarker() + "|" + req.getSpecifier() + "|" + req.getIndex() + "|" +
+        req.getUrl() + "|" + req.getGit() + "|" + req.getDirectory());
     }
+    return rendered;
+  }
 }

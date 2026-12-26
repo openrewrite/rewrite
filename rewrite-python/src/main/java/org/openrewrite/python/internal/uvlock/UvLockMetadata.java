@@ -33,15 +33,15 @@ import java.util.Map;
 @Builder(toBuilder = true)
 public class UvLockMetadata {
 
-    @Nullable
-    List<UvLockRequirement> requiresDist;
+  @Nullable
+  List<UvLockRequirement> requiresDist;
 
-    /**
-     * Extra names in declaration order (uv does not sort this array).
-     */
-    @Nullable
-    List<String> providesExtras;
+  /**
+   * Extra names in declaration order (uv does not sort this array).
+   */
+  @Nullable
+  List<String> providesExtras;
 
-    @Nullable
-    Map<String, List<UvLockRequirement>> requiresDev;
+  @Nullable
+  Map<String, List<UvLockRequirement>> requiresDev;
 }

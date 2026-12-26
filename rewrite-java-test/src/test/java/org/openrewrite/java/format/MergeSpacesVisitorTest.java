@@ -27,28 +27,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MergeSpacesVisitorTest {
 
-    @Test
-    void ignoresMismatchedContextForParentheses() {
-        J.CompilationUnit cu = JavaParser.fromJavaVersion().build()
-          .parse("class Test { boolean value = (true); }")
-          .map(J.CompilationUnit.class::cast)
-          .findFirst()
-          .orElseThrow();
-        J.Parentheses<?> parens = parentheses(cu);
+  @Test
+  void ignoresMismatchedContextForParentheses() {
+    J.CompilationUnit cu = JavaParser.fromJavaVersion().build()
+      .parse("class Test { boolean value = (true); }")
+      .map(J.CompilationUnit.class::cast)
+      .findFirst()
+      .orElseThrow();
+    J.Parentheses<?> parens = parentheses(cu);
 
-        J merged = new MergeSpacesVisitor(emptyList()).visit(parens, cu);
+    J merged = new MergeSpacesVisitor(emptyList()).visit(parens, cu);
 
-        assertThat(merged).isSameAs(parens);
-    }
+    assertThat(merged).isSameAs(parens);
+  }
 
-    private static J.Parentheses<?> parentheses(J.CompilationUnit cu) {
-        return new JavaIsoVisitor<AtomicReference<J.Parentheses<?>>>() {
-            @Override
-            public <T extends J> J.Parentheses<T> visitParentheses(J.Parentheses<T> parens,
-                                                                    AtomicReference<J.Parentheses<?>> found) {
-                found.set(parens);
-                return super.visitParentheses(parens, found);
-            }
-        }.reduce(cu, new AtomicReference<>()).get();
-    }
+  private static J.Parentheses<?> parentheses(J.CompilationUnit cu) {
+    return new JavaIsoVisitor<AtomicReference<J.Parentheses<?>>>() {
+      @Override
+      public <T extends J> J.Parentheses<T> visitParentheses(J.Parentheses<T> parens,
+        AtomicReference<J.Parentheses<?>> found) {
+        found.set(parens);
+        return super.visitParentheses(parens, found);
+      }
+    }.reduce(cu, new AtomicReference<>()).get();
+  }
 }

@@ -16,7 +16,7 @@
 package org.openrewrite.groovy;
 
 public class GroovyParsingException extends Exception {
-    public GroovyParsingException(String message, Throwable t) {
-        super(message, t);
-    }
+  public GroovyParsingException(String message, Throwable t) {
+    super(message, t);
+  }
 }

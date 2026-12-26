@@ -32,42 +32,42 @@ import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.NONE;
 import static java.util.Collections.emptySet;
 
 public class Autodetect extends NamedStyles {
-    @JsonCreator
-    public Autodetect(UUID id, Collection<Style> styles) {
-        super(id,
-                "org.openrewrite.gradle.Autodetect",
-                "Auto-detected",
-                "Automatically detect styles from a repository's existing code.",
-                emptySet(), styles);
+  @JsonCreator
+  public Autodetect(UUID id, Collection<Style> styles) {
+    super(id,
+      "org.openrewrite.gradle.Autodetect",
+      "Auto-detected",
+      "Automatically detect styles from a repository's existing code.",
+      emptySet(), styles);
+  }
+
+  public static Detector detector() {
+    return new Detector();
+  }
+
+  @JsonAutoDetect(fieldVisibility = NONE, getterVisibility = NONE, isGetterVisibility = NONE, setterVisibility = NONE)
+  public static class Detector {
+    @JsonProperty
+    org.openrewrite.java.style.Autodetect.Detector javaDetector = new org.openrewrite.java.style.Autodetect.Detector();
+
+    public Detector merge(Detector other) {
+      javaDetector.merge(other.javaDetector);
+      return this;
     }
 
-    public static Detector detector() {
-        return new Detector();
+    public void sample(SourceFile cu) {
+      if (cu instanceof G.CompilationUnit) {
+        javaDetector.sampleJava((G.CompilationUnit) cu);
+      }
     }
 
-    @JsonAutoDetect(fieldVisibility = NONE, getterVisibility = NONE, isGetterVisibility = NONE, setterVisibility = NONE)
-    public static class Detector {
-        @JsonProperty
-        org.openrewrite.java.style.Autodetect.Detector javaDetector = new org.openrewrite.java.style.Autodetect.Detector();
-
-        public Detector merge(Detector other) {
-            javaDetector.merge(other.javaDetector);
-            return this;
-        }
-
-        public void sample(SourceFile cu) {
-            if (cu instanceof G.CompilationUnit) {
-                javaDetector.sampleJava((G.CompilationUnit) cu);
-            }
-        }
-
-        public Autodetect build() {
-            return new Autodetect(Tree.randomId(), Arrays.asList(
-                    javaDetector.getTabsAndIndentsStyle(),
-                    javaDetector.getImportLayoutStyle(),
-                    javaDetector.getSpacesStyle(),
-                    javaDetector.getWrappingAndBracesStyle(),
-                    javaDetector.getFormatStyle()));
-        }
+    public Autodetect build() {
+      return new Autodetect(Tree.randomId(), Arrays.asList(
+        javaDetector.getTabsAndIndentsStyle(),
+        javaDetector.getImportLayoutStyle(),
+        javaDetector.getSpacesStyle(),
+        javaDetector.getWrappingAndBracesStyle(),
+        javaDetector.getFormatStyle()));
     }
+  }
 }

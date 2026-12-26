@@ -22,75 +22,75 @@ import org.openrewrite.java.tree.J;
 import java.util.function.Function;
 
 public class ChangeLiteral<P> extends JavaIsoVisitor<P> {
-    private final Expression scope;
-    private final Function<Object, Object> transform;
+  private final Expression scope;
+  private final Function<Object, Object> transform;
 
-    /**
-     * @param scope     And expression containing a literal, including a binary expression like String concatenation, where
+  /**
+   * @param scope     And expression containing a literal, including a binary expression like String concatenation, where
      *                  you want to transform the String literals participating in the concatenation.
-     * @param transform The transformation to apply to each literal found in the expression scope.
-     */
-    public ChangeLiteral(Expression scope, Function<Object, Object> transform) {
-        this.scope = scope;
-        this.transform = transform;
-    }
+   * @param transform The transformation to apply to each literal found in the expression scope.
+   */
+  public ChangeLiteral(Expression scope, Function<Object, Object> transform) {
+    this.scope = scope;
+    this.transform = transform;
+  }
 
-    @Override
-    public J.Literal visitLiteral(J.Literal literal, P p) {
-        if (getCursor().isScopeInPath(scope)) {
-            Object transformed = transform.apply(literal.getValue());
+  @Override
+  public J.Literal visitLiteral(J.Literal literal, P p) {
+    if (getCursor().isScopeInPath(scope)) {
+      Object transformed = transform.apply(literal.getValue());
 
-            if (transformed.equals(literal.getValue()) || literal.getType() == null) {
-                return literal;
-            }
-
-            String transformedSource;
-            switch (literal.getType()) {
-                case Boolean:
-                case Byte:
-                case Int:
-                case Short:
-                case Void:
-                    transformedSource = transformed.toString();
-                    break;
-                case Char:
-                    String escaped = StringEscapeUtils.escapeEcmaScript(transformed.toString());
-
-                    // there are two differences between javascript escaping and character escaping
-                    switch (escaped) {
-                        case "\\\"":
-                            transformedSource = "'\"'";
-                            break;
-                        case "\\/":
-                            transformedSource = "'/'";
-                            break;
-                        default:
-                            transformedSource = "'" + escaped + "'";
-                    }
-                    break;
-                case Double:
-                    transformedSource = transformed.toString() + "d";
-                    break;
-                case Float:
-                    transformedSource = transformed.toString() + "f";
-                    break;
-                case Long:
-                    transformedSource = transformed.toString() + "L";
-                    break;
-                case String:
-                    transformedSource = "\"" + StringEscapeUtils.escapeJava(transformed.toString()) + "\"";
-                    break;
-                case Null:
-                    transformedSource = "null";
-                    break;
-                case None:
-                default:
-                    transformedSource = "";
-            }
-
-            return literal.withValue(transformed).withValueSource(transformedSource);
-        }
-
+      if (transformed.equals(literal.getValue()) || literal.getType() == null) {
         return literal;
+      }
+
+      String transformedSource;
+      switch(literal.getType()) {
+        case Boolean:
+        case Byte:
+        case Int:
+        case Short:
+        case Void:
+          transformedSource = transformed.toString();
+          break;
+        case Char:
+          String escaped = StringEscapeUtils.escapeEcmaScript(transformed.toString());
+
+          // there are two differences between javascript escaping and character escaping
+          switch(escaped) {
+            case "\\\"":
+              transformedSource = "'\"'";
+              break;
+            case "\\/":
+              transformedSource = "'/'";
+              break;
+            default:
+              transformedSource = "'" + escaped + "'";
+          }
+          break;
+        case Double:
+          transformedSource = transformed.toString() + "d";
+          break;
+        case Float:
+          transformedSource = transformed.toString() + "f";
+          break;
+        case Long:
+          transformedSource = transformed.toString() + "L";
+          break;
+        case String:
+          transformedSource = "\"" + StringEscapeUtils.escapeJava(transformed.toString()) + "\"";
+          break;
+        case Null:
+          transformedSource = "null";
+          break;
+        case None:
+        default:
+          transformedSource = "";
+      }
+
+      return literal.withValue(transformed).withValueSource(transformedSource);
     }
+
+    return literal;
+  }
 }

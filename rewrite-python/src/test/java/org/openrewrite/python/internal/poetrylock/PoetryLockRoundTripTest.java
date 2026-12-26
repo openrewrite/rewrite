@@ -26,14 +26,14 @@ import static org.openrewrite.python.internal.poetrylock.PoetryLockFixtures.reso
 
 class PoetryLockRoundTripTest {
 
-    static Stream<String> locks() {
-        return Arrays.stream(PoetryLockFixtures.ALL_LOCKS);
-    }
+  static Stream<String> locks() {
+    return Arrays.stream(PoetryLockFixtures.ALL_LOCKS);
+  }
 
-    @ParameterizedTest
-    @MethodSource("locks")
-    void readWriteByteIdentical(String fixture) {
-        String lock = resource(fixture);
-        assertThat(PoetryLockWriter.write(PoetryLockReader.parse(lock))).isEqualTo(lock);
-    }
+  @ParameterizedTest
+  @MethodSource("locks")
+  void readWriteByteIdentical(String fixture) {
+    String lock = resource(fixture);
+    assertThat(PoetryLockWriter.write(PoetryLockReader.parse(lock))).isEqualTo(lock);
+  }
 }

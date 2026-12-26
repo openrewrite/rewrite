@@ -18,5 +18,5 @@ package org.openrewrite.trait;
 import org.openrewrite.Tree;
 
 public interface VisitFunction2<U extends Trait<?>, P> {
-    Tree visit(U data, P p);
+  Tree visit(U data, P p);
 }

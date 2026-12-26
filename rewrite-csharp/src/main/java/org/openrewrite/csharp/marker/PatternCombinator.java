@@ -31,15 +31,15 @@ import java.util.UUID;
 @Value
 @With
 public class PatternCombinator implements Marker, RpcCodec<PatternCombinator> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(PatternCombinator after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(PatternCombinator after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public PatternCombinator rpcReceive(PatternCombinator before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public PatternCombinator rpcReceive(PatternCombinator before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

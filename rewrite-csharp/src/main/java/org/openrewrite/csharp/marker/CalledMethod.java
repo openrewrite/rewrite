@@ -43,26 +43,26 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Value
 @With
 public class CalledMethod implements Marker, RpcCodec<CalledMethod> {
-    UUID id;
+  UUID id;
 
-    JavaType.@Nullable Method methodType;
+  JavaType.@Nullable Method methodType;
 
-    @JsonCreator
-    public CalledMethod(@JsonProperty("id") UUID id, @JsonProperty("methodType") JavaType.@Nullable Method methodType) {
-        this.id = id;
-        this.methodType = methodType;
-    }
+  @JsonCreator
+  public CalledMethod(@JsonProperty("id") UUID id, @JsonProperty("methodType") JavaType.@Nullable Method methodType) {
+    this.id = id;
+    this.methodType = methodType;
+  }
 
-    @Override
-    public void rpcSend(CalledMethod after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, m -> asRef(m.getMethodType()), type -> new JavaSender().visitType(getValueNonNull(type), q));
-    }
+  @Override
+  public void rpcSend(CalledMethod after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, m -> asRef(m.getMethodType()), type -> new JavaSender().visitType(getValueNonNull(type), q));
+  }
 
-    @Override
-    public CalledMethod rpcReceive(CalledMethod before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withMethodType(q.receive(before.getMethodType(), type -> (JavaType.Method) new JavaReceiver().visitType(type, q)));
-    }
+  @Override
+  public CalledMethod rpcReceive(CalledMethod before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withMethodType(q.receive(before.getMethodType(), type -> (JavaType.Method) new JavaReceiver().visitType(type, q)));
+  }
 }

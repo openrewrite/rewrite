@@ -23,65 +23,65 @@ import org.openrewrite.hcl.tree.Expression;
 import org.openrewrite.hcl.tree.Hcl;
 
 public class SpacesVisitor<P> extends HclIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    private final SpacesStyle style;
+  private final SpacesStyle style;
 
-    public SpacesVisitor(SpacesStyle style) {
-        this(style, null);
+  public SpacesVisitor(SpacesStyle style) {
+    this(style, null);
+  }
+
+  public SpacesVisitor(SpacesStyle style, @Nullable Tree stopAfter) {
+    this.style = style;
+    this.stopAfter = stopAfter;
+  }
+
+  @Override
+  public Hcl.Attribute visitAttribute(Hcl.Attribute attribute, P p) {
+    Hcl.Attribute a = super.visitAttribute(attribute, p);
+
+    //noinspection ConstantConditions
+    return (Hcl.Attribute) new AttributeSpaceVisitor<P>(style).visit(a, p, getCursor().getParentOrThrow());
+  }
+
+  @Override
+  public Expression visitExpression(Expression expression, P p) {
+    Expression e = super.visitExpression(expression, p);
+
+    Hcl parent = getCursor().getParentOrThrow().getValue() instanceof Hcl ?
+      getCursor().getParentOrThrow().getValue() : null;
+    if (parent instanceof Hcl.Attribute && ((Hcl.Attribute) parent).getValue() == expression) {
+      if (e.getPrefix().getWhitespace().isEmpty()) {
+        e = e.withPrefix(e.getPrefix().withWhitespace(" "));
+      }
     }
 
-    public SpacesVisitor(SpacesStyle style, @Nullable Tree stopAfter) {
-        this.style = style;
-        this.stopAfter = stopAfter;
+    return e;
+  }
+
+  @Override
+  public Hcl.Block visitBlock(Hcl.Block block, P p) {
+    Hcl.Block b = super.visitBlock(block, p);
+    if (block.getType() != null) {
+      b = b.withOpen(block.getOpen().withWhitespace(" "));
     }
+    return b;
+  }
 
-    @Override
-    public Hcl.Attribute visitAttribute(Hcl.Attribute attribute, P p) {
-        Hcl.Attribute a = super.visitAttribute(attribute, p);
-
-        //noinspection ConstantConditions
-        return (Hcl.Attribute) new AttributeSpaceVisitor<P>(style).visit(a, p, getCursor().getParentOrThrow());
+  @Override
+  public @Nullable Hcl postVisit(Hcl tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Hcl.ConfigFile.class, "stop", true);
     }
+    return super.postVisit(tree, p);
+  }
 
-    @Override
-    public Expression visitExpression(Expression expression, P p) {
-        Expression e = super.visitExpression(expression, p);
-
-        Hcl parent = getCursor().getParentOrThrow().getValue() instanceof Hcl ?
-                getCursor().getParentOrThrow().getValue() : null;
-        if (parent instanceof Hcl.Attribute && ((Hcl.Attribute) parent).getValue() == expression) {
-            if (e.getPrefix().getWhitespace().isEmpty()) {
-                e = e.withPrefix(e.getPrefix().withWhitespace(" "));
-            }
-        }
-
-        return e;
+  @Override
+  public @Nullable Hcl visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (Hcl) tree;
     }
-
-    @Override
-    public Hcl.Block visitBlock(Hcl.Block block, P p) {
-        Hcl.Block b = super.visitBlock(block, p);
-        if (block.getType() != null) {
-             b = b.withOpen(block.getOpen().withWhitespace(" "));
-        }
-        return b;
-    }
-
-    @Override
-    public @Nullable Hcl postVisit(Hcl tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Hcl.ConfigFile.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
-    }
-
-    @Override
-    public @Nullable Hcl visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (Hcl) tree;
-        }
-        return super.visit(tree, p);
-    }
+    return super.visit(tree, p);
+  }
 }

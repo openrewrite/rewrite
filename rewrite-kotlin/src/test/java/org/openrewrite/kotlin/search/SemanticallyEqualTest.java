@@ -30,106 +30,106 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SemanticallyEqualTest {
 
-    @Test
-    void extensionCallsCompareTheirReceivers() {
-        List<J.Try.Catch> catches = catches("""
-          fun f(username: String?, password: String?) {
-              try {
-                  println("credentials")
-              } catch (e: IllegalStateException) {
-                  !username.isNullOrBlank()
-              } catch (e: Exception) {
-                  !password.isNullOrBlank()
-              }
+  @Test
+  void extensionCallsCompareTheirReceivers() {
+    List<J.Try.Catch> catches = catches("""
+      fun f(username: String?, password: String?) {
+          try {
+              println("credentials")
+          } catch (e: IllegalStateException) {
+              !username.isNullOrBlank()
+          } catch (e: Exception) {
+              !password.isNullOrBlank()
           }
-          """);
+      }
+      """);
 
-        assertThat(SemanticallyEqual.areEqual(catches.get(0).getBody(), catches.get(1).getBody())).isFalse();
-        assertThat(SemanticallyEqual.areEqual(catches.get(1).getBody(), catches.get(0).getBody())).isFalse();
-    }
+    assertThat(SemanticallyEqual.areEqual(catches.get(0).getBody(), catches.get(1).getBody())).isFalse();
+    assertThat(SemanticallyEqual.areEqual(catches.get(1).getBody(), catches.get(0).getBody())).isFalse();
+  }
 
-    @Test
-    void extensionCallsOnTheSameReceiverAreEqual() {
-        List<J.Try.Catch> catches = catches("""
-          fun f(username: String?) {
-              try {
-                  println("credentials")
-              } catch (e: IllegalStateException) {
-                  !username.isNullOrBlank()
-              } catch (e: Exception) {
-                  !username.isNullOrBlank()
-              }
+  @Test
+  void extensionCallsOnTheSameReceiverAreEqual() {
+    List<J.Try.Catch> catches = catches("""
+      fun f(username: String?) {
+          try {
+              println("credentials")
+          } catch (e: IllegalStateException) {
+              !username.isNullOrBlank()
+          } catch (e: Exception) {
+              !username.isNullOrBlank()
           }
-          """);
+      }
+      """);
 
-        assertThat(SemanticallyEqual.areEqual(catches.get(0).getBody(), catches.get(1).getBody())).isTrue();
-        assertThat(SemanticallyEqual.areEqual(catches.get(1).getBody(), catches.get(0).getBody())).isTrue();
-    }
+    assertThat(SemanticallyEqual.areEqual(catches.get(0).getBody(), catches.get(1).getBody())).isTrue();
+    assertThat(SemanticallyEqual.areEqual(catches.get(1).getBody(), catches.get(0).getBody())).isTrue();
+  }
 
-    @Test
-    void elvisWithThrowIsNotEqualToThrow() {
-        // given
-        List<J.Try.Catch> catches = catches("""
-          class ActiveLeaseExists : RuntimeException()
-          fun record() {}
-          fun f() {
-              try {
-                  record()
-              } catch (e: IllegalStateException) {
-                  record()
-                  (e.cause as? ActiveLeaseExists)?.let { throw it } ?: throw e
-              } catch (e: Exception) {
-                  record()
-                  throw e
-              }
+  @Test
+  void elvisWithThrowIsNotEqualToThrow() {
+    // given
+    List<J.Try.Catch> catches = catches("""
+      class ActiveLeaseExists : RuntimeException()
+      fun record() {}
+      fun f() {
+          try {
+              record()
+          } catch (e: IllegalStateException) {
+              record()
+              (e.cause as? ActiveLeaseExists)?.let { throw it } ?: throw e
+          } catch (e: Exception) {
+              record()
+              throw e
           }
-          """);
+      }
+      """);
 
-        // when
-        boolean forward = SemanticallyEqual.areEqual(catches.get(0).getBody(), catches.get(1).getBody());
-        boolean backward = SemanticallyEqual.areEqual(catches.get(1).getBody(), catches.get(0).getBody());
+    // when
+    boolean forward = SemanticallyEqual.areEqual(catches.get(0).getBody(), catches.get(1).getBody());
+    boolean backward = SemanticallyEqual.areEqual(catches.get(1).getBody(), catches.get(0).getBody());
 
-        // then
-        assertThat(forward).isFalse();
-        assertThat(backward).isFalse();
-    }
+    // then
+    assertThat(forward).isFalse();
+    assertThat(backward).isFalse();
+  }
 
-    @Test
-    void elvisIsNotEqualToItsOperand() {
-        // given
-        List<J.Try.Catch> catches = catches("""
-          fun f(a: String?) {
-              try {
-                  println(a)
-              } catch (e: IllegalStateException) {
-                  println(a ?: a)
-              } catch (e: Exception) {
-                  println(a)
-              }
+  @Test
+  void elvisIsNotEqualToItsOperand() {
+    // given
+    List<J.Try.Catch> catches = catches("""
+      fun f(a: String?) {
+          try {
+              println(a)
+          } catch (e: IllegalStateException) {
+              println(a ?: a)
+          } catch (e: Exception) {
+              println(a)
           }
-          """);
+      }
+      """);
 
-        // when
-        boolean equal = SemanticallyEqual.areEqual(catches.get(0).getBody(), catches.get(1).getBody());
+    // when
+    boolean equal = SemanticallyEqual.areEqual(catches.get(0).getBody(), catches.get(1).getBody());
 
-        // then
-        assertThat(equal).isFalse();
-    }
+    // then
+    assertThat(equal).isFalse();
+  }
 
-    private static List<J.Try.Catch> catches(String source) {
-        K.CompilationUnit cu = KotlinParser.builder().build()
-          .parse(new InMemoryExecutionContext(), source)
-          .findFirst()
-          .map(K.CompilationUnit.class::cast)
-          .orElseThrow();
-        List<J.Try.Catch> catches = new KotlinIsoVisitor<List<J.Try.Catch>>() {
-            @Override
-            public J.Try.Catch visitCatch(J.Try.Catch _catch, List<J.Try.Catch> found) {
-                found.add(_catch);
-                return super.visitCatch(_catch, found);
-            }
-        }.reduce(cu, new ArrayList<>());
-        assertThat(catches).hasSize(2);
-        return catches;
-    }
+  private static List<J.Try.Catch> catches(String source) {
+    K.CompilationUnit cu = KotlinParser.builder().build()
+      .parse(new InMemoryExecutionContext(), source)
+      .findFirst()
+      .map(K.CompilationUnit.class::cast)
+      .orElseThrow();
+    List<J.Try.Catch> catches = new KotlinIsoVisitor<List<J.Try.Catch>>() {
+      @Override
+      public J.Try.Catch visitCatch(J.Try.Catch _catch, List<J.Try.Catch> found) {
+        found.add(_catch);
+        return super.visitCatch(_catch, found);
+      }
+    }.reduce(cu, new ArrayList<>());
+    assertThat(catches).hasSize(2);
+    return catches;
+  }
 }

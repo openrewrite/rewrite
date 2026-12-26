@@ -23,62 +23,62 @@ import static org.openrewrite.groovy.Assertions.groovy;
 @SuppressWarnings({"GroovyIfStatementWithIdenticalBranches", "GroovyConstantIfStatement", "GrUnnecessarySemicolon", "GroovyUnusedIncOrDec", "GroovyEmptyStatementBody"})
 class IfTest implements RewriteTest {
 
-    @Test
-    void ifElse() {
-        rewriteRun(
-          groovy(
-            """
-              int n = 0
-              if(n == 0) {
-              }
-              else if(n == 1) {
-              }
-              else {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void ifElse() {
+    rewriteRun(
+      groovy(
+        """
+          int n = 0
+          if(n == 0) {
+          }
+          else if(n == 1) {
+          }
+          else {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noElse() {
-        rewriteRun(
-          groovy(
-            """
-              int n = 0;
-              if (n == 0) {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void noElse() {
+    rewriteRun(
+      groovy(
+        """
+          int n = 0;
+          if (n == 0) {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void singleLineIfElseStatements() {
-        rewriteRun(
-          groovy(
-            """
-              int n = 0;
-              if (n == 0) n++;
-              else if (n == 1) n++;
-              else n++;
-              """
-          )
-        );
-    }
+  @Test
+  void singleLineIfElseStatements() {
+    rewriteRun(
+      groovy(
+        """
+          int n = 0;
+          if (n == 0) n++;
+          else if (n == 1) n++;
+          else n++;
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("TrailingWhitespacesInTextBlock")
-    @Test
-    void elseWithTrailingSpace() {
-        rewriteRun(
-          groovy(
-            """
-              if (true) {
-              }
-              else{
-              }
-              """
-          )
-        );
-    }
+  @SuppressWarnings("TrailingWhitespacesInTextBlock")
+  @Test
+  void elseWithTrailingSpace() {
+    rewriteRun(
+      groovy(
+        """
+          if (true) {
+          }
+          else{
+          }
+          """
+      )
+    );
+  }
 }

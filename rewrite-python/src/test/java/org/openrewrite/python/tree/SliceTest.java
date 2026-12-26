@@ -23,18 +23,18 @@ import static org.openrewrite.python.Assertions.python;
 
 class SliceTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      ":", "::", " :", ": ", " : ",
-      "1:2", "1:2:3",
-      "1 :2", "1: 2", "1 : 2",
-      "1:2:3",
-      "None:None", "None:None:None",
-      " None : None ", " None : None : None ",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    ":", "::", " :", ": ", " : ",
+    "1:2", "1:2:3",
+    "1 :2", "1: 2", "1 : 2",
+    "1:2:3",
+    "None:None", "None:None:None",
+    " None : None ", " None : None : None ",
     })
-    void sliceOperator(String arg) {
-        rewriteRun(
-          python("x[%s]".formatted(arg))
-        );
-    }
+  void sliceOperator(String arg) {
+    rewriteRun(
+      python("x[%s]".formatted(arg))
+    );
+  }
 }

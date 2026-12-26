@@ -22,7 +22,7 @@ import lombok.javac.JavacAnnotationHandler;
 import lombok.javac.JavacNode;
 
 public class SynchronizedNoOpHandler extends JavacAnnotationHandler<Synchronized> {
-    @Override
-    public void handle(AnnotationValues<Synchronized> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
-    }
+  @Override
+  public void handle(AnnotationValues<Synchronized> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
+  }
 }

@@ -34,13 +34,13 @@ import java.util.UUID;
 @Value
 @With
 public class TypeParameterVariance implements Marker {
-    UUID id;
+  UUID id;
 
-    boolean covariant;
+  boolean covariant;
 
-    Space suffix;
+  Space suffix;
 
-    public static TypeParameterVariance create(boolean covariant, Space suffix) {
-        return new TypeParameterVariance(Tree.randomId(), covariant, suffix);
-    }
+  public static TypeParameterVariance create(boolean covariant, Space suffix) {
+    return new TypeParameterVariance(Tree.randomId(), covariant, suffix);
+  }
 }

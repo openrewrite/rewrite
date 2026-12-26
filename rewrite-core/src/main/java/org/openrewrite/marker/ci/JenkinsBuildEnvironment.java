@@ -29,43 +29,43 @@ import static org.openrewrite.Tree.randomId;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class JenkinsBuildEnvironment implements BuildEnvironment {
-    @With
-    UUID id;
+  @With
+  UUID id;
 
-    String buildNumber;
-    String buildId;
-    String buildUrl;
-    String host;
-    String job;
+  String buildNumber;
+  String buildId;
+  String buildUrl;
+  String host;
+  String job;
 
-    /**
-     * Local branch name, e.g. main.
-     * <p>
-     * When the option to set the local branch is disabled in Jenkins this won't be present.
-     */
-    @Nullable
-    String localBranch;
+  /**
+   * Local branch name, e.g. main.
+   * <p>
+   * When the option to set the local branch is disabled in Jenkins this won't be present.
+   */
+  @Nullable
+  String localBranch;
 
-    /**
-     * Remote branch name, e.g. origin/main.
-     */
-    String branch;
+  /**
+   * Remote branch name, e.g. origin/main.
+   */
+  String branch;
 
-    public static JenkinsBuildEnvironment build(UnaryOperator<String> environment) {
-        return new JenkinsBuildEnvironment(
-                randomId(),
-                environment.apply("BUILD_NUMBER"),
-                environment.apply("BUILD_ID"),
-                environment.apply("BUILD_URL"),
-                environment.apply("JENKINS_URL"),
-                environment.apply("JOB_NAME"),
-                environment.apply("GIT_LOCAL_BRANCH"),
-                environment.apply("GIT_BRANCH")
-        );
-    }
+  public static JenkinsBuildEnvironment build(UnaryOperator<String> environment) {
+    return new JenkinsBuildEnvironment(
+      randomId(),
+      environment.apply("BUILD_NUMBER"),
+      environment.apply("BUILD_ID"),
+      environment.apply("BUILD_URL"),
+      environment.apply("JENKINS_URL"),
+      environment.apply("JOB_NAME"),
+      environment.apply("GIT_LOCAL_BRANCH"),
+      environment.apply("GIT_BRANCH")
+    );
+  }
 
-    @Override
-    public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
-        throw new IncompleteGitConfigException();
-    }
+  @Override
+  public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
+    throw new IncompleteGitConfigException();
+  }
 }

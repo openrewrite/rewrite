@@ -27,23 +27,23 @@ import org.jspecify.annotations.Nullable;
 import static org.openrewrite.RecipeSerializer.maybeAddKotlinModule;
 
 public class ObjectMappers {
-    private ObjectMappers() {
-    }
+  private ObjectMappers() {
+  }
 
-    public static ObjectMapper propertyBasedMapper(@Nullable ClassLoader classLoader) {
-        ClassLoader cl = classLoader == null ? ObjectMappers.class.getClassLoader() : classLoader;
-        ObjectMapper m = JsonMapper.builder()
-                .enable(MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES)
-                .enable(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS)
-                .configure(MapperFeature.PROPAGATE_TRANSIENT_MARKER, true)
-                .constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED)
-                .build()
-                .registerModule(new ParameterNamesModule())
-                .registerModule(new BackwardCompatibleObjectIdModule())
-                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-        TypeFactory tf = TypeFactory.defaultInstance().withClassLoader(cl);
-        m.setTypeFactory(tf);
-        maybeAddKotlinModule(m);
-        return m;
-    }
+  public static ObjectMapper propertyBasedMapper(@Nullable ClassLoader classLoader) {
+    ClassLoader cl = classLoader == null ? ObjectMappers.class.getClassLoader() : classLoader;
+    ObjectMapper m = JsonMapper.builder()
+      .enable(MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES)
+      .enable(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS)
+      .configure(MapperFeature.PROPAGATE_TRANSIENT_MARKER, true)
+      .constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED)
+      .build()
+      .registerModule(new ParameterNamesModule())
+      .registerModule(new BackwardCompatibleObjectIdModule())
+      .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+    TypeFactory tf = TypeFactory.defaultInstance().withClassLoader(cl);
+    m.setTypeFactory(tf);
+    maybeAddKotlinModule(m);
+    return m;
+  }
 }

@@ -25,34 +25,34 @@ import org.openrewrite.rpc.RpcSendQueue;
 @Value
 @With
 public class TabsAndIndentsStyle implements JavaScriptStyle, RpcCodec<TabsAndIndentsStyle> {
-    Boolean useTabCharacter;
-    Integer tabSize;
-    Integer indentSize;
-    Integer continuationIndent;
-    Boolean keepIndentsOnEmptyLines;
-    Boolean indentChainedMethods;
-    Boolean indentAllChainedCallsInAGroup;
+  Boolean useTabCharacter;
+  Integer tabSize;
+  Integer indentSize;
+  Integer continuationIndent;
+  Boolean keepIndentsOnEmptyLines;
+  Boolean indentChainedMethods;
+  Boolean indentAllChainedCallsInAGroup;
 
-    @Override
-    public void rpcSend(TabsAndIndentsStyle after, RpcSendQueue q) {
-        q.getAndSend(after, TabsAndIndentsStyle::getUseTabCharacter);
-        q.getAndSend(after, TabsAndIndentsStyle::getTabSize);
-        q.getAndSend(after, TabsAndIndentsStyle::getIndentSize);
-        q.getAndSend(after, TabsAndIndentsStyle::getContinuationIndent);
-        q.getAndSend(after, TabsAndIndentsStyle::getKeepIndentsOnEmptyLines);
-        q.getAndSend(after, TabsAndIndentsStyle::getIndentChainedMethods);
-        q.getAndSend(after, TabsAndIndentsStyle::getIndentAllChainedCallsInAGroup);
-    }
+  @Override
+  public void rpcSend(TabsAndIndentsStyle after, RpcSendQueue q) {
+    q.getAndSend(after, TabsAndIndentsStyle::getUseTabCharacter);
+    q.getAndSend(after, TabsAndIndentsStyle::getTabSize);
+    q.getAndSend(after, TabsAndIndentsStyle::getIndentSize);
+    q.getAndSend(after, TabsAndIndentsStyle::getContinuationIndent);
+    q.getAndSend(after, TabsAndIndentsStyle::getKeepIndentsOnEmptyLines);
+    q.getAndSend(after, TabsAndIndentsStyle::getIndentChainedMethods);
+    q.getAndSend(after, TabsAndIndentsStyle::getIndentAllChainedCallsInAGroup);
+  }
 
-    @Override
-    public TabsAndIndentsStyle rpcReceive(TabsAndIndentsStyle before, RpcReceiveQueue q) {
-        return before
-                .withUseTabCharacter(q.receive(before.getUseTabCharacter()))
-                .withTabSize(q.receive(before.getTabSize()))
-                .withIndentSize(q.receive(before.getIndentSize()))
-                .withContinuationIndent(q.receive(before.getContinuationIndent()))
-                .withKeepIndentsOnEmptyLines(q.receive(before.getKeepIndentsOnEmptyLines()))
-                .withIndentChainedMethods(q.receive(before.getIndentChainedMethods()))
-                .withIndentAllChainedCallsInAGroup(q.receive(before.getIndentAllChainedCallsInAGroup()));
-    }
+  @Override
+  public TabsAndIndentsStyle rpcReceive(TabsAndIndentsStyle before, RpcReceiveQueue q) {
+    return before
+      .withUseTabCharacter(q.receive(before.getUseTabCharacter()))
+      .withTabSize(q.receive(before.getTabSize()))
+      .withIndentSize(q.receive(before.getIndentSize()))
+      .withContinuationIndent(q.receive(before.getContinuationIndent()))
+      .withKeepIndentsOnEmptyLines(q.receive(before.getKeepIndentsOnEmptyLines()))
+      .withIndentChainedMethods(q.receive(before.getIndentChainedMethods()))
+      .withIndentAllChainedCallsInAGroup(q.receive(before.getIndentAllChainedCallsInAGroup()));
+  }
 }

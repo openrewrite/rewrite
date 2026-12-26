@@ -16,14 +16,14 @@
 package org.openrewrite.toml.tree;
 
 public interface TomlType {
-    enum Primitive implements TomlType {
-        Boolean,
-        Float,
-        Integer,
-        LocalDate,
-        LocalDateTime,
-        LocalTime,
-        OffsetDateTime,
-        String
-    }
+  enum Primitive implements TomlType {
+    Boolean,
+    Float,
+    Integer,
+    LocalDate,
+    LocalDateTime,
+    LocalTime,
+    OffsetDateTime,
+    String
+  }
 }

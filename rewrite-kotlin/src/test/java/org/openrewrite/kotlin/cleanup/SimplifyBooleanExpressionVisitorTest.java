@@ -26,86 +26,86 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class SimplifyBooleanExpressionVisitorTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new SimplifyBooleanExpressionVisitor()));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new SimplifyBooleanExpressionVisitor()));
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/303")
-    @Test
-    void nullableReceiverEqualsTrue() {
-        rewriteRun(
-          kotlin(
-            """
-              fun Boolean?.toLegacyFlag() = if (this == true) "1" else "0"
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/303")
+  @Test
+  void nullableReceiverEqualsTrue() {
+    rewriteRun(
+      kotlin(
+        """
+          fun Boolean?.toLegacyFlag() = if (this == true) "1" else "0"
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/303")
-    @Test
-    void nullableVariableEqualsTrue() {
-        rewriteRun(
-          kotlin(
-            """
-              data class Todo(val completed: Boolean?)
-              fun main() {
-                  val todo = Todo(null)
-                  val isCompleted: Boolean = todo.completed == true
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/303")
+  @Test
+  void nullableVariableEqualsTrue() {
+    rewriteRun(
+      kotlin(
+        """
+          data class Todo(val completed: Boolean?)
+          fun main() {
+              val todo = Todo(null)
+              val isCompleted: Boolean = todo.completed == true
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/303")
-    @Test
-    void nullableVariableEqualsFalse() {
-        rewriteRun(
-          kotlin(
-            """
-              fun check(b: Boolean?) {
-                  if (b == false) println("false or null")
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/303")
+  @Test
+  void nullableVariableEqualsFalse() {
+    rewriteRun(
+      kotlin(
+        """
+          fun check(b: Boolean?) {
+              if (b == false) println("false or null")
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/303")
-    @Test
-    void nullableVariableNotEqualTrue() {
-        rewriteRun(
-          kotlin(
-            """
-              fun check(b: Boolean?) {
-                  if (b != true) println("not true")
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/303")
+  @Test
+  void nullableVariableNotEqualTrue() {
+    rewriteRun(
+      kotlin(
+        """
+          fun check(b: Boolean?) {
+              if (b != true) println("not true")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void simplifyBooleanLiteralOperations() {
-        rewriteRun(
-          kotlin(
-            """
-              fun check(b: Boolean) {
-                  val a = !false
-                  val c = b || true
-                  val d = b && false
-              }
-              """,
-            """
-              fun check(b: Boolean) {
-                  val a = true
-                  val c = true
-                  val d = false
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void simplifyBooleanLiteralOperations() {
+    rewriteRun(
+      kotlin(
+        """
+          fun check(b: Boolean) {
+              val a = !false
+              val c = b || true
+              val d = b && false
+          }
+          """,
+        """
+          fun check(b: Boolean) {
+              val a = true
+              val c = true
+              val d = false
+          }
+          """
+      )
+    );
+  }
 }

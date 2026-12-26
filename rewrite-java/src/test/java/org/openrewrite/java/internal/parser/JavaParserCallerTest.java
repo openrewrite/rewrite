@@ -40,102 +40,102 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 public class JavaParserCallerTest {
 
-    @Test
-    void parsersAndBuildersReadTheTypeTablesOfTheirCaller(@TempDir Path tempDir) throws Exception {
-        Path recipeJar = tempDir.resolve("recipe");
-        Path typeTable = recipeJar.resolve("META-INF/rewrite/classpath.tsv.gz");
-        Files.createDirectories(typeTable.getParent());
-        try (TypeTable.Writer writer = TypeTable.newWriter(Files.newOutputStream(typeTable))) {
-            writer.jar("com.example", "recipe-only", "1.0").write(codeSource(Nullable.class));
-        }
-        Path recipeSource = Files.writeString(tempDir.resolve("Recipe.java"),
-          //language=java
-          """
-            package com.example;
+  @Test
+  void parsersAndBuildersReadTheTypeTablesOfTheirCaller(@TempDir Path tempDir) throws Exception {
+    Path recipeJar = tempDir.resolve("recipe");
+    Path typeTable = recipeJar.resolve("META-INF/rewrite/classpath.tsv.gz");
+    Files.createDirectories(typeTable.getParent());
+    try (TypeTable.Writer writer = TypeTable.newWriter(Files.newOutputStream(typeTable))) {
+      writer.jar("com.example", "recipe-only", "1.0").write(codeSource(Nullable.class));
+    }
+    Path recipeSource = Files.writeString(tempDir.resolve("Recipe.java"),
+      //language=java
+      """
+        package com.example;
 
-            import org.openrewrite.ExecutionContext;
-            import org.openrewrite.java.internal.parser.JavaParserCallerTest.HostParser;
-            import org.openrewrite.java.internal.parser.JavaParserCallerTest.HostParserBuilder;
+        import org.openrewrite.ExecutionContext;
+        import org.openrewrite.java.internal.parser.JavaParserCallerTest.HostParser;
+        import org.openrewrite.java.internal.parser.JavaParserCallerTest.HostParserBuilder;
 
-            import java.nio.file.Path;
-            import java.util.List;
-            import java.util.function.Function;
+        import java.nio.file.Path;
+        import java.util.List;
+        import java.util.function.Function;
 
-            public class Recipe implements Function<ExecutionContext, List<List<Path>>> {
-                @Override
-                public List<List<Path>> apply(ExecutionContext ctx) {
-                    HostParser parser = new HostParser();
-                    parser.parse(ctx, "");
-                    return List.of(new HostParserBuilder().classpathFromResources(ctx, "recipe-only"), parser.classpath);
-                }
+        public class Recipe implements Function<ExecutionContext, List<List<Path>>> {
+            @Override
+            public List<List<Path>> apply(ExecutionContext ctx) {
+                HostParser parser = new HostParser();
+                parser.parse(ctx, "");
+                return List.of(new HostParserBuilder().classpathFromResources(ctx, "recipe-only"), parser.classpath);
             }
-            """);
-        String classpath = codeSource(Parser.class) + File.pathSeparator + codeSource(HostParser.class);
-        assertThat(ToolProvider.getSystemJavaCompiler()
-          .run(null, null, null, "-cp", classpath, "-d", recipeJar.toString(), recipeSource.toString()))
-          .isZero();
-
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        JavaParserExecutionContextView.view(ctx).setParserClasspathDownloadTarget(tempDir.resolve("cache").toFile());
-        try (URLClassLoader recipeLoader = new URLClassLoader(new URL[]{recipeJar.toUri().toURL()}, getClass().getClassLoader())) {
-            @SuppressWarnings("unchecked")
-            Function<ExecutionContext, List<List<Path>>> recipe = (Function<ExecutionContext, List<List<Path>>>) recipeLoader
-              .loadClass("com.example.Recipe").getConstructor().newInstance();
-            List<List<Path>> classpaths = recipe.apply(ctx);
-
-            assertThat(classpaths.get(0)).as("asked of the parser builder")
-              .singleElement()
-              .extracting(jar -> jar.getFileName().toString())
-              .isEqualTo("recipe-only-1.0.jar");
-
-            assertThat(classpaths.get(1)).as("read by the parser while parsing")
-              .singleElement()
-              .extracting(jar -> jar.getFileName().toString())
-              .isEqualTo("recipe-only-1.0.jar");
         }
+        """);
+    String classpath = codeSource(Parser.class) + File.pathSeparator + codeSource(HostParser.class);
+    assertThat(ToolProvider.getSystemJavaCompiler()
+      .run(null, null, null, "-cp", classpath, "-d", recipeJar.toString(), recipeSource.toString()))
+      .isZero();
+
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    JavaParserExecutionContextView.view(ctx).setParserClasspathDownloadTarget(tempDir.resolve("cache").toFile());
+    try (URLClassLoader recipeLoader = new URLClassLoader(new URL[]{recipeJar.toUri().toURL()}, getClass().getClassLoader())) {
+      @SuppressWarnings("unchecked")
+      Function<ExecutionContext, List<List<Path>>> recipe = (Function<ExecutionContext, List<List<Path>>>) recipeLoader
+        .loadClass("com.example.Recipe").getConstructor().newInstance();
+      List<List<Path>> classpaths = recipe.apply(ctx);
+
+      assertThat(classpaths.get(0)).as("asked of the parser builder")
+        .singleElement()
+        .extracting(jar -> jar.getFileName().toString())
+        .isEqualTo("recipe-only-1.0.jar");
+
+      assertThat(classpaths.get(1)).as("read by the parser while parsing")
+        .singleElement()
+        .extracting(jar -> jar.getFileName().toString())
+        .isEqualTo("recipe-only-1.0.jar");
+    }
+  }
+
+  private static Path codeSource(Class<?> type) throws Exception {
+    return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI());
+  }
+
+  public static class HostParser implements Parser {
+    public List<Path> classpath = emptyList();
+
+    @Override
+    public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
+      classpath = JavaParser.dependenciesFromResources(ctx, "recipe-only");
+      return Stream.empty();
     }
 
-    private static Path codeSource(Class<?> type) throws Exception {
-        return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI());
+    @Override
+    public boolean accept(Path path) {
+      return true;
     }
 
-    public static class HostParser implements Parser {
-        public List<Path> classpath = emptyList();
+    @Override
+    public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
+      return prefix;
+    }
+  }
 
-        @Override
-        public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
-            classpath = JavaParser.dependenciesFromResources(ctx, "recipe-only");
-            return Stream.empty();
-        }
-
-        @Override
-        public boolean accept(Path path) {
-            return true;
-        }
-
-        @Override
-        public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
-            return prefix;
-        }
+  public static class HostParserBuilder extends Parser.Builder {
+    public HostParserBuilder() {
+      super(SourceFile.class);
     }
 
-    public static class HostParserBuilder extends Parser.Builder {
-        public HostParserBuilder() {
-            super(SourceFile.class);
-        }
-
-        public List<Path> classpathFromResources(ExecutionContext ctx, String... artifactNames) {
-            return JavaParser.dependenciesFromResources(ctx, artifactNames);
-        }
-
-        @Override
-        public Parser build() {
-            return new HostParser();
-        }
-
-        @Override
-        public String getDslName() {
-            return "host";
-        }
+    public List<Path> classpathFromResources(ExecutionContext ctx, String... artifactNames) {
+      return JavaParser.dependenciesFromResources(ctx, artifactNames);
     }
+
+    @Override
+    public Parser build() {
+      return new HostParser();
+    }
+
+    @Override
+    public String getDslName() {
+      return "host";
+    }
+  }
 }

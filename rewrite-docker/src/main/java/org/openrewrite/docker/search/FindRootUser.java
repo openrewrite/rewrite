@@ -35,80 +35,80 @@ import org.openrewrite.marker.SearchResult;
 @EqualsAndHashCode(callSuper = false)
 public class FindRootUser extends Recipe {
 
-    @Option(displayName = "Include missing `USER`",
-            description = "When true, also marks the final stage if no USER instruction is present (defaults to root). " +
-                    "When false, only marks explicit `USER root/0` instructions.",
-            required = false)
-    @Nullable
-    Boolean includeMissingUser;
+  @Option(displayName = "Include missing `USER`",
+    description = "When true, also marks the final stage if no USER instruction is present (defaults to root). " +
+      "When false, only marks explicit `USER root/0` instructions.",
+    required = false)
+  @Nullable
+  Boolean includeMissingUser;
 
-    @Override
-    public String getDisplayName() {
-        return "Find containers running as root";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Find containers running as root";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Finds containers that run as root user (CIS Docker Benchmark 4.1). " +
-                "This includes explicit `USER root` or `USER 0` instructions, " +
-                "and optionally containers with no `USER` instruction in the final stage (which default to root).";
-    }
+  @Override
+  public String getDescription() {
+    return "Finds containers that run as root user (CIS Docker Benchmark 4.1). " +
+      "This includes explicit `USER root` or `USER 0` instructions, " +
+      "and optionally containers with no `USER` instruction in the final stage (which default to root).";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        boolean checkMissing = includeMissingUser == null || includeMissingUser;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    boolean checkMissing = includeMissingUser == null || includeMissingUser;
 
-        return new DockerIsoVisitor<ExecutionContext>() {
+    return new DockerIsoVisitor<ExecutionContext>() {
 
-            @Override
-            public Docker.File visitFile(Docker.File file, ExecutionContext ctx) {
-                Docker.File f = super.visitFile(file, ctx);
+      @Override
+      public Docker.File visitFile(Docker.File file, ExecutionContext ctx) {
+        Docker.File f = super.visitFile(file, ctx);
 
-                if (!checkMissing || f.getStages().isEmpty()) {
-                    return f;
-                }
+        if (!checkMissing || f.getStages().isEmpty()) {
+          return f;
+        }
 
-                // Check final stage for missing USER instruction
-                Docker.Stage finalStage = f.getStages().get(f.getStages().size() - 1);
+        // Check final stage for missing USER instruction
+        Docker.Stage finalStage = f.getStages().get(f.getStages().size() - 1);
 
-                boolean hasUserInstruction = finalStage.getInstructions().stream()
-                        .anyMatch(inst -> inst instanceof Docker.User);
+        boolean hasUserInstruction = finalStage.getInstructions().stream()
+          .anyMatch(inst -> inst instanceof Docker.User);
 
-                if (!hasUserInstruction) {
-                    // Mark the FROM instruction of the final stage
-                    f = f.withStages(ListUtils.mapLast(f.getStages(), stage ->
-                            stage.withFrom(SearchResult.found(stage.getFrom(), "No USER instruction, runs as root"))));
-                }
+        if (!hasUserInstruction) {
+          // Mark the FROM instruction of the final stage
+          f = f.withStages(ListUtils.mapLast(f.getStages(), stage ->
+            stage.withFrom(SearchResult.found(stage.getFrom(), "No USER instruction, runs as root"))));
+        }
 
-                return f;
-            }
+        return f;
+      }
 
-            @Override
-            public Docker.User visitUser(Docker.User user, ExecutionContext ctx) {
-                Docker.User u = super.visitUser(user, ctx);
+      @Override
+      public Docker.User visitUser(Docker.User user, ExecutionContext ctx) {
+        Docker.User u = super.visitUser(user, ctx);
 
-                String userName = extractText(u.getUser());
-                if ("root".equals(userName) || "0".equals(userName)) {
-                    return SearchResult.found(u, "Explicitly runs as root");
-                }
+        String userName = extractText(u.getUser());
+        if ("root".equals(userName) || "0".equals(userName)) {
+          return SearchResult.found(u, "Explicitly runs as root");
+        }
 
-                return u;
-            }
+        return u;
+      }
 
-            private @Nullable String extractText(Docker.@Nullable Argument arg) {
-                if (arg == null) {
-                    return null;
-                }
-                StringBuilder builder = new StringBuilder();
-                for (Docker.ArgumentContent content : arg.getContents()) {
-                    if (content instanceof Docker.Literal) {
-                        builder.append(((Docker.Literal) content).getText());
-                    } else if (content instanceof Docker.EnvironmentVariable) {
-                        return null;
-                    }
-                }
-                return builder.toString();
-            }
-        };
-    }
+      private @Nullable String extractText(Docker.@Nullable Argument arg) {
+        if (arg == null) {
+          return null;
+        }
+        StringBuilder builder = new StringBuilder();
+        for (Docker.ArgumentContent content : arg.getContents()) {
+          if (content instanceof Docker.Literal) {
+            builder.append(((Docker.Literal) content).getText());
+          } else if (content instanceof Docker.EnvironmentVariable) {
+            return null;
+          }
+        }
+        return builder.toString();
+      }
+    };
+  }
 }

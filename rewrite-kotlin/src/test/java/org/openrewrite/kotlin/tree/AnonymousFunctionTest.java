@@ -23,41 +23,41 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class AnonymousFunctionTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/287")
-    @Test
-    void noArgs() {
-        rewriteRun(
-          kotlin(
-            """
-              val alwaysTrue =  fun   (    ) =  true
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/287")
+  @Test
+  void noArgs() {
+    rewriteRun(
+      kotlin(
+        """
+          val alwaysTrue =  fun   (    ) =  true
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/287")
-    @Test
-    void singleArg() {
-        rewriteRun(
-          kotlin(
-            """
-              val positive = fun(i: Int) = i > 0 /* C */
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/287")
+  @Test
+  void singleArg() {
+    rewriteRun(
+      kotlin(
+        """
+          val positive = fun(i: Int) = i > 0 /* C */
+          """
+      )
+    );
+  }
 
-    @Test
-    void nestedWithWhitespace() {
-        rewriteRun(
-          kotlin(
-            """
-              val filter = null   ?. let { _ ->
-                  { false
-                  }
+  @Test
+  void nestedWithWhitespace() {
+    rewriteRun(
+      kotlin(
+        """
+          val filter = null   ?. let { _ ->
+              { false
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

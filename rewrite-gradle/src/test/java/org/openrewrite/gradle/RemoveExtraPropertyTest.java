@@ -26,337 +26,337 @@ import static org.openrewrite.gradle.Assertions.buildGradleKts;
 @SuppressWarnings("GroovyAssignabilityCheck")
 class RemoveExtraPropertyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveExtraProperty("foo"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveExtraProperty("foo"));
+  }
 
-    @DocumentExample
-    @Test
-    void extBlock() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext {
-                  foo = "bar"
-                  baz = "qux"
-              }
-              """,
-            """
-              ext {
-                  baz = "qux"
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void extBlock() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext {
+              foo = "bar"
+              baz = "qux"
+          }
+          """,
+        """
+          ext {
+              baz = "qux"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeAllByName() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext {
-                  foo = "a"
-                  foo = "b"
-                  baz = "qux"
-              }
-              """,
-            """
-              ext {
-                  baz = "qux"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void removeAllByName() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext {
+              foo = "a"
+              foo = "b"
+              baz = "qux"
+          }
+          """,
+        """
+          ext {
+              baz = "qux"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void lastStatementOfExtBlock() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext {
-                  baz = "qux"
-                  foo = "bar"
-              }
-              """,
-            """
-              ext {
-                  baz = "qux"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void lastStatementOfExtBlock() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext {
+              baz = "qux"
+              foo = "bar"
+          }
+          """,
+        """
+          ext {
+              baz = "qux"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removesExtBlockLeftEmpty() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
+  @Test
+  void removesExtBlockLeftEmpty() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
 
-              buildscript {
-                  ext {
-                      foo = "bar"
-                  }
-              }
-
+          buildscript {
               ext {
                   foo = "bar"
               }
+          }
 
-              group = "com.example"
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
+          ext {
+              foo = "bar"
+          }
 
-              buildscript {
-              }
+          group = "com.example"
+          """,
+        """
+          plugins {
+              id 'java'
+          }
 
-              group = "com.example"
-              """
-          )
-        );
-    }
+          buildscript {
+          }
 
-    @Test
-    void keepsExtBlockThatWasAlreadyEmpty() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext {
-              }
-              """
-          )
-        );
-    }
+          group = "com.example"
+          """
+      )
+    );
+  }
 
-    @Test
-    void propertyAssignment() {
-        rewriteRun(
-          buildGradle(
-            """
-              project.ext.foo = "bar"
-              ext.foo = "bar"
-              ext.baz = "qux"
-              """,
-            """
-              ext.baz = "qux"
-              """
-          )
-        );
-    }
+  @Test
+  void keepsExtBlockThatWasAlreadyEmpty() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void subscriptAndSetMethod() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext['foo'] = "bar"
-              ext.set("foo", "bar")
-              ext {
-                  set('foo', 'bar')
-                  set('baz', 'qux')
-              }
-              """,
-            """
-              ext {
-                  set('baz', 'qux')
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void propertyAssignment() {
+    rewriteRun(
+      buildGradle(
+        """
+          project.ext.foo = "bar"
+          ext.foo = "bar"
+          ext.baz = "qux"
+          """,
+        """
+          ext.baz = "qux"
+          """
+      )
+    );
+  }
 
-    @Test
-    void nonLiteralValue() {
-        rewriteRun(
-          buildGradle(
-            """
-              def version = "1.0"
-              ext.foo = "$version-SNAPSHOT"
-              ext.baz = version
-              """,
-            """
-              def version = "1.0"
-              ext.baz = version
-              """
-          )
-        );
-    }
+  @Test
+  void subscriptAndSetMethod() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext['foo'] = "bar"
+          ext.set("foo", "bar")
+          ext {
+              set('foo', 'bar')
+              set('baz', 'qux')
+          }
+          """,
+        """
+          ext {
+              set('baz', 'qux')
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removesCommentsAboutRemovedProperty() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext {
-                  baz = "qux" // kept
-                  // pinned for CVE
-                  foo = "bar" // removed
-                  quux = "corge"
-              }
-              """,
-            """
-              ext {
-                  baz = "qux" // kept
-                  quux = "corge"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void nonLiteralValue() {
+    rewriteRun(
+      buildGradle(
+        """
+          def version = "1.0"
+          ext.foo = "$version-SNAPSHOT"
+          ext.baz = version
+          """,
+        """
+          def version = "1.0"
+          ext.baz = version
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepsCommentSetApartFromRemovedProperty() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext {
-                  // Versions
+  @Test
+  void removesCommentsAboutRemovedProperty() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext {
+              baz = "qux" // kept
+              // pinned for CVE
+              foo = "bar" // removed
+              quux = "corge"
+          }
+          """,
+        """
+          ext {
+              baz = "qux" // kept
+              quux = "corge"
+          }
+          """
+      )
+    );
+  }
 
-                  foo = "bar"
-                  baz = "qux"
-              }
-              """,
-            """
-              ext {
-                  // Versions
+  @Test
+  void keepsCommentSetApartFromRemovedProperty() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext {
+              // Versions
 
-                  baz = "qux"
-              }
-              """
-          )
-        );
-    }
+              foo = "bar"
+              baz = "qux"
+          }
+          """,
+        """
+          ext {
+              // Versions
 
-    @Test
-    void leavesVariablesAndReadsAlone() {
-        rewriteRun(
-          buildGradle(
-            """
-              def foo = "bar"
-              println(ext.foo)
-              """
-          )
-        );
-    }
+              baz = "qux"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinDsl() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              group = "com.example"
-              extra["foo"] = "bar"
-              extra.set("foo", "bar")
-              extra["baz"] = "qux"
-              """,
-            """
-              group = "com.example"
-              extra["baz"] = "qux"
-              """
-          )
-        );
-    }
+  @Test
+  void leavesVariablesAndReadsAlone() {
+    rewriteRun(
+      buildGradle(
+        """
+          def foo = "bar"
+          println(ext.foo)
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinDelegatedProperty() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              val foo by extra("bar")
-              val baz by extra("qux")
-              val quux by extra { "corge" }
-              val foo2: String by extra
-              """,
-            """
-              val baz by extra("qux")
-              val quux by extra { "corge" }
-              val foo2: String by extra
-              """
-          )
-        );
-    }
+  @Test
+  void kotlinDsl() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          group = "com.example"
+          extra["foo"] = "bar"
+          extra.set("foo", "bar")
+          extra["baz"] = "qux"
+          """,
+        """
+          group = "com.example"
+          extra["baz"] = "qux"
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinDelegatedPropertyWithInitialValueProvider() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveExtraProperty("quux")),
-          buildGradleKts(
-            """
-              val baz by extra("qux")
-              val quux by extra { "corge" }
-              """,
-            """
-              val baz by extra("qux")
-              """
-          )
-        );
-    }
+  @Test
+  void kotlinDelegatedProperty() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          val foo by extra("bar")
+          val baz by extra("qux")
+          val quux by extra { "corge" }
+          val foo2: String by extra
+          """,
+        """
+          val baz by extra("qux")
+          val quux by extra { "corge" }
+          val foo2: String by extra
+          """
+      )
+    );
+  }
 
-    @Test
-    void leavesKotlinDelegatedReadAlone() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              val foo: String by extra
-              """
-          )
-        );
-    }
+  @Test
+  void kotlinDelegatedPropertyWithInitialValueProvider() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveExtraProperty("quux")),
+      buildGradleKts(
+        """
+          val baz by extra("qux")
+          val quux by extra { "corge" }
+          """,
+        """
+          val baz by extra("qux")
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinExtraApply() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              extra.apply {
-                  set("foo", "bar")
-                  set("baz", "qux")
-              }
-              with(extra) {
-                  set("foo", "bar")
-                  set("baz", "qux")
-              }
-              """,
-            """
-              extra.apply {
-                  set("baz", "qux")
-              }
-              with(extra) {
-                  set("baz", "qux")
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void leavesKotlinDelegatedReadAlone() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          val foo: String by extra
+          """
+      )
+    );
+  }
 
-    @Test
-    void removesKotlinExtraApplyLeftEmpty() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              group = "com.example"
-              extra.apply {
-                  set("foo", "bar")
-              }
-              with(extra) {
-                  set("foo", "bar")
-              }
-              version = "1.0"
-              """,
-            """
-              group = "com.example"
-              version = "1.0"
-              """
-          )
-        );
-    }
+  @Test
+  void kotlinExtraApply() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          extra.apply {
+              set("foo", "bar")
+              set("baz", "qux")
+          }
+          with(extra) {
+              set("foo", "bar")
+              set("baz", "qux")
+          }
+          """,
+        """
+          extra.apply {
+              set("baz", "qux")
+          }
+          with(extra) {
+              set("baz", "qux")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removesKotlinExtraApplyLeftEmpty() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          group = "com.example"
+          extra.apply {
+              set("foo", "bar")
+          }
+          with(extra) {
+              set("foo", "bar")
+          }
+          version = "1.0"
+          """,
+        """
+          group = "com.example"
+          version = "1.0"
+          """
+      )
+    );
+  }
 }

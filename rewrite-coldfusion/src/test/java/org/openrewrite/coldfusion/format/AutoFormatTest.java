@@ -35,323 +35,310 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class AutoFormatTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AutoFormat());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AutoFormat());
+  }
 
-    @Test
-    void scriptComponent() {
-        rewriteRun(
-          cfc(
-            """
-              component extends = "Base"   accessors=true{
-              property name="dao"  inject="DAO";
-                    public any function init(required string name,numeric count=0){
-              var x=[1,2,3];
-                        var s={a:1,"b"=2};
-                local.y=x[1]+s.a*2;
-                      if(x.len()>2){
-              writeOutput("big");
-                      }
-                      else if (y EQ 1)
-                      {
-                          y++;
-                      }
-                      var f = function(a,b){return a&b;};
-                      return this;
+  @Test
+  void scriptComponent() {
+    rewriteRun(
+      cfc(
+        """
+          component extends = "Base"   accessors=true{
+          property name="dao"  inject="DAO";
+                public any function init(required string name,numeric count=0){
+          var x=[1,2,3];
+                    var s={a:1,"b"=2};
+            local.y=x[1]+s.a*2;
+                  if(x.len()>2){
+          writeOutput("big");
                   }
-              }
-              """,
-            """
-              component extends="Base" accessors=true {
-                  property name="dao" inject="DAO";
-
-                  public any function init(required string name, numeric count = 0) {
-                      var x = [1, 2, 3];
-                      var s = {a: 1, "b" = 2};
-                      local.y = x[1] + s.a * 2;
-                      if (x.len() > 2) {
-                          writeOutput("big");
-                      } else if (y EQ 1) {
-                          y++;
-                      }
-                      var f = function(a, b) {
-                          return a & b;
-                      };
-                      return this;
+                  else if (y EQ 1)
+                  {
+                      y++;
                   }
+                  var f = function(a,b){return a&b;};
+                  return this;
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          component extends="Base" accessors=true {
+              property name="dao" inject="DAO";
 
-    @Test
-    void tagComponentWhoseFunctionsAreSilent() {
-        rewriteRun(
-          cfc(
-            """
-              <cfcomponent output="false">
-              <cfproperty name = "greeting"   type="string">
+              public any function init(required string name, numeric count = 0) {
+                  var x = [1, 2, 3];
+                  var s = {a: 1, "b" = 2};
+                  local.y = x[1] + s.a * 2;
+                  if (x.len() > 2) {
+                      writeOutput("big");
+                  } else if (y EQ 1) {
+                      y++;
+                  }
+                  var f = function(a, b) {
+                      return a & b;
+                  };
+                  return this;
+              }
+          }
+          """
+      )
+    );
+  }
 
-                      <cffunction name="greet"   access="public" output="false" >
-              <cfargument name="who" type="string" required="true" >
-                          <cfset var x=1>
-                  <cfif x GT 1>
-              <cfset x = 2>
-                    <cfelse>
-                          <cfset x = 3>
-                          </cfif>
-              <cfreturn variables.greeting & ", " & arguments.who >
-              </cffunction>
-              </cfcomponent>
-              """,
-            """
-              <cfcomponent output="false">
-                  <cfproperty name="greeting" type="string">
+  @Test
+  void tagComponentWhoseFunctionsAreSilent() {
+    rewriteRun(
+      cfc(
+        """
+          <cfcomponent output="false">
+          <cfproperty name = "greeting"   type="string">
 
-                  <cffunction name="greet" access="public" output="false">
-                      <cfargument name="who" type="string" required="true">
-                      <cfset var x = 1>
-                      <cfif x GT 1>
-                          <cfset x = 2>
-                      <cfelse>
-                          <cfset x = 3>
+                  <cffunction name="greet"   access="public" output="false" >
+          <cfargument name="who" type="string" required="true" >
+                      <cfset var x=1>
+              <cfif x GT 1>
+          <cfset x = 2>
+                <cfelse>
+                      <cfset x = 3>
                       </cfif>
-                      <cfreturn variables.greeting & ", " & arguments.who>
-                  </cffunction>
-              </cfcomponent>
-              """
-          )
-        );
-    }
+          <cfreturn variables.greeting & ", " & arguments.who >
+          </cffunction>
+          </cfcomponent>
+          """,
+        """
+          <cfcomponent output="false">
+              <cfproperty name="greeting" type="string">
 
-    @Test
-    void keepsWhatATemplateWrites() {
-        rewriteRun(
-          cfm(
-            """
-              <html>
-                    <cfif x>
-              <pre>
-                keep    this
-              </pre>
+              <cffunction name="greet" access="public" output="false">
+                  <cfargument name="who" type="string" required="true">
+                  <cfset var x = 1>
+                  <cfif x GT 1>
+                      <cfset x = 2>
+                  <cfelse>
+                      <cfset x = 3>
                   </cfif>
-              <cfset y=1>   \s
-              <cfoutput>
-                      #y#
-              </cfoutput>
-              </html>
-              """,
-            """
-              <html>
-                    <cfif x>
-              <pre>
-                keep    this
-              </pre>
-                  </cfif>
-              <cfset y = 1>   \s
-              <cfoutput>
-                      #y#
-              </cfoutput>
-              </html>
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepsWhatAFunctionThatOutputsWrites() {
-        rewriteRun(
-          cfc(
-            """
-              <cfcomponent output="false">
-              <cffunction name="render">
-                    <cfif true>
-                  text
-                    </cfif>
+                  <cfreturn variables.greeting & ", " & arguments.who>
               </cffunction>
-              </cfcomponent>
-              """
-          )
-        );
-    }
+          </cfcomponent>
+          """
+      )
+    );
+  }
 
-    @Test
-    void indentsWhereTemplateIsSilent() {
-        rewriteRun(
-          cfm(
-            """
-              <cfsilent>
-              <cfif x>
-              <cfset y=1>
+  @Test
+  void keepsWhatATemplateWrites() {
+    rewriteRun(
+      cfm(
+        """
+          <html>
+                <cfif x>
+          <pre>
+            keep    this
+          </pre>
               </cfif>
-              </cfsilent>
-              <p>#y#</p>
-              """,
-            """
-              <cfsilent>
-                  <cfif x>
-                      <cfset y = 1>
-                  </cfif>
-              </cfsilent>
-              <p>#y#</p>
-              """
-          )
-        );
-    }
+          <cfset y=1>   \s
+          <cfoutput>
+                  #y#
+          </cfoutput>
+          </html>
+          """,
+        """
+          <html>
+                <cfif x>
+          <pre>
+            keep    this
+          </pre>
+              </cfif>
+          <cfset y = 1>   \s
+          <cfoutput>
+                  #y#
+          </cfoutput>
+          </html>
+          """
+      )
+    );
+  }
 
-    @Test
-    void indentsAfterOutputOnlySettingAndKeepsOutputBodies() {
-        rewriteRun(
-          cfm(
-            """
-              <cfsetting enablecfoutputonly="true">
-              <cfif x>
-              <cfset y = 1>
-              </cfif>
-              <cfoutput>
-                <b>#y#</b>
-              </cfoutput>
-              <cfsetting enablecfoutputonly="false">
-              """,
-            """
-              <cfsetting enablecfoutputonly="true">
+  @Test
+  void keepsWhatAFunctionThatOutputsWrites() {
+    rewriteRun(
+      cfc(
+        """
+          <cfcomponent output="false">
+          <cffunction name="render">
+                <cfif true>
+              text
+                </cfif>
+          </cffunction>
+          </cfcomponent>
+          """
+      )
+    );
+  }
+
+  @Test
+  void indentsWhereTemplateIsSilent() {
+    rewriteRun(
+      cfm(
+        """
+          <cfsilent>
+          <cfif x>
+          <cfset y=1>
+          </cfif>
+          </cfsilent>
+          <p>#y#</p>
+          """,
+        """
+          <cfsilent>
               <cfif x>
                   <cfset y = 1>
               </cfif>
-              <cfoutput>
-                <b>#y#</b>
-              </cfoutput>
-              <cfsetting enablecfoutputonly="false">
-              """
-          )
-        );
-    }
+          </cfsilent>
+          <p>#y#</p>
+          """
+      )
+    );
+  }
 
-    @Test
-    void cfscriptInATemplate() {
-        rewriteRun(
-          cfm(
-            """
-              <p>Hi</p>
-              <cfscript>
-                x=1;
-                    if(x){y=2;}
-              </cfscript>
-              """,
-            """
-              <p>Hi</p>
-              <cfscript>
-              x = 1;
-              if (x) {
-                  y = 2;
-              }
-              </cfscript>
-              """
-          )
-        );
-    }
+  @Test
+  void indentsAfterOutputOnlySettingAndKeepsOutputBodies() {
+    rewriteRun(
+      cfm(
+        """
+          <cfsetting enablecfoutputonly="true">
+          <cfif x>
+          <cfset y = 1>
+          </cfif>
+          <cfoutput>
+            <b>#y#</b>
+          </cfoutput>
+          <cfsetting enablecfoutputonly="false">
+          """,
+        """
+          <cfsetting enablecfoutputonly="true">
+          <cfif x>
+              <cfset y = 1>
+          </cfif>
+          <cfoutput>
+            <b>#y#</b>
+          </cfoutput>
+          <cfsetting enablecfoutputonly="false">
+          """
+      )
+    );
+  }
 
-    @Test
-    void neverChangesStringsOrComments() {
-        rewriteRun(
-          cfc(
-            """
-              component {
-                  function f() {
-                      var s = "a  =  b   #x  +  y#";
-                      /*  keep   this  */
-                      return s;
-                  }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void cfscriptInATemplate() {
+    rewriteRun(
+      cfm(
+        """
+          <p>Hi</p>
+          <cfscript>
+            x=1;
+                if(x){y=2;}
+          </cfscript>
+          """,
+        """
+          <p>Hi</p>
+          <cfscript>
+          x = 1;
+          if (x) {
+              y = 2;
+          }
+          </cfscript>
+          """
+      )
+    );
+  }
 
-    @Test
-    void formatsWhatARecipeAdds() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ColdFusionIsoVisitor<>() {
-              @Override
-              public J.Block visitBlock(J.Block block, ExecutionContext ctx) {
-                  J.Block b = super.visitBlock(block, ctx);
-                  if (getCursor().getParentTreeCursor().getValue() instanceof J.MethodDeclaration &&
-                      b.getStatements().size() == 1) {
-                      // a copy of the statement with no whitespace at all, as a recipe builds one
-                      Statement copy = (Statement) new StripWhitespace().visitNonNull(b.getStatements().get(0), ctx);
-                      List<Statement> statements = new ArrayList<>(b.getStatements());
-                      statements.add(copy.withId(randomId()));
-                      J.Block added = b.withStatements(statements);
-                      return maybeAutoFormat(b, added, ctx);
-                  }
-                  return b;
+  @Test
+  void neverChangesStringsOrComments() {
+    rewriteRun(
+      cfc(
+        """
+          component {
+              function f() {
+                  var s = "a  =  b   #x  +  y#";
+                  /*  keep   this  */
+                  return s;
               }
-          })),
-          cfc(
-            """
-              component {
-                  function f() {
-                      if (a) {
-                          return x + 1;
-                      }
-                  }
-              }
-              """,
-            """
-              component {
-                  function f() {
-                      if (a) {
-                          return x + 1;
-                      }
-                      if (a) {
-                          return x + 1;
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void autoIndentMovesWhatARecipeMoves() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ColdFusionIsoVisitor<>() {
-              @Override
-              public J.If visitIf(J.If iff, ExecutionContext ctx) {
-                  J.If i = super.visitIf(iff, ctx);
-                  J.Block then = (J.Block) i.getThenPart();
-                  List<Statement> statements = then.getStatements();
-                  if (statements.size() == 1 && statements.get(0) instanceof J.Block) {
-                      // lift the statements of a nested block into the if's own block
-                      J.Block lifted = then.getPadding().withStatements(((J.Block) statements.get(0)).getPadding().getStatements());
-                      return i.withThenPart(autoIndent(lifted, ctx, getCursor()));
-                  }
-                  return i;
-              }
-          })),
-          cfc(
-            """
-              component {
-                  function f() {
-                      if (a) {
-                          {
-                              x = 1;
-                              y = foo(
-                                  x
-                              );
-                          }
-                      }
+  @Test
+  void formatsWhatARecipeAdds() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ColdFusionIsoVisitor<>() {
+        @Override
+        public J.Block visitBlock(J.Block block, ExecutionContext ctx) {
+          J.Block b = super.visitBlock(block, ctx);
+          if (getCursor().getParentTreeCursor().getValue() instanceof J.MethodDeclaration &&
+            b.getStatements().size() == 1) {
+            // a copy of the statement with no whitespace at all, as a recipe builds one
+            Statement copy = (Statement) new StripWhitespace().visitNonNull(b.getStatements().get(0), ctx);
+            List<Statement> statements = new ArrayList<>(b.getStatements());
+            statements.add(copy.withId(randomId()));
+            J.Block added = b.withStatements(statements);
+            return maybeAutoFormat(b, added, ctx);
+          }
+          return b;
+        }
+      })),
+      cfc(
+        """
+          component {
+              function f() {
+                  if (a) {
+                      return x + 1;
                   }
               }
-              """,
-            """
-              component {
-                  function f() {
-                      if (a) {
+          }
+          """,
+        """
+          component {
+              function f() {
+                  if (a) {
+                      return x + 1;
+                  }
+                  if (a) {
+                      return x + 1;
+                  }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void autoIndentMovesWhatARecipeMoves() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ColdFusionIsoVisitor<>() {
+        @Override
+        public J.If visitIf(J.If iff, ExecutionContext ctx) {
+          J.If i = super.visitIf(iff, ctx);
+          J.Block then = (J.Block) i.getThenPart();
+          List<Statement> statements = then.getStatements();
+          if (statements.size() == 1 && statements.get(0) instanceof J.Block) {
+            // lift the statements of a nested block into the if's own block
+            J.Block lifted = then.getPadding().withStatements(((J.Block) statements.get(0)).getPadding().getStatements());
+            return i.withThenPart(autoIndent(lifted, ctx, getCursor()));
+          }
+          return i;
+        }
+      })),
+      cfc(
+        """
+          component {
+              function f() {
+                  if (a) {
+                      {
                           x = 1;
                           y = foo(
                               x
@@ -359,23 +346,36 @@ class AutoFormatTest implements RewriteTest {
                       }
                   }
               }
-              """
-          )
-        );
+          }
+          """,
+        """
+          component {
+              function f() {
+                  if (a) {
+                      x = 1;
+                      y = foo(
+                          x
+                      );
+                  }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  /**
+   * Removes every space, as a tree built by a recipe has none.
+   */
+  private static class StripWhitespace extends ColdFusionIsoVisitor<ExecutionContext> {
+    @Override
+    public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
+      return Space.EMPTY;
     }
 
-    /**
-     * Removes every space, as a tree built by a recipe has none.
-     */
-    private static class StripWhitespace extends ColdFusionIsoVisitor<ExecutionContext> {
-        @Override
-        public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
-            return Space.EMPTY;
-        }
-
-        @Override
-        public Space visitSpace(Space space, CfSpace.Location loc, ExecutionContext ctx) {
-            return Space.EMPTY;
-        }
+    @Override
+    public Space visitSpace(Space space, CfSpace.Location loc, ExecutionContext ctx) {
+      return Space.EMPTY;
     }
+  }
 }

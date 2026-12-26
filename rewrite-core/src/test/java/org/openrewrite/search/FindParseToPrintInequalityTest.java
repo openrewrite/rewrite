@@ -35,29 +35,29 @@ import static org.openrewrite.Tree.randomId;
 
 class FindParseToPrintInequalityTest {
 
-    @Test
-    void markParseErrorWhoseErroneousTreePrintsDifferently() {
-        // given
-        Path path = Path.of("file.txt");
-        PlainText erroneous = PlainText.builder().sourcePath(path).text("hello world").build();
-        ParseError parseError = new ParseError(randomId(), Markers.EMPTY, path, null, null, false, null,
-          "hello", erroneous);
-        ExecutionContext ctx = new InMemoryExecutionContext(t -> {
-            throw new AssertionError(t);
-        });
+  @Test
+  void markParseErrorWhoseErroneousTreePrintsDifferently() {
+    // given
+    Path path = Path.of("file.txt");
+    PlainText erroneous = PlainText.builder().sourcePath(path).text("hello world").build();
+    ParseError parseError = new ParseError(randomId(), Markers.EMPTY, path, null, null, false, null,
+      "hello", erroneous);
+    ExecutionContext ctx = new InMemoryExecutionContext(t -> {
+      throw new AssertionError(t);
+    });
 
-        // when
-        RecipeRun run = new FindParseToPrintInequality().run(new InMemoryLargeSourceSet(List.of(parseError)), ctx);
+    // when
+    RecipeRun run = new FindParseToPrintInequality().run(new InMemoryLargeSourceSet(List.of(parseError)), ctx);
 
-        // then
-        SourceFile after = run.getChangeset().getAllResults().getFirst().getAfter();
-        assertThat(after).isNotNull();
-        assertThat(after.getMarkers().findFirst(SearchResult.class)).isPresent();
-        List<ParseToPrintInequalities.Row> rows = run.getDataTableRows(ParseToPrintInequalities.class);
-        assertThat(rows).hasSize(1);
-        assertThat(rows.getFirst().getSourcePath()).isEqualTo("file.txt");
-        assertThat(rows.getFirst().getDiff())
-          .contains("-hello")
-          .contains("+hello world");
-    }
+    // then
+    SourceFile after = run.getChangeset().getAllResults().getFirst().getAfter();
+    assertThat(after).isNotNull();
+    assertThat(after.getMarkers().findFirst(SearchResult.class)).isPresent();
+    List<ParseToPrintInequalities.Row> rows = run.getDataTableRows(ParseToPrintInequalities.class);
+    assertThat(rows).hasSize(1);
+    assertThat(rows.getFirst().getSourcePath()).isEqualTo("file.txt");
+    assertThat(rows.getFirst().getDiff())
+      .contains("-hello")
+      .contains("+hello world");
+  }
 }

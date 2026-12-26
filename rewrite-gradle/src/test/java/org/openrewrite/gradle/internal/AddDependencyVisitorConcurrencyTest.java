@@ -47,101 +47,101 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class AddDependencyVisitorConcurrencyTest {
 
-    private static final String BUILD_FILE = """
-      dependencies {
-          implementation "commons-lang:commons-lang:2.6"
-      }
-      """;
+  private static final String BUILD_FILE = """
+    dependencies {
+        implementation "commons-lang:commons-lang:2.6"
+    }
+    """;
 
-    @Timeout(60)
-    @Test
-    void concurrentVisitsTakeTurnsParsingTemplates() throws Exception {
-        SourceFile buildA = parseBuildGradle("a/build.gradle");
-        SourceFile buildB = parseBuildGradle("b/build.gradle");
+  @Timeout(60)
+  @Test
+  void concurrentVisitsTakeTurnsParsingTemplates() throws Exception {
+    SourceFile buildA = parseBuildGradle("a/build.gradle");
+    SourceFile buildB = parseBuildGradle("b/build.gradle");
 
-        AtomicBoolean aParsing = new AtomicBoolean();
-        AtomicBoolean overlapped = new AtomicBoolean();
-        CountDownLatch aStartedParsing = new CountDownLatch(1);
-        CountDownLatch releaseA = new CountDownLatch(1);
-        ExecutionContext ctxA = withParsingListener(new ParsingEventListener() {
-            @Override
-            public void startedParsing(Parser.Input input) {
-                aParsing.set(true);
-                aStartedParsing.countDown();
-                try {
-                    releaseA.await(30, SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-
-            @Override
-            public void parsed(Parser.Input input, SourceFile sourceFile) {
-                aParsing.set(false);
-            }
-        });
-        ExecutionContext ctxB = withParsingListener(new ParsingEventListener() {
-            @Override
-            public void startedParsing(Parser.Input input) {
-                if (aParsing.get()) {
-                    overlapped.set(true);
-                }
-            }
-        });
-
-        AddDependencyVisitor addGuava = addImplementation("com.google.guava", "guava", "29.0-jre");
-        AddDependencyVisitor addSlf4j = addImplementation("org.slf4j", "slf4j-api", "2.0.17");
-        FutureTask<J> visitA = new FutureTask<>(() -> addGuava.visit(buildA, ctxA));
-        FutureTask<J> visitB = new FutureTask<>(() -> addSlf4j.visit(buildB, ctxB));
-        Thread threadA = start(visitA);
+    AtomicBoolean aParsing = new AtomicBoolean();
+    AtomicBoolean overlapped = new AtomicBoolean();
+    CountDownLatch aStartedParsing = new CountDownLatch(1);
+    CountDownLatch releaseA = new CountDownLatch(1);
+    ExecutionContext ctxA = withParsingListener(new ParsingEventListener() {
+      @Override
+      public void startedParsing(Parser.Input input) {
+        aParsing.set(true);
+        aStartedParsing.countDown();
         try {
-            assertThat(aStartedParsing.await(30, SECONDS))
-              .as("visit A should start parsing its dependency template")
-              .isTrue();
-            Thread threadB = start(visitB);
-            // Visit B either starts parsing while A still is, or waits for a lock that A holds
-            while (!overlapped.get() && !visitB.isDone() && !waitsForLockHeldBy(threadB, threadA)) {
-                //noinspection BusyWait
-                Thread.sleep(10);
-            }
-        } finally {
-            releaseA.countDown();
+          releaseA.await(30, SECONDS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
         }
+      }
 
-        assertThat(((SourceFile) visitA.get()).printAll())
-          .contains("implementation \"com.google.guava:guava:29.0-jre\"");
-        assertThat(((SourceFile) visitB.get()).printAll())
-          .contains("implementation \"org.slf4j:slf4j-api:2.0.17\"");
-        assertThat(overlapped)
-          .as("visit B parsed a template while visit A was parsing one with the same parser")
-          .isFalse();
+      @Override
+      public void parsed(Parser.Input input, SourceFile sourceFile) {
+        aParsing.set(false);
+      }
+    });
+    ExecutionContext ctxB = withParsingListener(new ParsingEventListener() {
+      @Override
+      public void startedParsing(Parser.Input input) {
+        if (aParsing.get()) {
+          overlapped.set(true);
+        }
+      }
+    });
+
+    AddDependencyVisitor addGuava = addImplementation("com.google.guava", "guava", "29.0-jre");
+    AddDependencyVisitor addSlf4j = addImplementation("org.slf4j", "slf4j-api", "2.0.17");
+    FutureTask<J> visitA = new FutureTask<>(() -> addGuava.visit(buildA, ctxA));
+    FutureTask<J> visitB = new FutureTask<>(() -> addSlf4j.visit(buildB, ctxB));
+    Thread threadA = start(visitA);
+    try {
+      assertThat(aStartedParsing.await(30, SECONDS))
+        .as("visit A should start parsing its dependency template")
+        .isTrue();
+      Thread threadB = start(visitB);
+      // Visit B either starts parsing while A still is, or waits for a lock that A holds
+      while (!overlapped.get() && !visitB.isDone() && !waitsForLockHeldBy(threadB, threadA)) {
+        //noinspection BusyWait
+        Thread.sleep(10);
+      }
+    } finally {
+      releaseA.countDown();
     }
 
-    private static AddDependencyVisitor addImplementation(String groupId, String artifactId, String version) {
-        return new AddDependencyVisitor("implementation", groupId, artifactId, version, null, null, null, null, false);
-    }
+    assertThat(((SourceFile) visitA.get()).printAll())
+      .contains("implementation \"com.google.guava:guava:29.0-jre\"");
+    assertThat(((SourceFile) visitB.get()).printAll())
+      .contains("implementation \"org.slf4j:slf4j-api:2.0.17\"");
+    assertThat(overlapped)
+      .as("visit B parsed a template while visit A was parsing one with the same parser")
+      .isFalse();
+  }
 
-    private static Thread start(Runnable task) {
-        Thread thread = new Thread(task);
-        thread.setDaemon(true);
-        thread.start();
-        return thread;
-    }
+  private static AddDependencyVisitor addImplementation(String groupId, String artifactId, String version) {
+    return new AddDependencyVisitor("implementation", groupId, artifactId, version, null, null, null, null, false);
+  }
 
-    private static boolean waitsForLockHeldBy(Thread waiting, Thread holder) {
-        ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(waiting.threadId());
-        return info != null && info.getLockOwnerId() == holder.threadId();
-    }
+  private static Thread start(Runnable task) {
+    Thread thread = new Thread(task);
+    thread.setDaemon(true);
+    thread.start();
+    return thread;
+  }
 
-    private static SourceFile parseBuildGradle(String path) {
-        return GradleParser.builder().build()
-          .parse(new InMemoryExecutionContext(), BUILD_FILE)
-          .findFirst()
-          .orElseThrow(() -> new IllegalStateException("Failed to parse build.gradle"))
-          .withSourcePath(Paths.get(path));
-    }
+  private static boolean waitsForLockHeldBy(Thread waiting, Thread holder) {
+    ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(waiting.threadId());
+    return info != null && info.getLockOwnerId() == holder.threadId();
+  }
 
-    private static ExecutionContext withParsingListener(ParsingEventListener listener) {
-        return ParsingExecutionContextView.view(new InMemoryExecutionContext()).setParsingListener(listener);
-    }
+  private static SourceFile parseBuildGradle(String path) {
+    return GradleParser.builder().build()
+      .parse(new InMemoryExecutionContext(), BUILD_FILE)
+      .findFirst()
+      .orElseThrow(() -> new IllegalStateException("Failed to parse build.gradle"))
+      .withSourcePath(Paths.get(path));
+  }
+
+  private static ExecutionContext withParsingListener(ParsingEventListener listener) {
+    return ParsingExecutionContextView.view(new InMemoryExecutionContext()).setParsingListener(listener);
+  }
 }

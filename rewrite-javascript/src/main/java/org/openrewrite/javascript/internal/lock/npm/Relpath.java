@@ -22,10 +22,10 @@ import org.openrewrite.javascript.internal.lock.PosixPath;
  */
 final class Relpath {
 
-    private Relpath() {
-    }
+  private Relpath() {
+  }
 
-    static String relpath(String from, String to) {
-        return PosixPath.relative(from, to).replace('\\', '/');
-    }
+  static String relpath(String from, String to) {
+    return PosixPath.relative(from, to).replace('\\', '/');
+  }
 }

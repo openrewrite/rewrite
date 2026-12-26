@@ -36,37 +36,37 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 2, unit = TimeUnit.MINUTES)
 class CSharpParserTest {
 
-    @BeforeAll
-    static void setUpFactory() {
-        CSharpPrinterParityTest.setUpFactory();
-    }
+  @BeforeAll
+  static void setUpFactory() {
+    CSharpPrinterParityTest.setUpFactory();
+  }
 
-    @AfterEach
-    void tearDown() {
-        CSharpRewriteRpc.resetCurrent();
-    }
+  @AfterEach
+  void tearDown() {
+    CSharpRewriteRpc.resetCurrent();
+  }
 
-    @AfterAll
-    static void shutDown() {
-        CSharpRewriteRpc.shutdownCurrent();
-    }
+  @AfterAll
+  static void shutDown() {
+    CSharpRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void byteOrderMark() {
-        Cs.CompilationUnit cu = parse("\uFEFFclass C { }\n");
-        assertThat(cu.isCharsetBomMarked()).isTrue();
-        assertThat(cu.printAll()).isEqualTo("\uFEFFclass C { }\n");
-    }
+  @Test
+  void byteOrderMark() {
+    Cs.CompilationUnit cu = parse("\uFEFFclass C { }\n");
+    assertThat(cu.isCharsetBomMarked()).isTrue();
+    assertThat(cu.printAll()).isEqualTo("\uFEFFclass C { }\n");
+  }
 
-    @Test
-    void characterAcrossAReadBuffer() {
-        // the three bytes of the euro sign begin on the last byte of a 4096 byte read
-        String source = "// " + "x".repeat(4092) + "\u20AC\nclass C { }\n";
-        assertThat(parse(source).printAll()).isEqualTo(source);
-    }
+  @Test
+  void characterAcrossAReadBuffer() {
+    // the three bytes of the euro sign begin on the last byte of a 4096 byte read
+    String source = "// " + "x".repeat(4092) + "\u20AC\nclass C { }\n";
+    assertThat(parse(source).printAll()).isEqualTo(source);
+  }
 
-    private static Cs.CompilationUnit parse(String source) {
-        Path path = Paths.get("C.cs");
-        return CSharpPrinterParityTest.parse(singletonMap(path, source)).get(path);
-    }
+  private static Cs.CompilationUnit parse(String source) {
+    Path path = Paths.get("C.cs");
+    return CSharpPrinterParityTest.parse(singletonMap(path, source)).get(path);
+  }
 }

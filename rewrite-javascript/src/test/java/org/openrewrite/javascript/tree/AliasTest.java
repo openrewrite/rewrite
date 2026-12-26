@@ -25,34 +25,34 @@ import static org.openrewrite.Tree.randomId;
 
 class AliasTest {
 
-    @Test
-    void typeOfStringLiteralModuleExportNameIsTheBoundNamesType() {
-        // given
-        JavaType.Class linkType = JavaType.ShallowClass.build("styles.LinkA");
-        JS.Alias alias = new JS.Alias(randomId(), Space.EMPTY, Markers.EMPTY,
-          JRightPadded.build(new J.Literal(randomId(), Space.EMPTY, Markers.EMPTY, "link-a", "\"link-a\"", null, JavaType.Primitive.String)),
-          new J.Identifier(randomId(), Space.SINGLE_SPACE, Markers.EMPTY, emptyList(), "linkA", linkType, null));
+  @Test
+  void typeOfStringLiteralModuleExportNameIsTheBoundNamesType() {
+    // given
+    JavaType.Class linkType = JavaType.ShallowClass.build("styles.LinkA");
+    JS.Alias alias = new JS.Alias(randomId(), Space.EMPTY, Markers.EMPTY,
+      JRightPadded.build(new J.Literal(randomId(), Space.EMPTY, Markers.EMPTY, "link-a", "\"link-a\"", null, JavaType.Primitive.String)),
+      new J.Identifier(randomId(), Space.SINGLE_SPACE, Markers.EMPTY, emptyList(), "linkA", linkType, null));
 
-        // when
-        JavaType type = alias.getType();
+    // when
+    JavaType type = alias.getType();
 
-        // then
-        assertThat(type).isSameAs(linkType);
-    }
+    // then
+    assertThat(type).isSameAs(linkType);
+  }
 
-    @Test
-    void withTypeOnStringLiteralModuleExportNameRetypesTheBoundName() {
-        // given
-        JavaType.Class linkType = JavaType.ShallowClass.build("styles.LinkB");
-        JS.Alias alias = new JS.Alias(randomId(), Space.EMPTY, Markers.EMPTY,
-          JRightPadded.build(new J.Literal(randomId(), Space.EMPTY, Markers.EMPTY, "link-b", "\"link-b\"", null, JavaType.Primitive.String)),
-          new J.Identifier(randomId(), Space.SINGLE_SPACE, Markers.EMPTY, emptyList(), "linkB", null, null));
+  @Test
+  void withTypeOnStringLiteralModuleExportNameRetypesTheBoundName() {
+    // given
+    JavaType.Class linkType = JavaType.ShallowClass.build("styles.LinkB");
+    JS.Alias alias = new JS.Alias(randomId(), Space.EMPTY, Markers.EMPTY,
+      JRightPadded.build(new J.Literal(randomId(), Space.EMPTY, Markers.EMPTY, "link-b", "\"link-b\"", null, JavaType.Primitive.String)),
+      new J.Identifier(randomId(), Space.SINGLE_SPACE, Markers.EMPTY, emptyList(), "linkB", null, null));
 
-        // when
-        JS.Alias retyped = alias.withType(linkType);
+    // when
+    JS.Alias retyped = alias.withType(linkType);
 
-        // then
-        assertThat(retyped.getType()).isSameAs(linkType);
-        assertThat(retyped.getPropertyName().getType()).isEqualTo(JavaType.Primitive.String);
-    }
+    // then
+    assertThat(retyped.getType()).isSameAs(linkType);
+    assertThat(retyped.getPropertyName().getType()).isEqualTo(JavaType.Primitive.String);
+  }
 }

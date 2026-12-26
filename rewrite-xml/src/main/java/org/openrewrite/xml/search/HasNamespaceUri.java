@@ -33,44 +33,44 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 public class HasNamespaceUri extends Recipe {
 
-    @Option(displayName = "Namespace URI",
-            description = "The Namespace URI to find.",
-            example = "http://www.w3.org/2001/XMLSchema-instance")
-    String namespaceUri;
+  @Option(displayName = "Namespace URI",
+    description = "The Namespace URI to find.",
+    example = "http://www.w3.org/2001/XMLSchema-instance")
+  String namespaceUri;
 
-    @Option(displayName = "XPath",
-            description = "An XPath expression used to find namespace URIs.",
-            example = "/dependencies/dependency",
-            required = false)
-    @Nullable
-    String xPath;
+  @Option(displayName = "XPath",
+    description = "An XPath expression used to find namespace URIs.",
+    example = "/dependencies/dependency",
+    required = false)
+  @Nullable
+  String xPath;
 
-    String displayName = "Find XML namespace URIs";
+  String displayName = "Find XML namespace URIs";
 
-    String description = "Find XML namespace URIs, optionally restricting the search by a XPath expression.";
+  String description = "Find XML namespace URIs, optionally restricting the search by a XPath expression.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Namespaced.matcher()
-                .xPath(xPath)
-                .uri(namespaceUri)
-                .asVisitor(n -> n.getTree() instanceof Xml.Tag ?
-                        SearchResult.found(n.getTree()) :
-                        n.getTree());
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Namespaced.matcher()
+      .xPath(xPath)
+      .uri(namespaceUri)
+      .asVisitor(n -> n.getTree() instanceof Xml.Tag ?
+        SearchResult.found(n.getTree()) :
+        n.getTree());
+  }
 
-    public static Set<Xml.Tag> find(Xml x, String namespaceUri, @Nullable String xPath) {
-        Set<Xml.Tag> ts = new LinkedHashSet<>();
-        Namespaced.matcher()
-                .xPath(xPath)
-                .uri(namespaceUri)
-                .asVisitor(n ->
-                {
-                    if (n.getTree() instanceof Xml.Tag) {
-                        ts.add((Xml.Tag) n.getTree());
-                    }
-                    return n.getTree();
-                }).visit(x, 0);
-        return ts;
-    }
+  public static Set<Xml.Tag> find(Xml x, String namespaceUri, @Nullable String xPath) {
+    Set<Xml.Tag> ts = new LinkedHashSet<>();
+    Namespaced.matcher()
+      .xPath(xPath)
+      .uri(namespaceUri)
+      .asVisitor(n ->
+      {
+        if (n.getTree() instanceof Xml.Tag) {
+          ts.add((Xml.Tag) n.getTree());
+        }
+        return n.getTree();
+      }).visit(x, 0);
+    return ts;
+  }
 }

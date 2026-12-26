@@ -24,33 +24,33 @@ import static org.openrewrite.python.Assertions.python;
 
 class PrintStatementTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "print 42",
-      "print  42",
-      "print 1, 2, 3, 4",
-      "print 1 , 2 , 3 , 4",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "print 42",
+    "print  42",
+    "print 1, 2, 3, 4",
+    "print 1 , 2 , 3 , 4",
     })
-    void printStatement(@Language("py") String code) {
-        rewriteRun(python(code));
-    }
+  void printStatement(@Language("py") String code) {
+    rewriteRun(python(code));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "print 1, 2, 3,",
-      "print 1 , 2 , 3 ,",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "print 1, 2, 3,",
+    "print 1 , 2 , 3 ,",
     })
-    void printStatementTrailingComma(@Language("py") String code) {
-        rewriteRun(python(code));
-    }
+  void printStatementTrailingComma(@Language("py") String code) {
+    rewriteRun(python(code));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "print >>stderr, 'error'",
-      "print >>  stderr, 'error'",
-      "print >> stderr , 'error'",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "print >>stderr, 'error'",
+    "print >>  stderr, 'error'",
+    "print >> stderr , 'error'",
     })
-    void printStatementWithDestination(@Language("py") String code) {
-        rewriteRun(python(code));
-    }
+  void printStatementWithDestination(@Language("py") String code) {
+    rewriteRun(python(code));
+  }
 }

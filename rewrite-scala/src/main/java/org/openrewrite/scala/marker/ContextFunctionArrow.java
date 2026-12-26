@@ -25,19 +25,19 @@ import java.util.UUID;
  * Scala 3 context-function syntax (e.g. {@code _ ?=> body}).
  */
 public class ContextFunctionArrow implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public ContextFunctionArrow(UUID id) {
-        this.id = id;
-    }
+  public ContextFunctionArrow(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public ContextFunctionArrow withId(UUID id) {
-        return new ContextFunctionArrow(id);
-    }
+  @Override
+  public ContextFunctionArrow withId(UUID id) {
+    return new ContextFunctionArrow(id);
+  }
 }

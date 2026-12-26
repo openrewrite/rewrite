@@ -28,153 +28,153 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class FunctionTypeTest implements RewriteTest {
 
-    @Test
-    void functionType() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def apply(f: Int => Int, x: Int): Int = f(x)
-            }
-            """,
-            spec -> spec.afterRecipe(cu -> {
-                S.FunctionType ft = firstFunctionType(cu);
-                assertThat(ft.isParenthesized()).isFalse();
-                assertThat(ft.getParameters()).hasSize(1);
-                assertThat(((J.Identifier) ft.getParameters().get(0)).getSimpleName()).isEqualTo("Int");
-                assertThat(((J.Identifier) ft.getReturnType()).getSimpleName()).isEqualTo("Int");
-            })
-          )
-        );
-    }
+  @Test
+  void functionType() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def apply(f: Int => Int, x: Int): Int = f(x)
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          S.FunctionType ft = firstFunctionType(cu);
+          assertThat(ft.isParenthesized()).isFalse();
+          assertThat(ft.getParameters()).hasSize(1);
+          assertThat(((J.Identifier) ft.getParameters().get(0)).getSimpleName()).isEqualTo("Int");
+          assertThat(((J.Identifier) ft.getReturnType()).getSimpleName()).isEqualTo("Int");
+        })
+      )
+    );
+  }
 
-    @Test
-    void byNameParameterIsAnEmptyUnparenthesizedFunctionType() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def foo(x: => Int): Int = x
-            }
-            """,
-            spec -> spec.afterRecipe(cu -> {
-                S.FunctionType ft = firstFunctionType(cu);
-                assertThat(ft.getParameters()).isEmpty();
-                assertThat(ft.isParenthesized()).isFalse();
-                assertThat(((J.Identifier) ft.getReturnType()).getSimpleName()).isEqualTo("Int");
-            })
-          )
-        );
-    }
+  @Test
+  void byNameParameterIsAnEmptyUnparenthesizedFunctionType() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def foo(x: => Int): Int = x
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          S.FunctionType ft = firstFunctionType(cu);
+          assertThat(ft.getParameters()).isEmpty();
+          assertThat(ft.isParenthesized()).isFalse();
+          assertThat(((J.Identifier) ft.getReturnType()).getSimpleName()).isEqualTo("Int");
+        })
+      )
+    );
+  }
 
-    @Test
-    void byNameTypeParameterIsAnEmptyUnparenthesizedFunctionType() {
-        rewriteRun(
-          scala(
-            """
-            class Lazy[A](value: => A) {
-              lazy val get: A = value
-            }
-            """,
-            spec -> spec.afterRecipe(cu -> {
-                S.FunctionType ft = firstFunctionType(cu);
-                assertThat(ft.getParameters()).isEmpty();
-                assertThat(ft.isParenthesized()).isFalse();
-                assertThat(((J.Identifier) ft.getReturnType()).getSimpleName()).isEqualTo("A");
-            })
-          )
-        );
-    }
+  @Test
+  void byNameTypeParameterIsAnEmptyUnparenthesizedFunctionType() {
+    rewriteRun(
+      scala(
+        """
+          class Lazy[A](value: => A) {
+            lazy val get: A = value
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          S.FunctionType ft = firstFunctionType(cu);
+          assertThat(ft.getParameters()).isEmpty();
+          assertThat(ft.isParenthesized()).isFalse();
+          assertThat(((J.Identifier) ft.getReturnType()).getSimpleName()).isEqualTo("A");
+        })
+      )
+    );
+  }
 
-    @Test
-    void functionTypeAsTypeArgument() {
-        rewriteRun(
-          scala(
-            """
-            val xs: List[A => B] = ???
-            """,
-            spec -> spec.afterRecipe(FunctionTypeTest::firstFunctionType)
-          )
-        );
-    }
+  @Test
+  void functionTypeAsTypeArgument() {
+    rewriteRun(
+      scala(
+        """
+          val xs: List[A => B] = ???
+          """,
+        spec -> spec.afterRecipe(FunctionTypeTest::firstFunctionType)
+      )
+    );
+  }
 
-    @Test
-    void functionTypeInSummon() {
-        rewriteRun(
-          scala(
-            """
-            val f = summon[A => B]
-            """,
-            spec -> spec.afterRecipe(FunctionTypeTest::firstFunctionType)
-          )
-        );
-    }
+  @Test
+  void functionTypeInSummon() {
+    rewriteRun(
+      scala(
+        """
+          val f = summon[A => B]
+          """,
+        spec -> spec.afterRecipe(FunctionTypeTest::firstFunctionType)
+      )
+    );
+  }
 
-    @Test
-    void functionTypeInIsInstanceOf() {
-        rewriteRun(
-          scala(
-            """
-            val b = x.isInstanceOf[A => B]
-            """,
-            spec -> spec.afterRecipe(FunctionTypeTest::firstFunctionType)
-          )
-        );
-    }
+  @Test
+  void functionTypeInIsInstanceOf() {
+    rewriteRun(
+      scala(
+        """
+          val b = x.isInstanceOf[A => B]
+          """,
+        spec -> spec.afterRecipe(FunctionTypeTest::firstFunctionType)
+      )
+    );
+  }
 
-    @Test
-    void functionTypeInRefinement() {
-        rewriteRun(
-          scala(
-            """
-            val x: (A => B) { def foo: Int } = ???
-            """,
-            spec -> spec.afterRecipe(FunctionTypeTest::firstFunctionType)
-          )
-        );
-    }
+  @Test
+  void functionTypeInRefinement() {
+    rewriteRun(
+      scala(
+        """
+          val x: (A => B) { def foo: Int } = ???
+          """,
+        spec -> spec.afterRecipe(FunctionTypeTest::firstFunctionType)
+      )
+    );
+  }
 
-    @Test
-    void functionTypeInGiven() {
-        rewriteRun(
-          scala(
-            """
-            given (A => B) = ???
-            """,
-            spec -> spec.afterRecipe(FunctionTypeTest::firstFunctionType)
-          )
-        );
-    }
+  @Test
+  void functionTypeInGiven() {
+    rewriteRun(
+      scala(
+        """
+          given (A => B) = ???
+          """,
+        spec -> spec.afterRecipe(FunctionTypeTest::firstFunctionType)
+      )
+    );
+  }
 
-    @Test
-    void byNameParameterInFunctionTypeParameter() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def f(g: (=> Int) => Int) = g(1)
-            }
-            """,
-            spec -> spec.afterRecipe(cu -> {
-                S.FunctionType ft = firstFunctionType(cu);
-                assertThat(ft.isParenthesized()).isTrue();
-                assertThat(ft.getParameters()).singleElement().isInstanceOf(S.FunctionType.class);
-                assertThat(((J.Identifier) ft.getReturnType()).getSimpleName()).isEqualTo("Int");
-            })
-          )
-        );
-    }
+  @Test
+  void byNameParameterInFunctionTypeParameter() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def f(g: (=> Int) => Int) = g(1)
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          S.FunctionType ft = firstFunctionType(cu);
+          assertThat(ft.isParenthesized()).isTrue();
+          assertThat(ft.getParameters()).singleElement().isInstanceOf(S.FunctionType.class);
+          assertThat(((J.Identifier) ft.getReturnType()).getSimpleName()).isEqualTo("Int");
+        })
+      )
+    );
+  }
 
-    private static S.FunctionType firstFunctionType(J tree) {
-        AtomicReference<S.FunctionType> ref = new AtomicReference<>();
-        new ScalaIsoVisitor<Integer>() {
-            @Override
-            public J visitFunctionType(S.FunctionType functionType, Integer p) {
-                ref.compareAndSet(null, functionType);
-                return super.visitFunctionType(functionType, p);
-            }
-        }.visit(tree, 0);
-        assertThat(ref.get()).as("should find an S.FunctionType").isNotNull();
-        return ref.get();
-    }
+  private static S.FunctionType firstFunctionType(J tree) {
+    AtomicReference<S.FunctionType> ref = new AtomicReference<>();
+    new ScalaIsoVisitor<Integer>() {
+      @Override
+      public J visitFunctionType(S.FunctionType functionType, Integer p) {
+        ref.compareAndSet(null, functionType);
+        return super.visitFunctionType(functionType, p);
+      }
+    }.visit(tree, 0);
+    assertThat(ref.get()).as("should find an S.FunctionType").isNotNull();
+    return ref.get();
+  }
 }

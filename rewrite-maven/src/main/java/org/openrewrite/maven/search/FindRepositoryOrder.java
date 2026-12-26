@@ -36,48 +36,48 @@ import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toList;
 
 public class FindRepositoryOrder extends Recipe {
-    transient MavenRepositoryOrder repositoryOrder = new MavenRepositoryOrder(this);
+  transient MavenRepositoryOrder repositoryOrder = new MavenRepositoryOrder(this);
 
-    @Getter
-    final String displayName = "Maven repository order";
+  @Getter
+  final String displayName = "Maven repository order";
 
-    @Getter
-    final String description = "Determine the order in which dependencies will be resolved for each `pom.xml` based on its defined repositories and effective `settings.xml`.";
+  @Getter
+  final String description = "Determine the order in which dependencies will be resolved for each `pom.xml` based on its defined repositories and effective `settings.xml`.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                MavenResolutionResult mrr = getResolutionResult();
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        MavenResolutionResult mrr = getResolutionResult();
 
-                Map<String, MavenRepository> repositories = new LinkedHashMap<>();
-                for (MavenRepository repository : mrr.getPom().getRepositories()) {
-                    repositories.put(repository.getUri(), repository);
-                }
-                for (MavenRepository repository : MavenExecutionContextView.view(ctx)
-                        .getRepositories(
-                                MavenExecutionContextView.view(ctx).effectiveSettings(mrr),
-                                StreamSupport.stream(mrr.getPom().getActiveProfiles().spliterator(), false)
-                                        .collect(toList())
-                        )) {
-                    repositories.put(repository.getUri(), repository);
-                }
+        Map<String, MavenRepository> repositories = new LinkedHashMap<>();
+        for (MavenRepository repository : mrr.getPom().getRepositories()) {
+          repositories.put(repository.getUri(), repository);
+        }
+        for (MavenRepository repository : MavenExecutionContextView.view(ctx)
+          .getRepositories(
+            MavenExecutionContextView.view(ctx).effectiveSettings(mrr),
+            StreamSupport.stream(mrr.getPom().getActiveProfiles().spliterator(), false)
+              .collect(toList())
+          )) {
+          repositories.put(repository.getUri(), repository);
+        }
 
-                int i = 0;
-                for (MavenRepository repository : repositories.values()) {
-                    repositoryOrder.insertRow(ctx, new MavenRepositoryOrder.Row(
-                            repository.getId(),
-                            UriPasswords.redact(repository.getUri()),
-                            repository.isKnownToExist(),
-                            i++
-                    ));
-                }
+        int i = 0;
+        for (MavenRepository repository : repositories.values()) {
+          repositoryOrder.insertRow(ctx, new MavenRepositoryOrder.Row(
+            repository.getId(),
+            UriPasswords.redact(repository.getUri()),
+            repository.isKnownToExist(),
+            i++
+          ));
+        }
 
-                return SearchResult.found(document, repositories.values().stream()
-                        .map(repository -> UriPasswords.redact(repository.getUri()))
-                        .collect(joining("\n")));
-            }
-        };
-    }
+        return SearchResult.found(document, repositories.values().stream()
+          .map(repository -> UriPasswords.redact(repository.getUri()))
+          .collect(joining("\n")));
+      }
+    };
+  }
 }

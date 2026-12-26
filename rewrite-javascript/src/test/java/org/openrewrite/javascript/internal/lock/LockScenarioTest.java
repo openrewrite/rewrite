@@ -28,78 +28,78 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 public abstract class LockScenarioTest extends ScenarioTest {
 
-    private final String packageManager;
+  private final String packageManager;
 
-    /**
-     * @param packageManager as the failure messages name it: {@code npm}, {@code Yarn}, ...
-     */
-    protected LockScenarioTest(String resultsEnv, String packageManager) {
-        super(resultsEnv);
-        this.packageManager = packageManager;
+  /**
+   * @param packageManager as the failure messages name it: {@code npm}, {@code Yarn}, ...
+   */
+  protected LockScenarioTest(String resultsEnv, String packageManager) {
+    super(resultsEnv);
+    this.packageManager = packageManager;
+  }
+
+  /**
+   * Whether the failure is the one the expect line names.
+   */
+  protected abstract boolean names(Expect expect, Failure failure, RecordedRegistry<?> http);
+
+  /**
+   * The verdict on a regeneration: byte for byte the lock the package manager wrote, or the failure the expect line
+   * names. A replay the registry could not serve is skipped; every other departure from the recording fails.
+   */
+  protected void check(String label, Expect expect, @Nullable String expected, Result result,
+    RecordedRegistry<?> http) {
+    Failure failure = result.getFailure();
+    String thrown = failure == null ? String.valueOf(result.getErrorMessage()) :
+      failure.getReason() + ": " + failure.getDetail();
+    boolean exact = expect.isExact();
+    if (Expect.EXACT_OR.equals(expect.getKind())) {
+      exact = result.isSuccess();
+      expect = Expect.of(expect.getRest());
     }
-
-    /**
-     * Whether the failure is the one the expect line names.
-     */
-    protected abstract boolean names(Expect expect, Failure failure, RecordedRegistry<?> http);
-
-    /**
-     * The verdict on a regeneration: byte for byte the lock the package manager wrote, or the failure the expect line
-     * names. A replay the registry could not serve is skipped; every other departure from the recording fails.
-     */
-    protected void check(String label, Expect expect, @Nullable String expected, Result result,
-                         RecordedRegistry<?> http) {
-        Failure failure = result.getFailure();
-        String thrown = failure == null ? String.valueOf(result.getErrorMessage()) :
-                failure.getReason() + ": " + failure.getDetail();
-        boolean exact = expect.isExact();
-        if (Expect.EXACT_OR.equals(expect.getKind())) {
-            exact = result.isSuccess();
-            expect = Expect.of(expect.getRest());
-        }
-        if (exact && expected != null) {
-            if (!result.isSuccess()) {
-                failed(label, http, "failed", thrown, " expected " + packageManager +
-                                                      "'s lock but regeneration failed: " + thrown);
-            }
-            if (!expected.equals(result.getLockFileContent())) {
-                failed(label, http, "mismatch", firstDifference(expected, String.valueOf(result.getLockFileContent())),
-                        "");
-                assertThat(result.getLockFileContent()).as(label + http.describe()).isEqualTo(expected);
-            }
-            record(label, "exact", http.describe().trim());
-            return;
-        }
-        if (result.isSuccess()) {
-            String written = expected == null ? "" : expected.equals(result.getLockFileContent()) ?
-                    " (wrote " + packageManager + "'s after)" :
-                    " (" + firstDifference(expected, String.valueOf(result.getLockFileContent())) + ")";
-            failed(label, http, "unexpected-success", "expected " + expect + written,
-                    " expected \"" + expect + "\" but regeneration succeeded" + written);
-        }
-        if (!names(expect, requireNonNull(failure), http)) {
-            failed(label, http, "wrong-failure", "expected " + expect + " got " + thrown,
-                    " expected \"" + expect + "\" but got " + thrown);
-        }
-        if ("unstable".equals(expect.getKind()) && expected != null && failure.getWritten() != null &&
-            !expected.equals(failure.getWritten())) {
-            // the lock the second install changes is the one the package manager wrote first
-            failed(label, http, "mismatch", firstDifference(expected, failure.getWritten()),
-                    " wrote another first lock than " + packageManager + " before its second install changes it");
-        }
-        record(label, "expected-failure", thrown + http.describe());
+    if (exact && expected != null) {
+      if (!result.isSuccess()) {
+        failed(label, http, "failed", thrown, " expected " + packageManager +
+          "'s lock but regeneration failed: " + thrown);
+      }
+      if (!expected.equals(result.getLockFileContent())) {
+        failed(label, http, "mismatch", firstDifference(expected, String.valueOf(result.getLockFileContent())),
+          "");
+        assertThat(result.getLockFileContent()).as(label + http.describe()).isEqualTo(expected);
+      }
+      record(label, "exact", http.describe().trim());
+      return;
     }
-
-    public static String firstDifference(String expected, String actual) {
-        String[] e = expected.split("\n", -1);
-        String[] a = actual.split("\n", -1);
-        for (int i = 0; i < Math.max(e.length, a.length); i++) {
-            String x = i < e.length ? e[i] : "";
-            String y = i < a.length ? a[i] : "";
-            if (!x.equals(y)) {
-                return "line " + (i + 1) + " expected \"" + x.trim() + "\" actual \"" + y.trim() + "\"";
-            }
-        }
-        return "differs";
+    if (result.isSuccess()) {
+      String written = expected == null ? "" : expected.equals(result.getLockFileContent()) ?
+        " (wrote " + packageManager + "'s after)" :
+        " (" + firstDifference(expected, String.valueOf(result.getLockFileContent())) + ")";
+      failed(label, http, "unexpected-success", "expected " + expect + written,
+        " expected \"" + expect + "\" but regeneration succeeded" + written);
     }
+    if (!names(expect, requireNonNull(failure), http)) {
+      failed(label, http, "wrong-failure", "expected " + expect + " got " + thrown,
+        " expected \"" + expect + "\" but got " + thrown);
+    }
+    if ("unstable".equals(expect.getKind()) && expected != null && failure.getWritten() != null &&
+      !expected.equals(failure.getWritten())) {
+      // the lock the second install changes is the one the package manager wrote first
+      failed(label, http, "mismatch", firstDifference(expected, failure.getWritten()),
+        " wrote another first lock than " + packageManager + " before its second install changes it");
+    }
+    record(label, "expected-failure", thrown + http.describe());
+  }
+
+  public static String firstDifference(String expected, String actual) {
+    String[] e = expected.split("\n", -1);
+    String[] a = actual.split("\n", -1);
+    for (int i = 0; i < Math.max(e.length, a.length); i++) {
+      String x = i < e.length ? e[i] : "";
+      String y = i < a.length ? a[i] : "";
+      if (!x.equals(y)) {
+        return "line " + (i + 1) + " expected \"" + x.trim() + "\" actual \"" + y.trim() + "\"";
+      }
+    }
+    return "differs";
+  }
 }

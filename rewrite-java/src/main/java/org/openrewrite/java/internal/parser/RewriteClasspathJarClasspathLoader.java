@@ -44,121 +44,121 @@ import static org.openrewrite.java.internal.parser.JavaParserCaller.findCaller;
  * will be removed in a future release.
  */
 public class RewriteClasspathJarClasspathLoader implements JavaParserClasspathLoader, AutoCloseable {
-    private static final String CLASSPATH_PREFIX = "META-INF/rewrite/classpath/";
-    private final Class<?> caller = findCaller();
-    private final List<String> resourcePaths;
-    private final ExecutionContext ctx;
+  private static final String CLASSPATH_PREFIX = "META-INF/rewrite/classpath/";
+  private final Class<?> caller = findCaller();
+  private final List<String> resourcePaths;
+  private final ExecutionContext ctx;
 
-    public RewriteClasspathJarClasspathLoader(ExecutionContext ctx) {
-        this.ctx = ctx;
-        this.resourcePaths = findClasspathJarResources();
+  public RewriteClasspathJarClasspathLoader(ExecutionContext ctx) {
+    this.ctx = ctx;
+    this.resourcePaths = findClasspathJarResources();
+  }
+
+  private static List<String> findClasspathJarResources() {
+    List<String> paths = new ArrayList<>();
+    try {
+      ClassLoader cl = RewriteClasspathJarClasspathLoader.class.getClassLoader();
+      Enumeration<URL> urls = cl.getResources("META-INF/rewrite/classpath");
+      while (urls.hasMoreElements()) {
+        URL url = urls.nextElement();
+        if ("jar".equals(url.getProtocol())) {
+          String jarPath = url.getPath();
+          int bangIdx = jarPath.indexOf('!');
+          if (bangIdx > 0) {
+            String filePath = jarPath.substring(0, bangIdx);
+            if (filePath.startsWith("file:")) {
+              filePath = filePath.substring(5);
+            }
+            try (JarFile jarFile = new JarFile(filePath)) {
+              Enumeration<JarEntry> entries = jarFile.entries();
+              while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                if (name.startsWith(CLASSPATH_PREFIX) && name.endsWith(".jar")) {
+                  paths.add(name);
+                }
+              }
+            }
+          }
+        } else if ("file".equals(url.getProtocol())) {
+          Path dir = Paths.get(url.toURI());
+          if (Files.isDirectory(dir)) {
+            try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.jar")) {
+              for (Path file : stream) {
+                paths.add(CLASSPATH_PREFIX + file.getFileName());
+              }
+            }
+          }
+        }
+      }
+    } catch (Exception ignored) {
     }
+    return paths;
+  }
 
-    private static List<String> findClasspathJarResources() {
-        List<String> paths = new ArrayList<>();
+  @Override
+  public @Nullable Path load(String artifactName) {
+    Pattern jarPattern = Pattern.compile(artifactName + "-?.*\\.jar$");
+    for (String resourcePath : resourcePaths) {
+      String fileName = Paths.get(resourcePath).getFileName().toString();
+      if (jarPattern.matcher(fileName).matches()) {
         try {
-            ClassLoader cl = RewriteClasspathJarClasspathLoader.class.getClassLoader();
-            Enumeration<URL> urls = cl.getResources("META-INF/rewrite/classpath");
-            while (urls.hasMoreElements()) {
-                URL url = urls.nextElement();
-                if ("jar".equals(url.getProtocol())) {
-                    String jarPath = url.getPath();
-                    int bangIdx = jarPath.indexOf('!');
-                    if (bangIdx > 0) {
-                        String filePath = jarPath.substring(0, bangIdx);
-                        if (filePath.startsWith("file:")) {
-                            filePath = filePath.substring(5);
-                        }
-                        try (JarFile jarFile = new JarFile(filePath)) {
-                            Enumeration<JarEntry> entries = jarFile.entries();
-                            while (entries.hasMoreElements()) {
-                                String name = entries.nextElement().getName();
-                                if (name.startsWith(CLASSPATH_PREFIX) && name.endsWith(".jar")) {
-                                    paths.add(name);
-                                }
-                            }
-                        }
-                    }
-                } else if ("file".equals(url.getProtocol())) {
-                    Path dir = Paths.get(url.toURI());
-                    if (Files.isDirectory(dir)) {
-                        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.jar")) {
-                            for (Path file : stream) {
-                                paths.add(CLASSPATH_PREFIX + file.getFileName());
-                            }
-                        }
-                    }
-                }
+          Path artifact = getJarsFolder(ctx).resolve(fileName);
+          if (!Files.exists(artifact)) {
+            try {
+              InputStream resourceAsStream = requireNonNull(
+                caller.getResourceAsStream("/" + resourcePath),
+                caller.getCanonicalName() + " resource not found: " + resourcePath);
+              Files.copy(resourceAsStream, artifact);
+            } catch (FileAlreadyExistsException ignore) {
+              // can happen when tests run in parallel, for example
             }
-        } catch (Exception ignored) {
+          }
+          return artifact;
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
         }
-        return paths;
+      }
     }
+    return null;
+  }
 
-    @Override
-    public @Nullable Path load(String artifactName) {
-        Pattern jarPattern = Pattern.compile(artifactName + "-?.*\\.jar$");
-        for (String resourcePath : resourcePaths) {
-            String fileName = Paths.get(resourcePath).getFileName().toString();
-            if (jarPattern.matcher(fileName).matches()) {
-                try {
-                    Path artifact = getJarsFolder(ctx).resolve(fileName);
-                    if (!Files.exists(artifact)) {
-                        try {
-                            InputStream resourceAsStream = requireNonNull(
-                                    caller.getResourceAsStream("/" + resourcePath),
-                                    caller.getCanonicalName() + " resource not found: " + resourcePath);
-                            Files.copy(resourceAsStream, artifact);
-                        } catch (FileAlreadyExistsException ignore) {
-                            // can happen when tests run in parallel, for example
-                        }
-                    }
-                    return artifact;
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
-            }
-        }
-        return null;
+  @Override
+  public Collection<String> availableArtifacts() {
+    List<String> available = new ArrayList<>(resourcePaths.size());
+    for (String resourcePath : resourcePaths) {
+      String fileName = Paths.get(resourcePath).getFileName().toString();
+      if (fileName.endsWith(".jar")) {
+        available.add(fileName.substring(0, fileName.length() - 4));
+      }
     }
+    sort(available);
+    return available;
+  }
 
-    @Override
-    public Collection<String> availableArtifacts() {
-        List<String> available = new ArrayList<>(resourcePaths.size());
-        for (String resourcePath : resourcePaths) {
-            String fileName = Paths.get(resourcePath).getFileName().toString();
-            if (fileName.endsWith(".jar")) {
-                available.add(fileName.substring(0, fileName.length() - 4));
-            }
-        }
-        sort(available);
-        return available;
+  /**
+   * The /.jars folder will contain JARs that were packed into /META-INF/rewrite/classpath as
+   * part of the original integration to pack parser classpath resources into recipe JARs. Those
+   * JARs existed in /META-INF/rewrite/classpath with just file names of the form
+   * [ARTIFACT]-[VERSION].jar, and so there was always the possibility of collision on JARs
+   * with the same artifact name and different group IDs with this mechanism. As a result, we'll
+   * continue to write those JARs out to the /jars folder, distinct from the way we write out
+   * parser classpath resources from {@link TypeTable} going forward, so that there is no possibility
+   * that we pick up a JAR written from /META-INF/rewrite/classpath that has a more accurate GAV
+   * coordinate fully specified in a type table.
+   *
+   * @param ctx An execution context from which we can determine the root of the JARs folder
+   * @return The path to the /.jars folder
+   */
+  private static Path getJarsFolder(ExecutionContext ctx) {
+    Path jarsFolder = JavaParserExecutionContextView.view(ctx)
+      .getParserClasspathDownloadTarget().toPath().resolve(".jars");
+    if (!Files.exists(jarsFolder) && !jarsFolder.toFile().mkdirs()) {
+      throw new UncheckedIOException(new IOException("Failed to create directory " + jarsFolder));
     }
+    return jarsFolder;
+  }
 
-    /**
-     * The /.jars folder will contain JARs that were packed into /META-INF/rewrite/classpath as
-     * part of the original integration to pack parser classpath resources into recipe JARs. Those
-     * JARs existed in /META-INF/rewrite/classpath with just file names of the form
-     * [ARTIFACT]-[VERSION].jar, and so there was always the possibility of collision on JARs
-     * with the same artifact name and different group IDs with this mechanism. As a result, we'll
-     * continue to write those JARs out to the /jars folder, distinct from the way we write out
-     * parser classpath resources from {@link TypeTable} going forward, so that there is no possibility
-     * that we pick up a JAR written from /META-INF/rewrite/classpath that has a more accurate GAV
-     * coordinate fully specified in a type table.
-     *
-     * @param ctx An execution context from which we can determine the root of the JARs folder
-     * @return The path to the /.jars folder
-     */
-    private static Path getJarsFolder(ExecutionContext ctx) {
-        Path jarsFolder = JavaParserExecutionContextView.view(ctx)
-                .getParserClasspathDownloadTarget().toPath().resolve(".jars");
-        if (!Files.exists(jarsFolder) && !jarsFolder.toFile().mkdirs()) {
-            throw new UncheckedIOException(new IOException("Failed to create directory " + jarsFolder));
-        }
-        return jarsFolder;
-    }
-
-    @Override
-    public void close() {
-    }
+  @Override
+  public void close() {
+  }
 }

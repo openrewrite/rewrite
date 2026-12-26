@@ -43,74 +43,74 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class GoLiteralValueIntegTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(binaryPath)
-                .log(tempDir.resolve("go-rpc.log"))
-                .traceRpcMessages());
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log"))
+      .traceRpcMessages());
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void numericConstantsKeepTheirValueType() {
-        List<Object> values = literalValues(
-                """
-                        package main
+  @Test
+  void numericConstantsKeepTheirValueType() {
+    List<Object> values = literalValues(
+      """
+        package main
 
-                        const (
-                        	one       = 1
-                        	maxInt64  = 9223372036854775807
-                        	wider     = 300000000000000000000
-                        	hugeFloat = 3e20
-                        	fraction  = 1.5
-                        )
-                        """);
+        const (
+        	one       = 1
+        	maxInt64  = 9223372036854775807
+        	wider     = 300000000000000000000
+        	hugeFloat = 3e20
+        	fraction  = 1.5
+        )
+        """);
 
-        assertThat(values).containsExactly(
-                1,
-                9223372036854775807L,
-                new BigInteger("300000000000000000000"),
-                3e20,
-                1.5);
-    }
+    assertThat(values).containsExactly(
+      1,
+      9223372036854775807L,
+      new BigInteger("300000000000000000000"),
+      3e20,
+      1.5);
+  }
 
-    @Test
-    void stringAndCharacterConstantsAreUnaffected() {
-        List<Object> values = literalValues(
-                """
-                        package main
+  @Test
+  void stringAndCharacterConstantsAreUnaffected() {
+    List<Object> values = literalValues(
+      """
+        package main
 
-                        const (
-                        	greeting = "hi"
-                        	letter   = 'a'
-                        )
-                        """);
+        const (
+        	greeting = "hi"
+        	letter   = 'a'
+        )
+        """);
 
-        assertThat(values).containsExactly("hi", (int) 'a');
-    }
+    assertThat(values).containsExactly("hi", (int) 'a');
+  }
 
-    private List<Object> literalValues(String source) {
-        SourceFile cu = GolangParser.builder().build().parse(source).findFirst().orElseThrow();
-        assertThat(cu).as("parse must yield a Go.CompilationUnit, not a ParseError: %s", cu)
-                .isInstanceOf(org.openrewrite.golang.tree.Go.CompilationUnit.class);
+  private List<Object> literalValues(String source) {
+    SourceFile cu = GolangParser.builder().build().parse(source).findFirst().orElseThrow();
+    assertThat(cu).as("parse must yield a Go.CompilationUnit, not a ParseError: %s", cu)
+      .isInstanceOf(org.openrewrite.golang.tree.Go.CompilationUnit.class);
 
-        List<Object> values = new ArrayList<>();
-        new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.Literal visitLiteral(J.Literal literal, ExecutionContext ctx) {
-                values.add(literal.getValue());
-                return super.visitLiteral(literal, ctx);
-            }
-        }.visit(cu, new InMemoryExecutionContext());
-        return values;
-    }
+    List<Object> values = new ArrayList<>();
+    new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.Literal visitLiteral(J.Literal literal, ExecutionContext ctx) {
+        values.add(literal.getValue());
+        return super.visitLiteral(literal, ctx);
+      }
+    }.visit(cu, new InMemoryExecutionContext());
+    return values;
+  }
 }

@@ -23,28 +23,28 @@ import org.openrewrite.Recipe;
 
 public class SourcesFileErrors extends DataTable<SourcesFileErrors.Row> {
 
-    public SourcesFileErrors(Recipe recipe) {
-        super(recipe, "Source files that errored on a recipe",
-                "The details of all errors produced by a recipe run.");
-    }
+  public SourcesFileErrors(Recipe recipe) {
+    super(recipe, "Source files that errored on a recipe",
+      "The details of all errors produced by a recipe run.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path",
-                description = "The file that failed to parse.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path",
+      description = "The file that failed to parse.")
+    String sourcePath;
 
-        @Column(displayName = "Recipe that made changes",
-                description = "The specific recipe that made a change.")
-        String recipe;
+    @Column(displayName = "Recipe that made changes",
+      description = "The specific recipe that made a change.")
+    String recipe;
 
-        @Column(displayName = "Stack trace",
-                description = "The stack trace of the failure.")
-        String stackTrace;
-    }
+    @Column(displayName = "Stack trace",
+      description = "The stack trace of the failure.")
+    String stackTrace;
+  }
 
-    @Override
-    protected boolean allowWritingInThisCycle(ExecutionContext ctx) {
-        return true;
-    }
+  @Override
+  protected boolean allowWritingInThisCycle(ExecutionContext ctx) {
+    return true;
+  }
 }

@@ -28,42 +28,42 @@ import org.openrewrite.semver.LatestRelease;
 import org.openrewrite.xml.tree.Xml;
 
 public class ExplicitDependencyVersion extends Recipe {
-    transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
+  transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
-    @Getter
-    final String displayName = "Add explicit dependency versions";
+  @Getter
+  final String displayName = "Add explicit dependency versions";
 
-    @Getter
-    final String description = "Add explicit dependency versions to POMs for reproducibility, as the `LATEST` and `RELEASE` version keywords are deprecated.";
+  @Getter
+  final String description = "Add explicit dependency versions to POMs for reproducibility, as the `LATEST` and `RELEASE` version keywords are deprecated.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = super.visitTag(tag, ctx);
-                if (isDependencyTag() || isManagedDependencyTag()) {
-                    String versionValue = getResolutionResult().getPom().getValue(t.getChildValue("version").orElse(null));
-                    if ("LATEST".equalsIgnoreCase(versionValue) || "RELEASE".equalsIgnoreCase(versionValue)) {
-                        String groupId = getResolutionResult().getPom().getValue(t.getChildValue("groupId").orElse(null));
-                        String artifactId = getResolutionResult().getPom().getValue(t.getChildValue("artifactId").orElse(null));
-                        if (groupId != null && artifactId != null) {
-                            try {
-                                String newerVersion = new VersionSelector(new LatestRelease(null), null, false, false, metadataFailures).select(
-                                        new GroupArtifact(groupId, artifactId), null, pomDownloader(ctx),
-                                        getResolutionResult().getPom().getRepositories(), ctx);
-                                if (newerVersion != null) {
-                                    t = changeChildTagValue(t, "version", newerVersion, ctx);
-                                    maybeUpdateModel();
-                                }
-                            } catch (MavenDownloadingException e) {
-                                return e.warn(t);
-                            }
-                        }
-                    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = super.visitTag(tag, ctx);
+        if (isDependencyTag() || isManagedDependencyTag()) {
+          String versionValue = getResolutionResult().getPom().getValue(t.getChildValue("version").orElse(null));
+          if ("LATEST".equalsIgnoreCase(versionValue) || "RELEASE".equalsIgnoreCase(versionValue)) {
+            String groupId = getResolutionResult().getPom().getValue(t.getChildValue("groupId").orElse(null));
+            String artifactId = getResolutionResult().getPom().getValue(t.getChildValue("artifactId").orElse(null));
+            if (groupId != null && artifactId != null) {
+              try {
+                String newerVersion = new VersionSelector(new LatestRelease(null), null, false, false, metadataFailures).select(
+                  new GroupArtifact(groupId, artifactId), null, pomDownloader(ctx),
+                  getResolutionResult().getPom().getRepositories(), ctx);
+                if (newerVersion != null) {
+                  t = changeChildTagValue(t, "version", newerVersion, ctx);
+                  maybeUpdateModel();
                 }
-                return t;
+              } catch (MavenDownloadingException e) {
+                return e.warn(t);
+              }
             }
-        };
-    }
+          }
+        }
+        return t;
+      }
+    };
+  }
 }

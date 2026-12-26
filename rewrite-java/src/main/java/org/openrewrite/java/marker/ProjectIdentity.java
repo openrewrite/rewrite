@@ -25,5 +25,5 @@ import org.openrewrite.marker.Marker;
  * type.
  */
 public interface ProjectIdentity extends Marker {
-    String getProjectName();
+  String getProjectName();
 }

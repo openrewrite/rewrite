@@ -22,16 +22,16 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class BreakTest implements RewriteTest {
 
-    @Test
-    void breakFromWhileLoop() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                  while ( true ) break
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void breakFromWhileLoop() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+              while ( true ) break
+          }
+          """
+      )
+    );
+  }
 }

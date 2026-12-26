@@ -34,16 +34,16 @@ import java.util.UUID;
 @Value
 @With
 public class ParameterClause implements Marker {
-    UUID id;
+  UUID id;
 
-    @Nullable
-    Space beforeArrow;
+  @Nullable
+  Space beforeArrow;
 
-    Space prefix;
+  Space prefix;
 
-    boolean parenthesized;
+  boolean parenthesized;
 
-    public static ParameterClause create(@Nullable Space beforeArrow, Space prefix, boolean parenthesized) {
-        return new ParameterClause(Tree.randomId(), beforeArrow, prefix, parenthesized);
-    }
+  public static ParameterClause create(@Nullable Space beforeArrow, Space prefix, boolean parenthesized) {
+    return new ParameterClause(Tree.randomId(), beforeArrow, prefix, parenthesized);
+  }
 }

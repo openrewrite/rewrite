@@ -33,44 +33,44 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 public class FindNamespacePrefix extends Recipe {
 
-    @Option(displayName = "Namespace prefix",
-            description = "The Namespace Prefix to find.",
-            example = "http://www.w3.org/2001/XMLSchema-instance")
-    String namespacePrefix;
+  @Option(displayName = "Namespace prefix",
+    description = "The Namespace Prefix to find.",
+    example = "http://www.w3.org/2001/XMLSchema-instance")
+  String namespacePrefix;
 
-    @Option(displayName = "XPath",
-            description = "An XPath expression used to find namespace URIs.",
-            example = "/dependencies/dependency",
-            required = false)
-    @Nullable
-    String xPath;
+  @Option(displayName = "XPath",
+    description = "An XPath expression used to find namespace URIs.",
+    example = "/dependencies/dependency",
+    required = false)
+  @Nullable
+  String xPath;
 
-    String displayName = "Find XML namespace prefixes";
+  String displayName = "Find XML namespace prefixes";
 
-    String description = "Find XML namespace prefixes, optionally restricting the search by a XPath expression.";
+  String description = "Find XML namespace prefixes, optionally restricting the search by a XPath expression.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Namespaced.matcher()
-                .xPath(xPath)
-                .prefix(namespacePrefix)
-                .asVisitor(n -> n.getTree() instanceof Xml.Tag ?
-                        SearchResult.found(n.getTree()) :
-                        n.getTree());
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Namespaced.matcher()
+      .xPath(xPath)
+      .prefix(namespacePrefix)
+      .asVisitor(n -> n.getTree() instanceof Xml.Tag ?
+        SearchResult.found(n.getTree()) :
+        n.getTree());
+  }
 
-    public static Set<Xml.Tag> find(Xml x, String namespacePrefix, @Nullable String xPath) {
-        Set<Xml.Tag> ts = new LinkedHashSet<>();
-        Namespaced.matcher()
-                .xPath(xPath)
-                .prefix(namespacePrefix)
-                .asVisitor(n ->
-                {
-                    if (n.getTree() instanceof Xml.Tag) {
-                        ts.add((Xml.Tag) n.getTree());
-                    }
-                    return n.getTree();
-                }).visit(x, 0);
-        return ts;
-    }
+  public static Set<Xml.Tag> find(Xml x, String namespacePrefix, @Nullable String xPath) {
+    Set<Xml.Tag> ts = new LinkedHashSet<>();
+    Namespaced.matcher()
+      .xPath(xPath)
+      .prefix(namespacePrefix)
+      .asVisitor(n ->
+      {
+        if (n.getTree() instanceof Xml.Tag) {
+          ts.add((Xml.Tag) n.getTree());
+        }
+        return n.getTree();
+      }).visit(x, 0);
+    return ts;
+  }
 }

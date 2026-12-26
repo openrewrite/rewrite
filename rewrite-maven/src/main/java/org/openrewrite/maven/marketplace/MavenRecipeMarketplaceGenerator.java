@@ -32,78 +32,78 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MavenRecipeMarketplaceGenerator {
-    private final GroupArtifactVersion gav;
-    private final Path path;
-    private final List<Path> classpath;
+  private final GroupArtifactVersion gav;
+  private final Path path;
+  private final List<Path> classpath;
 
-    /**
-     * Create a generator for recipe marketplace CSV.
-     *
-     * @param ga        The group and artifact of the recipe module
-     * @param path      Path to a jar file or directory containing class files
-     * @param classpath List of paths to dependencies (jars or directories)
-     */
-    public MavenRecipeMarketplaceGenerator(GroupArtifact ga, Path path, List<Path> classpath) {
-        this.gav = new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), "");
-        this.path = path;
-        this.classpath = classpath;
+  /**
+   * Create a generator for recipe marketplace CSV.
+   *
+   * @param ga        The group and artifact of the recipe module
+   * @param path      Path to a jar file or directory containing class files
+   * @param classpath List of paths to dependencies (jars or directories)
+   */
+  public MavenRecipeMarketplaceGenerator(GroupArtifact ga, Path path, List<Path> classpath) {
+    this.gav = new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), "");
+    this.path = path;
+    this.classpath = classpath;
+  }
+
+  public RecipeMarketplace generate() {
+    if (Files.notExists(path)) {
+      throw new IllegalArgumentException("Recipe path does not exist: " + path);
     }
 
-    public RecipeMarketplace generate() {
-        if (Files.notExists(path)) {
-            throw new IllegalArgumentException("Recipe path does not exist: " + path);
-        }
+    try (MavenRecipeBundleReader bundleReader = new MavenRecipeBundleReader(
+           new RecipeBundle("maven", gav.getGroupId() + ":" + gav.getArtifactId(),
+             gav.getVersion(), gav.getVersion(), null),
+           // Since we're going to directly set recipePath and classpath, we can get away with this
+           null, null,
+           RecipeClassLoader::new
+         )) {
 
-        try (MavenRecipeBundleReader bundleReader = new MavenRecipeBundleReader(
-                new RecipeBundle("maven", gav.getGroupId() + ":" + gav.getArtifactId(),
-                        gav.getVersion(), gav.getVersion(), null),
-                // Since we're going to directly set recipePath and classpath, we can get away with this
-                null, null,
-                RecipeClassLoader::new
-        )) {
+      bundleReader.recipeJar = path;
+      bundleReader.classpath = classpath;
 
-            bundleReader.recipeJar = path;
-            bundleReader.classpath = classpath;
+      return bundleReader.marketplaceFromClasspathScan();
+    } catch (IOException ex) {
+      throw new UncheckedIOException(ex);
+    }
+  }
 
-            return bundleReader.marketplaceFromClasspathScan();
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        }
+  /**
+   * Main method to generate recipe marketplace CSV for a recipe jar or directory of class files.
+   *
+   * @param args [0] = groupId:artifactId, [1] = output CSV path, [2] = recipe jar or class directory path, [3...] = classpath entries
+   */
+  public static void main(String[] args) throws IOException {
+    if (args.length < 3) {
+      System.err.println("Usage: java MavenRecipeMarketplaceGenerator <groupId:artifactId> <output-csv-path> <recipe-jar-or-directory> [classpath-entries...]");
+      System.exit(1);
     }
 
-    /**
-     * Main method to generate recipe marketplace CSV for a recipe jar or directory of class files.
-     *
-     * @param args [0] = groupId:artifactId, [1] = output CSV path, [2] = recipe jar or class directory path, [3...] = classpath entries
-     */
-    public static void main(String[] args) throws IOException {
-        if (args.length < 3) {
-            System.err.println("Usage: java MavenRecipeMarketplaceGenerator <groupId:artifactId> <output-csv-path> <recipe-jar-or-directory> [classpath-entries...]");
-            System.exit(1);
-        }
-
-        String[] gav = args[0].split(":");
-        if (gav.length != 2) {
-            System.err.println("Invalid groupId:artifactId format: " + args[0]);
-            System.exit(1);
-        }
-        String groupId = gav[0];
-        String artifactId = gav[1];
-
-        Path outputCsv = Paths.get(args[1]);
-        Path recipePath = Paths.get(args[2]);
-
-        List<Path> classpath = new ArrayList<>();
-        for (int i = 3; i < args.length; i++) {
-            classpath.add(Paths.get(args[i]));
-        }
-
-        GroupArtifact ga = new GroupArtifact(groupId, artifactId);
-        RecipeMarketplace marketplace = new MavenRecipeMarketplaceGenerator(ga, recipePath, classpath).generate();
-
-        String csv = new RecipeMarketplaceWriter().toCsv(marketplace);
-        Files.write(outputCsv, csv.getBytes(StandardCharsets.UTF_8));
-        System.out.println("Generated marketplace CSV with " + marketplace.getAllRecipes().size() + " recipes");
-        System.out.println("Output written to: " + outputCsv.toAbsolutePath());
+    String[] gav = args[0].split(":");
+    if (gav.length != 2) {
+      System.err.println("Invalid groupId:artifactId format: " + args[0]);
+      System.exit(1);
     }
+    String groupId = gav[0];
+    String artifactId = gav[1];
+
+    Path outputCsv = Paths.get(args[1]);
+    Path recipePath = Paths.get(args[2]);
+
+    List<Path> classpath = new ArrayList<>();
+    for (int i = 3; i < args.length; i++) {
+      classpath.add(Paths.get(args[i]));
+    }
+
+    GroupArtifact ga = new GroupArtifact(groupId, artifactId);
+    RecipeMarketplace marketplace = new MavenRecipeMarketplaceGenerator(ga, recipePath, classpath).generate();
+
+    String csv = new RecipeMarketplaceWriter().toCsv(marketplace);
+    Files.write(outputCsv, csv.getBytes(StandardCharsets.UTF_8));
+    System.out.println("Generated marketplace CSV with " + marketplace.getAllRecipes().size() + " recipes");
+    System.out.println("Output written to: " + outputCsv.toAbsolutePath());
+  }
 }

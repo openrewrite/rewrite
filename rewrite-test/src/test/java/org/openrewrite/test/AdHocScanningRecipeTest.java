@@ -28,21 +28,21 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class AdHocScanningRecipeTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void editAndGenerateSources() {
-        rewriteRun(
-          spec -> spec.recipe(new AdHocScanningRecipe(null, null, null,
-            () -> new PlainTextVisitor<>() {
-                @Override
-                public PlainText visitText(PlainText text, ExecutionContext ctx) {
-                    return "hello".equals(text.getText()) ? text.withText("goodbye") : text;
-                }
-            },
-            () -> List.of(PlainText.builder().sourcePath(Path.of("generated.txt")).text("generated").build()),
-            null, 1)),
-          text("hello", "goodbye"),
-          text(null, "generated", spec -> spec.path("generated.txt"))
-        );
-    }
+  @DocumentExample
+  @Test
+  void editAndGenerateSources() {
+    rewriteRun(
+      spec -> spec.recipe(new AdHocScanningRecipe(null, null, null,
+        () -> new PlainTextVisitor<>() {
+          @Override
+          public PlainText visitText(PlainText text, ExecutionContext ctx) {
+            return "hello".equals(text.getText()) ? text.withText("goodbye") : text;
+          }
+        },
+        () -> List.of(PlainText.builder().sourcePath(Path.of("generated.txt")).text("generated").build()),
+        null, 1)),
+      text("hello", "goodbye"),
+      text(null, "generated", spec -> spec.path("generated.txt"))
+    );
+  }
 }

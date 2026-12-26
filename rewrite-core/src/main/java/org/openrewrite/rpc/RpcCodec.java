@@ -25,37 +25,37 @@ import org.jspecify.annotations.Nullable;
  */
 public interface RpcCodec<T> {
 
-    /**
-     * When the value has been determined to have been changed, this method is called
-     * to send the values that comprise it.
-     *
-     * @param after The value that has been either added or changed.
-     * @param q     The send queue that is collecting {@link RpcObjectData} to send.
-     */
-    void rpcSend(T after, RpcSendQueue q);
+  /**
+   * When the value has been determined to have been changed, this method is called
+   * to send the values that comprise it.
+   *
+   * @param after The value that has been either added or changed.
+   * @param q     The send queue that is collecting {@link RpcObjectData} to send.
+   */
+  void rpcSend(T after, RpcSendQueue q);
 
-    /**
-     * When the value has been determined to have been changed, this method is called
-     * to receive the values that comprise it.
-     *
-     * @param before The value that has been either added or changed. In the case where it is added,
+  /**
+   * When the value has been determined to have been changed, this method is called
+   * to receive the values that comprise it.
+   *
+   * @param before The value that has been either added or changed. In the case where it is added,
      *               the before state will be non-null, but will be an initialized object with
      *               all null fields that are expecting to be populated by this method.
-     * @param q      The queue that is receiving {@link RpcObjectData} from a remote.
-     */
-    T rpcReceive(T before, RpcReceiveQueue q);
+   * @param q      The queue that is receiving {@link RpcObjectData} from a remote.
+   */
+  T rpcReceive(T before, RpcReceiveQueue q);
 
-    static <T> @Nullable RpcCodec<T> forInstance(T t, @Nullable String sourceFileType) {
-        // First check for a dynamic dispatch codec (allows language-specific overrides)
-        RpcCodec<T> dynamicCodec = DynamicDispatchRpcCodec.getCodec(t, sourceFileType);
-        if (dynamicCodec != null) {
-            return dynamicCodec;
-        }
-        // Fall back to object's own codec implementation
-        if (t instanceof RpcCodec) {
-            //noinspection unchecked
-            return (RpcCodec<T>) t;
-        }
-        return null;
+  static <T> @Nullable RpcCodec<T> forInstance(T t, @Nullable String sourceFileType) {
+    // First check for a dynamic dispatch codec (allows language-specific overrides)
+    RpcCodec<T> dynamicCodec = DynamicDispatchRpcCodec.getCodec(t, sourceFileType);
+    if (dynamicCodec != null) {
+      return dynamicCodec;
     }
+    // Fall back to object's own codec implementation
+    if (t instanceof RpcCodec) {
+      //noinspection unchecked
+      return (RpcCodec<T>) t;
+    }
+    return null;
+  }
 }

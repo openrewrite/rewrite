@@ -32,51 +32,51 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class PackageCompatibilityTest {
 
-    @ParameterizedTest(name = "{1} on node {2}, loose {3}")
-    @CsvSource({
-            "node, ^5.0.0, 5.1.0, true, true",
-            "node, ^5.0.0, 5.01.0, true, true",
-            "node, ^5.0.0, 5.01.0, false, false",
-            "node, ^0.13.0, 5.0.0, true, true",
-            "node, ^0.12.0, 5.0.0, true, true",
-            "node, ^0.11.0, 5.0.0, true, true",
-            "node, ^0.10.0, 5.0.0, true, true",
-            "node, ^0.9.0, 5.0.0, true, false",
-            "node, ^0.12.0, 0.12.0, true, true",
-            "node, ^0.12.0, 0.11.0, true, false",
-            "node, ^1.3.0, 1.4.1-20180208.2355, true, false",
+  @ParameterizedTest(name = "{1} on node {2}, loose {3}")
+  @CsvSource({
+    "node, ^5.0.0, 5.1.0, true, true",
+    "node, ^5.0.0, 5.01.0, true, true",
+    "node, ^5.0.0, 5.01.0, false, false",
+    "node, ^0.13.0, 5.0.0, true, true",
+    "node, ^0.12.0, 5.0.0, true, true",
+    "node, ^0.11.0, 5.0.0, true, true",
+    "node, ^0.10.0, 5.0.0, true, true",
+    "node, ^0.9.0, 5.0.0, true, false",
+    "node, ^0.12.0, 0.12.0, true, true",
+    "node, ^0.12.0, 0.11.0, true, false",
+    "node, ^1.3.0, 1.4.1-20180208.2355, true, false",
     })
-    void nodeSemverSemantics(String name, String range, String actual, boolean loose, boolean satisfied) {
-        assertThat(PackageCompatibility.testEngine(name, range, actual, loose)).isEqualTo(satisfied);
-    }
+  void nodeSemverSemantics(String name, String range, String actual, boolean loose, boolean satisfied) {
+    assertThat(PackageCompatibility.testEngine(name, range, actual, loose)).isEqualTo(satisfied);
+  }
 
-    @Test
-    void shouldCheckAnOsOrCpuRequirementUnlessIgnorePlatform() {
-        assertThat(PackageCompatibility.shouldCheck(manifest("os", Collections.singletonList("darwin")), false,
-                false)).isTrue();
-        assertThat(PackageCompatibility.shouldCheck(manifest("cpu", Collections.singletonList("i32")), false,
-                false)).isTrue();
-        assertThat(PackageCompatibility.shouldCheck(new Manifest(), false, false)).isFalse();
-        Manifest empty = manifest("os", Collections.emptyList());
-        empty.put("cpu", Collections.emptyList());
-        assertThat(PackageCompatibility.shouldCheck(empty, false, false)).isFalse();
-        Manifest both = manifest("cpu", Collections.singletonList("i32"));
-        both.put("os", Arrays.asList("darwin"));
-        assertThat(PackageCompatibility.shouldCheck(both, false, true)).isFalse();
-    }
+  @Test
+  void shouldCheckAnOsOrCpuRequirementUnlessIgnorePlatform() {
+    assertThat(PackageCompatibility.shouldCheck(manifest("os", Collections.singletonList("darwin")), false,
+      false)).isTrue();
+    assertThat(PackageCompatibility.shouldCheck(manifest("cpu", Collections.singletonList("i32")), false,
+      false)).isTrue();
+    assertThat(PackageCompatibility.shouldCheck(new Manifest(), false, false)).isFalse();
+    Manifest empty = manifest("os", Collections.emptyList());
+    empty.put("cpu", Collections.emptyList());
+    assertThat(PackageCompatibility.shouldCheck(empty, false, false)).isFalse();
+    Manifest both = manifest("cpu", Collections.singletonList("i32"));
+    both.put("os", Arrays.asList("darwin"));
+    assertThat(PackageCompatibility.shouldCheck(both, false, true)).isFalse();
+  }
 
-    @Test
-    void shouldCheckEnginesUnlessIgnoreEngines() {
-        Map<String, Object> engines = new LinkedHashMap<>();
-        engines.put("node", ">= 10");
-        assertThat(PackageCompatibility.shouldCheck(manifest("engines", engines), false, false)).isTrue();
-        assertThat(PackageCompatibility.shouldCheck(new Manifest(), false, false)).isFalse();
-        assertThat(PackageCompatibility.shouldCheck(manifest("engines", engines), true, false)).isFalse();
-    }
+  @Test
+  void shouldCheckEnginesUnlessIgnoreEngines() {
+    Map<String, Object> engines = new LinkedHashMap<>();
+    engines.put("node", ">= 10");
+    assertThat(PackageCompatibility.shouldCheck(manifest("engines", engines), false, false)).isTrue();
+    assertThat(PackageCompatibility.shouldCheck(new Manifest(), false, false)).isFalse();
+    assertThat(PackageCompatibility.shouldCheck(manifest("engines", engines), true, false)).isFalse();
+  }
 
-    private static Manifest manifest(String key, Object value) {
-        Manifest manifest = new Manifest();
-        manifest.put(key, value);
-        return manifest;
-    }
+  private static Manifest manifest(String key, Object value) {
+    Manifest manifest = new Manifest();
+    manifest.put(key, value);
+    return manifest;
+  }
 }

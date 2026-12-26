@@ -42,154 +42,154 @@ import java.util.regex.Pattern;
  */
 public class RemoveNjsprojFromSolution extends Recipe {
 
-    private static final String NJSPROJ = ".njsproj";
+  private static final String NJSPROJ = ".njsproj";
 
-    private static final Pattern SOLUTION_PROJECT = Pattern.compile(
-            "\\s*Project\\(\"\\{[^}]*}\"\\)\\s*=\\s*\"[^\"]*\"\\s*,\\s*\"([^\"]*)\"\\s*,\\s*\"(\\{[^}]*})\"\\s*");
+  private static final Pattern SOLUTION_PROJECT = Pattern.compile(
+    "\\s*Project\\(\"\\{[^}]*}\"\\)\\s*=\\s*\"[^\"]*\"\\s*,\\s*\"([^\"]*)\"\\s*,\\s*\"(\\{[^}]*})\"\\s*");
 
-    @Override
-    public String getDisplayName() {
-        return "Remove `.njsproj` projects from solution";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Remove `.njsproj` projects from solution";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Removes Project entries with the `.njsproj` extension (Node.js Tools projects) from Visual " +
-               "Studio solution files, together with the configuration, nesting, and dependency entries that " +
-               "refer to them. The .NET SDK does not ship `Microsoft.NodejsTools.targets`, so `dotnet build` " +
-               "fails on a solution that still lists one of these projects.";
-    }
+  @Override
+  public String getDescription() {
+    return "Removes Project entries with the `.njsproj` extension (Node.js Tools projects) from Visual " +
+      "Studio solution files, together with the configuration, nesting, and dependency entries that " +
+      "refer to them. The .NET SDK does not ship `Microsoft.NodejsTools.targets`, so `dotnet build` " +
+      "fails on a solution that still lists one of these projects.";
+  }
 
-    @Override
-    public Set<String> getTags() {
-        return new LinkedHashSet<>(Arrays.asList("csharp", "dotnet", "sln"));
-    }
+  @Override
+  public Set<String> getTags() {
+    return new LinkedHashSet<>(Arrays.asList("csharp", "dotnet", "sln"));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (!(tree instanceof SourceFile)) {
-                    return tree;
-                }
-                String fileName = ((SourceFile) tree).getSourcePath().getFileName().toString()
-                        .toLowerCase(Locale.ROOT);
-                if (tree instanceof PlainText && fileName.endsWith(".sln")) {
-                    return removeFromSolution((PlainText) tree);
-                }
-                if (tree instanceof Xml.Document && fileName.endsWith(".slnx")) {
-                    return new RemoveNjsprojProject().visit(tree, ctx);
-                }
-                return tree;
-            }
-        };
-    }
-
-    private static PlainText removeFromSolution(PlainText solution) {
-        List<String> lines = lines(solution.getText());
-
-        Set<String> njsprojGuids = new LinkedHashSet<>();
-        for (String line : lines) {
-            Matcher project = SOLUTION_PROJECT.matcher(body(line));
-            if (project.matches() && project.group(1).toLowerCase(Locale.ROOT).endsWith(NJSPROJ)) {
-                njsprojGuids.add(project.group(2).toUpperCase(Locale.ROOT));
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (!(tree instanceof SourceFile)) {
+          return tree;
         }
-        if (njsprojGuids.isEmpty()) {
-            return solution;
+        String fileName = ((SourceFile) tree).getSourcePath().getFileName().toString()
+          .toLowerCase(Locale.ROOT);
+        if (tree instanceof PlainText && fileName.endsWith(".sln")) {
+          return removeFromSolution((PlainText) tree);
         }
-
-        StringBuilder kept = new StringBuilder(solution.getText().length());
-        boolean inRemovedProject = false;
-        for (String line : lines) {
-            String body = body(line);
-            String keyword = body.trim();
-            if (inRemovedProject) {
-                if (endsProjectBlock(keyword)) {
-                    inRemovedProject = false;
-                    continue;
-                }
-                if (!startsProjectBlock(keyword) && !startsGlobalSections(keyword)) {
-                    continue;
-                }
-                inRemovedProject = false;
-            }
-            Matcher project = SOLUTION_PROJECT.matcher(body);
-            if (project.matches() && njsprojGuids.contains(project.group(2).toUpperCase(Locale.ROOT))) {
-                inRemovedProject = true;
-                continue;
-            }
-            if (!referencesAnyGuid(body, njsprojGuids)) {
-                kept.append(line);
-            }
+        if (tree instanceof Xml.Document && fileName.endsWith(".slnx")) {
+          return new RemoveNjsprojProject().visit(tree, ctx);
         }
-        return solution.withText(kept.toString());
+        return tree;
+      }
+    };
+  }
+
+  private static PlainText removeFromSolution(PlainText solution) {
+    List<String> lines = lines(solution.getText());
+
+    Set<String> njsprojGuids = new LinkedHashSet<>();
+    for (String line : lines) {
+      Matcher project = SOLUTION_PROJECT.matcher(body(line));
+      if (project.matches() && project.group(1).toLowerCase(Locale.ROOT).endsWith(NJSPROJ)) {
+        njsprojGuids.add(project.group(2).toUpperCase(Locale.ROOT));
+      }
+    }
+    if (njsprojGuids.isEmpty()) {
+      return solution;
     }
 
-    private static boolean startsProjectBlock(String keyword) {
-        return keyword.startsWith("Project(");
-    }
-
-    private static boolean endsProjectBlock(String keyword) {
-        return "EndProject".equals(keyword);
-    }
-
-    private static boolean startsGlobalSections(String keyword) {
-        return "Global".equals(keyword);
-    }
-
-    private static boolean referencesAnyGuid(String line, Set<String> guids) {
-        String upperCase = line.toUpperCase(Locale.ROOT);
-        for (String guid : guids) {
-            if (upperCase.contains(guid)) {
-                return true;
-            }
+    StringBuilder kept = new StringBuilder(solution.getText().length());
+    boolean inRemovedProject = false;
+    for (String line : lines) {
+      String body = body(line);
+      String keyword = body.trim();
+      if (inRemovedProject) {
+        if (endsProjectBlock(keyword)) {
+          inRemovedProject = false;
+          continue;
         }
+        if (!startsProjectBlock(keyword) && !startsGlobalSections(keyword)) {
+          continue;
+        }
+        inRemovedProject = false;
+      }
+      Matcher project = SOLUTION_PROJECT.matcher(body);
+      if (project.matches() && njsprojGuids.contains(project.group(2).toUpperCase(Locale.ROOT))) {
+        inRemovedProject = true;
+        continue;
+      }
+      if (!referencesAnyGuid(body, njsprojGuids)) {
+        kept.append(line);
+      }
+    }
+    return solution.withText(kept.toString());
+  }
+
+  private static boolean startsProjectBlock(String keyword) {
+    return keyword.startsWith("Project(");
+  }
+
+  private static boolean endsProjectBlock(String keyword) {
+    return "EndProject".equals(keyword);
+  }
+
+  private static boolean startsGlobalSections(String keyword) {
+    return "Global".equals(keyword);
+  }
+
+  private static boolean referencesAnyGuid(String line, Set<String> guids) {
+    String upperCase = line.toUpperCase(Locale.ROOT);
+    for (String guid : guids) {
+      if (upperCase.contains(guid)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static List<String> lines(String text) {
+    List<String> lines = new ArrayList<>();
+    int i = 0;
+    while (i < text.length()) {
+      int newLine = text.indexOf('\n', i);
+      int end = newLine < 0 ? text.length() : newLine + 1;
+      lines.add(text.substring(i, end));
+      i = end;
+    }
+    return lines;
+  }
+
+  private static String body(String line) {
+    int end = line.length();
+    while (end > 0 && (line.charAt(end - 1) == '\n' || line.charAt(end - 1) == '\r')) {
+      end--;
+    }
+    return line.substring(0, end);
+  }
+
+  private static class RemoveNjsprojProject extends XmlVisitor<ExecutionContext> {
+    @Override
+    public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+      Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
+      if (t.getContent() == null) {
+        return t;
+      }
+      return t.withContent(ListUtils.filter(t.getContent(), c -> !isNjsprojProject(c)));
+    }
+
+    private static boolean isNjsprojProject(Content content) {
+      if (!(content instanceof Xml.Tag) || !"Project".equalsIgnoreCase(((Xml.Tag) content).getName())) {
         return false;
-    }
-
-    private static List<String> lines(String text) {
-        List<String> lines = new ArrayList<>();
-        int i = 0;
-        while (i < text.length()) {
-            int newLine = text.indexOf('\n', i);
-            int end = newLine < 0 ? text.length() : newLine + 1;
-            lines.add(text.substring(i, end));
-            i = end;
+      }
+      for (Xml.Attribute attribute : ((Xml.Tag) content).getAttributes()) {
+        if ("Path".equalsIgnoreCase(attribute.getKeyAsString()) &&
+          attribute.getValueAsString().toLowerCase(Locale.ROOT).endsWith(NJSPROJ)) {
+          return true;
         }
-        return lines;
+      }
+      return false;
     }
-
-    private static String body(String line) {
-        int end = line.length();
-        while (end > 0 && (line.charAt(end - 1) == '\n' || line.charAt(end - 1) == '\r')) {
-            end--;
-        }
-        return line.substring(0, end);
-    }
-
-    private static class RemoveNjsprojProject extends XmlVisitor<ExecutionContext> {
-        @Override
-        public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-            Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
-            if (t.getContent() == null) {
-                return t;
-            }
-            return t.withContent(ListUtils.filter(t.getContent(), c -> !isNjsprojProject(c)));
-        }
-
-        private static boolean isNjsprojProject(Content content) {
-            if (!(content instanceof Xml.Tag) || !"Project".equalsIgnoreCase(((Xml.Tag) content).getName())) {
-                return false;
-            }
-            for (Xml.Attribute attribute : ((Xml.Tag) content).getAttributes()) {
-                if ("Path".equalsIgnoreCase(attribute.getKeyAsString()) &&
-                    attribute.getValueAsString().toLowerCase(Locale.ROOT).endsWith(NJSPROJ)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-    }
+  }
 }

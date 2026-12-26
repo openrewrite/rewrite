@@ -23,13 +23,13 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class DefaultComesLastStyle implements Style {
-    /**
-     * Whether to allow the default label to be not last if its evaluation is shared with a case.
-     */
-    Boolean skipIfLastAndSharedWithCase;
+  /**
+   * Whether to allow the default label to be not last if its evaluation is shared with a case.
+   */
+  Boolean skipIfLastAndSharedWithCase;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.defaultComesLast(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.defaultComesLast(), this);
+  }
 }

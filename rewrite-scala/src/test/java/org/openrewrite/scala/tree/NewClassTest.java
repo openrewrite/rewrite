@@ -33,493 +33,493 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class NewClassTest implements RewriteTest {
 
-    @Test
-    void simpleNewClass() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val p = new Person()
+  @Test
+  void simpleNewClass() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val p = new Person()
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newClassWithArguments() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val p = new Person("John", 30)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newClassWithMultiLineChainedArgument() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val fmt = new CollectionInputFormat[Row](
+              values.asJava,
+              fromDataTypeToTypeInfo(getProducedDataType)
+                .createSerializer(new SerializerConfigImpl)
+                .asInstanceOf[TypeSerializer[Row]])
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newClassWithoutParentheses() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val p = new Person
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newClassWithTypeParameters() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val list = new ArrayList[String]()
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newClassWithQualifiedName() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val date = new java.util.Date()
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newClassWithNamedArguments() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val p = new Person(name = "John", age = 30)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newClassNested() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val p = new Person(new Address("123 Main St"))
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newAnonymousClass() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val runnable = new Runnable {
+              def run(): Unit = println("Running")
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void newClassWithArguments() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val p = new Person("John", 30)
+  @Test
+  void newClassWithBlock() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val p = new Person("John", 30) {
+              val nickname = "Johnny"
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void newClassWithMultiLineChainedArgument() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val fmt = new CollectionInputFormat[Row](
-                values.asJava,
-                fromDataTypeToTypeInfo(getProducedDataType)
-                  .createSerializer(new SerializerConfigImpl)
-                  .asInstanceOf[TypeSerializer[Row]])
+  @Test
+  void newClassWithArgumentsAndMixin() {
+    rewriteRun(
+      scala(
+        """
+          class Service(conf: String, client: String)
+          trait Logging
+          object Test {
+            val service = new Service(
+              "conf",
+              "client") with Logging {
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void newClassWithoutParentheses() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val p = new Person
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newClassWithTypeParameters() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val list = new ArrayList[String]()
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newClassWithQualifiedName() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val date = new java.util.Date()
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newClassWithNamedArguments() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val p = new Person(name = "John", age = 30)
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newClassNested() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val p = new Person(new Address("123 Main St"))
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newAnonymousClass() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val runnable = new Runnable {
-                def run(): Unit = println("Running")
-              }
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newClassWithBlock() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val p = new Person("John", 30) {
-                val nickname = "Johnny"
-              }
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newClassWithArgumentsAndMixin() {
-        rewriteRun(
-          scala(
-            """
-            class Service(conf: String, client: String)
-            trait Logging
-            object Test {
-              val service = new Service(
-                "conf",
-                "client") with Logging {
-              }
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newClassWithMultiLineArguments() {
-        rewriteRun(
-          scala(
-            """
-            class Person(name: String, age: Int)
-            object Test {
-              val p = new Person(
-                "John",
-                30
-              )
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newAnonymousClassWithMixin() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              trait Greeter { def greet(): String }
-              trait Logger { def log(msg: String): Unit }
-              val x = new Greeter with Logger {
-                def greet(): String = "hi"
-                def log(msg: String): Unit = println(msg)
-              }
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newEmptyAnonymousClass() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val empty = new {}
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newAnonymousClassWithThreeMixins() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              trait A { def a(): Int }
-              trait B { def b(): Int }
-              trait C { def c(): Int }
-              val x = new A with B with C {
-                def a(): Int = 1
-                def b(): Int = 2
-                def c(): Int = 3
-              }
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void mixinWithExtraSpaceAroundWith() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              trait A
-              trait B
-              trait C
-              val x = new A  with  B  with  C {}
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newAnonymousClassBracelessIndentedBody() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val runnable = new Runnable:
-                def run(): Unit = println("Running")
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void newClassWithInterpolatedStringArgOnNewLine() {
-        rewriteRun(
-          scala(
-            """
-            val n = 1
-            val x = new RuntimeException(
-              s"value: $n")
-            """
-          )
-        );
-    }
-
-    @Test
-    void newClassFirstArgIsIfElseOnNewLine() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val x = new Foo(
-                if (cond) 1 else 2,
-                3)
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void significantCharactersInComments() {
-        // visitNewClassWithArgs — close paren in line comment
-        rewriteRun(
-          scala(
-            """
-            class Foo(val x: Int)
-            val f = new Foo(1 // )
+  @Test
+  void newClassWithMultiLineArguments() {
+    rewriteRun(
+      scala(
+        """
+          class Person(name: String, age: Int)
+          object Test {
+            val p = new Person(
+              "John",
+              30
             )
-            """
-          )
-        );
-        // visitNew — close paren in block comment within non-empty arg list
-        rewriteRun(
-          scala(
-            """
-            class Foo(a: Int, b: Int)
-            val f = new Foo(1 /* ) */, 2)
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void curriedNewClass() {
-        rewriteRun(
-          scala(
-            """
-            val x = new Foo(a)(b)
-            """
-          )
-        );
-    }
-
-    @Test
-    void curriedNewClassAsDefBody() {
-        rewriteRun(
-          scala(
-            """
-            def make: Foo =
-              new Foo(0)(f)
-            """
-          )
-        );
-    }
-
-    @Test
-    void curriedAnonymousClass() {
-        rewriteRun(
-          scala(
-            """
-            class Foo(a: Int)(b: Int)
-            trait Bar
-            object O {
-              val x = new Foo(1)(2) with Bar {}
+  @Test
+  void newAnonymousClassWithMixin() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            trait Greeter { def greet(): String }
+            trait Logger { def log(msg: String): Unit }
+            val x = new Greeter with Logger {
+              def greet(): String = "hi"
+              def log(msg: String): Unit = println(msg)
             }
-            """
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newEmptyAnonymousClass() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val empty = new {}
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newAnonymousClassWithThreeMixins() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            trait A { def a(): Int }
+            trait B { def b(): Int }
+            trait C { def c(): Int }
+            val x = new A with B with C {
+              def a(): Int = 1
+              def b(): Int = 2
+              def c(): Int = 3
+            }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void mixinWithExtraSpaceAroundWith() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            trait A
+            trait B
+            trait C
+            val x = new A  with  B  with  C {}
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newAnonymousClassBracelessIndentedBody() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val runnable = new Runnable:
+              def run(): Unit = println("Running")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newClassWithInterpolatedStringArgOnNewLine() {
+    rewriteRun(
+      scala(
+        """
+          val n = 1
+          val x = new RuntimeException(
+            s"value: $n")
+          """
+      )
+    );
+  }
+
+  @Test
+  void newClassFirstArgIsIfElseOnNewLine() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = new Foo(
+              if (cond) 1 else 2,
+              3)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void significantCharactersInComments() {
+    // visitNewClassWithArgs — close paren in line comment
+    rewriteRun(
+      scala(
+        """
+          class Foo(val x: Int)
+          val f = new Foo(1 // )
           )
-        );
-    }
+          """
+      )
+    );
+    // visitNew — close paren in block comment within non-empty arg list
+    rewriteRun(
+      scala(
+        """
+          class Foo(a: Int, b: Int)
+          val f = new Foo(1 /* ) */, 2)
+          """
+      )
+    );
+  }
 
-    @Test
-    void semicolonSeparatedAnonymousClassMembers() {
-        rewriteRun(
-            scala(
-                """
-                object O {
-                  val x = new Object { val a = 1; val b = 2 }
-                  val r = new Runnable { def run() = (); val y = 1 }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void curriedNewClass() {
+    rewriteRun(
+      scala(
+        """
+          val x = new Foo(a)(b)
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyStatementsInAnonymousClass() {
-        rewriteRun(
-            scala(
-                """
-                object O {
-                  val x = new Object { ; val a = 1;; val b = 2; }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void curriedNewClassAsDefBody() {
+    rewriteRun(
+      scala(
+        """
+          def make: Foo =
+            new Foo(0)(f)
+          """
+      )
+    );
+  }
 
-    @Test
-    void argumentsAreNeverNull() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
-                  J.NewClass nc = super.visitNewClass(newClass, ctx);
-                  return SearchResult.found(nc, String.valueOf(nc.getArguments().size()));
-              }
-          })),
-          scala(
-            """
-            trait Logger
-            class A {
-              val r = new Runnable { def run(): Unit = () }
-              val p = new Object
-              val q = new Object()
-              val b = new java.util.ArrayList[java.lang.Boolean] { }
-              val l = new Object with Logger { }
-              val s = new StringBuilder("x") { }
-              val e = new {}
-            }
-            """,
-            """
-            trait Logger
-            class A {
-              val r = /*~~(1)~~>*/new Runnable { def run(): Unit = () }
-              val p = /*~~(1)~~>*/new Object
-              val q = /*~~(1)~~>*/new Object()
-              val b = /*~~(1)~~>*/new java.util.ArrayList[java.lang.Boolean] { }
-              val l = /*~~(1)~~>*/new Object with Logger { }
-              val s = /*~~(1)~~>*/new StringBuilder("x") { }
-              val e = /*~~(1)~~>*/new {}
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void curriedAnonymousClass() {
+    rewriteRun(
+      scala(
+        """
+          class Foo(a: Int)(b: Int)
+          trait Bar
+          object O {
+            val x = new Foo(1)(2) with Bar {}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void anonymousClassWithEmptyParentheses() {
-        rewriteRun(
-          scala(
-            """
-            trait Logger
-            object Test {
-              val a = new Object() { }
-              val b = new Object() with Logger { }
-              val c = new Object ( ) { }
-              val d = new StringBuilder("x") with Logger { }
-              val e = new Object( )
-              val f = new Object() with Logger
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void semicolonSeparatedAnonymousClassMembers() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            val x = new Object { val a = 1; val b = 2 }
+            val r = new Runnable { def run() = (); val y = 1 }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void argumentsAddedToParenlessConstructorCallArePrinted() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
-                  J.NewClass nc = super.visitNewClass(newClass, ctx);
-                  if (!(nc.getArguments().get(0) instanceof J.Empty)) {
-                      return nc;
-                  }
-                  return nc.withArguments(List.of(
-                    new J.Literal(randomId(), Space.EMPTY, Markers.EMPTY, 16, "16", null, JavaType.Primitive.Int)));
-              }
-          })),
-          scala(
-            """
-            class A {
-              val p = new java.util.ArrayList[String]
-            }
-            """,
-            """
-            class A {
-              val p = new java.util.ArrayList[String](16)
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void emptyStatementsInAnonymousClass() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            val x = new Object { ; val a = 1;; val b = 2; }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noArgumentConstructorCallsHaveSingleEmptyArgument() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
-                  J.NewClass nc = super.visitNewClass(newClass, ctx);
-                  return SearchResult.found(nc, nc.getArguments().get(0).getClass().getSimpleName());
-              }
-          })),
-          scala(
-            """
-            class A {
-              val a = new java.lang.StringBuilder
-              val b = new java.lang.StringBuffer()
-              val c = new Object { }
-              val d = new Object ( )
-              val e = new StringBuilder("x")
-            }
-            """,
-            """
-            class A {
-              val a = /*~~(Empty)~~>*/new java.lang.StringBuilder
-              val b = /*~~(Empty)~~>*/new java.lang.StringBuffer()
-              val c = /*~~(Empty)~~>*/new Object { }
-              val d = /*~~(Empty)~~>*/new Object ( )
-              val e = /*~~(Literal)~~>*/new StringBuilder("x")
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void argumentsAreNeverNull() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
+          J.NewClass nc = super.visitNewClass(newClass, ctx);
+          return SearchResult.found(nc, String.valueOf(nc.getArguments().size()));
+        }
+      })),
+      scala(
+        """
+          trait Logger
+          class A {
+            val r = new Runnable { def run(): Unit = () }
+            val p = new Object
+            val q = new Object()
+            val b = new java.util.ArrayList[java.lang.Boolean] { }
+            val l = new Object with Logger { }
+            val s = new StringBuilder("x") { }
+            val e = new {}
+          }
+          """,
+        """
+          trait Logger
+          class A {
+            val r = /*~~(1)~~>*/new Runnable { def run(): Unit = () }
+            val p = /*~~(1)~~>*/new Object
+            val q = /*~~(1)~~>*/new Object()
+            val b = /*~~(1)~~>*/new java.util.ArrayList[java.lang.Boolean] { }
+            val l = /*~~(1)~~>*/new Object with Logger { }
+            val s = /*~~(1)~~>*/new StringBuilder("x") { }
+            val e = /*~~(1)~~>*/new {}
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void anonymousClassWithEmptyParentheses() {
+    rewriteRun(
+      scala(
+        """
+          trait Logger
+          object Test {
+            val a = new Object() { }
+            val b = new Object() with Logger { }
+            val c = new Object ( ) { }
+            val d = new StringBuilder("x") with Logger { }
+            val e = new Object( )
+            val f = new Object() with Logger
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void argumentsAddedToParenlessConstructorCallArePrinted() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
+          J.NewClass nc = super.visitNewClass(newClass, ctx);
+          if (!(nc.getArguments().get(0) instanceof J.Empty)) {
+            return nc;
+          }
+          return nc.withArguments(List.of(
+            new J.Literal(randomId(), Space.EMPTY, Markers.EMPTY, 16, "16", null, JavaType.Primitive.Int)));
+        }
+      })),
+      scala(
+        """
+          class A {
+            val p = new java.util.ArrayList[String]
+          }
+          """,
+        """
+          class A {
+            val p = new java.util.ArrayList[String](16)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void noArgumentConstructorCallsHaveSingleEmptyArgument() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
+          J.NewClass nc = super.visitNewClass(newClass, ctx);
+          return SearchResult.found(nc, nc.getArguments().get(0).getClass().getSimpleName());
+        }
+      })),
+      scala(
+        """
+          class A {
+            val a = new java.lang.StringBuilder
+            val b = new java.lang.StringBuffer()
+            val c = new Object { }
+            val d = new Object ( )
+            val e = new StringBuilder("x")
+          }
+          """,
+        """
+          class A {
+            val a = /*~~(Empty)~~>*/new java.lang.StringBuilder
+            val b = /*~~(Empty)~~>*/new java.lang.StringBuffer()
+            val c = /*~~(Empty)~~>*/new Object { }
+            val d = /*~~(Empty)~~>*/new Object ( )
+            val e = /*~~(Literal)~~>*/new StringBuilder("x")
+          }
+          """
+      )
+    );
+  }
 }

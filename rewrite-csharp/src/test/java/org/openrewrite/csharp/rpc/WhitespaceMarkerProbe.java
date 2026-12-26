@@ -36,29 +36,29 @@ import static org.openrewrite.Tree.randomId;
  */
 public class WhitespaceMarkerProbe extends CSharpVisitor<ExecutionContext> {
 
-    @Override
-    public <M extends Marker> M visitMarker(Marker marker, ExecutionContext ctx) {
-        Marker m = super.visitMarker(marker, ctx);
-        if (m instanceof TrailingComma) {
-            m = ((TrailingComma) m).withId(randomId());
-        } else if (m instanceof NullSafe) {
-            m = ((NullSafe) m).withId(randomId());
-        } else if (m instanceof Struct) {
-            m = ((Struct) m).withId(randomId());
-        } else if (m instanceof RecordClass) {
-            m = ((RecordClass) m).withId(randomId());
-        } else if (m instanceof SemicolonPrefix) {
-            m = ((SemicolonPrefix) m).withId(randomId());
-        } else if (m instanceof ConstraintParentheses) {
-            m = ((ConstraintParentheses) m).withId(randomId());
-        }
-        //noinspection unchecked
-        return (M) m;
+  @Override
+  public <M extends Marker> M visitMarker(Marker marker, ExecutionContext ctx) {
+    Marker m = super.visitMarker(marker, ctx);
+    if (m instanceof TrailingComma) {
+      m = ((TrailingComma) m).withId(randomId());
+    } else if (m instanceof NullSafe) {
+      m = ((NullSafe) m).withId(randomId());
+    } else if (m instanceof Struct) {
+      m = ((Struct) m).withId(randomId());
+    } else if (m instanceof RecordClass) {
+      m = ((RecordClass) m).withId(randomId());
+    } else if (m instanceof SemicolonPrefix) {
+      m = ((SemicolonPrefix) m).withId(randomId());
+    } else if (m instanceof ConstraintParentheses) {
+      m = ((ConstraintParentheses) m).withId(randomId());
     }
+    //noinspection unchecked
+    return (M) m;
+  }
 
-    @Override
-    public J visitCompilationUnit(Cs.CompilationUnit cu, ExecutionContext ctx) {
-        String printed = cu.printAll();
-        return SearchResult.found(super.visitCompilationUnit(cu, ctx), printed);
-    }
+  @Override
+  public J visitCompilationUnit(Cs.CompilationUnit cu, ExecutionContext ctx) {
+    String printed = cu.printAll();
+    return SearchResult.found(super.visitCompilationUnit(cu, ctx), printed);
+  }
 }

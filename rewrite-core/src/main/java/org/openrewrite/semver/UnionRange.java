@@ -31,196 +31,196 @@ import java.util.function.UnaryOperator;
  */
 class UnionRange implements VersionComparator {
 
-    private static final int MAX_CACHE_SIZE = 4_096;
-    private static final Map<String, UnionRange> CACHE = LruCache.bounded(MAX_CACHE_SIZE);
-    private static final UnionRange INVALID = new UnionRange("", new ArrayList<>(), null);
+  private static final int MAX_CACHE_SIZE = 4_096;
+  private static final Map<String, UnionRange> CACHE = LruCache.bounded(MAX_CACHE_SIZE);
+  private static final UnionRange INVALID = new UnionRange("", new ArrayList<>(), null);
 
-    private final String raw;
-    private final List<List<NodeComparand>> set;
+  private final String raw;
+  private final List<List<NodeComparand>> set;
 
-    private final @Nullable String metadataPattern;
+  private final @Nullable String metadataPattern;
 
-    private UnionRange(String raw, List<List<NodeComparand>> set, @Nullable String metadataPattern) {
-        this.raw = raw;
-        this.set = set;
-        this.metadataPattern = metadataPattern;
+  private UnionRange(String raw, List<List<NodeComparand>> set, @Nullable String metadataPattern) {
+    this.raw = raw;
+    this.set = set;
+    this.metadataPattern = metadataPattern;
+  }
+
+  static Validated<VersionComparator> build(String pattern, @Nullable String metadataPattern) {
+    UnionRange range = parse(pattern);
+    if (range == null) {
+      return Validated.invalid("nodeRange", pattern, "not a node-semver range");
     }
+    return Validated.valid("nodeRange", metadataPattern == null ? range :
+      new UnionRange(range.raw, range.set, metadataPattern));
+  }
 
-    static Validated<VersionComparator> build(String pattern, @Nullable String metadataPattern) {
-        UnionRange range = parse(pattern);
-        if (range == null) {
-            return Validated.invalid("nodeRange", pattern, "not a node-semver range");
-        }
-        return Validated.valid("nodeRange", metadataPattern == null ? range :
-                new UnionRange(range.raw, range.set, metadataPattern));
+  static @Nullable UnionRange parse(@Nullable String range) {
+    if (range == null) {
+      return null;
     }
+    UnionRange cached = CACHE.get(range);
+    if (cached != null) {
+      return cached == INVALID ? null : cached;
+    }
+    UnionRange parsed = doParse(range);
+    CACHE.put(range, parsed == null ? INVALID : parsed);
+    return parsed;
+  }
 
-    static @Nullable UnionRange parse(@Nullable String range) {
-        if (range == null) {
+  private static @Nullable UnionRange doParse(String range) {
+    List<List<NodeComparand>> set = new ArrayList<>();
+    for (String group : range.trim().split("\\|\\|", -1)) {
+      List<NodeComparand> comparands = parseGroup(group);
+      if (comparands == null) {
+        return null;
+      }
+      set.add(comparands);
+    }
+    return new UnionRange(range, set, null);
+  }
+
+  private static @Nullable List<NodeComparand> parseGroup(String groupStr) {
+    String g = trimOperators(HyphenRange.hyphenReplace(groupStr.trim())).trim();
+    String[] pieces = g.isEmpty() ? new String[]{""} : g.split("\\s+");
+    List<NodeComparand> comparands = new ArrayList<>();
+    for (String piece : pieces) {
+      String s = CaretRange.replaceCaret(piece);
+      s = mapTokens(s, TildeRange::replaceTilde);
+      s = mapTokens(s, XRange::replaceXRange);
+      s = mapTokens(s, XRange::replaceStar);
+      String st = s.trim();
+      if (st.isEmpty()) {
+        comparands.add(NodeComparand.parse(""));
+      } else {
+        for (String tok : st.split("\\s+")) {
+          NodeComparand c = NodeComparand.parse(tok);
+          if (c == null) {
             return null;
+          }
+          comparands.add(c);
         }
-        UnionRange cached = CACHE.get(range);
-        if (cached != null) {
-            return cached == INVALID ? null : cached;
-        }
-        UnionRange parsed = doParse(range);
-        CACHE.put(range, parsed == null ? INVALID : parsed);
-        return parsed;
+      }
     }
+    return comparands;
+  }
 
-    private static @Nullable UnionRange doParse(String range) {
-        List<List<NodeComparand>> set = new ArrayList<>();
-        for (String group : range.trim().split("\\|\\|", -1)) {
-            List<NodeComparand> comparands = parseGroup(group);
-            if (comparands == null) {
-                return null;
-            }
-            set.add(comparands);
-        }
-        return new UnionRange(range, set, null);
+  private static String mapTokens(String s, UnaryOperator<String> fn) {
+    String[] parts = s.trim().split("\\s+");
+    StringBuilder sb = new StringBuilder();
+    for (String part : parts) {
+      if (sb.length() > 0) {
+        sb.append(' ');
+      }
+      sb.append(fn.apply(part));
     }
+    return sb.toString();
+  }
 
-    private static @Nullable List<NodeComparand> parseGroup(String groupStr) {
-        String g = trimOperators(HyphenRange.hyphenReplace(groupStr.trim())).trim();
-        String[] pieces = g.isEmpty() ? new String[]{""} : g.split("\\s+");
-        List<NodeComparand> comparands = new ArrayList<>();
-        for (String piece : pieces) {
-            String s = CaretRange.replaceCaret(piece);
-            s = mapTokens(s, TildeRange::replaceTilde);
-            s = mapTokens(s, XRange::replaceXRange);
-            s = mapTokens(s, XRange::replaceStar);
-            String st = s.trim();
-            if (st.isEmpty()) {
-                comparands.add(NodeComparand.parse(""));
-            } else {
-                for (String tok : st.split("\\s+")) {
-                    NodeComparand c = NodeComparand.parse(tok);
-                    if (c == null) {
-                        return null;
-                    }
-                    comparands.add(c);
-                }
-            }
-        }
-        return comparands;
-    }
+  private static String trimOperators(String s) {
+    String out = s.replaceAll("(~>?|\\^)\\s+", "$1");
+    return out.replaceAll("(<=?|>=?|=)\\s+", "$1");
+  }
 
-    private static String mapTokens(String s, UnaryOperator<String> fn) {
-        String[] parts = s.trim().split("\\s+");
-        StringBuilder sb = new StringBuilder();
-        for (String part : parts) {
-            if (sb.length() > 0) {
-                sb.append(' ');
-            }
-            sb.append(fn.apply(part));
-        }
-        return sb.toString();
-    }
-
-    private static String trimOperators(String s) {
-        String out = s.replaceAll("(~>?|\\^)\\s+", "$1");
-        return out.replaceAll("(<=?|>=?|=)\\s+", "$1");
-    }
-
-    boolean test(ParsedVersion version) {
-        for (List<NodeComparand> group : set) {
-            if (testGroup(group, version)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean testGroup(List<NodeComparand> group, ParsedVersion version) {
-        for (NodeComparand c : group) {
-            if (!c.test(version)) {
-                return false;
-            }
-        }
-        if (version.hasPrerelease()) {
-            // A prerelease only satisfies the group if some comparand names the same
-            // major.minor.patch tuple and itself carries a prerelease.
-            for (NodeComparand c : group) {
-                if (c.isAny()) {
-                    continue;
-                }
-                ParsedVersion s = c.getVersion();
-                if (s.hasPrerelease() &&
-                        s.strictMajor() == version.strictMajor() &&
-                        s.strictMinor() == version.strictMinor() &&
-                        s.strictPatch() == version.strictPatch()) {
-                    return true;
-                }
-            }
-            return false;
-        }
+  boolean test(ParsedVersion version) {
+    for (List<NodeComparand> group : set) {
+      if (testGroup(group, version)) {
         return true;
+      }
     }
+    return false;
+  }
 
-    boolean isValidVersion(String version, @Nullable String metadataPattern) {
-        ParsedVersion v = ParsedVersion.parse(version);
-        if (!v.isStrictSemver() || !test(v)) {
-            return false;
+  private boolean testGroup(List<NodeComparand> group, ParsedVersion version) {
+    for (NodeComparand c : group) {
+      if (!c.test(version)) {
+        return false;
+      }
+    }
+    if (version.hasPrerelease()) {
+      // A prerelease only satisfies the group if some comparand names the same
+      // major.minor.patch tuple and itself carries a prerelease.
+      for (NodeComparand c : group) {
+        if (c.isAny()) {
+          continue;
         }
-        return metadataPattern == null ||
-                VersionComparator.checkVersion(v.strictToString(), metadataPattern, false);
-    }
-
-    @Override
-    public boolean isValid(@Nullable String currentVersion, String version) {
-        return isValidVersion(version, metadataPattern);
-    }
-
-    @Override
-    public int compare(@Nullable String currentVersion, String v1, String v2) {
-        return ParsedVersion.compareLenient(v1, v2);
-    }
-
-    @Override
-    public String toString() {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < set.size(); i++) {
-            if (i > 0) {
-                sb.append("||");
-            }
-            StringBuilder group = new StringBuilder();
-            for (NodeComparand c : set.get(i)) {
-                String v = c.toString();
-                if (v.isEmpty()) {
-                    continue;
-                }
-                if (group.length() > 0) {
-                    group.append(' ');
-                }
-                group.append(v);
-            }
-            sb.append(group);
+        ParsedVersion s = c.getVersion();
+        if (s.hasPrerelease() &&
+          s.strictMajor() == version.strictMajor() &&
+          s.strictMinor() == version.strictMinor() &&
+          s.strictPatch() == version.strictPatch()) {
+          return true;
         }
-        return sb.toString();
+      }
+      return false;
     }
+    return true;
+  }
 
-    // --- corpus-facing operations (exercised by the node-semver conformance suite) ---
-
-    static boolean satisfies(String version, String range) {
-        ParsedVersion v = ParsedVersion.parse(version);
-        UnionRange r = parse(range);
-        return v.isStrictSemver() && r != null && r.test(v);
+  boolean isValidVersion(String version, @Nullable String metadataPattern) {
+    ParsedVersion v = ParsedVersion.parse(version);
+    if (!v.isStrictSemver() || !test(v)) {
+      return false;
     }
+    return metadataPattern == null ||
+      VersionComparator.checkVersion(v.strictToString(), metadataPattern, false);
+  }
 
-    static @Nullable String minSatisfying(Collection<String> versions, String range) {
-        UnionRange r = parse(range);
-        if (r == null) {
-            return null;
+  @Override
+  public boolean isValid(@Nullable String currentVersion, String version) {
+    return isValidVersion(version, metadataPattern);
+  }
+
+  @Override
+  public int compare(@Nullable String currentVersion, String v1, String v2) {
+    return ParsedVersion.compareLenient(v1, v2);
+  }
+
+  @Override
+  public String toString() {
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < set.size(); i++) {
+      if (i > 0) {
+        sb.append("||");
+      }
+      StringBuilder group = new StringBuilder();
+      for (NodeComparand c : set.get(i)) {
+        String v = c.toString();
+        if (v.isEmpty()) {
+          continue;
         }
-        String min = null;
-        ParsedVersion minVersion = null;
-        for (String candidate : versions) {
-            ParsedVersion v = ParsedVersion.parse(candidate);
-            if (v.isStrictSemver() && r.test(v) && (minVersion == null || v.comparePrecedence(minVersion) < 0)) {
-                min = candidate;
-                minVersion = v;
-            }
+        if (group.length() > 0) {
+          group.append(' ');
         }
-        return min;
+        group.append(v);
+      }
+      sb.append(group);
     }
+    return sb.toString();
+  }
+
+  // --- corpus-facing operations (exercised by the node-semver conformance suite) ---
+
+  static boolean satisfies(String version, String range) {
+    ParsedVersion v = ParsedVersion.parse(version);
+    UnionRange r = parse(range);
+    return v.isStrictSemver() && r != null && r.test(v);
+  }
+
+  static @Nullable String minSatisfying(Collection<String> versions, String range) {
+    UnionRange r = parse(range);
+    if (r == null) {
+      return null;
+    }
+    String min = null;
+    ParsedVersion minVersion = null;
+    for (String candidate : versions) {
+      ParsedVersion v = ParsedVersion.parse(candidate);
+      if (v.isStrictSemver() && r.test(v) && (minVersion == null || v.comparePrecedence(minVersion) < 0)) {
+        min = candidate;
+        minVersion = v;
+      }
+    }
+    return min;
+  }
 }

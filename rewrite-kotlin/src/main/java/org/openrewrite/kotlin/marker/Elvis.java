@@ -25,5 +25,5 @@ import java.util.UUID;
 @Value
 @With
 public class Elvis implements Marker {
-    UUID id;
+  UUID id;
 }

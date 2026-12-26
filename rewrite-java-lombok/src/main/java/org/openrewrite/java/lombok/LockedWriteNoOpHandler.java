@@ -22,7 +22,7 @@ import lombok.javac.JavacAnnotationHandler;
 import lombok.javac.JavacNode;
 
 public class LockedWriteNoOpHandler extends JavacAnnotationHandler<Locked.Write> {
-    @Override
-    public void handle(AnnotationValues<Locked.Write> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
-    }
+  @Override
+  public void handle(AnnotationValues<Locked.Write> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
+  }
 }

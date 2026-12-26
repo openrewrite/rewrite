@@ -24,73 +24,73 @@ import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class QualifyThisVisitorTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(QualifyThisVisitor::new));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(QualifyThisVisitor::new));
+  }
 
-    @DocumentExample
-    @Test
-    void qualifyThis() {
-        rewriteRun(
-          java(
-            """
-              public class Foo {
-                  private String str = "str";
-                  public String getStr() {
-                      return this.str;
-                  }
+  @DocumentExample
+  @Test
+  void qualifyThis() {
+    rewriteRun(
+      java(
+        """
+          public class Foo {
+              private String str = "str";
+              public String getStr() {
+                  return this.str;
               }
-              """,
-            """
-              public class Foo {
-                  private String str = "str";
-                  public String getStr() {
-                      return Foo.this.str;
-                  }
+          }
+          """,
+        """
+          public class Foo {
+              private String str = "str";
+              public String getStr() {
+                  return Foo.this.str;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void alreadyQualifiedNoop() {
-        rewriteRun(
-          java(
-            """
-              public class Foo {
-                  private String str = "str";
-                  public String getStr() {
-                      return Foo.this.str;
-                  }
+  @Test
+  void alreadyQualifiedNoop() {
+    rewriteRun(
+      java(
+        """
+          public class Foo {
+              private String str = "str";
+              public String getStr() {
+                  return Foo.this.str;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void qualifyThisMethodInvocation() {
-        rewriteRun(
-          java(
-            """
-              public class Foo {
-                  private String str = "str";
-                  public int getLength() {
-                      return this.str.length();
-                  }
+  @Test
+  void qualifyThisMethodInvocation() {
+    rewriteRun(
+      java(
+        """
+          public class Foo {
+              private String str = "str";
+              public int getLength() {
+                  return this.str.length();
               }
-              """,
-            """
-              public class Foo {
-                  private String str = "str";
-                  public int getLength() {
-                      return Foo.this.str.length();
-                  }
+          }
+          """,
+        """
+          public class Foo {
+              private String str = "str";
+              public int getLength() {
+                  return Foo.this.str.length();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

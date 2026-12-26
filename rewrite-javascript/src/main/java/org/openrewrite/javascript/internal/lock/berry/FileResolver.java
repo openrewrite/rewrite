@@ -27,62 +27,62 @@ import java.util.regex.Pattern;
  */
 final class FileResolver implements Resolver {
 
-    static final String PROTOCOL = "file:";
-    static final Pattern FILE_REGEXP = Pattern.compile("^(?:[a-zA-Z]:[\\\\/]|\\.{0,2}/)");
+  static final String PROTOCOL = "file:";
+  static final Pattern FILE_REGEXP = Pattern.compile("^(?:[a-zA-Z]:[\\\\/]|\\.{0,2}/)");
 
-    @Override
-    public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
-        if (FILE_REGEXP.matcher(descriptor.range).find()) {
-            return true;
-        }
-        return descriptor.range.startsWith(PROTOCOL);
+  @Override
+  public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
+    if (FILE_REGEXP.matcher(descriptor.range).find()) {
+      return true;
     }
+    return descriptor.range.startsWith(PROTOCOL);
+  }
 
-    @Override
-    public boolean supportsLocator(Locator locator, ResolveOptions opts) {
-        return locator.reference.startsWith(PROTOCOL);
-    }
+  @Override
+  public boolean supportsLocator(Locator locator, ResolveOptions opts) {
+    return locator.reference.startsWith(PROTOCOL);
+  }
 
-    @Override
-    public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
-        return false;
-    }
+  @Override
+  public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
+    return false;
+  }
 
-    @Override
-    public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
-        return bind(descriptor, fromLocator);
-    }
+  @Override
+  public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
+    return bind(descriptor, fromLocator);
+  }
 
-    static Descriptor bind(Descriptor descriptor, Locator fromLocator) {
-        if (FILE_REGEXP.matcher(descriptor.range).find()) {
-            descriptor = StructUtils.makeDescriptor(descriptor, PROTOCOL + descriptor.range);
-        }
-        return StructUtils.bindDescriptor(descriptor,
-                Collections.singletonMap("locator", StructUtils.stringifyLocator(fromLocator)));
+  static Descriptor bind(Descriptor descriptor, Locator fromLocator) {
+    if (FILE_REGEXP.matcher(descriptor.range).find()) {
+      descriptor = StructUtils.makeDescriptor(descriptor, PROTOCOL + descriptor.range);
     }
+    return StructUtils.bindDescriptor(descriptor,
+      Collections.singletonMap("locator", StructUtils.stringifyLocator(fromLocator)));
+  }
 
-    @Override
-    public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
-        return Collections.emptyMap();
-    }
+  @Override
+  public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
+    return Collections.emptyMap();
+  }
 
-    @Override
-    public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
-                                       ResolveOptions opts) {
-        FileUtils.readBindings(descriptor, null, PROTOCOL);
-        throw new CannotKnow("the file: folder contents of " + StructUtils.stringifyDescriptor(descriptor) +
-                             " (Yarn hashes the folder on every install)");
-    }
+  @Override
+  public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
+    ResolveOptions opts) {
+    FileUtils.readBindings(descriptor, null, PROTOCOL);
+    throw new CannotKnow("the file: folder contents of " + StructUtils.stringifyDescriptor(descriptor) +
+      " (Yarn hashes the folder on every install)");
+  }
 
-    @Override
-    public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
-                                    List<Locator> locators, ResolveOptions opts) {
-        return LinkResolver.only(getCandidates(descriptor, dependencies, opts).get(0), locators);
-    }
+  @Override
+  public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
+    List<Locator> locators, ResolveOptions opts) {
+    return LinkResolver.only(getCandidates(descriptor, dependencies, opts).get(0), locators);
+  }
 
-    @Override
-    public Package resolve(Locator locator, ResolveOptions opts) {
-        throw new CannotKnow("the file: folder contents of " + StructUtils.stringifyLocator(locator) +
-                             " (Yarn hashes the folder on every install)");
-    }
+  @Override
+  public Package resolve(Locator locator, ResolveOptions opts) {
+    throw new CannotKnow("the file: folder contents of " + StructUtils.stringifyLocator(locator) +
+      " (Yarn hashes the folder on every install)");
+  }
 }

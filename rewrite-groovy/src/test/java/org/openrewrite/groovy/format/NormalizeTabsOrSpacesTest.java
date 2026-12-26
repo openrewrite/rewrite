@@ -39,193 +39,194 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class NormalizeTabsOrSpacesTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void mixedToTabs() {
-        rewriteRun(
-          tabsAndIndents(style -> style.withUseTabCharacter(true)),
-          groovy(
-            """
-              class Test {
-                  def test() {
-                      var n = 1
-                  }
+  @DocumentExample
+  @Test
+  void mixedToTabs() {
+    rewriteRun(
+      tabsAndIndents(style -> style.withUseTabCharacter(true)),
+      groovy(
+        """
+          class Test {
+              def test() {
+                  var n = 1
               }
-              """,
-            """
-              class Test {
-              	def test() {
-              		var n = 1
-              	}
+          }
+          """,
+        """
+          class Test {
+          	def test() {
+          		var n = 1
+          	}
+          }
+          """
+      )
+    );
+  }
+
+  private static Consumer<RecipeSpec> tabsAndIndents() {
+    return tabsAndIndents(style -> style);
+  }
+
+  private static Consumer<RecipeSpec> tabsAndIndents(UnaryOperator<TabsAndIndentsStyle> with) {
+    return spec -> spec.recipe(toRecipe(() -> new NormalizeTabsOrSpacesVisitor<>(List.of(fromStyles(with.apply(IntelliJ.tabsAndIndents()))), null)))
+      .parser(GroovyParser.builder().styles(singletonList(
+        new NamedStyles(
+          Tree.randomId(), "test", "test", "test", emptySet(),
+          singletonList(with.apply(IntelliJ.tabsAndIndents()))
+        )
+      )));
+  }
+
+  @Test
+  void mixedToSpaces() {
+    rewriteRun(
+      tabsAndIndents(),
+      groovy(
+        """
+          class Test {
+              def test() {
+          		val n = 1
               }
-              """
-          )
-        );
-    }
-    private static Consumer<RecipeSpec> tabsAndIndents() {
-        return tabsAndIndents(style -> style);
-    }
-
-    private static Consumer<RecipeSpec> tabsAndIndents(UnaryOperator<TabsAndIndentsStyle> with) {
-        return spec -> spec.recipe(toRecipe(() -> new NormalizeTabsOrSpacesVisitor<>(List.of(fromStyles(with.apply(IntelliJ.tabsAndIndents()))), null)))
-          .parser(GroovyParser.builder().styles(singletonList(
-            new NamedStyles(
-              Tree.randomId(), "test", "test", "test", emptySet(),
-              singletonList(with.apply(IntelliJ.tabsAndIndents()))
-            )
-          )));
-    }
-
-    @Test
-    void mixedToSpaces() {
-        rewriteRun(
-          tabsAndIndents(),
-          groovy(
-            """
-              class Test {
-                  def test() {
-              		val n = 1
-                  }
+          }
+          """,
+        """
+          class Test {
+              def test() {
+                  val n = 1
               }
-              """,
-            """
-              class Test {
-                  def test() {
-                      val n = 1
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tabsReplacedWithSpaces() {
-        rewriteRun(
-          tabsAndIndents(),
-          groovy(
-            """
-              class Test {
-              	var a = 1
-              	var b = 2
-              	var c = 3
-              	var d = 4
+  @Test
+  void tabsReplacedWithSpaces() {
+    rewriteRun(
+      tabsAndIndents(),
+      groovy(
+        """
+          class Test {
+          	var a = 1
+          	var b = 2
+          	var c = 3
+          	var d = 4
 
-              	/*
-              	 *
-              	 *
-              	 *
-              	 *
-              	 */
+          	/*
+          	 *
+          	 *
+          	 *
+          	 *
+          	 */
 
-              	/**
-              	 *
-              	 *
-              	 *
-              	 *
-              	 */
-              	def test() {
-              	}
-              }
-              """,
-            """
-              class Test {
-                  var a = 1
-                  var b = 2
-                  var c = 3
-                  var d = 4
+          	/**
+          	 *
+          	 *
+          	 *
+          	 *
+          	 */
+          	def test() {
+          	}
+          }
+          """,
+        """
+          class Test {
+              var a = 1
+              var b = 2
+              var c = 3
+              var d = 4
 
-                  /*
-                   *
-                   *
-                   *
-                   *
-                   */
-
-                  /**
-                   *
-                   *
-                   *
-                   *
-                   */
-                  def test() {
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/929")
-    @Test
-    void doNotReplaceSpacesBeforeAsterisks() {
-        rewriteRun(
-          tabsAndIndents(style -> style.withUseTabCharacter(true)),
-          groovy(
-            """
-              /**
+              /*
+               *
+               *
+               *
                *
                */
-              class Test {
-              	/*
-              	 * Preserve `*`'s on
-              	 * each new line.
-              	 */
-              	class Inner {
-              	}
-              }
-              """
-          )
-        );
-    }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/928")
-    @Test
-    void normalizeJavaDocSuffix() {
-        rewriteRun(
-          tabsAndIndents(),
-          groovy(
-            """
-              class Test {
-              	/** Test
-              	 */
-              	class Inner {
-              	}
+              /**
+               *
+               *
+               *
+               *
+               */
+              def test() {
               }
-              """,
-            """
-              class Test {
-                  /** Test
-                   */
-                  class Inner {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1237")
-    @Test
-    void normalizeLastWhitespace() {
-        rewriteRun(
-          tabsAndIndents(style -> style.withUseTabCharacter(true)),
-          groovy(
-            """
-              class Test {
-              	def test() {
-              		var n = 1
-               }
+  @Issue("https://github.com/openrewrite/rewrite/issues/929")
+  @Test
+  void doNotReplaceSpacesBeforeAsterisks() {
+    rewriteRun(
+      tabsAndIndents(style -> style.withUseTabCharacter(true)),
+      groovy(
+        """
+          /**
+           *
+           */
+          class Test {
+          	/*
+          	 * Preserve `*`'s on
+          	 * each new line.
+          	 */
+          	class Inner {
+          	}
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/928")
+  @Test
+  void normalizeJavaDocSuffix() {
+    rewriteRun(
+      tabsAndIndents(),
+      groovy(
+        """
+          class Test {
+          	/** Test
+          	 */
+          	class Inner {
+          	}
+          }
+          """,
+        """
+          class Test {
+              /** Test
+               */
+              class Inner {
               }
-              """,
-            """
-              class Test {
-              	def test() {
-              		var n = 1
-              	}
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1237")
+  @Test
+  void normalizeLastWhitespace() {
+    rewriteRun(
+      tabsAndIndents(style -> style.withUseTabCharacter(true)),
+      groovy(
+        """
+          class Test {
+          	def test() {
+          		var n = 1
+           }
+          }
+          """,
+        """
+          class Test {
+          	def test() {
+          		var n = 1
+          	}
+          }
+          """
+      )
+    );
+  }
 }

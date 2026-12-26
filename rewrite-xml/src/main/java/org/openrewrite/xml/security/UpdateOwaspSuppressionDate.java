@@ -32,71 +32,71 @@ import java.util.List;
 @EqualsAndHashCode(callSuper = false)
 public class UpdateOwaspSuppressionDate extends Recipe {
 
-    String displayName = "Update OWASP suppression date bounds";
+  String displayName = "Update OWASP suppression date bounds";
 
-    String description = "Updates the expiration date for OWASP suppressions having a matching cve tag. " +
-               "For use with the OWASP `dependency-check` tool. " +
-               "More details: https://jeremylong.github.io/DependencyCheck/general/suppression.html.";
+  String description = "Updates the expiration date for OWASP suppressions having a matching cve tag. " +
+    "For use with the OWASP `dependency-check` tool. " +
+    "More details: https://jeremylong.github.io/DependencyCheck/general/suppression.html.";
 
-    @Option(displayName = "CVE List",
-            description = "Update suppressions having any of the specified CVE tags.",
-            example = "CVE-2022-1234")
-    List<String> cveList;
+  @Option(displayName = "CVE List",
+    description = "Update suppressions having any of the specified CVE tags.",
+    example = "CVE-2022-1234")
+  List<String> cveList;
 
-    @Option(displayName = "Until date",
-            required = false,
-            description = "Optional. The date to add to the suppression. Default will be 30 days from today.",
-            example = "2023-01-01")
-    @Nullable
-    String untilDate;
+  @Option(displayName = "Until date",
+    required = false,
+    description = "Optional. The date to add to the suppression. Default will be 30 days from today.",
+    example = "2023-01-01")
+  @Nullable
+  String untilDate;
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(Validated.test("untilDate", "Must be empty or a valid date of format yyyy-MM-dd", untilDate, date -> {
-            if (date != null && !date.isEmpty()) {
-                try {
-                    LocalDate.parse(date);
-                } catch (Exception e) {
-                    return false;
-                }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(Validated.test("untilDate", "Must be empty or a valid date of format yyyy-MM-dd", untilDate, date -> {
+      if (date != null && !date.isEmpty()) {
+        try {
+          LocalDate.parse(date);
+        } catch (Exception e) {
+          return false;
+        }
+      }
+      return true;
+    }));
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new IsOwaspSuppressionsFile(), new XmlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = super.visitTag(tag, ctx);
+        if (new XPathMatcher("/suppressions/suppress").matches(getCursor())) {
+          boolean hasCve = false;
+          List<Xml.Tag> cveTags = t.getChildren("cve");
+          for (Xml.Tag xml : cveTags) {
+            String cveNum = xml.getValue().orElse("");
+            for (String cve : cveList) {
+              if (!StringUtils.isNullOrEmpty(cve) && cve.equals(cveNum)) {
+                hasCve = true;
+                break;
+              }
             }
-            return true;
-        }));
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsOwaspSuppressionsFile(), new XmlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = super.visitTag(tag, ctx);
-                if (new XPathMatcher("/suppressions/suppress").matches(getCursor())) {
-                    boolean hasCve = false;
-                    List<Xml.Tag> cveTags = t.getChildren("cve");
-                    for (Xml.Tag xml : cveTags) {
-                        String cveNum = xml.getValue().orElse("");
-                        for (String cve : cveList) {
-                            if (!StringUtils.isNullOrEmpty(cve) && cve.equals(cveNum)) {
-                                hasCve = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (hasCve) {
-                        String date = (untilDate != null && !untilDate.isEmpty()) ? untilDate : LocalDate.now().plusDays(30).toString();
-                        final String zuluDate = date + "Z";
-                        t = t.withAttributes(ListUtils.map(t.getAttributes(), attr -> {
-                            if ("until".equals(attr.getKeyAsString())) {
-                                if (!zuluDate.equals(attr.getValueAsString())) {
-                                    attr = attr.withValue(attr.getValue().withValue(zuluDate));
-                                }
-                            }
-                            return attr;
-                        }));
-                    }
+          }
+          if (hasCve) {
+            String date = (untilDate != null && !untilDate.isEmpty()) ? untilDate : LocalDate.now().plusDays(30).toString();
+            final String zuluDate = date + "Z";
+            t = t.withAttributes(ListUtils.map(t.getAttributes(), attr -> {
+              if ("until".equals(attr.getKeyAsString())) {
+                if (!zuluDate.equals(attr.getValueAsString())) {
+                  attr = attr.withValue(attr.getValue().withValue(zuluDate));
                 }
-                return t;
-            }
-        });
-    }
+              }
+              return attr;
+            }));
+          }
+        }
+        return t;
+      }
+    });
+  }
 }

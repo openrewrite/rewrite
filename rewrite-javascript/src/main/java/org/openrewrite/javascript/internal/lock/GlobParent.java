@@ -23,33 +23,33 @@ import java.util.regex.Pattern;
  */
 public final class GlobParent {
 
-    public enum Release {
-        V2_0_0,
-        V5_1_2
-    }
+  public enum Release {
+    V2_0_0,
+    V5_1_2
+  }
 
-    private static final Pattern ENCLOSURE = V8RegExp.of("[\\{\\[].*[\\}\\]]$");
-    private static final Pattern GLOBBY = V8RegExp.of("(^|[^\\\\])([\\{\\[]|\\([^\\)]+$)");
-    private static final Pattern ESCAPED = V8RegExp.of("\\\\([\\!\\*\\?\\|\\[\\]\\(\\)\\{\\}])");
+  private static final Pattern ENCLOSURE = V8RegExp.of("[\\{\\[].*[\\}\\]]$");
+  private static final Pattern GLOBBY = V8RegExp.of("(^|[^\\\\])([\\{\\[]|\\([^\\)]+$)");
+  private static final Pattern ESCAPED = V8RegExp.of("\\\\([\\!\\*\\?\\|\\[\\]\\(\\)\\{\\}])");
 
-    private GlobParent() {
-    }
+  private GlobParent() {
+  }
 
-    public static String globParent(String str, Release release) {
-        if (release == Release.V2_0_0) {
-            str += "a";
-            do {
-                str = PosixPath.dirname(str);
-            } while (IsGlob.isGlob(str, IsGlob.Release.V2_0_1));
-            return str;
-        }
-        if (ENCLOSURE.matcher(str).find()) {
-            str += "/";
-        }
-        str += "a";
-        do {
-            str = PosixPath.dirname(str);
-        } while (IsGlob.isGlob(str, IsGlob.Release.V4_0_3) || GLOBBY.matcher(str).find());
-        return V8RegExp.replace(str, ESCAPED, true, "$1");
+  public static String globParent(String str, Release release) {
+    if (release == Release.V2_0_0) {
+      str += "a";
+      do {
+        str = PosixPath.dirname(str);
+      } while (IsGlob.isGlob(str, IsGlob.Release.V2_0_1));
+      return str;
     }
+    if (ENCLOSURE.matcher(str).find()) {
+      str += "/";
+    }
+    str += "a";
+    do {
+      str = PosixPath.dirname(str);
+    } while (IsGlob.isGlob(str, IsGlob.Release.V4_0_3) || GLOBBY.matcher(str).find());
+    return V8RegExp.replace(str, ESCAPED, true, "$1");
+  }
 }

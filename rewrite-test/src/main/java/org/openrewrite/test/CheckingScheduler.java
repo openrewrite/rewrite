@@ -34,91 +34,91 @@ import java.util.Map;
  */
 @RequiredArgsConstructor
 final class CheckingScheduler extends RecipeScheduler {
-    /**
-     * Templates cache what they compile on the root cursor, which the scheduler clears after every cycle.
-     * Every root cursor of the run, and of the reruns and probes that copy its context, is handed the cache kept here.
-     */
-    static final String RUN_TEMPLATE_CACHE = "org.openrewrite.test.templateCache";
+  /**
+   * Templates cache what they compile on the root cursor, which the scheduler clears after every cycle.
+   * Every root cursor of the run, and of the reruns and probes that copy its context, is handed the cache kept here.
+   */
+  static final String RUN_TEMPLATE_CACHE = "org.openrewrite.test.templateCache";
 
-    private static final String TEMPLATE_CACHE = "__org.openrewrite.java.internal.template.JavaTemplateParser.cache__";
+  private static final String TEMPLATE_CACHE = "__org.openrewrite.java.internal.template.JavaTemplateParser.cache__";
 
-    private final @Nullable UnchangedTreeIdentity unchangedTreeIdentity;
-    private final @Nullable AccumulatorContents accumulatorContents;
-    private final @Nullable Collection<String> scannerEdits;
+  private final @Nullable UnchangedTreeIdentity unchangedTreeIdentity;
+  private final @Nullable AccumulatorContents accumulatorContents;
+  private final @Nullable Collection<String> scannerEdits;
 
-    static RecipeScheduler of(LargeSourceSet sources, ExecutionContext ctx) {
-        RecipeScheduler scheduler = checking(sources);
-        Map<?, ?> templates = ctx.getMessage(RUN_TEMPLATE_CACHE);
-        if (templates != null) {
-            scheduler.rootCursorProvider(() -> {
-                Cursor root = new Cursor(null, Cursor.ROOT_VALUE);
-                root.putMessage(TEMPLATE_CACHE, templates);
-                return root;
-            });
-        }
-        return scheduler;
+  static RecipeScheduler of(LargeSourceSet sources, ExecutionContext ctx) {
+    RecipeScheduler scheduler = checking(sources);
+    Map<?, ?> templates = ctx.getMessage(RUN_TEMPLATE_CACHE);
+    if (templates != null) {
+      scheduler.rootCursorProvider(() -> {
+        Cursor root = new Cursor(null, Cursor.ROOT_VALUE);
+        root.putMessage(TEMPLATE_CACHE, templates);
+        return root;
+      });
     }
+    return scheduler;
+  }
 
-    private static RecipeScheduler checking(LargeSourceSet sources) {
-        if (!(sources instanceof LargeSourceSetCheckingExpectedCycles)) {
-            return new RecipeScheduler();
-        }
-        LargeSourceSetCheckingExpectedCycles checked = (LargeSourceSetCheckingExpectedCycles) sources;
-        return new CheckingScheduler(checked.getUnchangedTreeIdentity(), checked.getAccumulatorContents(),
-                checked.getScannerEdits());
+  private static RecipeScheduler checking(LargeSourceSet sources) {
+    if (!(sources instanceof LargeSourceSetCheckingExpectedCycles)) {
+      return new RecipeScheduler();
     }
+    LargeSourceSetCheckingExpectedCycles checked = (LargeSourceSetCheckingExpectedCycles) sources;
+    return new CheckingScheduler(checked.getUnchangedTreeIdentity(), checked.getAccumulatorContents(),
+      checked.getScannerEdits());
+  }
 
-    @Override
-    protected RecipeRunCycle<LargeSourceSet> createRecipeRunCycle(Recipe recipe, int cycle, Cursor rootCursor,
-                                                                  WatchableExecutionContext ctxWithWatch,
-                                                                  RecipeRunStats recipeRunStats,
-                                                                  SearchResults searchResults,
-                                                                  SourcesFileResults sourceFileResults,
-                                                                  SourcesFileErrors errorsTable) {
-        if (unchangedTreeIdentity != null) {
-            unchangedTreeIdentity.startCycle();
-        }
+  @Override
+  protected RecipeRunCycle<LargeSourceSet> createRecipeRunCycle(Recipe recipe, int cycle, Cursor rootCursor,
+    WatchableExecutionContext ctxWithWatch,
+    RecipeRunStats recipeRunStats,
+    SearchResults searchResults,
+    SourcesFileResults sourceFileResults,
+    SourcesFileErrors errorsTable) {
+    if (unchangedTreeIdentity != null) {
+      unchangedTreeIdentity.startCycle();
+    }
+    if (accumulatorContents != null) {
+      accumulatorContents.startCycle();
+    }
+    return new RecipeRunCycle<LargeSourceSet>(recipe, cycle, rootCursor, ctxWithWatch, recipeRunStats,
+      searchResults, sourceFileResults, errorsTable, LargeSourceSet::edit) {
+      @Override
+      public LargeSourceSet scanSources(LargeSourceSet sourceSet) {
+        LargeSourceSet scanned = super.scanSources(sourceSet);
         if (accumulatorContents != null) {
-            accumulatorContents.startCycle();
+          accumulatorContents.check(rootCursor, ctxWithWatch, "after scanning");
         }
-        return new RecipeRunCycle<LargeSourceSet>(recipe, cycle, rootCursor, ctxWithWatch, recipeRunStats,
-                searchResults, sourceFileResults, errorsTable, LargeSourceSet::edit) {
-            @Override
-            public LargeSourceSet scanSources(LargeSourceSet sourceSet) {
-                LargeSourceSet scanned = super.scanSources(sourceSet);
-                if (accumulatorContents != null) {
-                    accumulatorContents.check(rootCursor, ctxWithWatch, "after scanning");
-                }
-                return scanned;
-            }
+        return scanned;
+      }
 
-            @Override
-            public LargeSourceSet editSources(LargeSourceSet sourceSet) {
-                LargeSourceSet edited = super.editSources(sourceSet);
-                // before the scheduler clears the root cursor, and with it the accumulators
-                if (accumulatorContents != null) {
-                    accumulatorContents.check(rootCursor, ctxWithWatch, "after editing");
-                }
-                return edited;
-            }
+      @Override
+      public LargeSourceSet editSources(LargeSourceSet sourceSet) {
+        LargeSourceSet edited = super.editSources(sourceSet);
+        // before the scheduler clears the root cursor, and with it the accumulators
+        if (accumulatorContents != null) {
+          accumulatorContents.check(rootCursor, ctxWithWatch, "after editing");
+        }
+        return edited;
+      }
 
-            @Override
-            protected void recordScannerEdit(Recipe recipe, SourceFile source) {
-                if (scannerEdits != null) {
-                    scannerEdits.add(recipe.getName() + "'s scanner changed " + source.getSourcePath());
-                }
-            }
+      @Override
+      protected void recordScannerEdit(Recipe recipe, SourceFile source) {
+        if (scannerEdits != null) {
+          scannerEdits.add(recipe.getName() + "'s scanner changed " + source.getSourcePath());
+        }
+      }
 
-            @Override
-            protected void recordSourceFileResultAndSearchResults(@Nullable SourceFile before,
-                                                                  @Nullable SourceFile after,
-                                                                  List<Recipe> recipeStack,
-                                                                  ExecutionContext ctx) {
-                if (unchangedTreeIdentity != null) {
-                    unchangedTreeIdentity.record(before, after, recipeStack, getCycle());
-                }
-                super.recordSourceFileResultAndSearchResults(before, after, recipeStack, ctx);
-            }
-        };
-    }
+      @Override
+      protected void recordSourceFileResultAndSearchResults(@Nullable SourceFile before,
+        @Nullable SourceFile after,
+        List<Recipe> recipeStack,
+        ExecutionContext ctx) {
+        if (unchangedTreeIdentity != null) {
+          unchangedTreeIdentity.record(before, after, recipeStack, getCycle());
+        }
+        super.recordSourceFileResultAndSearchResults(before, after, recipeStack, ctx);
+      }
+    };
+  }
 }

@@ -33,88 +33,88 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class JdkClassSharingTypeFactoryTest {
 
-    static {
-        JdkClassSharingTypeFactory.useForParsers();
-    }
+  static {
+    JdkClassSharingTypeFactory.useForParsers();
+  }
 
-    @Test
-    void separatelyBuiltParsersShareTheClassesOfJavaPackages() {
-        JavaType.Class first = fieldType(parse("class A { String s; }"));
-        JavaType.Class second = fieldType(parse("class B { String s; }"));
-        assertThat(second).isSameAs(first);
-    }
+  @Test
+  void separatelyBuiltParsersShareTheClassesOfJavaPackages() {
+    JavaType.Class first = fieldType(parse("class A { String s; }"));
+    JavaType.Class second = fieldType(parse("class B { String s; }"));
+    assertThat(second).isSameAs(first);
+  }
 
-    @Test
-    void aCallHasTheMethodItsSharedClassDeclares() {
-        parse("class C { int n(String s) { return s.length(); } }");
-        JavaType.Method length = methodTypes(parse("class D { int n(String s) { return s.length(); } }")).get(0);
-        assertThat(length.getDeclaringType().getMethods()).anyMatch(method -> method == length);
-    }
+  @Test
+  void aCallHasTheMethodItsSharedClassDeclares() {
+    parse("class C { int n(String s) { return s.length(); } }");
+    JavaType.Method length = methodTypes(parse("class D { int n(String s) { return s.length(); } }")).get(0);
+    assertThat(length.getDeclaringType().getMethods()).anyMatch(method -> method == length);
+  }
 
-    @Test
-    void aSourceClassInAJavaPackageIsNotShared() {
-        parse("package java.foo; public class Bar { }");
-        J.CompilationUnit cu = parse("package java.foo; public class Bar { int x; }");
-        assertThat(Objects.requireNonNull(cu.getClasses().get(0).getType()).getMembers())
-          .extracting(JavaType.Variable::getName)
-          .containsExactly("x");
-    }
+  @Test
+  void aSourceClassInAJavaPackageIsNotShared() {
+    parse("package java.foo; public class Bar { }");
+    J.CompilationUnit cu = parse("package java.foo; public class Bar { int x; }");
+    assertThat(Objects.requireNonNull(cu.getClasses().get(0).getType()).getMembers())
+      .extracting(JavaType.Variable::getName)
+      .containsExactly("x");
+  }
 
-    @Test
-    void parsersMappingTheSameClassesAtOnceGiveACallTheClassTheyShare() throws Exception {
-        String source = "class A { void m(String s, StringBuilder b) { " +
-                        "s.length(); b.append(s); Integer.parseInt(s); } }";
-        for (int round = 0; round < 5; round++) {
-            Object parserKind = new Object();
-            ExecutorService threads = Executors.newFixedThreadPool(8);
-            CyclicBarrier start = new CyclicBarrier(8);
-            List<Future<J.CompilationUnit>> parses = new ArrayList<>();
-            for (int i = 0; i < 8; i++) {
-                parses.add(threads.submit(() -> {
-                    start.await();
-                    return parse(cache(parserKind), source);
-                }));
-            }
-            for (Future<J.CompilationUnit> parse : parses) {
-                parse.get();
-            }
-            threads.shutdown();
+  @Test
+  void parsersMappingTheSameClassesAtOnceGiveACallTheClassTheyShare() throws Exception {
+    String source = "class A { void m(String s, StringBuilder b) { " +
+      "s.length(); b.append(s); Integer.parseInt(s); } }";
+    for (int round = 0; round < 5; round++) {
+      Object parserKind = new Object();
+      ExecutorService threads = Executors.newFixedThreadPool(8);
+      CyclicBarrier start = new CyclicBarrier(8);
+      List<Future<J.CompilationUnit>> parses = new ArrayList<>();
+      for (int i = 0; i < 8; i++) {
+        parses.add(threads.submit(() -> {
+          start.await();
+          return parse(cache(parserKind), source);
+        }));
+      }
+      for (Future<J.CompilationUnit> parse : parses) {
+        parse.get();
+      }
+      threads.shutdown();
 
-            JavaTypeCache cache = cache(parserKind);
-            for (JavaType.Method method : methodTypes(parse(cache, source))) {
-                JavaType.FullyQualified declaringType = method.getDeclaringType();
-                assertThat(declaringType).as(method.toString())
-                  .isSameAs(cache.get(declaringType.getFullyQualifiedName()));
-            }
-        }
+      JavaTypeCache cache = cache(parserKind);
+      for (JavaType.Method method : methodTypes(parse(cache, source))) {
+        JavaType.FullyQualified declaringType = method.getDeclaringType();
+        assertThat(declaringType).as(method.toString())
+          .isSameAs(cache.get(declaringType.getFullyQualifiedName()));
+      }
     }
+  }
 
-    private static JavaTypeCache cache(Object parserKind) {
-        return JdkClassSharingTypeFactory.cacheForParser(new JavaTypeCache(), parserKind, false);
-    }
+  private static JavaTypeCache cache(Object parserKind) {
+    return JdkClassSharingTypeFactory.cacheForParser(new JavaTypeCache(), parserKind, false);
+  }
 
-    private static J.CompilationUnit parse(JavaTypeCache cache, String source) {
-        return (J.CompilationUnit) JavaParser.fromJavaVersion()
-          .typeFactory(JdkClassSharingTypeFactory.forParser(cache))
-          .build().parse(source).findFirst().orElseThrow();
-    }
+  private static J.CompilationUnit parse(JavaTypeCache cache, String source) {
+    return (J.CompilationUnit) JavaParser.fromJavaVersion()
+      .typeFactory(JdkClassSharingTypeFactory.forParser(cache))
+      .build().parse(source).findFirst().orElseThrow();
+  }
 
-    private static J.CompilationUnit parse(String source) {
-        return (J.CompilationUnit) JavaParser.fromJavaVersion().build().parse(source).findFirst().orElseThrow();
-    }
+  private static J.CompilationUnit parse(String source) {
+    return (J.CompilationUnit) JavaParser.fromJavaVersion().build().parse(source).findFirst().orElseThrow();
+  }
 
-    private static JavaType.Class fieldType(J.CompilationUnit cu) {
-        J.VariableDeclarations field = (J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0);
-        return (JavaType.Class) field.getType();
-    }
+  private static JavaType.Class fieldType(J.CompilationUnit cu) {
+    J.VariableDeclarations field = (J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0);
+    return (JavaType.Class) field.getType();
+  }
 
-    private static List<JavaType.Method> methodTypes(J.CompilationUnit cu) {
-        return new JavaIsoVisitor<List<JavaType.Method>>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, List<JavaType.Method> types) {
-                types.add(Objects.requireNonNull(method.getMethodType()));
-                return method;
-            }
-        }.reduce(cu, new ArrayList<>());
-    }
+  private static List<JavaType.Method> methodTypes(J.CompilationUnit cu) {
+    return new JavaIsoVisitor<List<JavaType.Method>>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, List<JavaType.Method> types) {
+        types.add(Objects.requireNonNull(method.getMethodType()));
+        return method;
+      }
+    }.reduce(cu, new ArrayList<>());
+  }
 }

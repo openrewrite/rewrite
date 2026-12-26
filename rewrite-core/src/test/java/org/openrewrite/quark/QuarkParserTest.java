@@ -37,74 +37,74 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class QuarkParserTest implements RewriteTest {
 
-    @Test
-    void allOthers() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(sources -> {
-              try {
-                  List<SourceFile> quarks = QuarkParser.parseAllOtherFiles(Path.of("../"), sources).toList();
-                  assertThat(quarks).isNotEmpty();
-                  assertThat(quarks.stream().map(SourceFile::getSourcePath))
-                    .doesNotContain(Path.of("build.gradle.kts"));
-              } catch (IOException e) {
-                  throw new RuntimeException(e);
+  @Test
+  void allOthers() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(sources -> {
+        try {
+          List<SourceFile> quarks = QuarkParser.parseAllOtherFiles(Path.of("../"), sources).toList();
+          assertThat(quarks).isNotEmpty();
+          assertThat(quarks.stream().map(SourceFile::getSourcePath))
+            .doesNotContain(Path.of("build.gradle.kts"));
+        } catch (IOException e) {
+          throw new RuntimeException(e);
+        }
+
+      }),
+      text("hi", spec -> spec.path(Path.of("build.gradle.kts")))
+    );
+  }
+
+  @Test
+  void oneQuark() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(sources -> assertThat(sources.stream().filter(s -> s instanceof Quark)).hasSize(1)),
+      text("hi"),
+      other("jon")
+    );
+  }
+
+  @Test
+  void renameQuark(@TempDir Path tempDir) {
+    rewriteRun(
+      spec ->
+        spec
+          .expectedCyclesThatMakeChanges(1)
+          .recipe(toRecipe(() -> new TreeVisitor<>() {
+            @Override
+            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+              var sourceFile = (SourceFile) requireNonNull(tree);
+              if (sourceFile.getSourcePath().toString().endsWith(".bak")) {
+                return sourceFile;
               }
-
-          }),
-          text("hi", spec -> spec.path(Path.of("build.gradle.kts")))
-        );
-    }
-
-    @Test
-    void oneQuark() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(sources -> assertThat(sources.stream().filter(s -> s instanceof Quark)).hasSize(1)),
-          text("hi"),
-          other("jon")
-        );
-    }
-
-    @Test
-    void renameQuark(@TempDir Path tempDir) {
-        rewriteRun(
-          spec ->
-            spec
-              .expectedCyclesThatMakeChanges(1)
-              .recipe(toRecipe(() -> new TreeVisitor<>() {
-                  @Override
-                  public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                      var sourceFile = (SourceFile) requireNonNull(tree);
-                      if (sourceFile.getSourcePath().toString().endsWith(".bak")) {
-                          return sourceFile;
-                      }
-                      return sourceFile.withSourcePath(Path.of(sourceFile.getSourcePath() + ".bak"));
-                  }
-              }))
-              .afterRecipe(run ->
-                Assertions.assertDoesNotThrow(() -> {
-                    for (Result result : run.getChangeset().getAllResults()) {
-                        try (var git = Git.init().setDirectory(tempDir.toFile()).call()) {
-                            git.apply().setPatch(new ByteArrayInputStream(result.diff().getBytes())).call();
-                        }
-                    }
-                    assertThat(tempDir.toFile().list())
-                            .containsExactlyInAnyOrder("hi.txt.bak", "jon.bak", ".git");
-                    assertThat(Files.readString(tempDir.resolve("jon.bak")).trim()).isEqualTo("jon");
-                })),
-          text(
-            "hi",
-            spec -> spec
-              .path("hi.txt")
-              .beforeRecipe(s -> Files.writeString(tempDir.resolve(s.getSourcePath()), "hi"))
-              .afterRecipe(s -> assertThat(s.getSourcePath()).isEqualTo(Path.of("hi.txt.bak")))
-          ),
-          other(
-            "jon",
-            spec -> spec
-              .path("jon")
-              .beforeRecipe(s -> Files.writeString(tempDir.resolve(s.getSourcePath()), "jon"))
-              .afterRecipe(s -> assertThat(s.getSourcePath()).isEqualTo(Path.of("jon.bak")))
-          )
-        );
-    }
+              return sourceFile.withSourcePath(Path.of(sourceFile.getSourcePath() + ".bak"));
+            }
+          }))
+          .afterRecipe(run ->
+            Assertions.assertDoesNotThrow(() -> {
+              for (Result result : run.getChangeset().getAllResults()) {
+                try (var git = Git.init().setDirectory(tempDir.toFile()).call()) {
+                  git.apply().setPatch(new ByteArrayInputStream(result.diff().getBytes())).call();
+                }
+              }
+              assertThat(tempDir.toFile().list())
+                .containsExactlyInAnyOrder("hi.txt.bak", "jon.bak", ".git");
+              assertThat(Files.readString(tempDir.resolve("jon.bak")).trim()).isEqualTo("jon");
+            })),
+      text(
+        "hi",
+        spec -> spec
+          .path("hi.txt")
+          .beforeRecipe(s -> Files.writeString(tempDir.resolve(s.getSourcePath()), "hi"))
+          .afterRecipe(s -> assertThat(s.getSourcePath()).isEqualTo(Path.of("hi.txt.bak")))
+      ),
+      other(
+        "jon",
+        spec -> spec
+          .path("jon")
+          .beforeRecipe(s -> Files.writeString(tempDir.resolve(s.getSourcePath()), "jon"))
+          .afterRecipe(s -> assertThat(s.getSourcePath()).isEqualTo(Path.of("jon.bak")))
+      )
+    );
+  }
 }

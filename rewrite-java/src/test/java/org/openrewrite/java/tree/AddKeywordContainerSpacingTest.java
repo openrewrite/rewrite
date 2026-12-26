@@ -39,217 +39,217 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 class AddKeywordContainerSpacingTest implements RewriteTest {
 
-    @Test
-    void withThrowsAddsLeadingSpaceWhenMethodHasNoExistingThrowsClause() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  if (!"target".equals(method.getSimpleName()) || method.getThrows() != null) {
-                      return method;
-                  }
-                  maybeAddImport("java.io.IOException");
-                  JavaType.FullyQualified ioExceptionType = JavaType.ShallowClass.build("java.io.IOException");
-                  J.Identifier ioException = new J.Identifier(
-                          Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                          emptyList(), "IOException", ioExceptionType, null);
-                  J.MethodDeclaration m = method.withThrows(singletonList(ioException));
-                  return m.getMethodType() == null ? m :
-                          m.withMethodType(m.getMethodType().withThrownExceptions(singletonList(ioExceptionType)));
+  @Test
+  void withThrowsAddsLeadingSpaceWhenMethodHasNoExistingThrowsClause() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          if (!"target".equals(method.getSimpleName()) || method.getThrows() != null) {
+            return method;
+          }
+          maybeAddImport("java.io.IOException");
+          JavaType.FullyQualified ioExceptionType = JavaType.ShallowClass.build("java.io.IOException");
+          J.Identifier ioException = new J.Identifier(
+            Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+            emptyList(), "IOException", ioExceptionType, null);
+          J.MethodDeclaration m = method.withThrows(singletonList(ioException));
+          return m.getMethodType() == null ? m :
+            m.withMethodType(m.getMethodType().withThrownExceptions(singletonList(ioExceptionType)));
+        }
+      })),
+      //language=java
+      java(
+        """
+          class Test {
+              void target() {
               }
-          })),
-          //language=java
-          java(
-            """
-              class Test {
-                  void target() {
-                  }
-              }
-              """,
-            """
-              import java.io.IOException;
+          }
+          """,
+        """
+          import java.io.IOException;
 
-              class Test {
-                  void target() throws IOException {
+          class Test {
+              void target() throws IOException {
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void withImplementsAddsLeadingSpaceWhenClassHasNoExistingImplementsClause() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration cd, ExecutionContext ctx) {
+          if (!"Target".equals(cd.getSimpleName()) || cd.getImplements() != null) {
+            return cd;
+          }
+          maybeAddImport("java.io.Serializable");
+          J.Identifier serializable = new J.Identifier(
+            Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+            emptyList(), "Serializable",
+            JavaType.ShallowClass.build("java.io.Serializable"), null);
+          return cd.withImplements(singletonList(serializable));
+        }
+      })),
+      //language=java
+      java(
+        """
+          class Target {
+          }
+          """,
+        """
+          import java.io.Serializable;
+
+          class Target implements Serializable {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void withPermitsAddsLeadingSpaceWhenSealedClassHasNoExistingPermitsClause() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration cd, ExecutionContext ctx) {
+          if (!"Shape".equals(cd.getSimpleName()) || cd.getPermits() != null) {
+            return cd;
+          }
+          J.Identifier circle = new J.Identifier(
+            Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+            emptyList(), "Circle",
+            JavaType.ShallowClass.build("Circle"), null);
+          return cd.withPermits(singletonList(circle));
+        }
+      })),
+      //language=java
+      java(
+        """
+          sealed class Shape {
+          }
+
+          final class Circle extends Shape {
+          }
+          """,
+        """
+          sealed class Shape permits Circle {
+          }
+
+          final class Circle extends Shape {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void withResourcesAddsLeadingSpaceWhenTryHasNoExistingResources() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.Try visitTry(J.Try tryStmt, ExecutionContext ctx) {
+          if (tryStmt.getResources() != null) {
+            return tryStmt;
+          }
+          // Build a single resource: AutoCloseable r = null
+          J.Identifier acType = new J.Identifier(
+            Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+            emptyList(), "AutoCloseable",
+            JavaType.ShallowClass.build("java.lang.AutoCloseable"), null);
+          J.Identifier varName = new J.Identifier(
+            Tree.randomId(), Space.format(" "), Markers.EMPTY,
+            emptyList(), "r", null, null);
+          J.Literal nullLit = new J.Literal(
+            Tree.randomId(), Space.format(" "), Markers.EMPTY,
+            null, "null", null, JavaType.Primitive.Null);
+          J.VariableDeclarations.NamedVariable namedVar = new J.VariableDeclarations.NamedVariable(
+            Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+            varName, emptyList(),
+            new JLeftPadded<>(Space.format(" "), nullLit, Markers.EMPTY),
+            null);
+          J.VariableDeclarations decl = new J.VariableDeclarations(
+            Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+            emptyList(), emptyList(),
+            acType, null,
+            singletonList(new JRightPadded<>(namedVar, Space.EMPTY, Markers.EMPTY)));
+          J.Try.Resource resource = new J.Try.Resource(
+            Tree.randomId(), Space.EMPTY, Markers.EMPTY, decl, false);
+          return tryStmt.withResources(singletonList(resource));
+        }
+      })),
+      //language=java
+      java(
+        """
+          class Test {
+              void run() {
+                  try {
+                  } finally {
                   }
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void withImplementsAddsLeadingSpaceWhenClassHasNoExistingImplementsClause() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration cd, ExecutionContext ctx) {
-                  if (!"Target".equals(cd.getSimpleName()) || cd.getImplements() != null) {
-                      return cd;
-                  }
-                  maybeAddImport("java.io.Serializable");
-                  J.Identifier serializable = new J.Identifier(
-                          Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                          emptyList(), "Serializable",
-                          JavaType.ShallowClass.build("java.io.Serializable"), null);
-                  return cd.withImplements(singletonList(serializable));
-              }
-          })),
-          //language=java
-          java(
-            """
-              class Target {
-              }
-              """,
-            """
-              import java.io.Serializable;
-
-              class Target implements Serializable {
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void withPermitsAddsLeadingSpaceWhenSealedClassHasNoExistingPermitsClause() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration cd, ExecutionContext ctx) {
-                  if (!"Shape".equals(cd.getSimpleName()) || cd.getPermits() != null) {
-                      return cd;
-                  }
-                  J.Identifier circle = new J.Identifier(
-                          Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                          emptyList(), "Circle",
-                          JavaType.ShallowClass.build("Circle"), null);
-                  return cd.withPermits(singletonList(circle));
-              }
-          })),
-          //language=java
-          java(
-            """
-              sealed class Shape {
-              }
-
-              final class Circle extends Shape {
-              }
-              """,
-            """
-              sealed class Shape permits Circle {
-              }
-
-              final class Circle extends Shape {
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void withResourcesAddsLeadingSpaceWhenTryHasNoExistingResources() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.Try visitTry(J.Try tryStmt, ExecutionContext ctx) {
-                  if (tryStmt.getResources() != null) {
-                      return tryStmt;
-                  }
-                  // Build a single resource: AutoCloseable r = null
-                  J.Identifier acType = new J.Identifier(
-                          Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                          emptyList(), "AutoCloseable",
-                          JavaType.ShallowClass.build("java.lang.AutoCloseable"), null);
-                  J.Identifier varName = new J.Identifier(
-                          Tree.randomId(), Space.format(" "), Markers.EMPTY,
-                          emptyList(), "r", null, null);
-                  J.Literal nullLit = new J.Literal(
-                          Tree.randomId(), Space.format(" "), Markers.EMPTY,
-                          null, "null", null, JavaType.Primitive.Null);
-                  J.VariableDeclarations.NamedVariable namedVar = new J.VariableDeclarations.NamedVariable(
-                          Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                          varName, emptyList(),
-                          new JLeftPadded<>(Space.format(" "), nullLit, Markers.EMPTY),
-                          null);
-                  J.VariableDeclarations decl = new J.VariableDeclarations(
-                          Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                          emptyList(), emptyList(),
-                          acType, null,
-                          singletonList(new JRightPadded<>(namedVar, Space.EMPTY, Markers.EMPTY)));
-                  J.Try.Resource resource = new J.Try.Resource(
-                          Tree.randomId(), Space.EMPTY, Markers.EMPTY, decl, false);
-                  return tryStmt.withResources(singletonList(resource));
-              }
-          })),
-          //language=java
-          java(
-            """
-              class Test {
-                  void run() {
-                      try {
-                      } finally {
-                      }
+          }
+          """,
+        """
+          class Test {
+              void run() {
+                  try (AutoCloseable r = null) {
+                  } finally {
                   }
               }
-              """,
-            """
-              class Test {
-                  void run() {
-                      try (AutoCloseable r = null) {
-                      } finally {
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void withBoundsAddsLeadingSpaceWhenTypeParameterHasNoExistingBounds() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.TypeParameter visitTypeParameter(J.TypeParameter typeParam, ExecutionContext ctx) {
-                  if (typeParam.getBounds() != null) {
-                      return typeParam;
-                  }
-                  maybeAddImport("java.lang.Comparable");
-                  J.Identifier comparable = new J.Identifier(
-                          Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                          emptyList(), "Comparable",
-                          JavaType.ShallowClass.build("java.lang.Comparable"), null);
-                  return typeParam.withBounds(singletonList(comparable));
-              }
+  @Test
+  void withBoundsAddsLeadingSpaceWhenTypeParameterHasNoExistingBounds() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.TypeParameter visitTypeParameter(J.TypeParameter typeParam, ExecutionContext ctx) {
+          if (typeParam.getBounds() != null) {
+            return typeParam;
+          }
+          maybeAddImport("java.lang.Comparable");
+          J.Identifier comparable = new J.Identifier(
+            Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+            emptyList(), "Comparable",
+            JavaType.ShallowClass.build("java.lang.Comparable"), null);
+          return typeParam.withBounds(singletonList(comparable));
+        }
 
-              @Override
-              public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                  J.ClassDeclaration c = super.visitClassDeclaration(classDecl, ctx);
-                  if (c == classDecl || !(c.getType() instanceof JavaType.Parameterized) ||
-                      !(((JavaType.Parameterized) c.getType()).getType() instanceof JavaType.Class)) {
-                      return c;
-                  }
-                  List<JavaType> typeParameters = singletonList(new JavaType.GenericTypeVariable(null, "T",
-                          JavaType.GenericTypeVariable.Variance.COVARIANT,
-                          singletonList(JavaType.ShallowClass.build("java.lang.Comparable"))));
-                  JavaType.Class classType = (JavaType.Class) ((JavaType.Parameterized) c.getType()).getType();
-                  JavaType.Parameterized type = new JavaType.Parameterized(null,
-                          classType.withTypeParameters(typeParameters), typeParameters);
-                  return c.withType(type).withName(c.getName().withType(type));
-              }
-          })),
-          //language=java
-          java(
-            """
-              class Test<T> {
-              }
-              """,
-            """
-              class Test<T extends Comparable> {
-              }
-              """
-          )
-        );
-    }
+        @Override
+        public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+          J.ClassDeclaration c = super.visitClassDeclaration(classDecl, ctx);
+          if (c == classDecl || !(c.getType() instanceof JavaType.Parameterized) ||
+            !(((JavaType.Parameterized) c.getType()).getType() instanceof JavaType.Class)) {
+            return c;
+          }
+          List<JavaType> typeParameters = singletonList(new JavaType.GenericTypeVariable(null, "T",
+            JavaType.GenericTypeVariable.Variance.COVARIANT,
+            singletonList(JavaType.ShallowClass.build("java.lang.Comparable"))));
+          JavaType.Class classType = (JavaType.Class) ((JavaType.Parameterized) c.getType()).getType();
+          JavaType.Parameterized type = new JavaType.Parameterized(null,
+            classType.withTypeParameters(typeParameters), typeParameters);
+          return c.withType(type).withName(c.getName().withType(type));
+        }
+      })),
+      //language=java
+      java(
+        """
+          class Test<T> {
+          }
+          """,
+        """
+          class Test<T extends Comparable> {
+          }
+          """
+      )
+    );
+  }
 }

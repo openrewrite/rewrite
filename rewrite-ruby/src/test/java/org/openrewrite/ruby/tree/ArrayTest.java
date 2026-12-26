@@ -26,56 +26,56 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class ArrayTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"%w(\n  )", "%W[ \t ]", "%i{\n\n}", "%I<  >"})
-    void emptyDelimitedArrayWhitespace(String source) {
-        rewriteRun(
-          ruby(
-            source,
-            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).singleElement()
-              .isInstanceOf(Rb.ExpressionStatement.class)
-              .extracting(statement -> ((Rb.ExpressionStatement) statement).getExpression())
-              .isInstanceOfSatisfying(Rb.DelimitedArray.class, array -> {
-                  assertThat(array.getElements()).singleElement().isInstanceOf(J.Empty.class);
-                  assertThat(array.getPadding().getElements().getBefore().isEmpty()).isTrue();
-                  assertThat(array.getPadding().getElements().getPadding().getElements().getFirst()
-                    .getAfter().getWhitespace()).isEqualTo(source.substring(3, source.length() - 1));
-              }))
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"%w(\n  )", "%W[ \t ]", "%i{\n\n}", "%I<  >"})
+  void emptyDelimitedArrayWhitespace(String source) {
+    rewriteRun(
+      ruby(
+        source,
+        spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).singleElement()
+          .isInstanceOf(Rb.ExpressionStatement.class)
+          .extracting(statement -> ((Rb.ExpressionStatement) statement).getExpression())
+          .isInstanceOfSatisfying(Rb.DelimitedArray.class, array -> {
+            assertThat(array.getElements()).singleElement().isInstanceOf(J.Empty.class);
+            assertThat(array.getPadding().getElements().getBefore().isEmpty()).isTrue();
+            assertThat(array.getPadding().getElements().getPadding().getElements().getFirst()
+              .getAfter().getWhitespace()).isEqualTo(source.substring(3, source.length() - 1));
+          }))
+      )
+    );
+  }
 
-    @Test
-    void list() {
-        rewriteRun(
-          ruby(
-            """
-              [1, 2]
-              """
-          )
-        );
-    }
+  @Test
+  void list() {
+    rewriteRun(
+      ruby(
+        """
+          [1, 2]
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyArray() {
-        rewriteRun(
-          ruby(
-            """
-              []
-              """
-          )
-        );
-    }
+  @Test
+  void emptyArray() {
+    rewriteRun(
+      ruby(
+        """
+          []
+          """
+      )
+    );
+  }
 
-    @Test
-    void argsCatWithExplicitBrackets() {
-        rewriteRun(
-          ruby(
-            """
-              [*terraform_files, *terragrunt_files].each do |file|
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void argsCatWithExplicitBrackets() {
+    rewriteRun(
+      ruby(
+        """
+          [*terraform_files, *terragrunt_files].each do |file|
+          end
+          """
+      )
+    );
+  }
 }

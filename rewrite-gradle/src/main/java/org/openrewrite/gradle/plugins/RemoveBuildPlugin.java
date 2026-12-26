@@ -23,19 +23,19 @@ import org.openrewrite.gradle.IsBuildGradle;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class RemoveBuildPlugin extends Recipe {
-    @Option(displayName = "Plugin id",
-            description = "The plugin id to remove.",
-            example = "com.jfrog.bintray"
-    )
-    String pluginId;
+  @Option(displayName = "Plugin id",
+    description = "The plugin id to remove.",
+    example = "com.jfrog.bintray"
+  )
+  String pluginId;
 
-    String displayName = "Remove Gradle plugin";
+  String displayName = "Remove Gradle plugin";
 
-    String description = "Remove plugin from Gradle `plugins` block by its id, along with the `plugins` block it leaves empty. " +
-            "Does not remove plugins from the `buildscript` block.";
+  String description = "Remove plugin from Gradle `plugins` block by its id, along with the `plugins` block it leaves empty. " +
+    "Does not remove plugins from the `buildscript` block.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new RemovePluginVisitor(pluginId));
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new IsBuildGradle<>(), new RemovePluginVisitor(pluginId));
+  }
 }

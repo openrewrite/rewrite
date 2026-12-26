@@ -24,119 +24,119 @@ import java.util.List;
  */
 final class TrustedDependencies<V> {
 
-    private static final int MAX_LOAD_PERCENTAGE = 80;
-    private static final int MINIMAL_CAPACITY = 8;
+  private static final int MAX_LOAD_PERCENTAGE = 80;
+  private static final int MINIMAL_CAPACITY = 8;
 
-    private long[] keys = new long[0];
-    private Object[] values = new Object[0];
-    private byte[] metadata = new byte[0];
-    private int size;
-    private int available;
+  private long[] keys = new long[0];
+  private Object[] values = new Object[0];
+  private byte[] metadata = new byte[0];
+  private int size;
+  private int available;
 
-    int count() {
-        return size;
+  int count() {
+    return size;
+  }
+
+  private int capacity() {
+    return metadata.length;
+  }
+
+  private static int capacityForSize(int size) {
+    long newCap = (long) size * 100 / MAX_LOAD_PERCENTAGE + 1;
+    int cap = 1;
+    while (cap < newCap) {
+      cap <<= 1;
     }
+    return cap;
+  }
 
-    private int capacity() {
-        return metadata.length;
+  private int load() {
+    int maxLoad = capacity() * MAX_LOAD_PERCENTAGE / 100;
+    return maxLoad - available;
+  }
+
+  void ensureTotalCapacity(int newSize) {
+    if (newSize > size) {
+      growIfNeeded(newSize - size);
     }
+  }
 
-    private static int capacityForSize(int size) {
-        long newCap = (long) size * 100 / MAX_LOAD_PERCENTAGE + 1;
-        int cap = 1;
-        while (cap < newCap) {
-            cap <<= 1;
-        }
-        return cap;
+  private void growIfNeeded(int newCount) {
+    if (newCount > available) {
+      grow(capacityForSize(load() + newCount));
     }
+  }
 
-    private int load() {
-        int maxLoad = capacity() * MAX_LOAD_PERCENTAGE / 100;
-        return maxLoad - available;
+  private void grow(int newCapacity) {
+    int newCap = Math.max(newCapacity, MINIMAL_CAPACITY);
+    long[] oldKeys = keys;
+    Object[] oldValues = values;
+    byte[] oldMetadata = metadata;
+    int oldSize = size;
+    keys = new long[newCap];
+    values = new Object[newCap];
+    metadata = new byte[newCap];
+    available = newCap * MAX_LOAD_PERCENTAGE / 100;
+    size = 0;
+    for (int i = 0; i < oldMetadata.length && size < oldSize; i++) {
+      if (isUsed(oldMetadata[i])) {
+        putAssumeCapacityNoClobber(oldKeys[i], oldValues[i]);
+      }
     }
+  }
 
-    void ensureTotalCapacity(int newSize) {
-        if (newSize > size) {
-            growIfNeeded(newSize - size);
-        }
+  private static boolean isUsed(byte m) {
+    return (m & 0x80) != 0;
+  }
+
+  private static byte fill(long hash) {
+    return (byte) (0x80 | (int) (hash >>> 57));
+  }
+
+  private void putAssumeCapacityNoClobber(long key, Object value) {
+    long hash = Wyhash.hashU64(key);
+    int mask = capacity() - 1;
+    int idx = (int) (hash & mask);
+    while (isUsed(metadata[idx])) {
+      idx = (idx + 1) & mask;
     }
+    available--;
+    metadata[idx] = fill(hash);
+    keys[idx] = key;
+    values[idx] = value;
+    size++;
+  }
 
-    private void growIfNeeded(int newCount) {
-        if (newCount > available) {
-            grow(capacityForSize(load() + newCount));
-        }
-    }
-
-    private void grow(int newCapacity) {
-        int newCap = Math.max(newCapacity, MINIMAL_CAPACITY);
-        long[] oldKeys = keys;
-        Object[] oldValues = values;
-        byte[] oldMetadata = metadata;
-        int oldSize = size;
-        keys = new long[newCap];
-        values = new Object[newCap];
-        metadata = new byte[newCap];
-        available = newCap * MAX_LOAD_PERCENTAGE / 100;
-        size = 0;
-        for (int i = 0; i < oldMetadata.length && size < oldSize; i++) {
-            if (isUsed(oldMetadata[i])) {
-                putAssumeCapacityNoClobber(oldKeys[i], oldValues[i]);
-            }
-        }
-    }
-
-    private static boolean isUsed(byte m) {
-        return (m & 0x80) != 0;
-    }
-
-    private static byte fill(long hash) {
-        return (byte) (0x80 | (int) (hash >>> 57));
-    }
-
-    private void putAssumeCapacityNoClobber(long key, Object value) {
-        long hash = Wyhash.hashU64(key);
-        int mask = capacity() - 1;
-        int idx = (int) (hash & mask);
-        while (isUsed(metadata[idx])) {
-            idx = (idx + 1) & mask;
-        }
-        available--;
-        metadata[idx] = fill(hash);
-        keys[idx] = key;
+  void put(long key, V value) {
+    growIfNeeded(1);
+    long hash = Wyhash.hashU64(key);
+    int mask = capacity() - 1;
+    byte fingerprint = fill(hash);
+    int limit = capacity();
+    int idx = (int) (hash & mask);
+    while (metadata[idx] != 0 && limit != 0) {
+      if (metadata[idx] == fingerprint && keys[idx] == key) {
         values[idx] = value;
-        size++;
+        return;
+      }
+      limit--;
+      idx = (idx + 1) & mask;
     }
+    available--;
+    metadata[idx] = fingerprint;
+    keys[idx] = key;
+    values[idx] = value;
+    size++;
+  }
 
-    void put(long key, V value) {
-        growIfNeeded(1);
-        long hash = Wyhash.hashU64(key);
-        int mask = capacity() - 1;
-        byte fingerprint = fill(hash);
-        int limit = capacity();
-        int idx = (int) (hash & mask);
-        while (metadata[idx] != 0 && limit != 0) {
-            if (metadata[idx] == fingerprint && keys[idx] == key) {
-                values[idx] = value;
-                return;
-            }
-            limit--;
-            idx = (idx + 1) & mask;
-        }
-        available--;
-        metadata[idx] = fingerprint;
-        keys[idx] = key;
-        values[idx] = value;
-        size++;
+  @SuppressWarnings("unchecked")
+  List<V> values() {
+    List<V> out = new ArrayList<>(size);
+    for (int i = 0; i < metadata.length; i++) {
+      if (isUsed(metadata[i])) {
+        out.add((V) values[i]);
+      }
     }
-
-    @SuppressWarnings("unchecked")
-    List<V> values() {
-        List<V> out = new ArrayList<>(size);
-        for (int i = 0; i < metadata.length; i++) {
-            if (isUsed(metadata[i])) {
-                out.add((V) values[i]);
-            }
-        }
-        return out;
-    }
+    return out;
+  }
 }

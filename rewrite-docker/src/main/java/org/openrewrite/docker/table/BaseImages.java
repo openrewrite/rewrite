@@ -23,40 +23,40 @@ import org.openrewrite.Recipe;
 
 public class BaseImages extends DataTable<BaseImages.Row> {
 
-    public BaseImages(Recipe recipe) {
-        super(recipe,
-                "Docker base images",
-                "Records the base images found in Dockerfiles.");
-    }
+  public BaseImages(Recipe recipe) {
+    super(recipe,
+      "Docker base images",
+      "Records the base images found in Dockerfiles.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source file",
-                description = "The Dockerfile containing the base image.")
-        String sourceFile;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source file",
+      description = "The Dockerfile containing the base image.")
+    String sourceFile;
 
-        @Column(displayName = "Stage name",
-                description = "The build stage name (from AS clause), if specified.")
-        @Nullable
-        String stageName;
+    @Column(displayName = "Stage name",
+      description = "The build stage name (from AS clause), if specified.")
+    @Nullable
+    String stageName;
 
-        @Column(displayName = "Image name",
-                description = "The name of the base image (without tag or digest).")
-        String imageName;
+    @Column(displayName = "Image name",
+      description = "The name of the base image (without tag or digest).")
+    String imageName;
 
-        @Column(displayName = "Tag",
-                description = "The image tag, if specified.")
-        @Nullable
-        String tag;
+    @Column(displayName = "Tag",
+      description = "The image tag, if specified.")
+    @Nullable
+    String tag;
 
-        @Column(displayName = "Digest",
-                description = "The image digest, if specified.")
-        @Nullable
-        String digest;
+    @Column(displayName = "Digest",
+      description = "The image digest, if specified.")
+    @Nullable
+    String digest;
 
-        @Column(displayName = "Platform",
-                description = "The platform flag value, if specified.")
-        @Nullable
-        String platform;
-    }
+    @Column(displayName = "Platform",
+      description = "The platform flag value, if specified.")
+    @Nullable
+    String platform;
+  }
 }

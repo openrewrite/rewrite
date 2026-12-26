@@ -26,20 +26,20 @@ import org.openrewrite.TreeVisitor;
 @EqualsAndHashCode(callSuper = false)
 public class SetDevelocityServer extends Recipe {
 
-    String displayName = "Set the Develocity `server`";
+  String displayName = "Set the Develocity `server`";
 
-    String description = "Sets the `server` in the `develocity` block of a Gradle settings file, adding it as the first " +
-                         "statement when absent or updating it when it differs. Use this to point builds at a different " +
-                         "Develocity server, for example when migrating between servers.";
+  String description = "Sets the `server` in the `develocity` block of a Gradle settings file, adding it as the first " +
+    "statement when absent or updating it when it differs. Use this to point builds at a different " +
+    "Develocity server, for example when migrating between servers.";
 
-    @Option(displayName = "Server",
-            description = "The value to set for `server`.",
-            example = "https://community.develocity.cloud/")
-    String server;
+  @Option(displayName = "Server",
+    description = "The value to set for `server`.",
+    example = "https://community.develocity.cloud/")
+  String server;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Develocity.settingsBlockVisitor(block ->
-                Develocity.setStringProperty(block, "server", server, null));
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Develocity.settingsBlockVisitor(block ->
+      Develocity.setStringProperty(block, "server", server, null));
+  }
 }

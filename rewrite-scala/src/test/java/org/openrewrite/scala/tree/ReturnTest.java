@@ -22,131 +22,131 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class ReturnTest implements RewriteTest {
 
-    @Test
-    void simpleReturn() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def foo(): Int = {
-                return 42
-              }
+  @Test
+  void simpleReturn() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def foo(): Int = {
+              return 42
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnWithExpression() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def calculate(x: Int, y: Int): Int = {
-                return x + y
-              }
+  @Test
+  void returnWithExpression() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def calculate(x: Int, y: Int): Int = {
+              return x + y
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnVoid() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def doSomething(): Unit = {
-                println("doing something")
-                return
-              }
+  @Test
+  void returnVoid() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def doSomething(): Unit = {
+              println("doing something")
+              return
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void earlyReturn() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def checkValue(x: Int): String = {
-                if (x < 0) {
-                  return "negative"
-                }
-                if (x == 0) {
-                  return "zero"
-                }
-                return "positive"
+  @Test
+  void earlyReturn() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def checkValue(x: Int): String = {
+              if (x < 0) {
+                return "negative"
               }
+              if (x == 0) {
+                return "zero"
+              }
+              return "positive"
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnWithMethodCall() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def getName(): String = {
-                return toString()
-              }
+  @Test
+  void returnWithMethodCall() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def getName(): String = {
+              return toString()
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnWithNewExpression() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def createPerson(): Person = {
-                return new Person("John")
-              }
+  @Test
+  void returnWithNewExpression() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def createPerson(): Person = {
+              return new Person("John")
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnInBlock() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def getValue(): Int = {
-                val x = 10
-                return x * 2
-              }
+  @Test
+  void returnInBlock() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def getValue(): Int = {
+              val x = 10
+              return x * 2
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnWithComplexExpression() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def compute(list: List[Int]): Int = {
-                return list.filter(_ > 0).map(_ * 2).sum
-              }
+  @Test
+  void returnWithComplexExpression() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def compute(list: List[Int]): Int = {
+              return list.filter(_ > 0).map(_ * 2).sum
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

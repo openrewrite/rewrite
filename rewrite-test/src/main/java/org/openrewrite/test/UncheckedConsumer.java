@@ -21,14 +21,14 @@ import java.util.function.Consumer;
 
 @LoathingOfOthers("Checked Exceptions")
 public interface UncheckedConsumer<T> extends Consumer<T> {
-    @Override
-    default void accept(T t) {
-        try {
-            acceptThrows(t);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+  @Override
+  default void accept(T t) {
+    try {
+      acceptThrows(t);
+    } catch (Exception e) {
+      throw new RuntimeException(e);
     }
+  }
 
-    void acceptThrows(T t) throws Exception;
+  void acceptThrows(T t) throws Exception;
 }

@@ -27,33 +27,33 @@ import java.util.function.UnaryOperator;
 @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
 @With
 public class ProtoLeftPadded<T> {
-    Space before;
-    T element;
-    Markers markers;
+  Space before;
+  T element;
+  Markers markers;
 
-    public ProtoLeftPadded<T> map(UnaryOperator<T> map) {
-        return withElement(map.apply(element));
-    }
+  public ProtoLeftPadded<T> map(UnaryOperator<T> map) {
+    return withElement(map.apply(element));
+  }
 
-    public static <T> @Nullable ProtoLeftPadded<T> withElement(@Nullable ProtoLeftPadded<T> before, @Nullable T elements) {
-        if (before == null) {
-            if (elements == null) {
-                return null;
-            }
-            return new ProtoLeftPadded<>(Space.EMPTY, elements, Markers.EMPTY);
-        }
-        if (elements == null) {
-            return null;
-        }
-        return before.withElement(elements);
+  public static <T> @Nullable ProtoLeftPadded<T> withElement(@Nullable ProtoLeftPadded<T> before, @Nullable T elements) {
+    if (before == null) {
+      if (elements == null) {
+        return null;
+      }
+      return new ProtoLeftPadded<>(Space.EMPTY, elements, Markers.EMPTY);
     }
+    if (elements == null) {
+      return null;
+    }
+    return before.withElement(elements);
+  }
 
-    @Override
-    public String toString() {
-        return "ProtoLeftPadded(before=" + before + ", element=" + element.getClass().getSimpleName() + ')';
-    }
+  @Override
+  public String toString() {
+    return "ProtoLeftPadded(before=" + before + ", element=" + element.getClass().getSimpleName() + ')';
+  }
 
-    public static <T> ProtoLeftPadded<T> build(T element) {
-        return new ProtoLeftPadded<>(Space.EMPTY, element, Markers.EMPTY);
-    }
+  public static <T> ProtoLeftPadded<T> build(T element) {
+    return new ProtoLeftPadded<>(Space.EMPTY, element, Markers.EMPTY);
+  }
 }

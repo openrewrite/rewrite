@@ -26,28 +26,28 @@ import org.openrewrite.trait.Trait;
 import java.util.Optional;
 
 public abstract class GradleTraitMatcher<U extends Trait<?>> extends SimpleTraitMatcher<U> {
-    protected @Nullable GradleProject getGradleProject(Cursor cursor) {
-        SourceFile sourceFile = cursor.firstEnclosing(SourceFile.class);
-        if (sourceFile == null) {
-            return null;
-        }
-
-        Optional<GradleProject> maybeGp = sourceFile.getMarkers().findFirst(GradleProject.class);
-        return maybeGp.orElse(null);
+  protected @Nullable GradleProject getGradleProject(Cursor cursor) {
+    SourceFile sourceFile = cursor.firstEnclosing(SourceFile.class);
+    if (sourceFile == null) {
+      return null;
     }
 
-    protected static boolean withinBlock(Cursor cursor, String name) {
-        Cursor parentCursor = cursor.getParent();
-        while (parentCursor != null) {
-            if (parentCursor.getValue() instanceof J.MethodInvocation) {
-                J.MethodInvocation m = parentCursor.getValue();
-                if (m.getSimpleName().equals(name)) {
-                    return true;
-                }
-            }
-            parentCursor = parentCursor.getParent();
-        }
+    Optional<GradleProject> maybeGp = sourceFile.getMarkers().findFirst(GradleProject.class);
+    return maybeGp.orElse(null);
+  }
 
-        return false;
+  protected static boolean withinBlock(Cursor cursor, String name) {
+    Cursor parentCursor = cursor.getParent();
+    while (parentCursor != null) {
+      if (parentCursor.getValue() instanceof J.MethodInvocation) {
+        J.MethodInvocation m = parentCursor.getValue();
+        if (m.getSimpleName().equals(name)) {
+          return true;
+        }
+      }
+      parentCursor = parentCursor.getParent();
     }
+
+    return false;
+  }
 }

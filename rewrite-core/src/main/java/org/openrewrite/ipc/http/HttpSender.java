@@ -41,480 +41,480 @@ import static java.util.Collections.emptyMap;
  */
 @SuppressWarnings("unused")
 public interface HttpSender {
-    Response send(Request request);
+  Response send(Request request);
 
-    /**
-     * A sender which asks the selector for the route of every request. Implementations must preserve their other
-     * settings and must not silently ignore the selector. An implementation which follows redirects must consult the
-     * selector again for each hop. Otherwise it must not follow them, so a redirect target cannot bypass its route.
-     */
-    default HttpSender withProxySelector(ProxySelector selector) {
-        throw new UnsupportedOperationException("This HttpSender cannot bind a proxy selector");
+  /**
+   * A sender which asks the selector for the route of every request. Implementations must preserve their other
+   * settings and must not silently ignore the selector. An implementation which follows redirects must consult the
+   * selector again for each hop. Otherwise it must not follow them, so a redirect target cannot bypass its route.
+   */
+  default HttpSender withProxySelector(ProxySelector selector) {
+    throw new UnsupportedOperationException("This HttpSender cannot bind a proxy selector");
+  }
+
+  default Request.Builder post(String uri) {
+    return newRequest(uri).withMethod(Method.POST);
+  }
+
+  default Request.Builder head(String uri) {
+    return newRequest(uri).withMethod(Method.HEAD);
+  }
+
+  default Request.Builder put(String uri) {
+    return newRequest(uri).withMethod(Method.PUT);
+  }
+
+  default Request.Builder get(String uri) {
+    return newRequest(uri).withMethod(Method.GET);
+  }
+
+  default Request.Builder delete(String uri) {
+    return newRequest(uri).withMethod(Method.DELETE);
+  }
+
+  default Request.Builder options(String uri) {
+    return newRequest(uri).withMethod(Method.OPTIONS);
+  }
+
+  default Request.Builder newRequest(String uri) {
+    return new Request.Builder(uri, this);
+  }
+
+  class Request {
+    private final URL url;
+    private final byte[] entity;
+    private final Method method;
+    private final Map<String, String> requestHeaders;
+    private final Duration connectTimeout;
+    private final Duration readTimeout;
+
+    public Request(URL url, byte[] entity, Method method, Map<String, String> requestHeaders, Duration connectTimeout, Duration readTimeout) {
+      this.url = url;
+      this.entity = entity;
+      this.method = method;
+      this.requestHeaders = requestHeaders;
+      this.connectTimeout = connectTimeout;
+      this.readTimeout = readTimeout;
     }
 
-    default Request.Builder post(String uri) {
-        return newRequest(uri).withMethod(Method.POST);
+    public URL getUrl() {
+      return url;
     }
 
-    default Request.Builder head(String uri) {
-        return newRequest(uri).withMethod(Method.HEAD);
+    public byte[] getEntity() {
+      return entity;
     }
 
-    default Request.Builder put(String uri) {
-        return newRequest(uri).withMethod(Method.PUT);
+    public Method getMethod() {
+      return method;
     }
 
-    default Request.Builder get(String uri) {
-        return newRequest(uri).withMethod(Method.GET);
+    public Map<String, String> getRequestHeaders() {
+      return requestHeaders;
     }
 
-    default Request.Builder delete(String uri) {
-        return newRequest(uri).withMethod(Method.DELETE);
+    public Duration getConnectTimeout() {
+      return connectTimeout;
     }
 
-    default Request.Builder options(String uri) {
-        return newRequest(uri).withMethod(Method.OPTIONS);
+    public Duration getReadTimeout() {
+      return readTimeout;
     }
 
-    default Request.Builder newRequest(String uri) {
-        return new Request.Builder(uri, this);
+    public static Builder build(String uri, HttpSender sender) {
+      return new Builder(uri, sender);
     }
 
-    class Request {
-        private final URL url;
-        private final byte[] entity;
-        private final Method method;
-        private final Map<String, String> requestHeaders;
-        private final Duration connectTimeout;
-        private final Duration readTimeout;
+    @Override
+    public String toString() {
+      StringBuilder printed = new StringBuilder(method.toString()).append(' ')
+        .append(url.toString()).append("\n");
+      if (entity.length == 0) {
+        printed.append("<no request body>");
+      } else {
+        printed.append(new String(entity));
+      }
+      return printed.toString();
+    }
 
-        public Request(URL url, byte[] entity, Method method, Map<String, String> requestHeaders, Duration connectTimeout, Duration readTimeout) {
-            this.url = url;
-            this.entity = entity;
-            this.method = method;
-            this.requestHeaders = requestHeaders;
-            this.connectTimeout = connectTimeout;
-            this.readTimeout = readTimeout;
+    @SuppressWarnings("UnusedReturnValue")
+    public static class Builder {
+      public static final String APPLICATION_JSON = "application/json";
+      public static final String TEXT_PLAIN = "text/plain";
+      private static final String CRLF = "\r\n";
+
+      private final HttpSender sender;
+      private final Map<String, String> requestHeaders = new LinkedHashMap<>();
+      private final String multipartBoundary = UUID.randomUUID().toString();
+
+      private URL url;
+      private byte[] entity = new byte[0];
+      private Method method;
+      private Duration connectTimeout;
+      private Duration readTimeout;
+
+      Builder(String url, HttpSender sender) {
+        try {
+          this.url = URI.create(url).toURL();
+        } catch (MalformedURLException e) {
+          throw new UncheckedIOException(e);
         }
+        this.sender = sender;
+      }
 
-        public URL getUrl() {
-            return url;
+      /**
+       * Add a header to the request.
+       *
+       * @param name  The name of the header.
+       * @param value The value of the header.
+       * @return This request builder.
+       */
+      public final Builder withHeader(String name, String value) {
+        requestHeaders.put(name, value);
+        return this;
+      }
+
+      /**
+       * If user and password are non-empty, set basic authentication on the request.
+       *
+       * @param user     A user name, if available.
+       * @param password A password, if available.
+       * @return This request builder.
+       */
+      public final Builder withBasicAuthentication(@Nullable String user, @Nullable String password) {
+        if (StringUtils.isNotBlank(user)) {
+          String encoded = Base64.getEncoder().encodeToString((user.trim() + ":" + (password == null ? "" : password.trim()))
+            .getBytes(StandardCharsets.UTF_8));
+          withAuthentication("Basic", encoded);
         }
+        return this;
+      }
 
-        public byte[] getEntity() {
-            return entity;
+      /**
+       * Configures the {@code Authorization} HTTP header with the given type and credentials.
+       * The format will be:
+       * <pre>{@code Authorization: <type> <credentials>}</pre>
+       * No encoding will be performed on the {@code credentials}, so if the authentication scheme
+       * expects {@code credentials} to be encoded, encode them before passing them to this method.
+       *
+       * @param type        authentication type
+       * @param credentials authentication credentials
+       * @return This request builder.
+       * @since 1.8.0
+       */
+      public final Builder withAuthentication(String type, @Nullable String credentials) {
+        if (StringUtils.isNotBlank(credentials)) {
+          withHeader("Authorization", type + " " + credentials);
         }
+        return this;
+      }
 
-        public Method getMethod() {
-            return method;
+      /**
+       * Set the request body as JSON content type.
+       *
+       * @param content The request body.
+       * @return This request builder.
+       */
+      public final Builder withJsonContent(String content) {
+        return withContent(APPLICATION_JSON, content);
+      }
+
+      /**
+       * Set the request body as plain text content type.
+       *
+       * @param content The request body.
+       * @return This request builder.
+       */
+      public final Builder withPlainText(String content) {
+        return withContent(TEXT_PLAIN, content);
+      }
+
+      /**
+       * Set the request body.
+       *
+       * @param contentType    The value of the "Content-Type" header to add.
+       * @param content The request body.
+       * @return This request builder.
+       */
+      public final Builder withContent(String contentType, String content) {
+        return withContent(contentType, content.getBytes(StandardCharsets.UTF_8));
+      }
+
+      /**
+       * Set the request body.
+       *
+       * @param contentType    The value of the "Content-Type" header to add.
+       * @param content The request body.
+       * @return This request builder.
+       */
+      public final Builder withContent(String contentType, byte[] content) {
+        withHeader("Content-Type", contentType);
+        entity = content;
+        return this;
+      }
+
+      /**
+       * Add header to accept {@code application/json} data.
+       *
+       * @return This request builder.
+       */
+      public Builder acceptJson() {
+        return accept(APPLICATION_JSON);
+      }
+
+      /**
+       * Add accept header.
+       *
+       * @param contentType The value of the "Accept" header to add.
+       * @return This request builder.
+       */
+      public Builder accept(String contentType) {
+        return withHeader("Accept", contentType);
+      }
+
+      /**
+       * Set the request method.
+       *
+       * @param method An HTTP method.
+       * @return This request builder.
+       */
+      public final Builder withMethod(Method method) {
+        this.method = method;
+        return this;
+      }
+
+      /**
+       * Add a "Content-Encoding" header of "gzip" and compress the request body.
+       *
+       * @return This request builder.
+       * @throws IOException If compression fails.
+       */
+      public final Builder compress() throws IOException {
+        withHeader("Content-Encoding", "gzip");
+        this.entity = gzip(entity);
+        return this;
+      }
+
+      /**
+       * Add a "Content-Encoding" header of "gzip" and compress the request body when the supplied
+       * condition is true.
+       *
+       * @param when Condition that governs when to compress the request body.
+       * @return This request builder.
+       * @throws IOException If compression fails.
+       */
+      public final Builder compressWhen(Supplier<Boolean> when) throws IOException {
+        if (when.get()) {
+          return compress();
         }
+        return this;
+      }
 
-        public Map<String, String> getRequestHeaders() {
-            return requestHeaders;
+      /**
+       * Adds a part to a multipart/form-data request body.
+       *
+       * @param contentType      The "Content-Type" of the part.
+       * @param name      The name of the part.
+       * @param content   The part contents.
+       * @return This request builder.
+       */
+      public final Builder withMultipartContent(String contentType, String name, String content) throws IOException {
+        StringBuilder builder = new StringBuilder(1024);
+        builder.append("Content-Disposition: form-data; name=\"").append(name).append("\"").append(CRLF);
+        builder.append("Content-Type: ").append(contentType).append(CRLF).append(CRLF);
+        builder.append(content);
+        return withMultipartContent(builder.toString().getBytes());
+      }
+
+      /**
+       * Adds a file part to a multipart/form-data request body.
+       *
+       * @param path      Path of file to add to part.
+       * @param name      The name of the part.
+       * @return This request builder.
+       * @throws IOException If the file path cannot be read.
+       */
+      public final Builder withMultipartFile(Path path, String name) throws IOException {
+        return withMultipartContent(multipart(path, name));
+      }
+
+      private byte[] multipart(Path path, String name) throws IOException {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        String mimeType = Optional.ofNullable(Files.probeContentType(path)).orElse("application/octet-stream");
+        StringBuilder builder = new StringBuilder(512);
+        builder.append("Content-Disposition: form-data; name=\"")
+          .append(name)
+          .append("\"; filename=\"")
+          .append(path.getFileName())
+          .append("\"")
+          .append(CRLF);
+        builder.append("Content-Type: ").append(mimeType).append(CRLF).append(CRLF);
+        outputStream.write(builder.toString().getBytes());
+
+        try (InputStream inputStream = Files.newInputStream(path)) {
+          byte[] buffer = new byte[8192];
+          int bytesRead;
+          while ((bytesRead = inputStream.read(buffer)) != -1) {
+            outputStream.write(buffer, 0, bytesRead);
+          }
         }
+        return outputStream.toByteArray();
+      }
 
-        public Duration getConnectTimeout() {
-            return connectTimeout;
+      private Builder withMultipartContent(byte[] content) throws IOException {
+        withHeader("Content-Type", "multipart/form-data; boundary=" + multipartBoundary);
+
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        if (entity.length == 0) {
+          outputStream.write(("--" + multipartBoundary + CRLF).getBytes());
+        } else {
+          outputStream.write(entity, 0, entity.length - 4);
+          outputStream.write('\r');
+          outputStream.write('\n');
         }
+        outputStream.write(content);
+        outputStream.write((CRLF + "--" + multipartBoundary + "--" + CRLF).getBytes());
+        entity = outputStream.toByteArray();
+        return this;
+      }
 
-        public Duration getReadTimeout() {
-            return readTimeout;
+      private static byte[] gzip(byte[] data) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(data.length);
+        try (GZIPOutputStream out = new GZIPOutputStream(bos)) {
+          out.write(data);
         }
+        return bos.toByteArray();
+      }
 
-        public static Builder build(String uri, HttpSender sender) {
-            return new Builder(uri, sender);
+      public final Builder url(String url) {
+        try {
+          this.url = URI.create(url).toURL();
+        } catch (MalformedURLException e) {
+          throw new UncheckedIOException(e);
+        }
+        return this;
+      }
+
+      public Response send() {
+        return sender.send(build());
+      }
+
+      public Request build() {
+        return new Request(url, entity, method, requestHeaders, connectTimeout, readTimeout);
+      }
+
+      public Builder withConnectTimeout(Duration connectTimeout) {
+        this.connectTimeout = connectTimeout;
+        return this;
+      }
+
+      public Builder withReadTimeout(Duration readTimeout) {
+        this.readTimeout = readTimeout;
+        return this;
+      }
+    }
+  }
+
+  class Response implements AutoCloseable {
+    private final int code;
+    private final InputStream body;
+    private final Map<String, List<String>> headers;
+    private final Runnable onClose;
+
+    public Response(int code, @Nullable InputStream body, Runnable onClose) {
+      this(code, body, emptyMap(), onClose);
+    }
+
+    public Response(int code, @Nullable InputStream body, Map<String, List<String>> headers, Runnable onClose) {
+      this.code = code;
+      this.body = body;
+      this.headers = headers;
+      this.onClose = onClose;
+    }
+
+    public int getCode() {
+      return code;
+    }
+
+    public Map<String, List<String>> getHeaders() {
+      return headers;
+    }
+
+    public InputStream getBody() {
+      return new InputStream() {
+        @Override
+        public int read() throws IOException {
+          return body == null ? -1 : body.read();
         }
 
         @Override
-        public String toString() {
-            StringBuilder printed = new StringBuilder(method.toString()).append(' ')
-                    .append(url.toString()).append("\n");
-            if (entity.length == 0) {
-                printed.append("<no request body>");
-            } else {
-                printed.append(new String(entity));
-            }
-            return printed.toString();
-        }
-
-        @SuppressWarnings("UnusedReturnValue")
-        public static class Builder {
-            public static final String APPLICATION_JSON = "application/json";
-            public static final String TEXT_PLAIN = "text/plain";
-            private static final String CRLF = "\r\n";
-
-            private final HttpSender sender;
-            private final Map<String, String> requestHeaders = new LinkedHashMap<>();
-            private final String multipartBoundary = UUID.randomUUID().toString();
-
-            private URL url;
-            private byte[] entity = new byte[0];
-            private Method method;
-            private Duration connectTimeout;
-            private Duration readTimeout;
-
-            Builder(String url, HttpSender sender) {
-                try {
-                    this.url = URI.create(url).toURL();
-                } catch (MalformedURLException e) {
-                    throw new UncheckedIOException(e);
-                }
-                this.sender = sender;
-            }
-
-            /**
-             * Add a header to the request.
-             *
-             * @param name  The name of the header.
-             * @param value The value of the header.
-             * @return This request builder.
-             */
-            public final Builder withHeader(String name, String value) {
-                requestHeaders.put(name, value);
-                return this;
-            }
-
-            /**
-             * If user and password are non-empty, set basic authentication on the request.
-             *
-             * @param user     A user name, if available.
-             * @param password A password, if available.
-             * @return This request builder.
-             */
-            public final Builder withBasicAuthentication(@Nullable String user, @Nullable String password) {
-                if (StringUtils.isNotBlank(user)) {
-                    String encoded = Base64.getEncoder().encodeToString((user.trim() + ":" + (password == null ? "" : password.trim()))
-                            .getBytes(StandardCharsets.UTF_8));
-                    withAuthentication("Basic", encoded);
-                }
-                return this;
-            }
-
-            /**
-             * Configures the {@code Authorization} HTTP header with the given type and credentials.
-             * The format will be:
-             * <pre>{@code Authorization: <type> <credentials>}</pre>
-             * No encoding will be performed on the {@code credentials}, so if the authentication scheme
-             * expects {@code credentials} to be encoded, encode them before passing them to this method.
-             *
-             * @param type        authentication type
-             * @param credentials authentication credentials
-             * @return This request builder.
-             * @since 1.8.0
-             */
-            public final Builder withAuthentication(String type, @Nullable String credentials) {
-                if (StringUtils.isNotBlank(credentials)) {
-                    withHeader("Authorization", type + " " + credentials);
-                }
-                return this;
-            }
-
-            /**
-             * Set the request body as JSON content type.
-             *
-             * @param content The request body.
-             * @return This request builder.
-             */
-            public final Builder withJsonContent(String content) {
-                return withContent(APPLICATION_JSON, content);
-            }
-
-            /**
-             * Set the request body as plain text content type.
-             *
-             * @param content The request body.
-             * @return This request builder.
-             */
-            public final Builder withPlainText(String content) {
-                return withContent(TEXT_PLAIN, content);
-            }
-
-            /**
-             * Set the request body.
-             *
-             * @param contentType    The value of the "Content-Type" header to add.
-             * @param content The request body.
-             * @return This request builder.
-             */
-            public final Builder withContent(String contentType, String content) {
-                return withContent(contentType, content.getBytes(StandardCharsets.UTF_8));
-            }
-
-            /**
-             * Set the request body.
-             *
-             * @param contentType    The value of the "Content-Type" header to add.
-             * @param content The request body.
-             * @return This request builder.
-             */
-            public final Builder withContent(String contentType, byte[] content) {
-                withHeader("Content-Type", contentType);
-                entity = content;
-                return this;
-            }
-
-            /**
-             * Add header to accept {@code application/json} data.
-             *
-             * @return This request builder.
-             */
-            public Builder acceptJson() {
-                return accept(APPLICATION_JSON);
-            }
-
-            /**
-             * Add accept header.
-             *
-             * @param contentType The value of the "Accept" header to add.
-             * @return This request builder.
-             */
-            public Builder accept(String contentType) {
-                return withHeader("Accept", contentType);
-            }
-
-            /**
-             * Set the request method.
-             *
-             * @param method An HTTP method.
-             * @return This request builder.
-             */
-            public final Builder withMethod(Method method) {
-                this.method = method;
-                return this;
-            }
-
-            /**
-             * Add a "Content-Encoding" header of "gzip" and compress the request body.
-             *
-             * @return This request builder.
-             * @throws IOException If compression fails.
-             */
-            public final Builder compress() throws IOException {
-                withHeader("Content-Encoding", "gzip");
-                this.entity = gzip(entity);
-                return this;
-            }
-
-            /**
-             * Add a "Content-Encoding" header of "gzip" and compress the request body when the supplied
-             * condition is true.
-             *
-             * @param when Condition that governs when to compress the request body.
-             * @return This request builder.
-             * @throws IOException If compression fails.
-             */
-            public final Builder compressWhen(Supplier<Boolean> when) throws IOException {
-                if (when.get()) {
-                    return compress();
-                }
-                return this;
-            }
-
-            /**
-             * Adds a part to a multipart/form-data request body.
-             *
-             * @param contentType      The "Content-Type" of the part.
-             * @param name      The name of the part.
-             * @param content   The part contents.
-             * @return This request builder.
-             */
-            public final Builder withMultipartContent(String contentType, String name, String content) throws IOException {
-                StringBuilder builder = new StringBuilder(1024);
-                builder.append("Content-Disposition: form-data; name=\"").append(name).append("\"").append(CRLF);
-                builder.append("Content-Type: ").append(contentType).append(CRLF).append(CRLF);
-                builder.append(content);
-                return withMultipartContent(builder.toString().getBytes());
-            }
-
-            /**
-             * Adds a file part to a multipart/form-data request body.
-             *
-             * @param path      Path of file to add to part.
-             * @param name      The name of the part.
-             * @return This request builder.
-             * @throws IOException If the file path cannot be read.
-             */
-            public final Builder withMultipartFile(Path path, String name) throws IOException {
-                return withMultipartContent(multipart(path, name));
-            }
-
-            private byte[] multipart(Path path, String name) throws IOException {
-                ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-                String mimeType = Optional.ofNullable(Files.probeContentType(path)).orElse("application/octet-stream");
-                StringBuilder builder = new StringBuilder(512);
-                builder.append("Content-Disposition: form-data; name=\"")
-                        .append(name)
-                        .append("\"; filename=\"")
-                        .append(path.getFileName())
-                        .append("\"")
-                        .append(CRLF);
-                builder.append("Content-Type: ").append(mimeType).append(CRLF).append(CRLF);
-                outputStream.write(builder.toString().getBytes());
-
-                try (InputStream inputStream = Files.newInputStream(path)) {
-                    byte[] buffer = new byte[8192];
-                    int bytesRead;
-                    while ((bytesRead = inputStream.read(buffer)) != -1) {
-                        outputStream.write(buffer, 0, bytesRead);
-                    }
-                }
-                return outputStream.toByteArray();
-            }
-
-            private Builder withMultipartContent(byte[] content) throws IOException {
-                withHeader("Content-Type", "multipart/form-data; boundary=" + multipartBoundary);
-
-                ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-                if (entity.length == 0) {
-                    outputStream.write(("--" + multipartBoundary + CRLF).getBytes());
-                } else {
-                    outputStream.write(entity, 0, entity.length - 4);
-                    outputStream.write('\r');
-                    outputStream.write('\n');
-                }
-                outputStream.write(content);
-                outputStream.write((CRLF + "--" + multipartBoundary + "--" + CRLF).getBytes());
-                entity = outputStream.toByteArray();
-                return this;
-            }
-
-            private static byte[] gzip(byte[] data) throws IOException {
-                ByteArrayOutputStream bos = new ByteArrayOutputStream(data.length);
-                try (GZIPOutputStream out = new GZIPOutputStream(bos)) {
-                    out.write(data);
-                }
-                return bos.toByteArray();
-            }
-
-            public final Builder url(String url) {
-                try {
-                    this.url = URI.create(url).toURL();
-                } catch (MalformedURLException e) {
-                    throw new UncheckedIOException(e);
-                }
-                return this;
-            }
-
-            public Response send() {
-                return sender.send(build());
-            }
-
-            public Request build() {
-                return new Request(url, entity, method, requestHeaders, connectTimeout, readTimeout);
-            }
-
-            public Builder withConnectTimeout(Duration connectTimeout) {
-                this.connectTimeout = connectTimeout;
-                return this;
-            }
-
-            public Builder withReadTimeout(Duration readTimeout) {
-                this.readTimeout = readTimeout;
-                return this;
-            }
-        }
-    }
-
-    class Response implements AutoCloseable {
-        private final int code;
-        private final InputStream body;
-        private final Map<String, List<String>> headers;
-        private final Runnable onClose;
-
-        public Response(int code, @Nullable InputStream body, Runnable onClose) {
-            this(code, body, emptyMap(), onClose);
-        }
-
-        public Response(int code, @Nullable InputStream body, Map<String, List<String>> headers, Runnable onClose) {
-            this.code = code;
-            this.body = body;
-            this.headers = headers;
-            this.onClose = onClose;
-        }
-
-        public int getCode() {
-            return code;
-        }
-
-        public Map<String, List<String>> getHeaders() {
-            return headers;
-        }
-
-        public InputStream getBody() {
-            return new InputStream() {
-                @Override
-                public int read() throws IOException {
-                    return body == null ? -1 : body.read();
-                }
-
-                @Override
-                public int read(byte[] b, int off, int len) throws IOException {
-                    return body == null ? -1 : body.read(b, off, len);
-                }
-
-                @Override
-                public void close() throws IOException {
-                    if (body != null) {
-                        body.close();
-                    }
-                    onClose.run();
-                }
-            };
-        }
-
-        public byte[] getBodyAsBytes() {
-            if (body == null) {
-                return new byte[0];
-            }
-            try (InputStream is = getBody()) {
-                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-                int nRead;
-                byte[] data = new byte[4];
-                while ((nRead = is.read(data, 0, data.length)) != -1) {
-                    buffer.write(data, 0, nRead);
-                }
-                buffer.flush();
-                return buffer.toByteArray();
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
-
-        public Response onSuccess(Consumer<Response> onSuccess) {
-            switch (HttpStatusClass.valueOf(code)) {
-                case INFORMATIONAL:
-                case SUCCESS:
-                    onSuccess.accept(this);
-            }
-            return this;
-        }
-
-        public Response onError(Consumer<Response> onError) {
-            switch (HttpStatusClass.valueOf(code)) {
-                case CLIENT_ERROR:
-                case SERVER_ERROR:
-                    onError.accept(this);
-            }
-            return this;
-        }
-
-        public boolean isSuccessful() {
-            switch (HttpStatusClass.valueOf(code)) {
-                case INFORMATIONAL:
-                case SUCCESS:
-                    return true;
-                default:
-                    return false;
-            }
+        public int read(byte[] b, int off, int len) throws IOException {
+          return body == null ? -1 : body.read(b, off, len);
         }
 
         @Override
-        public void close() {
-            onClose.run();
+        public void close() throws IOException {
+          if (body != null) {
+            body.close();
+          }
+          onClose.run();
         }
+      };
     }
 
-    enum Method {
-        GET, HEAD, POST, PUT, DELETE, OPTIONS
+    public byte[] getBodyAsBytes() {
+      if (body == null) {
+        return new byte[0];
+      }
+      try (InputStream is = getBody()) {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        int nRead;
+        byte[] data = new byte[4];
+        while ((nRead = is.read(data, 0, data.length)) != -1) {
+          buffer.write(data, 0, nRead);
+        }
+        buffer.flush();
+        return buffer.toByteArray();
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
     }
+
+    public Response onSuccess(Consumer<Response> onSuccess) {
+      switch(HttpStatusClass.valueOf(code)) {
+        case INFORMATIONAL:
+        case SUCCESS:
+          onSuccess.accept(this);
+      }
+      return this;
+    }
+
+    public Response onError(Consumer<Response> onError) {
+      switch(HttpStatusClass.valueOf(code)) {
+        case CLIENT_ERROR:
+        case SERVER_ERROR:
+          onError.accept(this);
+      }
+      return this;
+    }
+
+    public boolean isSuccessful() {
+      switch(HttpStatusClass.valueOf(code)) {
+        case INFORMATIONAL:
+        case SUCCESS:
+          return true;
+        default:
+          return false;
+      }
+    }
+
+    @Override
+    public void close() {
+      onClose.run();
+    }
+  }
+
+  enum Method {
+    GET, HEAD, POST, PUT, DELETE, OPTIONS
+  }
 }

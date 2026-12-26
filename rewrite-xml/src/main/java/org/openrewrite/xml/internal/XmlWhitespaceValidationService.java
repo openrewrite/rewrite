@@ -23,36 +23,36 @@ import org.openrewrite.xml.XmlIsoVisitor;
 import org.openrewrite.xml.tree.Xml;
 
 public class XmlWhitespaceValidationService implements WhitespaceValidationService {
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new XmlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Attribute visitAttribute(Xml.Attribute attribute, ExecutionContext executionContext) {
-                Xml.Attribute a = super.visitAttribute(attribute, executionContext);
-                return a.withPrefix(withNonWhitespaceWarning(a.getPrefix()));
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new XmlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Attribute visitAttribute(Xml.Attribute attribute, ExecutionContext executionContext) {
+        Xml.Attribute a = super.visitAttribute(attribute, executionContext);
+        return a.withPrefix(withNonWhitespaceWarning(a.getPrefix()));
+      }
 
-            @Override
-            public Xml.CharData visitCharData(Xml.CharData charData, ExecutionContext executionContext) {
-                Xml.CharData c = super.visitCharData(charData, executionContext);
-                c = c.withPrefix(withNonWhitespaceWarning(c.getPrefix()));
-                return c.withAfterText(withNonWhitespaceWarning(c.getAfterText()));
-            }
+      @Override
+      public Xml.CharData visitCharData(Xml.CharData charData, ExecutionContext executionContext) {
+        Xml.CharData c = super.visitCharData(charData, executionContext);
+        c = c.withPrefix(withNonWhitespaceWarning(c.getPrefix()));
+        return c.withAfterText(withNonWhitespaceWarning(c.getAfterText()));
+      }
 
-            @Override
-            public Xml.Comment visitComment(Xml.Comment comment, ExecutionContext executionContext) {
-                Xml.Comment c = super.visitComment(comment, executionContext);
-                return c.withPrefix(withNonWhitespaceWarning(c.getPrefix()));
-            }
+      @Override
+      public Xml.Comment visitComment(Xml.Comment comment, ExecutionContext executionContext) {
+        Xml.Comment c = super.visitComment(comment, executionContext);
+        return c.withPrefix(withNonWhitespaceWarning(c.getPrefix()));
+      }
 
-            @Override
-            public Xml.DocTypeDecl visitDocTypeDecl(Xml.DocTypeDecl docTypeDecl, ExecutionContext executionContext) {
-                Xml.DocTypeDecl d = super.visitDocTypeDecl(docTypeDecl, executionContext);
-                return d.withPrefix(withNonWhitespaceWarning(d.getPrefix()));
-            }
+      @Override
+      public Xml.DocTypeDecl visitDocTypeDecl(Xml.DocTypeDecl docTypeDecl, ExecutionContext executionContext) {
+        Xml.DocTypeDecl d = super.visitDocTypeDecl(docTypeDecl, executionContext);
+        return d.withPrefix(withNonWhitespaceWarning(d.getPrefix()));
+      }
 
-            // Document can start with a byte order marker, which is not technically whitespace
-            // There should probably be some special handling of this, but it hasn't caused a problem so ignoring for now
+      // Document can start with a byte order marker, which is not technically whitespace
+      // There should probably be some special handling of this, but it hasn't caused a problem so ignoring for now
 //            @Override
 //            public Xml.Document visitDocument(Xml.Document document, ExecutionContext executionContext) {
 //                Xml.Document d = super.visitDocument(document, executionContext);
@@ -60,48 +60,48 @@ public class XmlWhitespaceValidationService implements WhitespaceValidationServi
 //                return d;
 //            }
 
-            @Override
-            public Xml.Element visitElement(Xml.Element element, ExecutionContext executionContext) {
-                Xml.Element e = super.visitElement(element, executionContext);
-                return e.withPrefix(withNonWhitespaceWarning(e.getPrefix()));
-            }
+      @Override
+      public Xml.Element visitElement(Xml.Element element, ExecutionContext executionContext) {
+        Xml.Element e = super.visitElement(element, executionContext);
+        return e.withPrefix(withNonWhitespaceWarning(e.getPrefix()));
+      }
 
-            @Override
-            public Xml.Ident visitIdent(Xml.Ident ident, ExecutionContext executionContext) {
-                Xml.Ident i = super.visitIdent(ident, executionContext);
-                return i.withPrefix(withNonWhitespaceWarning(i.getPrefix()));
-            }
+      @Override
+      public Xml.Ident visitIdent(Xml.Ident ident, ExecutionContext executionContext) {
+        Xml.Ident i = super.visitIdent(ident, executionContext);
+        return i.withPrefix(withNonWhitespaceWarning(i.getPrefix()));
+      }
 
-            @Override
-            public Xml.XmlDecl visitXmlDecl(Xml.XmlDecl xmlDecl, ExecutionContext executionContext) {
-                Xml.XmlDecl x = super.visitXmlDecl(xmlDecl, executionContext);
-                return x.withPrefix(withNonWhitespaceWarning(x.getPrefix()));
-            }
+      @Override
+      public Xml.XmlDecl visitXmlDecl(Xml.XmlDecl xmlDecl, ExecutionContext executionContext) {
+        Xml.XmlDecl x = super.visitXmlDecl(xmlDecl, executionContext);
+        return x.withPrefix(withNonWhitespaceWarning(x.getPrefix()));
+      }
 
-            @Override
-            public Xml.ProcessingInstruction visitProcessingInstruction(Xml.ProcessingInstruction processingInstruction, ExecutionContext executionContext) {
-                Xml.ProcessingInstruction p = super.visitProcessingInstruction(processingInstruction, executionContext);
-                return p.withPrefix(withNonWhitespaceWarning(p.getPrefix()));
-            }
+      @Override
+      public Xml.ProcessingInstruction visitProcessingInstruction(Xml.ProcessingInstruction processingInstruction, ExecutionContext executionContext) {
+        Xml.ProcessingInstruction p = super.visitProcessingInstruction(processingInstruction, executionContext);
+        return p.withPrefix(withNonWhitespaceWarning(p.getPrefix()));
+      }
 
-            @Override
-            public Xml.Prolog visitProlog(Xml.Prolog prolog, ExecutionContext executionContext) {
-                Xml.Prolog p = super.visitProlog(prolog, executionContext);
-                return p.withPrefix(withNonWhitespaceWarning(p.getPrefix()));
-            }
+      @Override
+      public Xml.Prolog visitProlog(Xml.Prolog prolog, ExecutionContext executionContext) {
+        Xml.Prolog p = super.visitProlog(prolog, executionContext);
+        return p.withPrefix(withNonWhitespaceWarning(p.getPrefix()));
+      }
 
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext executionContext) {
-                Xml.Tag t = super.visitTag(tag, executionContext);
-                return t.withPrefix(withNonWhitespaceWarning(t.getPrefix()));
-            }
-        };
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext executionContext) {
+        Xml.Tag t = super.visitTag(tag, executionContext);
+        return t.withPrefix(withNonWhitespaceWarning(t.getPrefix()));
+      }
+    };
+  }
+
+  private static String withNonWhitespaceWarning(String s) {
+    if (StringUtils.isBlank(s)) {
+      return s;
     }
-
-    private static String withNonWhitespaceWarning(String s) {
-        if(StringUtils.isBlank(s)) {
-            return s;
-        }
-        return "~~(non-whitespace)~~>" + s + "<~~";
-    }
+    return "~~(non-whitespace)~~>" + s + "<~~";
+  }
 }

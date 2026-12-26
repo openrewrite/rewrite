@@ -34,51 +34,51 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class V8DateTest {
 
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-      "1970-01-01|0",
-      "1970-02-29|5097600000",
-      "0301-02-30|-52663392000000",
-      "1970-04-31|10368000000",
-      "0865-06-06T24:00+00:00|-34856784000000",
-      "1970-01-01T24:00:00Z|86400000",
-      "2020-01-01T00:00+19:00|1577768400000",
-      "2020-01-01T00:00+23:59|1577750460000",
-      "2020-01-01T00:00+24:00|NaN",
-      "1970-13-01|NaN",
-      "1970-01-32|NaN",
-      "2020-01-01T25:00Z|NaN",
-      "+275760-09-13T00:00:00.001Z|NaN",
-      "2026-10-08T12:34:56.789Z|1791462896789"
-    })
-    void parsesAsNode(String text, double expected) {
-        assertThat(V8Date.parse(text)).isEqualTo(Double.valueOf(expected));
-    }
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', value = {
+    "1970-01-01|0",
+    "1970-02-29|5097600000",
+    "0301-02-30|-52663392000000",
+    "1970-04-31|10368000000",
+    "0865-06-06T24:00+00:00|-34856784000000",
+    "1970-01-01T24:00:00Z|86400000",
+    "2020-01-01T00:00+19:00|1577768400000",
+    "2020-01-01T00:00+23:59|1577750460000",
+    "2020-01-01T00:00+24:00|NaN",
+    "1970-13-01|NaN",
+    "1970-01-32|NaN",
+    "2020-01-01T25:00Z|NaN",
+    "+275760-09-13T00:00:00.001Z|NaN",
+    "2026-10-08T12:34:56.789Z|1791462896789"
+  })
+  void parsesAsNode(String text, double expected) {
+    assertThat(V8Date.parse(text)).isEqualTo(Double.valueOf(expected));
+  }
 
-    static Stream<Call> calls() {
-        return UpstreamCalls.read(EcmaScriptTest.BUILTINS).stream()
-          .filter(call -> "toISOString".equals(call.getFn()) || "utc".equals(call.getFn()) ||
-                          "timeClip".equals(call.getFn()));
-    }
+  static Stream<Call> calls() {
+    return UpstreamCalls.read(EcmaScriptTest.BUILTINS).stream()
+      .filter(call -> "toISOString".equals(call.getFn()) || "utc".equals(call.getFn()) ||
+        "timeClip".equals(call.getFn()));
+  }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("calls")
-    void answersAsNodeDoes(Call call) {
-        Map<String, @Nullable Object> threw = call.getThrew();
-        if (threw != null) {
-            assertThatThrownBy(() -> V8Date.toISOString(number(call, 0))).isInstanceOf(JsError.class)
-              .hasToString(threw.get("name") + ": " + threw.get("message"));
-        } else if ("toISOString".equals(call.getFn())) {
-            assertThat(V8Date.toISOString(number(call, 0))).isEqualTo(call.getOut());
-        } else if ("timeClip".equals(call.getFn())) {
-            assertThat(V8Date.timeClip(number(call, 0))).isEqualTo(call.getOut());
-        } else {
-            assertThat(V8Date.utc(number(call, 0), number(call, 1), number(call, 2), number(call, 3), number(call, 4),
-              number(call, 5), number(call, 6))).isEqualTo(call.getOut());
-        }
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("calls")
+  void answersAsNodeDoes(Call call) {
+    Map<String, @Nullable Object> threw = call.getThrew();
+    if (threw != null) {
+      assertThatThrownBy(() -> V8Date.toISOString(number(call, 0))).isInstanceOf(JsError.class)
+        .hasToString(threw.get("name") + ": " + threw.get("message"));
+    } else if ("toISOString".equals(call.getFn())) {
+      assertThat(V8Date.toISOString(number(call, 0))).isEqualTo(call.getOut());
+    } else if ("timeClip".equals(call.getFn())) {
+      assertThat(V8Date.timeClip(number(call, 0))).isEqualTo(call.getOut());
+    } else {
+      assertThat(V8Date.utc(number(call, 0), number(call, 1), number(call, 2), number(call, 3), number(call, 4),
+        number(call, 5), number(call, 6))).isEqualTo(call.getOut());
     }
+  }
 
-    private static double number(Call call, int i) {
-        return (Double) Objects.requireNonNull(call.arg(i));
-    }
+  private static double number(Call call, int i) {
+    return (Double) Objects.requireNonNull(call.arg(i));
+  }
 }

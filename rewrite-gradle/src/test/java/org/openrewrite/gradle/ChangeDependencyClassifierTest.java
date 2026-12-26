@@ -28,546 +28,546 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class ChangeDependencyClassifierTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi());
+  }
 
-    @DocumentExample
-    @Test
-    void worksWithEmptyStringConfig() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "classified", "")),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @DocumentExample
+  @Test
+  void worksWithEmptyStringConfig() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "classified", "")),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-gradle:latest.release:javadoc'
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api 'org.openrewrite:rewrite-gradle:latest.release:javadoc'
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-gradle:latest.release:classified'
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api 'org.openrewrite:rewrite-gradle:latest.release:classified'
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void findDependency(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void findDependency(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-core:latest.release:javadoc'
-                  api "org.openrewrite:rewrite-core:latest.release:javadoc"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api 'org.openrewrite:rewrite-core:latest.release:javadoc'
+              api "org.openrewrite:rewrite-core:latest.release:javadoc"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-core:latest.release:classified'
-                  api "org.openrewrite:rewrite-core:latest.release:classified"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api 'org.openrewrite:rewrite-core:latest.release:classified'
+              api "org.openrewrite:rewrite-core:latest.release:classified"
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void findMapStyleDependency(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void findMapStyleDependency(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'javadoc'
-                  api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "javadoc"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'javadoc'
+              api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "javadoc"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified'
-                  api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified'
+              api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified"
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void worksWithoutVersion(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void worksWithoutVersion(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  implementation(platform("org.openrewrite.recipe:rewrite-recipe-bom:latest.release"))
-                  api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'javadoc'
-                  api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'javadoc'
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              implementation(platform("org.openrewrite.recipe:rewrite-recipe-bom:latest.release"))
+              api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'javadoc'
+              api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'javadoc'
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  implementation(platform("org.openrewrite.recipe:rewrite-recipe-bom:latest.release"))
-                  api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'classified'
-                  api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'classified'
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              implementation(platform("org.openrewrite.recipe:rewrite-recipe-bom:latest.release"))
+              api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'classified'
+              api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'classified'
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void worksWithClassifier(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void worksWithClassifier(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-core:latest.release:javadoc'
-                  api "org.openrewrite:rewrite-core:latest.release:javadoc"
-                  api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'javadoc'
-                  api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "javadoc"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api 'org.openrewrite:rewrite-core:latest.release:javadoc'
+              api "org.openrewrite:rewrite-core:latest.release:javadoc"
+              api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'javadoc'
+              api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "javadoc"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-core:latest.release:classified'
-                  api "org.openrewrite:rewrite-core:latest.release:classified"
-                  api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified'
-                  api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api 'org.openrewrite:rewrite-core:latest.release:classified'
+              api "org.openrewrite:rewrite-core:latest.release:classified"
+              api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified'
+              api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified"
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void worksWithExt(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void worksWithExt(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-core:latest.release:javadoc@jar'
-                  api "org.openrewrite:rewrite-core:latest.release:javadoc@jar"
-                  api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'javadoc'
-                  api group: "org.openrewrite", name: "rewrite-core", classifier: "javadoc"
-                  api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'javadoc'
-                  api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "javadoc"
-                  api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'javadoc', ext: 'jar'
-                  api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "javadoc", ext: "jar"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api 'org.openrewrite:rewrite-core:latest.release:javadoc@jar'
+              api "org.openrewrite:rewrite-core:latest.release:javadoc@jar"
+              api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'javadoc'
+              api group: "org.openrewrite", name: "rewrite-core", classifier: "javadoc"
+              api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'javadoc'
+              api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "javadoc"
+              api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'javadoc', ext: 'jar'
+              api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "javadoc", ext: "jar"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-core:latest.release:classified@jar'
-                  api "org.openrewrite:rewrite-core:latest.release:classified@jar"
-                  api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'classified'
-                  api group: "org.openrewrite", name: "rewrite-core", classifier: "classified"
-                  api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified'
-                  api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified"
-                  api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified', ext: 'jar'
-                  api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified", ext: "jar"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api 'org.openrewrite:rewrite-core:latest.release:classified@jar'
+              api "org.openrewrite:rewrite-core:latest.release:classified@jar"
+              api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'classified'
+              api group: "org.openrewrite", name: "rewrite-core", classifier: "classified"
+              api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified'
+              api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified"
+              api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified', ext: 'jar'
+              api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified", ext: "jar"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noPreviousClassifier_1() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "classified", "")),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void noPreviousClassifier_1() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "classified", "")),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-gradle:latest.release'
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api 'org.openrewrite:rewrite-gradle:latest.release'
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-gradle:latest.release:classified'
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api 'org.openrewrite:rewrite-gradle:latest.release:classified'
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void noPreviousClassifier_2(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void noPreviousClassifier_2(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, "classified", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api(group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release')
-                  api(group: "org.openrewrite", name: "rewrite-core", version: "latest.release")
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api(group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release')
+              api(group: "org.openrewrite", name: "rewrite-core", version: "latest.release")
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api(group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified')
-                  api(group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified")
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api(group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified')
+              api(group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noNewClassifier_1() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", null, "")),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void noNewClassifier_1() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", null, "")),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-gradle:latest.release:classified'
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api 'org.openrewrite:rewrite-gradle:latest.release:classified'
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-gradle:latest.release'
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api 'org.openrewrite:rewrite-gradle:latest.release'
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void noNewClassifier_2(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, null, null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void noNewClassifier_2(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier(group, artifact, null, null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api(group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified')
-                  api(group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified")
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api(group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', classifier: 'classified')
+              api(group: "org.openrewrite", name: "rewrite-core", version: "latest.release", classifier: "classified")
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api(group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release')
-                  api(group: "org.openrewrite", name: "rewrite-core", version: "latest.release")
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api(group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release')
+              api(group: "org.openrewrite", name: "rewrite-core", version: "latest.release")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void worksWithDependencyDefinedInJvmTestSuite() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "classified", "")),
-          buildGradle(
-            """
-              plugins {
-                  id "java-library"
-                  id 'jvm-test-suite'
-              }
+  @Test
+  void worksWithDependencyDefinedInJvmTestSuite() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "classified", "")),
+      buildGradle(
+        """
+          plugins {
+              id "java-library"
+              id 'jvm-test-suite'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              testing {
-                  suites {
-                      test {
-                          dependencies {
-                              implementation 'org.openrewrite:rewrite-gradle:latest.release:javadoc'
-                          }
+          testing {
+              suites {
+                  test {
+                      dependencies {
+                          implementation 'org.openrewrite:rewrite-gradle:latest.release:javadoc'
                       }
                   }
               }
-              """,
-            """
-              plugins {
-                  id "java-library"
-                  id 'jvm-test-suite'
-              }
+          }
+          """,
+        """
+          plugins {
+              id "java-library"
+              id 'jvm-test-suite'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              testing {
-                  suites {
-                      test {
-                          dependencies {
-                              implementation 'org.openrewrite:rewrite-gradle:latest.release:classified'
-                          }
+          testing {
+              suites {
+                  test {
+                      dependencies {
+                          implementation 'org.openrewrite:rewrite-gradle:latest.release:classified'
                       }
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void worksWithDependencyDefinedInBuildScript() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "sources", "")),
-          buildGradle(
-            """
-              buildscript {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-                  dependencies {
-                      classpath 'org.openrewrite:rewrite-gradle:latest.release:javadoc'
-                  }
-              }
-              """,
-            """
-              buildscript {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-                  dependencies {
-                      classpath 'org.openrewrite:rewrite-gradle:latest.release:sources'
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void dependenciesBlockInFreestandingScript() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "classified", "")),
-          buildGradle(
-            """
+  @Test
+  void worksWithDependencyDefinedInBuildScript() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "sources", "")),
+      buildGradle(
+        """
+          buildscript {
               repositories {
-                  mavenLocal()
-                  mavenCentral()
-                  maven {
-                     url = uri("https://central.sonatype.com/repository/maven-snapshots")
-                  }
+                  gradlePluginPortal()
               }
               dependencies {
-                  implementation("org.openrewrite:rewrite-gradle:latest.release:javadoc")
+                  classpath 'org.openrewrite:rewrite-gradle:latest.release:javadoc'
               }
-              """,
-            """
+          }
+          """,
+        """
+          buildscript {
               repositories {
-                  mavenLocal()
-                  mavenCentral()
-                  maven {
-                     url = uri("https://central.sonatype.com/repository/maven-snapshots")
-                  }
+                  gradlePluginPortal()
               }
               dependencies {
-                  implementation("org.openrewrite:rewrite-gradle:latest.release:classified")
+                  classpath 'org.openrewrite:rewrite-gradle:latest.release:sources'
               }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id("java")
-              }
-              apply from: 'dependencies.gradle'
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void mapEntryClassifierWithAnEscapeSequence() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "rewrite-core", "classified", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
+  @Test
+  void dependenciesBlockInFreestandingScript() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "*", "classified", "")),
+      buildGradle(
+        """
+          repositories {
+              mavenLocal()
+              mavenCentral()
+              maven {
+                 url = uri("https://central.sonatype.com/repository/maven-snapshots")
               }
+          }
+          dependencies {
+              implementation("org.openrewrite:rewrite-gradle:latest.release:javadoc")
+          }
+          """,
+        """
+          repositories {
+              mavenLocal()
+              mavenCentral()
+              maven {
+                 url = uri("https://central.sonatype.com/repository/maven-snapshots")
+              }
+          }
+          dependencies {
+              implementation("org.openrewrite:rewrite-gradle:latest.release:classified")
+          }
+          """,
+        spec -> spec.path("dependencies.gradle")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id("java")
+          }
+          apply from: 'dependencies.gradle'
+          """
+      )
+    );
+  }
 
-              dependencies {
-                  api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'javado\\u0063'
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void mapEntryClassifierWithAnEscapeSequence() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyClassifier("org.openrewrite", "rewrite-core", "classified", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              dependencies {
-                  api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'classified'
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'javado\\u0063'
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
+
+          dependencies {
+              api group: 'org.openrewrite', name: 'rewrite-core', classifier: 'classified'
+          }
+          """
+      )
+    );
+  }
 }

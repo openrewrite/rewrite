@@ -23,82 +23,82 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class PropertyTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/270")
-    @Test
-    void genericTypeParameter() {
-        rewriteRun(
-          kotlin(
-            """
-              val <T : Any> Collection<T>.nullable: Collection<T?>
-                  /*c1*/ get() = this
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/270")
+  @Test
+  void genericTypeParameter() {
+    rewriteRun(
+      kotlin(
+        """
+          val <T : Any> Collection<T>.nullable: Collection<T?>
+              /*c1*/ get() = this
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/325")
-    @SuppressWarnings("RedundantGetter")
-    @Test
-    void interfaceWithEmptyGetter() {
-        rewriteRun(
-          kotlin(
-            """
-              interface Test {
-                  val foo: String
-                     /*c1*/ get
-                  fun bar() = 2
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/325")
+  @SuppressWarnings("RedundantGetter")
+  @Test
+  void interfaceWithEmptyGetter() {
+    rewriteRun(
+      kotlin(
+        """
+          interface Test {
+              val foo: String
+                 /*c1*/ get
+              fun bar() = 2
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/299")
+  @Test
+  void propertyAccessorsWithoutBody() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              var foo: Long
+                  private   set
+              var bar: Long
+                  @Suppress  get /*C1*/
+
+              init {
+                  foo = 1
+                  bar = 2
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/299")
-    @Test
-    void propertyAccessorsWithoutBody() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  var foo: Long
-                      private   set
-                  var bar: Long
-                      @Suppress  get /*C1*/
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/160")
+  @Test
+  void multipleTypeConstraints() {
+    rewriteRun(
+      kotlin(
+        """
+          val <T> T.plus2: Int where  T   : CharSequence  ,   T : Comparable<T>
+              get() = length + 2
+          """
+      )
+    );
+  }
 
-                  init {
-                      foo = 1
-                      bar = 2
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/160")
-    @Test
-    void multipleTypeConstraints() {
-        rewriteRun(
-          kotlin(
-            """
-              val <T> T.plus2: Int where  T   : CharSequence  ,   T : Comparable<T>
-                  get() = length + 2
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/568")
-    @SuppressWarnings({"TrailingWhitespacesInTextBlock", "RedundantSemicolon"})
-    @Test
-    void propertyAccessorWithTrailingSemiColon() {
-        rewriteRun(
-          kotlin(
-            """
-              val <T : Any> Collection<T>.nullable: Collection<T?>
-                  /*c1*/ get() = this ;
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/568")
+  @SuppressWarnings({"TrailingWhitespacesInTextBlock", "RedundantSemicolon"})
+  @Test
+  void propertyAccessorWithTrailingSemiColon() {
+    rewriteRun(
+      kotlin(
+        """
+          val <T : Any> Collection<T>.nullable: Collection<T?>
+              /*c1*/ get() = this ;
+          """
+      )
+    );
+  }
 }

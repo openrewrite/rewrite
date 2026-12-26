@@ -25,30 +25,30 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.test.SourceSpecs.text;
 
 class RenameFileTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RenameFile("**/hello.txt", "goodbye.txt"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RenameFile("**/hello.txt", "goodbye.txt"));
+  }
 
-    @DocumentExample
-    @Test
-    void hasFileMatch() {
-        rewriteRun(
-          text(
-            "hello world",
-            "hello world",
-            spec ->
-                spec
-                  .path("a/b/hello.txt")
-                  .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("a/b/goodbye.txt")))
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void hasFileMatch() {
+    rewriteRun(
+      text(
+        "hello world",
+        "hello world",
+        spec ->
+          spec
+            .path("a/b/hello.txt")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("a/b/goodbye.txt")))
+      )
+    );
+  }
 
-    @Test
-    void hasNoFileMatch() {
-        rewriteRun(
-          text("hello world", spec -> spec.path("a/b/goodbye.txt"))
-        );
-    }
+  @Test
+  void hasNoFileMatch() {
+    rewriteRun(
+      text("hello world", spec -> spec.path("a/b/goodbye.txt"))
+    );
+  }
 }

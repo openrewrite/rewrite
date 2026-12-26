@@ -34,17 +34,17 @@ import java.util.concurrent.TimeUnit;
 @Threads(4)
 public class UseStaticImportBenchmark {
 
-    @Benchmark
-    public void useStaticImport(JavaCompilationUnitState state) {
-        new UseStaticImport("java.util.List remove(..)")
-                .run(state.getSourceSet(), new InMemoryExecutionContext());
-    }
+  @Benchmark
+  public void useStaticImport(JavaCompilationUnitState state) {
+    new UseStaticImport("java.util.List remove(..)")
+      .run(state.getSourceSet(), new InMemoryExecutionContext());
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(UseStaticImportBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(UseStaticImportBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 }

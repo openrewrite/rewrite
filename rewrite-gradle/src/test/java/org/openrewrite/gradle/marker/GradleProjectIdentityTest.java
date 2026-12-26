@@ -32,21 +32,21 @@ import static org.openrewrite.Tree.randomId;
 
 class GradleProjectIdentityTest {
 
-    @Test
-    void aChangedBuildFileMarksOnlyItsOwnProjectsSourcesDirty() {
-        ExecutionContext ctx = new InMemoryExecutionContext();
+  @Test
+  void aChangedBuildFileMarksOnlyItsOwnProjectsSourcesDirty() {
+    ExecutionContext ctx = new InMemoryExecutionContext();
 
-        JavaSourceSet.markDirty(ctx, file(GradleProject.builder().name("api").path(":orders:api").build()));
+    JavaSourceSet.markDirty(ctx, file(GradleProject.builder().name("api").path(":orders:api").build()));
 
-        assertThat(JavaSourceSet.isDirty(ctx, file(new JavaProject(randomId(), ":orders:api", null)))).isTrue();
-        assertThat(JavaSourceSet.isDirty(ctx, file(new JavaProject(randomId(), ":billing:api", null)))).isFalse();
-    }
+    assertThat(JavaSourceSet.isDirty(ctx, file(new JavaProject(randomId(), ":orders:api", null)))).isTrue();
+    assertThat(JavaSourceSet.isDirty(ctx, file(new JavaProject(randomId(), ":billing:api", null)))).isFalse();
+  }
 
-    private static SourceFile file(Marker marker) {
-        return PlainText.builder()
-          .sourcePath(Path.of("file"))
-          .text("")
-          .markers(Markers.EMPTY.add(marker))
-          .build();
-    }
+  private static SourceFile file(Marker marker) {
+    return PlainText.builder()
+      .sourcePath(Path.of("file"))
+      .text("")
+      .markers(Markers.EMPTY.add(marker))
+      .build();
+  }
 }

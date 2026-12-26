@@ -28,9 +28,9 @@ import java.util.UUID;
 @With
 @Deprecated
 public class OmitBraces implements Marker {
-    UUID id;
+  UUID id;
 
-    public OmitBraces(UUID id) {
-        this.id = id;
-    }
+  public OmitBraces(UUID id) {
+    this.id = id;
+  }
 }

@@ -33,48 +33,48 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PlainTextParserTest {
 
-    @Test
-    void plainTextMask() {
-        PlainTextParser parser = PlainTextParser.builder()
-          .plainTextMasks(Path.of("."), List.of("**/*.png"))
-          .build();
+  @Test
+  void plainTextMask() {
+    PlainTextParser parser = PlainTextParser.builder()
+      .plainTextMasks(Path.of("."), List.of("**/*.png"))
+      .build();
 
-        List<Parser.Input> inputs = List.of(Parser.Input.fromString(Path.of("test.png"), "test"));
-        assertThat(inputs)
-          .allMatch(input -> parser.accept(input.getPath()));
+    List<Parser.Input> inputs = List.of(Parser.Input.fromString(Path.of("test.png"), "test"));
+    assertThat(inputs)
+      .allMatch(input -> parser.accept(input.getPath()));
 
-        assertThat(parser
-          .parseInputs(inputs, null, new InMemoryExecutionContext())
-          .findFirst()
-        ).containsInstanceOf(PlainText.class);
-    }
+    assertThat(parser
+      .parseInputs(inputs, null, new InMemoryExecutionContext())
+      .findFirst()
+    ).containsInstanceOf(PlainText.class);
+  }
 
-    @ParameterizedTest
-    @MethodSource
-    void utf8WithAndWithoutBom(String text, boolean hasBom) {
-        PlainTextParser parser = PlainTextParser.builder().build();
-        SourceFile parsed = parser.parse(text).findFirst().orElseThrow();
+  @ParameterizedTest
+  @MethodSource
+  void utf8WithAndWithoutBom(String text, boolean hasBom) {
+    PlainTextParser parser = PlainTextParser.builder().build();
+    SourceFile parsed = parser.parse(text).findFirst().orElseThrow();
 
-        assertThat(parsed).isInstanceOf(PlainText.class);
+    assertThat(parsed).isInstanceOf(PlainText.class);
 
-        assertThat(parsed.isCharsetBomMarked()).isEqualTo(hasBom);
+    assertThat(parsed.isCharsetBomMarked()).isEqualTo(hasBom);
 
-        SourceFile checked = parser.requirePrintEqualsInput(
-          parsed, Input.fromString(text), null, new InMemoryExecutionContext()
-        );
+    SourceFile checked = parser.requirePrintEqualsInput(
+      parsed, Input.fromString(text), null, new InMemoryExecutionContext()
+    );
 
-        assertThat(checked).isNotInstanceOf(ParseError.class);
-        assertThat(checked).isSameAs(parsed);
-    }
+    assertThat(checked).isNotInstanceOf(ParseError.class);
+    assertThat(checked).isSameAs(parsed);
+  }
 
-    static Stream<Arguments> utf8WithAndWithoutBom() {
-        return Stream.of(
-          Arguments.of("""
-              <?xml version="1.0" encoding="UTF-8"?><a />
-              """, false),
-          Arguments.of("""
-              \uFEFF<?xml version="1.0" encoding="UTF-8"?><a />
-              """, true)
-        );
-    }
+  static Stream<Arguments> utf8WithAndWithoutBom() {
+    return Stream.of(
+      Arguments.of("""
+        <?xml version="1.0" encoding="UTF-8"?><a />
+        """, false),
+      Arguments.of("""
+        \uFEFF<?xml version="1.0" encoding="UTF-8"?><a />
+        """, true)
+    );
+  }
 }

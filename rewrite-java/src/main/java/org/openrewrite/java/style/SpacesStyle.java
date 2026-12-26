@@ -24,144 +24,144 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class SpacesStyle implements JavaStyle {
-    BeforeParentheses beforeParentheses;
-    AroundOperators aroundOperators;
-    BeforeLeftBrace beforeLeftBrace;
-    BeforeKeywords beforeKeywords;
-    Within within;
-    TernaryOperator ternaryOperator;
-    TypeArguments typeArguments;
-    Other other;
-    TypeParameters typeParameters;
+  BeforeParentheses beforeParentheses;
+  AroundOperators aroundOperators;
+  BeforeLeftBrace beforeLeftBrace;
+  BeforeKeywords beforeKeywords;
+  Within within;
+  TernaryOperator ternaryOperator;
+  TypeArguments typeArguments;
+  Other other;
+  TypeParameters typeParameters;
 
-    @Value
-    @With
-    public static class BeforeParentheses {
-        Boolean methodDeclaration;
-        Boolean methodCall;
-        Boolean ifParentheses;
-        Boolean forParentheses;
-        Boolean whileParentheses;
-        Boolean switchParentheses;
-        Boolean tryParentheses;
-        Boolean catchParentheses;
-        Boolean synchronizedParentheses;
-        Boolean annotationParameters;
-    }
+  @Value
+  @With
+  public static class BeforeParentheses {
+    Boolean methodDeclaration;
+    Boolean methodCall;
+    Boolean ifParentheses;
+    Boolean forParentheses;
+    Boolean whileParentheses;
+    Boolean switchParentheses;
+    Boolean tryParentheses;
+    Boolean catchParentheses;
+    Boolean synchronizedParentheses;
+    Boolean annotationParameters;
+  }
 
-    @Value
-    @With
-    public static class AroundOperators {
-        Boolean assignment;
-        Boolean logical;
-        Boolean equality;
-        Boolean relational;
-        Boolean bitwise;
-        Boolean additive;
-        Boolean multiplicative;
-        Boolean shift;
-        Boolean unary;
-        Boolean lambdaArrow;
-        Boolean methodReferenceDoubleColon;
-    }
+  @Value
+  @With
+  public static class AroundOperators {
+    Boolean assignment;
+    Boolean logical;
+    Boolean equality;
+    Boolean relational;
+    Boolean bitwise;
+    Boolean additive;
+    Boolean multiplicative;
+    Boolean shift;
+    Boolean unary;
+    Boolean lambdaArrow;
+    Boolean methodReferenceDoubleColon;
+  }
 
-    @Value
-    @With
-    public static class BeforeLeftBrace {
-        Boolean classLeftBrace;
-        Boolean methodLeftBrace;
-        Boolean ifLeftBrace;
-        Boolean elseLeftBrace;
-        Boolean forLeftBrace;
-        Boolean whileLeftBrace;
-        Boolean doLeftBrace;
-        Boolean switchLeftBrace;
-        Boolean tryLeftBrace;
-        Boolean catchLeftBrace;
-        Boolean finallyLeftBrace;
-        Boolean synchronizedLeftBrace;
-        Boolean arrayInitializerLeftBrace;
-        Boolean annotationArrayInitializerLeftBrace;
-    }
+  @Value
+  @With
+  public static class BeforeLeftBrace {
+    Boolean classLeftBrace;
+    Boolean methodLeftBrace;
+    Boolean ifLeftBrace;
+    Boolean elseLeftBrace;
+    Boolean forLeftBrace;
+    Boolean whileLeftBrace;
+    Boolean doLeftBrace;
+    Boolean switchLeftBrace;
+    Boolean tryLeftBrace;
+    Boolean catchLeftBrace;
+    Boolean finallyLeftBrace;
+    Boolean synchronizedLeftBrace;
+    Boolean arrayInitializerLeftBrace;
+    Boolean annotationArrayInitializerLeftBrace;
+  }
 
-    @Value
-    @With
-    public static class BeforeKeywords {
-        Boolean elseKeyword;
-        Boolean whileKeyword;
-        Boolean catchKeyword;
-        Boolean finallyKeyword;
-    }
+  @Value
+  @With
+  public static class BeforeKeywords {
+    Boolean elseKeyword;
+    Boolean whileKeyword;
+    Boolean catchKeyword;
+    Boolean finallyKeyword;
+  }
 
-    @Value
-    @With
-    public static class Within {
-        /**
-         * Based on testing in IntelliJ, within codeBraces only affects whether or not a space is inserted
-         * into empty interface and class braces, not functions, logical blocks, or lambda braces.
-         */
-        Boolean codeBraces;
+  @Value
+  @With
+  public static class Within {
+    /**
+     * Based on testing in IntelliJ, within codeBraces only affects whether or not a space is inserted
+     * into empty interface and class braces, not functions, logical blocks, or lambda braces.
+     */
+    Boolean codeBraces;
 
-        Boolean brackets;
-        Boolean arrayInitializerBraces;
-        Boolean emptyArrayInitializerBraces;
-        Boolean groupingParentheses;
-        Boolean methodDeclarationParentheses;
-        Boolean emptyMethodDeclarationParentheses;
-        Boolean methodCallParentheses;
-        Boolean emptyMethodCallParentheses;
-        Boolean ifParentheses;
-        Boolean forParentheses;
-        Boolean whileParentheses;
-        Boolean switchParentheses;
-        Boolean tryParentheses;
-        Boolean catchParentheses;
-        Boolean synchronizedParentheses;
-        Boolean typeCastParentheses;
-        Boolean annotationParentheses;
-        Boolean angleBrackets;
-        Boolean recordHeader;
-    }
+    Boolean brackets;
+    Boolean arrayInitializerBraces;
+    Boolean emptyArrayInitializerBraces;
+    Boolean groupingParentheses;
+    Boolean methodDeclarationParentheses;
+    Boolean emptyMethodDeclarationParentheses;
+    Boolean methodCallParentheses;
+    Boolean emptyMethodCallParentheses;
+    Boolean ifParentheses;
+    Boolean forParentheses;
+    Boolean whileParentheses;
+    Boolean switchParentheses;
+    Boolean tryParentheses;
+    Boolean catchParentheses;
+    Boolean synchronizedParentheses;
+    Boolean typeCastParentheses;
+    Boolean annotationParentheses;
+    Boolean angleBrackets;
+    Boolean recordHeader;
+  }
 
-    @Value
-    @With
-    public static class TernaryOperator {
-        Boolean beforeQuestionMark;
-        Boolean afterQuestionMark;
-        Boolean beforeColon;
-        Boolean afterColon;
-    }
+  @Value
+  @With
+  public static class TernaryOperator {
+    Boolean beforeQuestionMark;
+    Boolean afterQuestionMark;
+    Boolean beforeColon;
+    Boolean afterColon;
+  }
 
-    @Value
-    @With
-    public static class TypeArguments {
-        Boolean afterComma;
-        Boolean beforeOpeningAngleBracket;
-        Boolean afterClosingAngleBracket;
-    }
+  @Value
+  @With
+  public static class TypeArguments {
+    Boolean afterComma;
+    Boolean beforeOpeningAngleBracket;
+    Boolean afterClosingAngleBracket;
+  }
 
-    @Value
-    @With
-    public static class Other {
-        Boolean beforeComma;
-        Boolean afterComma;
-        Boolean beforeForSemicolon;
-        Boolean afterForSemicolon;
-        Boolean afterTypeCast;
-        Boolean beforeColonInForEach;
-        Boolean insideOneLineEnumBraces;
-        Boolean aroundEqualInAnnotationValuePair;
-    }
+  @Value
+  @With
+  public static class Other {
+    Boolean beforeComma;
+    Boolean afterComma;
+    Boolean beforeForSemicolon;
+    Boolean afterForSemicolon;
+    Boolean afterTypeCast;
+    Boolean beforeColonInForEach;
+    Boolean insideOneLineEnumBraces;
+    Boolean aroundEqualInAnnotationValuePair;
+  }
 
-    @Value
-    @With
-    public static class TypeParameters {
-        Boolean beforeOpeningAngleBracket;
-        Boolean aroundTypeBounds;
-    }
+  @Value
+  @With
+  public static class TypeParameters {
+    Boolean beforeOpeningAngleBracket;
+    Boolean aroundTypeBounds;
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.spaces(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.spaces(), this);
+  }
 }

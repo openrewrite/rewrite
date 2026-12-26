@@ -23,42 +23,42 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ThisTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/302")
-    @Test
-    void qualifiedThis() {
-        rewriteRun(
-          kotlin(
-            """
-              import kotlin.collections.MutableMap.MutableEntry
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/302")
+  @Test
+  void qualifiedThis() {
+    rewriteRun(
+      kotlin(
+        """
+          import kotlin.collections.MutableMap.MutableEntry
 
-              abstract class LinkedHashTreeMap<K, V> : AbstractMutableMap<K, V>() {
-                override var size = 0
+          abstract class LinkedHashTreeMap<K, V> : AbstractMutableMap<K, V>() {
+            override var size = 0
 
-                abstract inner class EntrySet : AbstractMutableSet<MutableEntry<K, V>>() {
-                  override val size: Int
-                   /*C1*/ get() = this@LinkedHashTreeMap.size
+            abstract inner class EntrySet : AbstractMutableSet<MutableEntry<K, V>>() {
+              override val size: Int
+               /*C1*/ get() = this@LinkedHashTreeMap.size
 
-                  override fun iterator(): MutableIterator<MutableEntry<K, V>> {
-                    return null!!
-                  }
-                }
+              override fun iterator(): MutableIterator<MutableEntry<K, V>> {
+                return null!!
               }
-              """
-          )
-        );
-    }
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void innerClass() {
-        rewriteRun(
-          kotlin(
-            """
-              class Foo {
-                  fun bar() = this.Bar()
-                  inner class Bar
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void innerClass() {
+    rewriteRun(
+      kotlin(
+        """
+          class Foo {
+              fun bar() = this.Bar()
+              inner class Bar
+          }
+          """
+      )
+    );
+  }
 }

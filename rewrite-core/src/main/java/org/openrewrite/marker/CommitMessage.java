@@ -31,18 +31,18 @@ import static org.openrewrite.Tree.randomId;
  */
 @Value
 public class CommitMessage implements Marker {
-    @EqualsAndHashCode.Exclude
-    @With
-    UUID id;
+  @EqualsAndHashCode.Exclude
+  @With
+  UUID id;
 
-    String recipeName;
-    String message;
+  String recipeName;
+  String message;
 
-    public static <T extends Tree> T message(Tree t, Recipe r, @Nullable String message) {
-        if(message == null) {
-            //noinspection unchecked
-            return (T) t;
-        }
-        return t.withMarkers(t.getMarkers().add(new CommitMessage(randomId(), r.getName(), message)));
+  public static <T extends Tree> T message(Tree t, Recipe r, @Nullable String message) {
+    if (message == null) {
+      //noinspection unchecked
+      return (T) t;
     }
+    return t.withMarkers(t.getMarkers().add(new CommitMessage(randomId(), r.getName(), message)));
+  }
 }

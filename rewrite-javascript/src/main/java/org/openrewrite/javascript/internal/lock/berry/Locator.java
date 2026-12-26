@@ -23,27 +23,27 @@ import org.jspecify.annotations.Nullable;
  */
 @Getter
 class Locator extends Ident {
-    final String locatorHash;
-    final String reference;
+  final String locatorHash;
+  final String reference;
 
-    Locator(String identHash, @Nullable String scope, String name, String locatorHash, String reference) {
-        super(identHash, scope, name);
-        this.locatorHash = locatorHash;
-        this.reference = reference;
-    }
+  Locator(String identHash, @Nullable String scope, String name, String locatorHash, String reference) {
+    super(identHash, scope, name);
+    this.locatorHash = locatorHash;
+    this.reference = reference;
+  }
 
-    @Override
-    public boolean equals(Object o) {
-        return o instanceof Locator && ((Locator) o).locatorHash.equals(locatorHash);
-    }
+  @Override
+  public boolean equals(Object o) {
+    return o instanceof Locator && ((Locator) o).locatorHash.equals(locatorHash);
+  }
 
-    @Override
-    public int hashCode() {
-        return locatorHash.hashCode();
-    }
+  @Override
+  public int hashCode() {
+    return locatorHash.hashCode();
+  }
 
-    @Override
-    public String toString() {
-        return StructUtils.stringifyLocator(this);
-    }
+  @Override
+  public String toString() {
+    return StructUtils.stringifyLocator(this);
+  }
 }

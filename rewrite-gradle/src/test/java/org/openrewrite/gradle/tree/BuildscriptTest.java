@@ -22,25 +22,25 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
 
 class BuildscriptTest implements RewriteTest {
 
-    @Test
-    void buildscriptWithDependencies() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  repositories {
-                      maven {
-                          url "https://plugins.gradle.org/m2/"
-                      }
-                      mavenCentral()
+  @Test
+  void buildscriptWithDependencies() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
+              repositories {
+                  maven {
+                      url "https://plugins.gradle.org/m2/"
                   }
-                  dependencies {
-                      classpath 'com.netflix.nebula:nebula-dependency-recommender:9.1.1'
-                      classpath 'com.netflix.nebula:gradle-netflixoss-project-plugin:9.1.0'
-                  }
+                  mavenCentral()
               }
-              """
-          )
-        );
-    }
+              dependencies {
+                  classpath 'com.netflix.nebula:nebula-dependency-recommender:9.1.1'
+                  classpath 'com.netflix.nebula:gradle-netflixoss-project-plugin:9.1.0'
+              }
+          }
+          """
+      )
+    );
+  }
 }

@@ -26,19 +26,19 @@ import java.util.UUID;
  * container, but the printer omits the surrounding braces.
  */
 public class OmitImportBraces implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public OmitImportBraces(UUID id) {
-        this.id = id;
-    }
+  public OmitImportBraces(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public OmitImportBraces withId(UUID id) {
-        return new OmitImportBraces(id);
-    }
+  @Override
+  public OmitImportBraces withId(UUID id) {
+    return new OmitImportBraces(id);
+  }
 }

@@ -26,30 +26,30 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class PythonLockRegenerationFailures extends DataTable<PythonLockRegenerationFailures.@NonNull Row> {
 
-    public PythonLockRegenerationFailures(Recipe recipe) {
-        super(recipe, "Python lock regeneration failures",
-                "Lock files that could not be regenerated after a dependency edit, and why.");
-    }
+  public PythonLockRegenerationFailures(Recipe recipe) {
+    super(recipe, "Python lock regeneration failures",
+      "Lock files that could not be regenerated after a dependency edit, and why.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path",
-                description = "The path of the dependencies file whose lock could not be regenerated.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path",
+      description = "The path of the dependencies file whose lock could not be regenerated.")
+    String sourcePath;
 
-        @Column(displayName = "Package name",
-                description = "The package that caused the failure, when attributable to one.")
-        @Nullable
-        String packageName;
+    @Column(displayName = "Package name",
+      description = "The package that caused the failure, when attributable to one.")
+    @Nullable
+    String packageName;
 
-        @Column(displayName = "Reason",
-                description = "The structured failure reason, e.g. INDEX_UNREACHABLE or RESOLUTION_REQUIRED. " +
-                        "Absent for unstructured failures such as a missing package manager executable.")
-        @Nullable
-        String reason;
+    @Column(displayName = "Reason",
+      description = "The structured failure reason, e.g. INDEX_UNREACHABLE or RESOLUTION_REQUIRED. " +
+        "Absent for unstructured failures such as a missing package manager executable.")
+    @Nullable
+    String reason;
 
-        @Column(displayName = "Detail",
-                description = "A human-readable description of the failure.")
-        String detail;
-    }
+    @Column(displayName = "Detail",
+      description = "A human-readable description of the failure.")
+    String detail;
+  }
 }

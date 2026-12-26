@@ -27,20 +27,20 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class ListRuntimeClasspathTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ListRuntimeClasspath());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ListRuntimeClasspath());
+  }
 
-    @DocumentExample
-    @Test
-    void listClasspathEntries() throws Exception {
-        String testClassesUri = Path.of(ListRuntimeClasspathTest.class.getProtectionDomain().getCodeSource().getLocation().toURI())
-          .toUri().toString();
-        rewriteRun(
-          spec -> spec.dataTable(ClasspathReport.Row.class, rows ->
-            assertThat(rows).contains(new ClasspathReport.Row(testClassesUri, ""))),
-          text("hello")
-        );
-    }
+  @DocumentExample
+  @Test
+  void listClasspathEntries() throws Exception {
+    String testClassesUri = Path.of(ListRuntimeClasspathTest.class.getProtectionDomain().getCodeSource().getLocation().toURI())
+      .toUri().toString();
+    rewriteRun(
+      spec -> spec.dataTable(ClasspathReport.Row.class, rows ->
+        assertThat(rows).contains(new ClasspathReport.Row(testClassesUri, ""))),
+      text("hello")
+    );
+  }
 }

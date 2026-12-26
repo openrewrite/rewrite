@@ -25,36 +25,36 @@ import org.openrewrite.javascript.internal.lock.YarnpkgSemverUtils;
  */
 final class NpmSemverFetcher implements Fetcher {
 
-    @Override
-    public boolean supports(Locator locator, FetchOptions opts) {
-        if (!locator.reference.startsWith(NpmHttpUtils.PROTOCOL)) {
-            return false;
-        }
-        StructUtils.Range range = StructUtils.parseRange(locator.reference);
-        if (!YarnpkgSemverUtils.valid(range.getSelector())) {
-            return false;
-        }
-        Map<String, Object> params = range.getParams();
-        return params == null || !params.containsKey("__archiveUrl");
+  @Override
+  public boolean supports(Locator locator, FetchOptions opts) {
+    if (!locator.reference.startsWith(NpmHttpUtils.PROTOCOL)) {
+      return false;
     }
+    StructUtils.Range range = StructUtils.parseRange(locator.reference);
+    if (!YarnpkgSemverUtils.valid(range.getSelector())) {
+      return false;
+    }
+    Map<String, Object> params = range.getParams();
+    return params == null || !params.containsKey("__archiveUrl");
+  }
 
-    @Override
-    public @Nullable String fetch(Locator locator, FetchOptions opts) {
-        Project project = opts.getProject();
-        return Cache.fetchPackageFromCache(locator, () -> {
-            byte[] tgz = fetchFromNetwork(locator, opts);
-            return () -> Cache.checksum(tgz, locator, project.configuration);
-        }, project);
-    }
+  @Override
+  public @Nullable String fetch(Locator locator, FetchOptions opts) {
+    Project project = opts.getProject();
+    return Cache.fetchPackageFromCache(locator, () -> {
+      byte[] tgz = fetchFromNetwork(locator, opts);
+      return () -> Cache.checksum(tgz, locator, project.configuration);
+    }, project);
+  }
 
-    static byte[] fetchFromNetwork(Locator locator, FetchOptions opts) {
-        String version = YarnpkgSemverUtils.clean(locator.reference.substring(NpmHttpUtils.PROTOCOL.length()));
-        String url = NpmHttpUtils.getLocatorUrl(locator, opts.getProject().configuration.getRelease());
-        try {
-            return NpmHttpUtils.get(url, locator, String.valueOf(version), opts.getProject(), opts.getRegistry());
-        } catch (ReportError e) {
-            return NpmHttpUtils.get(url.replace("%2f", "/"), locator, String.valueOf(version), opts.getProject(),
-                    opts.getRegistry());
-        }
+  static byte[] fetchFromNetwork(Locator locator, FetchOptions opts) {
+    String version = YarnpkgSemverUtils.clean(locator.reference.substring(NpmHttpUtils.PROTOCOL.length()));
+    String url = NpmHttpUtils.getLocatorUrl(locator, opts.getProject().configuration.getRelease());
+    try {
+      return NpmHttpUtils.get(url, locator, String.valueOf(version), opts.getProject(), opts.getRegistry());
+    } catch (ReportError e) {
+      return NpmHttpUtils.get(url.replace("%2f", "/"), locator, String.valueOf(version), opts.getProject(),
+        opts.getRegistry());
     }
+  }
 }

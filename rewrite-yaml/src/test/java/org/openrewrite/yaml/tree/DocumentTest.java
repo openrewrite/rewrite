@@ -23,67 +23,67 @@ import static org.openrewrite.yaml.Assertions.yaml;
 
 class DocumentTest implements RewriteTest {
 
-    @Test
-    void explicitStart() {
-        rewriteRun(
-          yaml(
-            """
-              ---
-              type: specs.openrewrite.org/v1beta/visitor
-              ---
-              type: specs.openrewrite.org/v1beta/recipe
-              """,
-            spec -> spec.afterRecipe(y -> {
-                assertThat(y.getDocuments()).hasSize(2);
-                assertThat(y.getDocuments().getFirst().isExplicit()).isTrue();
-            })
-          )
-        );
-    }
+  @Test
+  void explicitStart() {
+    rewriteRun(
+      yaml(
+        """
+          ---
+          type: specs.openrewrite.org/v1beta/visitor
+          ---
+          type: specs.openrewrite.org/v1beta/recipe
+          """,
+        spec -> spec.afterRecipe(y -> {
+          assertThat(y.getDocuments()).hasSize(2);
+          assertThat(y.getDocuments().getFirst().isExplicit()).isTrue();
+        })
+      )
+    );
+  }
 
-    @Test
-    void explicitEnd() {
-        rewriteRun(
-          yaml(
-            """
-              type: specs.openrewrite.org/v1beta/visitor
-              ...
-              ---
-              type: specs.openrewrite.org/v1beta/recipe
+  @Test
+  void explicitEnd() {
+    rewriteRun(
+      yaml(
+        """
+          type: specs.openrewrite.org/v1beta/visitor
+          ...
+          ---
+          type: specs.openrewrite.org/v1beta/recipe
 
-              ...
-              """,
-            spec -> spec.afterRecipe(y -> {
-                assertThat(y.getDocuments()).hasSize(2);
-                assertThat(y.getDocuments().getFirst().getEnd().isExplicit()).isTrue();
-            })
-          )
-        );
-    }
+          ...
+          """,
+        spec -> spec.afterRecipe(y -> {
+          assertThat(y.getDocuments()).hasSize(2);
+          assertThat(y.getDocuments().getFirst().getEnd().isExplicit()).isTrue();
+        })
+      )
+    );
+  }
 
-    @Test
-    void implicitStart() {
-        rewriteRun(
-          yaml(
-            "type: specs.openrewrite.org/v1beta/visitor",
-            spec -> spec.afterRecipe(y -> {
-                assertThat(y.getDocuments()).hasSize(1);
-                assertThat(y.getDocuments().getFirst().isExplicit()).isFalse();
-            })
-          )
-        );
-    }
+  @Test
+  void implicitStart() {
+    rewriteRun(
+      yaml(
+        "type: specs.openrewrite.org/v1beta/visitor",
+        spec -> spec.afterRecipe(y -> {
+          assertThat(y.getDocuments()).hasSize(1);
+          assertThat(y.getDocuments().getFirst().isExplicit()).isFalse();
+        })
+      )
+    );
+  }
 
-    @Test
-    void implicitEnd() {
-        rewriteRun(
-          yaml(
-            "type: specs.openrewrite.org/v1beta/visitor",
-            spec -> spec.afterRecipe(y -> {
-                assertThat(y.getDocuments()).hasSize(1);
-                assertThat(y.getDocuments().getFirst().getEnd().isExplicit()).isFalse();
-            })
-          )
-        );
-    }
+  @Test
+  void implicitEnd() {
+    rewriteRun(
+      yaml(
+        "type: specs.openrewrite.org/v1beta/visitor",
+        spec -> spec.afterRecipe(y -> {
+          assertThat(y.getDocuments()).hasSize(1);
+          assertThat(y.getDocuments().getFirst().getEnd().isExplicit()).isFalse();
+        })
+      )
+    );
+  }
 }

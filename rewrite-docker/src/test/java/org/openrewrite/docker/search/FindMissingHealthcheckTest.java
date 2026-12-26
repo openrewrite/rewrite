@@ -24,105 +24,105 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class FindMissingHealthcheckTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindMissingHealthcheck());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindMissingHealthcheck());
+  }
 
-    @DocumentExample
-    @Test
-    void detectMissingHealthcheck() {
-        rewriteRun(
-          docker(
-            """
-              FROM alpine:3.18
-              CMD ["./app"]
-              """,
-            """
-              ~~(Missing HEALTHCHECK instruction)~~>FROM alpine:3.18
-              CMD ["./app"]
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void detectMissingHealthcheck() {
+    rewriteRun(
+      docker(
+        """
+          FROM alpine:3.18
+          CMD ["./app"]
+          """,
+        """
+          ~~(Missing HEALTHCHECK instruction)~~>FROM alpine:3.18
+          CMD ["./app"]
+          """
+      )
+    );
+  }
 
-    @Test
-    void healthcheckPresent() {
-        rewriteRun(
-          docker(
-            """
-              FROM alpine:3.18
-              HEALTHCHECK CMD curl -f http://localhost/ || exit 1
-              CMD ["./app"]
-              """
-          )
-        );
-    }
+  @Test
+  void healthcheckPresent() {
+    rewriteRun(
+      docker(
+        """
+          FROM alpine:3.18
+          HEALTHCHECK CMD curl -f http://localhost/ || exit 1
+          CMD ["./app"]
+          """
+      )
+    );
+  }
 
-    @Test
-    void healthcheckNonePresent() {
-        rewriteRun(
-          docker(
-            """
-              FROM alpine:3.18
-              HEALTHCHECK NONE
-              CMD ["./app"]
-              """
-          )
-        );
-    }
+  @Test
+  void healthcheckNonePresent() {
+    rewriteRun(
+      docker(
+        """
+          FROM alpine:3.18
+          HEALTHCHECK NONE
+          CMD ["./app"]
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiStageOnlyChecksFinalStage() {
-        rewriteRun(
-          docker(
-            """
-              FROM golang:1.21 AS builder
-              RUN go build -o app .
+  @Test
+  void multiStageOnlyChecksFinalStage() {
+    rewriteRun(
+      docker(
+        """
+          FROM golang:1.21 AS builder
+          RUN go build -o app .
 
-              FROM alpine:3.18
-              HEALTHCHECK CMD curl -f http://localhost/ || exit 1
-              COPY --from=builder /app /app
-              """
-          )
-        );
-    }
+          FROM alpine:3.18
+          HEALTHCHECK CMD curl -f http://localhost/ || exit 1
+          COPY --from=builder /app /app
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiStageDetectsMissingHealthcheckInFinalStage() {
-        rewriteRun(
-          docker(
-            """
-              FROM golang:1.21 AS builder
-              HEALTHCHECK CMD go test
-              RUN go build -o app .
+  @Test
+  void multiStageDetectsMissingHealthcheckInFinalStage() {
+    rewriteRun(
+      docker(
+        """
+          FROM golang:1.21 AS builder
+          HEALTHCHECK CMD go test
+          RUN go build -o app .
 
-              FROM alpine:3.18
-              COPY --from=builder /app /app
-              """,
-            """
-              FROM golang:1.21 AS builder
-              HEALTHCHECK CMD go test
-              RUN go build -o app .
+          FROM alpine:3.18
+          COPY --from=builder /app /app
+          """,
+        """
+          FROM golang:1.21 AS builder
+          HEALTHCHECK CMD go test
+          RUN go build -o app .
 
-              ~~(Missing HEALTHCHECK instruction)~~>FROM alpine:3.18
-              COPY --from=builder /app /app
-              """
-          )
-        );
-    }
+          ~~(Missing HEALTHCHECK instruction)~~>FROM alpine:3.18
+          COPY --from=builder /app /app
+          """
+      )
+    );
+  }
 
-    @Test
-    void singleStageWithHealthcheck() {
-        rewriteRun(
-          docker(
-            """
-              FROM nginx:1.25
-              COPY nginx.conf /etc/nginx/nginx.conf
-              HEALTHCHECK --interval=30s --timeout=3s CMD curl -f http://localhost/ || exit 1
-              EXPOSE 80
-              """
-          )
-        );
-    }
+  @Test
+  void singleStageWithHealthcheck() {
+    rewriteRun(
+      docker(
+        """
+          FROM nginx:1.25
+          COPY nginx.conf /etc/nginx/nginx.conf
+          HEALTHCHECK --interval=30s --timeout=3s CMD curl -f http://localhost/ || exit 1
+          EXPOSE 80
+          """
+      )
+    );
+  }
 }

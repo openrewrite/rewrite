@@ -32,28 +32,34 @@ import java.util.Map;
 @With
 @Builder(toBuilder = true)
 public class PoetryLockPackage {
-    String name;
-    String version;
-    String description;
-    boolean optional;
-    String pythonVersions;
-    List<String> groups;
+  String name;
+  String version;
+  String description;
+  boolean optional;
+  String pythonVersions;
+  List<String> groups;
 
-    /** Package-level environment marker, single-string form (mutually exclusive with {@link #groupMarkers}). */
-    @Nullable String marker;
+  /** Package-level environment marker, single-string form (mutually exclusive with {@link #groupMarkers}). */
+  @Nullable
+  String marker;
 
-    /** Per-group markers inline-table form {@code markers = { main = "...", dev = "..." }}. */
-    @Nullable Map<String, String> groupMarkers;
+  /** Per-group markers inline-table form {@code markers = { main = "...", dev = "..." }}. */
+  @Nullable
+  Map<String, String> groupMarkers;
 
-    List<PoetryLockFile> files;
+  List<PoetryLockFile> files;
 
-    /** Present (as {@code develop = true|false}) only for git/directory sources. */
-    @Nullable Boolean develop;
+  /** Present (as {@code develop = true|false}) only for git/directory sources. */
+  @Nullable
+  Boolean develop;
 
-    @Nullable List<PoetryLockDependency> dependencies;
+  @Nullable
+  List<PoetryLockDependency> dependencies;
 
-    /** {@code [package.extras]}: extra name → PEP 508 dependency specs (poetry-rendered). */
-    @Nullable Map<String, List<String>> extras;
+  /** {@code [package.extras]}: extra name → PEP 508 dependency specs (poetry-rendered). */
+  @Nullable
+  Map<String, List<String>> extras;
 
-    @Nullable PoetryLockSource source;
+  @Nullable
+  PoetryLockSource source;
 }

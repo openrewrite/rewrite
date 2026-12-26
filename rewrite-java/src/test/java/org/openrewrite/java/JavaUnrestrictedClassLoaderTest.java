@@ -24,121 +24,121 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class JavaUnrestrictedClassLoaderTest {
 
-    private static boolean hasModuleSystem() {
-        try {
-            Class.forName("java.lang.Module");
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
-        }
+  private static boolean hasModuleSystem() {
+    try {
+      Class.forName("java.lang.Module");
+      return true;
+    } catch (ClassNotFoundException e) {
+      return false;
     }
+  }
 
-    /**
-     * Verifies that when a class from a named module (jdk.compiler) is passed to
-     * addExportIfNeeded, the module export is added so that classes in the
-     * classloader's unnamed module can access classes in that package.
-     * <p>
-     * This tests the fix for the JDK 25 IllegalAccessError where a module split
-     * (some classes in unnamed module, some in jdk.compiler) caused access failures.
-     */
-    @Test
-    void addExportIfNeededExportsPackageFromNamedModule() throws Throwable {
-        assumeTrue(hasModuleSystem(), "Requires JDK 9+ module system");
+  /**
+   * Verifies that when a class from a named module (jdk.compiler) is passed to
+   * addExportIfNeeded, the module export is added so that classes in the
+   * classloader's unnamed module can access classes in that package.
+   * <p>
+   * This tests the fix for the JDK 25 IllegalAccessError where a module split
+   * (some classes in unnamed module, some in jdk.compiler) caused access failures.
+   */
+  @Test
+  void addExportIfNeededExportsPackageFromNamedModule() throws Throwable {
+    assumeTrue(hasModuleSystem(), "Requires JDK 9+ module system");
 
-        try (JavaUnrestrictedClassLoader loader = new JavaUnrestrictedClassLoader(
-                getClass().getClassLoader())) {
-            Class<?> moduleClass = Class.forName("java.lang.Module");
-            Method getModule = Class.class.getMethod("getModule");
-            Method getUnnamedModule = ClassLoader.class.getMethod("getUnnamedModule");
-            Method isExported = moduleClass.getMethod("isExported", String.class, moduleClass);
+    try (JavaUnrestrictedClassLoader loader = new JavaUnrestrictedClassLoader(
+           getClass().getClassLoader())) {
+      Class<?> moduleClass = Class.forName("java.lang.Module");
+      Method getModule = Class.class.getMethod("getModule");
+      Method getUnnamedModule = ClassLoader.class.getMethod("getUnnamedModule");
+      Method isExported = moduleClass.getMethod("isExported", String.class, moduleClass);
 
-            // Load a class that lives in jdk.compiler module via the system classloader.
-            // Class.forName succeeds for non-exported packages; the class object is in
-            // jdk.compiler module regardless of export status.
-            Class<?> tokensClass = Class.forName(
-                    "com.sun.tools.javac.parser.Tokens",
-                    false,
-                    ClassLoader.getSystemClassLoader());
+      // Load a class that lives in jdk.compiler module via the system classloader.
+      // Class.forName succeeds for non-exported packages; the class object is in
+      // jdk.compiler module regardless of export status.
+      Class<?> tokensClass = Class.forName(
+        "com.sun.tools.javac.parser.Tokens",
+        false,
+        ClassLoader.getSystemClassLoader());
 
-            Object jdkCompilerModule = getModule.invoke(tokensClass);
-            Object unnamedModule = getUnnamedModule.invoke(loader);
-            String packageName = "com.sun.tools.javac.parser";
+      Object jdkCompilerModule = getModule.invoke(tokensClass);
+      Object unnamedModule = getUnnamedModule.invoke(loader);
+      String packageName = "com.sun.tools.javac.parser";
 
-            // Call addExportIfNeeded via reflection
-            Method addExportIfNeeded = JavaUnrestrictedClassLoader.class
-                    .getDeclaredMethod("addExportIfNeeded", Class.class);
-            addExportIfNeeded.setAccessible(true);
-            addExportIfNeeded.invoke(loader, tokensClass);
+      // Call addExportIfNeeded via reflection
+      Method addExportIfNeeded = JavaUnrestrictedClassLoader.class
+        .getDeclaredMethod("addExportIfNeeded", Class.class);
+      addExportIfNeeded.setAccessible(true);
+      addExportIfNeeded.invoke(loader, tokensClass);
 
-            // After the call, jdk.compiler should export the package to our unnamed module
-            boolean exported = (boolean) isExported.invoke(
-                    jdkCompilerModule, packageName, unnamedModule);
-            assertThat(exported)
-                    .as("jdk.compiler should export com.sun.tools.javac.parser to the classloader's unnamed module")
-                    .isTrue();
-        }
+      // After the call, jdk.compiler should export the package to our unnamed module
+      boolean exported = (boolean) isExported.invoke(
+        jdkCompilerModule, packageName, unnamedModule);
+      assertThat(exported)
+        .as("jdk.compiler should export com.sun.tools.javac.parser to the classloader's unnamed module")
+        .isTrue();
     }
+  }
 
-    /**
-     * Verifies that addExportIfNeeded is a no-op for classes in the unnamed module
-     * (i.e., classes defined by our own classloader via defineClass).
-     */
-    @Test
-    void addExportIfNeededSkipsUnnamedModuleClasses() throws Throwable {
-        assumeTrue(hasModuleSystem(), "Requires JDK 9+ module system");
+  /**
+   * Verifies that addExportIfNeeded is a no-op for classes in the unnamed module
+   * (i.e., classes defined by our own classloader via defineClass).
+   */
+  @Test
+  void addExportIfNeededSkipsUnnamedModuleClasses() throws Throwable {
+    assumeTrue(hasModuleSystem(), "Requires JDK 9+ module system");
 
-        try (JavaUnrestrictedClassLoader loader = new JavaUnrestrictedClassLoader(
-                getClass().getClassLoader())) {
-            // Load a class through our classloader's defineClass path (unnamed module)
-            Class<?> contextClass = loader.loadClass("com.sun.tools.javac.util.Context");
+    try (JavaUnrestrictedClassLoader loader = new JavaUnrestrictedClassLoader(
+           getClass().getClassLoader())) {
+      // Load a class through our classloader's defineClass path (unnamed module)
+      Class<?> contextClass = loader.loadClass("com.sun.tools.javac.util.Context");
 
-            Method getModule = Class.class.getMethod("getModule");
-            Object module = getModule.invoke(contextClass);
+      Method getModule = Class.class.getMethod("getModule");
+      Object module = getModule.invoke(contextClass);
 
-            Class<?> moduleClass = Class.forName("java.lang.Module");
-            Method isNamed = moduleClass.getMethod("isNamed");
+      Class<?> moduleClass = Class.forName("java.lang.Module");
+      Method isNamed = moduleClass.getMethod("isNamed");
 
-            // The class should be in our unnamed module (loaded via defineClass)
-            assertThat((boolean) isNamed.invoke(module))
-                    .as("Class loaded via defineClass should be in unnamed module")
-                    .isFalse();
+      // The class should be in our unnamed module (loaded via defineClass)
+      assertThat((boolean) isNamed.invoke(module))
+        .as("Class loaded via defineClass should be in unnamed module")
+        .isFalse();
 
-            // addExportIfNeeded should silently return without error
-            Method addExportIfNeeded = JavaUnrestrictedClassLoader.class
-                    .getDeclaredMethod("addExportIfNeeded", Class.class);
-            addExportIfNeeded.setAccessible(true);
-            addExportIfNeeded.invoke(loader, contextClass);
-            // No exception = success
-        }
+      // addExportIfNeeded should silently return without error
+      Method addExportIfNeeded = JavaUnrestrictedClassLoader.class
+        .getDeclaredMethod("addExportIfNeeded", Class.class);
+      addExportIfNeeded.setAccessible(true);
+      addExportIfNeeded.invoke(loader, contextClass);
+      // No exception = success
     }
+  }
 
-    /**
-     * Verifies that addExportIfNeeded is idempotent - calling it multiple times
-     * for classes in the same package does not fail.
-     */
-    @Test
-    void addExportIfNeededIsIdempotent() throws Throwable {
-        assumeTrue(hasModuleSystem(), "Requires JDK 9+ module system");
+  /**
+   * Verifies that addExportIfNeeded is idempotent - calling it multiple times
+   * for classes in the same package does not fail.
+   */
+  @Test
+  void addExportIfNeededIsIdempotent() throws Throwable {
+    assumeTrue(hasModuleSystem(), "Requires JDK 9+ module system");
 
-        try (JavaUnrestrictedClassLoader loader = new JavaUnrestrictedClassLoader(
-                getClass().getClassLoader())) {
-            Class<?> tokensClass = Class.forName(
-                    "com.sun.tools.javac.parser.Tokens",
-                    false,
-                    ClassLoader.getSystemClassLoader());
-            Class<?> tokenKindClass = Class.forName(
-                    "com.sun.tools.javac.parser.Tokens$TokenKind",
-                    false,
-                    ClassLoader.getSystemClassLoader());
+    try (JavaUnrestrictedClassLoader loader = new JavaUnrestrictedClassLoader(
+           getClass().getClassLoader())) {
+      Class<?> tokensClass = Class.forName(
+        "com.sun.tools.javac.parser.Tokens",
+        false,
+        ClassLoader.getSystemClassLoader());
+      Class<?> tokenKindClass = Class.forName(
+        "com.sun.tools.javac.parser.Tokens$TokenKind",
+        false,
+        ClassLoader.getSystemClassLoader());
 
-            Method addExportIfNeeded = JavaUnrestrictedClassLoader.class
-                    .getDeclaredMethod("addExportIfNeeded", Class.class);
-            addExportIfNeeded.setAccessible(true);
+      Method addExportIfNeeded = JavaUnrestrictedClassLoader.class
+        .getDeclaredMethod("addExportIfNeeded", Class.class);
+      addExportIfNeeded.setAccessible(true);
 
-            // Call multiple times for classes in the same package - should not throw
-            addExportIfNeeded.invoke(loader, tokensClass);
-            addExportIfNeeded.invoke(loader, tokenKindClass);
-            addExportIfNeeded.invoke(loader, tokensClass);
-        }
+      // Call multiple times for classes in the same package - should not throw
+      addExportIfNeeded.invoke(loader, tokensClass);
+      addExportIfNeeded.invoke(loader, tokenKindClass);
+      addExportIfNeeded.invoke(loader, tokensClass);
     }
+  }
 }

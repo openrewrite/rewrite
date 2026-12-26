@@ -22,28 +22,28 @@ import org.openrewrite.Recipe;
 
 public class PathCasingMismatches extends DataTable<PathCasingMismatches.Row> {
 
-    public PathCasingMismatches(Recipe recipe) {
-        super(recipe, "MSBuild path casing mismatches",
-                "Path references in solution and MSBuild project files whose casing differs from the file " +
-                "or directory that is actually in the repository.");
-    }
+  public PathCasingMismatches(Recipe recipe) {
+    super(recipe, "MSBuild path casing mismatches",
+      "Path references in solution and MSBuild project files whose casing differs from the file " +
+        "or directory that is actually in the repository.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path",
-                description = "The solution or MSBuild project file containing the reference.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path",
+      description = "The solution or MSBuild project file containing the reference.")
+    String sourcePath;
 
-        @Column(displayName = "Location",
-                description = "Where in the file the reference was found, e.g. `ProjectReference/@Include`.")
-        String location;
+    @Column(displayName = "Location",
+      description = "Where in the file the reference was found, e.g. `ProjectReference/@Include`.")
+    String location;
 
-        @Column(displayName = "Reference",
-                description = "The path reference as it was written.")
-        String reference;
+    @Column(displayName = "Reference",
+      description = "The path reference as it was written.")
+    String reference;
 
-        @Column(displayName = "Aligned reference",
-                description = "The path reference with each segment cased as it is in the repository.")
-        String alignedReference;
-    }
+    @Column(displayName = "Aligned reference",
+      description = "The path reference with each segment cased as it is in the repository.")
+    String alignedReference;
+  }
 }

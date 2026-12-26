@@ -23,35 +23,35 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class OnbuildTest implements RewriteTest {
 
-    @Test
-    void onbuildInstruction() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              ONBUILD RUN apt-get update
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                var onbuild = (Docker.Onbuild) doc.getStages().getFirst().getInstructions().getLast();
-                assertThat(onbuild.getInstruction()).isInstanceOf(Docker.Run.class);
-            })
-          )
-        );
-    }
+  @Test
+  void onbuildInstruction() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          ONBUILD RUN apt-get update
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          var onbuild = (Docker.Onbuild) doc.getStages().getFirst().getInstructions().getLast();
+          assertThat(onbuild.getInstruction()).isInstanceOf(Docker.Run.class);
+        })
+      )
+    );
+  }
 
-    @Test
-    void onbuildWithCopy() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              ONBUILD COPY app.jar /app/
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                var onbuild = (Docker.Onbuild) doc.getStages().getFirst().getInstructions().getLast();
-                assertThat(onbuild.getInstruction()).isInstanceOf(Docker.Copy.class);
-            })
-          )
-        );
-    }
+  @Test
+  void onbuildWithCopy() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          ONBUILD COPY app.jar /app/
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          var onbuild = (Docker.Onbuild) doc.getStages().getFirst().getInstructions().getLast();
+          assertThat(onbuild.getInstruction()).isInstanceOf(Docker.Copy.class);
+        })
+      )
+    );
+  }
 }

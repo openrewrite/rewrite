@@ -27,11 +27,11 @@ import org.openrewrite.rpc.request.RpcRequest;
  */
 @Value
 public class Dependency implements RpcRequest {
-    String name;
+  String name;
 
-    @Nullable
-    String version;
+  @Nullable
+  String version;
 
-    @Nullable
-    String path;
+  @Nullable
+  String path;
 }

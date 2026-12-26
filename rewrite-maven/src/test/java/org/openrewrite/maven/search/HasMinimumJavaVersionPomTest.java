@@ -25,83 +25,83 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class HasMinimumJavaVersionPomTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipeFromYaml(
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipeFromYaml(
+      """
+        ---
+        type: specs.openrewrite.org/v1beta/recipe
+        name: org.openrewrite.maven.GatedOnJava17
+        description: Test.
+        preconditions:
+          - org.openrewrite.java.search.HasMinimumJavaVersion:
+              version: 17
+        recipeList:
+          - org.openrewrite.maven.ChangePropertyValue:
+              key: junit.version
+              newValue: 6.0.0
+        """,
+      "org.openrewrite.maven.GatedOnJava17"
+    );
+  }
+
+  @Test
+  void pomPassesWhenRepositoryMeetsMinimum() {
+    rewriteRun(
+      java(
+        """
+          class A {
+          }
+          """,
+        spec -> spec.markers(javaVersion(17))
+      ),
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo</artifactId>
+            <version>1.0.0</version>
+            <properties>
+              <junit.version>5.13.0</junit.version>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo</artifactId>
+            <version>1.0.0</version>
+            <properties>
+              <junit.version>6.0.0</junit.version>
+            </properties>
+          </project>
           """
-            ---
-            type: specs.openrewrite.org/v1beta/recipe
-            name: org.openrewrite.maven.GatedOnJava17
-            description: Test.
-            preconditions:
-              - org.openrewrite.java.search.HasMinimumJavaVersion:
-                  version: 17
-            recipeList:
-              - org.openrewrite.maven.ChangePropertyValue:
-                  key: junit.version
-                  newValue: 6.0.0
-            """,
-          "org.openrewrite.maven.GatedOnJava17"
-        );
-    }
+      )
+    );
+  }
 
-    @Test
-    void pomPassesWhenRepositoryMeetsMinimum() {
-        rewriteRun(
-          java(
-            """
-              class A {
-              }
-              """,
-            spec -> spec.markers(javaVersion(17))
-          ),
-          pomXml(
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo</artifactId>
-                <version>1.0.0</version>
-                <properties>
-                  <junit.version>5.13.0</junit.version>
-                </properties>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo</artifactId>
-                <version>1.0.0</version>
-                <properties>
-                  <junit.version>6.0.0</junit.version>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void pomBlockedWhenRepositoryBelowMinimum() {
-        rewriteRun(
-          java(
-            """
-              class A {
-              }
-              """,
-            spec -> spec.markers(javaVersion(11))
-          ),
-          pomXml(
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo</artifactId>
-                <version>1.0.0</version>
-                <properties>
-                  <junit.version>5.13.0</junit.version>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void pomBlockedWhenRepositoryBelowMinimum() {
+    rewriteRun(
+      java(
+        """
+          class A {
+          }
+          """,
+        spec -> spec.markers(javaVersion(11))
+      ),
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo</artifactId>
+            <version>1.0.0</version>
+            <properties>
+              <junit.version>5.13.0</junit.version>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
 }

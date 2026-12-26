@@ -21,64 +21,64 @@ import org.openrewrite.style.GeneralFormatStyle;
 
 public class AutodetectGeneralFormatStyle extends JavaIsoVisitor<LineEndingsCount> {
 
-    AutodetectJavadocVisitor javadocVisitor = new AutodetectJavadocVisitor();
+  AutodetectJavadocVisitor javadocVisitor = new AutodetectJavadocVisitor();
 
-    /**
-     * Makes a best-effort attempt to determine whether windows-style (CRLF) line endings or unix-style (LF) are
-     * more common in the supplied AST.
-     */
-    public static GeneralFormatStyle autodetectGeneralFormatStyle(JavaSourceFile j) {
-        LineEndingsCount count = new AutodetectGeneralFormatStyle().reduce(j, new LineEndingsCount());
-        if(count.lf >= count.crlf) {
-            return new GeneralFormatStyle(false);
-        } else {
-            return new GeneralFormatStyle(true);
-        }
+  /**
+   * Makes a best-effort attempt to determine whether windows-style (CRLF) line endings or unix-style (LF) are
+   * more common in the supplied AST.
+   */
+  public static GeneralFormatStyle autodetectGeneralFormatStyle(JavaSourceFile j) {
+    LineEndingsCount count = new AutodetectGeneralFormatStyle().reduce(j, new LineEndingsCount());
+    if (count.lf >= count.crlf) {
+      return new GeneralFormatStyle(false);
+    } else {
+      return new GeneralFormatStyle(true);
+    }
+  }
+
+  @Override
+  public Space visitSpace(Space space, Space.Location loc, LineEndingsCount count) {
+    processString(space.getWhitespace(), count);
+    for (Comment comment : space.getComments()) {
+      if (comment instanceof TextComment) {
+        processString(((TextComment) comment).getText(), count);
+      } else if (comment instanceof Javadoc) {
+        javadocVisitor.visit((Javadoc) comment, count);
+      }
+    }
+    return space;
+  }
+
+  private static void processString(String s, LineEndingsCount count) {
+    for (int i = 0; i < s.length(); i++) {
+      char current = s.charAt(i);
+      char next = '\0';
+      if (i < s.length() - 1) {
+        next = s.charAt(i + 1);
+      }
+      if (current == '\r' && next == '\n') {
+        count.crlf++;
+        i++; // skip the \n
+      } else if (current == '\n') {
+        count.lf++;
+      }
+    }
+  }
+
+  private class AutodetectJavadocVisitor extends org.openrewrite.java.JavadocVisitor<LineEndingsCount> {
+    public AutodetectJavadocVisitor() {
+      super(AutodetectGeneralFormatStyle.this);
     }
 
     @Override
-    public Space visitSpace(Space space, Space.Location loc, LineEndingsCount count) {
-        processString(space.getWhitespace(), count);
-        for (Comment comment : space.getComments()) {
-            if (comment instanceof TextComment) {
-                processString(((TextComment) comment).getText(), count);
-            } else if (comment instanceof Javadoc) {
-                javadocVisitor.visit((Javadoc) comment, count);
-            }
-        }
-        return space;
+    public Javadoc visitLineBreak(Javadoc.LineBreak lineBreak, LineEndingsCount lineEndingsCount) {
+      processString(lineBreak.getMargin(), lineEndingsCount);
+      return lineBreak;
     }
-
-    private static void processString(String s, LineEndingsCount count) {
-        for (int i = 0; i < s.length(); i++) {
-            char current = s.charAt(i);
-            char next = '\0';
-            if(i < s.length() - 1) {
-                next = s.charAt(i + 1);
-            }
-            if (current == '\r' && next == '\n') {
-                count.crlf++;
-                i++; // skip the \n
-            } else if (current == '\n') {
-                count.lf++;
-            }
-        }
-    }
-
-    private class AutodetectJavadocVisitor extends org.openrewrite.java.JavadocVisitor<LineEndingsCount> {
-        public AutodetectJavadocVisitor() {
-            super(AutodetectGeneralFormatStyle.this);
-        }
-
-        @Override
-        public Javadoc visitLineBreak(Javadoc.LineBreak lineBreak, LineEndingsCount lineEndingsCount) {
-            processString(lineBreak.getMargin(), lineEndingsCount);
-            return lineBreak;
-        }
-    }
+  }
 }
 
 class LineEndingsCount {
-    public int crlf = 0;
-    public int lf = 0;
+  public int crlf = 0;
+  public int lf = 0;
 }

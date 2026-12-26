@@ -38,166 +38,166 @@ import java.util.List;
  * This class delegates to the Scala bridge for compiler interaction.
  */
 public class ScalaCompilerContext {
-    private static final Logger logger = LoggerFactory.getLogger(ScalaParser.class);
+  private static final Logger logger = LoggerFactory.getLogger(ScalaParser.class);
 
-    private final ScalaCompilerBridge bridge;
-    private final ExecutionContext executionContext;
-    private final boolean logCompilationWarningsAndErrors;
-    private final List<String> classpathStrings;
+  private final ScalaCompilerBridge bridge;
+  private final ExecutionContext executionContext;
+  private final boolean logCompilationWarningsAndErrors;
+  private final List<String> classpathStrings;
 
-    public ScalaCompilerContext(@Nullable Collection<Path> classpath,
-                                boolean logCompilationWarningsAndErrors,
-                                ExecutionContext executionContext) {
-        this(classpath, logCompilationWarningsAndErrors, executionContext, null);
-    }
+  public ScalaCompilerContext(@Nullable Collection<Path> classpath,
+    boolean logCompilationWarningsAndErrors,
+    ExecutionContext executionContext) {
+    this(classpath, logCompilationWarningsAndErrors, executionContext, null);
+  }
 
-    /**
-     * @param compilers where {@link #compileAll} takes its compiler from and {@link #release} returns it to,
+  /**
+   * @param compilers where {@link #compileAll} takes its compiler from and {@link #release} returns it to,
      *                  or null to compile with a new compiler
-     */
-    public ScalaCompilerContext(@Nullable Collection<Path> classpath,
-                                boolean logCompilationWarningsAndErrors,
-                                ExecutionContext executionContext,
-                                @Nullable ScalaCompilerCache compilers) {
-        this.executionContext = executionContext;
-        this.logCompilationWarningsAndErrors = logCompilationWarningsAndErrors;
-        this.bridge = new ScalaCompilerBridge(compilers);
+   */
+  public ScalaCompilerContext(@Nullable Collection<Path> classpath,
+    boolean logCompilationWarningsAndErrors,
+    ExecutionContext executionContext,
+    @Nullable ScalaCompilerCache compilers) {
+    this.executionContext = executionContext;
+    this.logCompilationWarningsAndErrors = logCompilationWarningsAndErrors;
+    this.bridge = new ScalaCompilerBridge(compilers);
 
-        // Convert classpath paths to strings for the Scala bridge
-        if (classpath != null && !classpath.isEmpty()) {
-            this.classpathStrings = classpath.stream()
-                    .map(Path::toString)
-                    .collect(Collectors.toList());
-        } else {
-            this.classpathStrings = Collections.emptyList();
-        }
+    // Convert classpath paths to strings for the Scala bridge
+    if (classpath != null && !classpath.isEmpty()) {
+      this.classpathStrings = classpath.stream()
+        .map(Path::toString)
+        .collect(Collectors.toList());
+    } else {
+      this.classpathStrings = Collections.emptyList();
+    }
+  }
+
+  /**
+   * Parses a single Scala source file and returns its parse result (parse-only, no type checking).
+   */
+  public ParseResult parse(Parser.Input input) {
+    String content = input.getSource(executionContext).readFully();
+    String path = input.getPath().toString();
+
+    ScalaParseResult result = bridge.parse(path, content);
+
+    List<ParseWarning> warnings = new ArrayList<>();
+    for (int i = 0; i < result.warnings().size(); i++) {
+      ScalaWarning w = result.warnings().get(i);
+      String formatted = input.getPath() + " at line " + w.line() + ":" + w.column() + " " + w.message();
+      warnings.add(new ParseWarning(Tree.randomId(), formatted));
+      if (logCompilationWarningsAndErrors) {
+        logger.warn(formatted);
+      }
     }
 
-    /**
-     * Parses a single Scala source file and returns its parse result (parse-only, no type checking).
-     */
-    public ParseResult parse(Parser.Input input) {
-        String content = input.getSource(executionContext).readFully();
-        String path = input.getPath().toString();
+    return new ParseResult(result, warnings);
+  }
 
-        ScalaParseResult result = bridge.parse(path, content);
+  /**
+   * Batch-compiles multiple Scala source files with type checking.
+   * Returns a map from path string to ParseResult.
+   */
+  public Map<String, ParseResult> compileAll(List<Parser.Input> inputs) {
+    // Build source entries
+    List<SourceEntry> entries = new ArrayList<>();
+    Map<String, Parser.Input> inputsByPath = new LinkedHashMap<>();
+
+    for (Parser.Input input : inputs) {
+      String content = input.getSource(executionContext).readFully();
+      String path = input.getPath().toString();
+      entries.add(new SourceEntry(path, content));
+      inputsByPath.put(path, input);
+    }
+
+    // Convert to Java lists for the bridge
+    List<SourceEntry> sourceList = new ArrayList<>(entries);
+    List<String> cpList = new ArrayList<>(classpathStrings);
+
+    // Get a working directory for compiler output (.class/.tasty files).
+    String outputDir;
+    Path ownedTempDir = null;
+    try {
+      Path root = executionContext.getMessage(WorkingDirectoryExecutionContextView.WORKING_DIRECTORY_ROOT);
+      if (root == null) {
+        root = ownedTempDir = Files.createTempDirectory("rewrite-scala");
+      }
+      outputDir = Files.createDirectories(root.resolve("scala-compiler")).toString();
+    } catch (IOException e) {
+      outputDir = System.getProperty("java.io.tmpdir");
+    }
+
+    try {
+      // Batch compile
+      Map<String, ScalaParseResult> compiled = bridge.compileAll(sourceList, cpList, outputDir);
+
+      // Convert to ParseResult map
+      Map<String, ParseResult> results = new LinkedHashMap<>();
+      for (Map.Entry<String, ScalaParseResult> entry : compiled.entrySet()) {
+        String path = entry.getKey();
+        ScalaParseResult result = entry.getValue();
 
         List<ParseWarning> warnings = new ArrayList<>();
         for (int i = 0; i < result.warnings().size(); i++) {
-            ScalaWarning w = result.warnings().get(i);
-            String formatted = input.getPath() + " at line " + w.line() + ":" + w.column() + " " + w.message();
-            warnings.add(new ParseWarning(Tree.randomId(), formatted));
-            if (logCompilationWarningsAndErrors) {
-                logger.warn(formatted);
-            }
+          ScalaWarning w = result.warnings().get(i);
+          Parser.Input input = inputsByPath.get(path);
+          String location = (input != null ? input.getPath().toString() : path);
+          String formatted = location + " at line " + w.line() + ":" + w.column() + " " + w.message();
+          warnings.add(new ParseWarning(Tree.randomId(), formatted));
+          if (logCompilationWarningsAndErrors) {
+            logger.warn(formatted);
+          }
         }
 
-        return new ParseResult(result, warnings);
+        results.put(path, new ParseResult(result, warnings));
+      }
+
+      return results;
+    } finally {
+      if (ownedTempDir != null) {
+        deleteRecursively(ownedTempDir);
+      }
+    }
+  }
+
+  /**
+   * Returns the compiler of {@link #compileAll} for reuse, once no result of it is used any more.
+   */
+  public void release() {
+    bridge.release();
+  }
+
+  private static void deleteRecursively(Path path) {
+    try {
+      if (Files.isDirectory(path)) {
+        try (java.util.stream.Stream<Path> children = Files.list(path)) {
+          children.forEach(ScalaCompilerContext::deleteRecursively);
+        }
+      }
+      Files.delete(path);
+    } catch (IOException ignore) {
+    }
+  }
+
+  /**
+   * Result of parsing a Scala source file.
+   */
+  public static class ParseResult {
+    private final ScalaParseResult parseResult;
+    private final List<ParseWarning> warnings;
+
+    public ParseResult(ScalaParseResult parseResult, List<ParseWarning> warnings) {
+      this.parseResult = parseResult;
+      this.warnings = warnings;
     }
 
-    /**
-     * Batch-compiles multiple Scala source files with type checking.
-     * Returns a map from path string to ParseResult.
-     */
-    public Map<String, ParseResult> compileAll(List<Parser.Input> inputs) {
-        // Build source entries
-        List<SourceEntry> entries = new ArrayList<>();
-        Map<String, Parser.Input> inputsByPath = new LinkedHashMap<>();
-
-        for (Parser.Input input : inputs) {
-            String content = input.getSource(executionContext).readFully();
-            String path = input.getPath().toString();
-            entries.add(new SourceEntry(path, content));
-            inputsByPath.put(path, input);
-        }
-
-        // Convert to Java lists for the bridge
-        List<SourceEntry> sourceList = new ArrayList<>(entries);
-        List<String> cpList = new ArrayList<>(classpathStrings);
-
-        // Get a working directory for compiler output (.class/.tasty files).
-        String outputDir;
-        Path ownedTempDir = null;
-        try {
-            Path root = executionContext.getMessage(WorkingDirectoryExecutionContextView.WORKING_DIRECTORY_ROOT);
-            if (root == null) {
-                root = ownedTempDir = Files.createTempDirectory("rewrite-scala");
-            }
-            outputDir = Files.createDirectories(root.resolve("scala-compiler")).toString();
-        } catch (IOException e) {
-            outputDir = System.getProperty("java.io.tmpdir");
-        }
-
-        try {
-            // Batch compile
-            Map<String, ScalaParseResult> compiled = bridge.compileAll(sourceList, cpList, outputDir);
-
-            // Convert to ParseResult map
-            Map<String, ParseResult> results = new LinkedHashMap<>();
-            for (Map.Entry<String, ScalaParseResult> entry : compiled.entrySet()) {
-                String path = entry.getKey();
-                ScalaParseResult result = entry.getValue();
-
-                List<ParseWarning> warnings = new ArrayList<>();
-                for (int i = 0; i < result.warnings().size(); i++) {
-                    ScalaWarning w = result.warnings().get(i);
-                    Parser.Input input = inputsByPath.get(path);
-                    String location = (input != null ? input.getPath().toString() : path);
-                    String formatted = location + " at line " + w.line() + ":" + w.column() + " " + w.message();
-                    warnings.add(new ParseWarning(Tree.randomId(), formatted));
-                    if (logCompilationWarningsAndErrors) {
-                        logger.warn(formatted);
-                    }
-                }
-
-                results.put(path, new ParseResult(result, warnings));
-            }
-
-            return results;
-        } finally {
-            if (ownedTempDir != null) {
-                deleteRecursively(ownedTempDir);
-            }
-        }
+    public ScalaParseResult getParseResult() {
+      return parseResult;
     }
 
-    /**
-     * Returns the compiler of {@link #compileAll} for reuse, once no result of it is used any more.
-     */
-    public void release() {
-        bridge.release();
+    public List<ParseWarning> getWarnings() {
+      return warnings;
     }
-
-    private static void deleteRecursively(Path path) {
-        try {
-            if (Files.isDirectory(path)) {
-                try (java.util.stream.Stream<Path> children = Files.list(path)) {
-                    children.forEach(ScalaCompilerContext::deleteRecursively);
-                }
-            }
-            Files.delete(path);
-        } catch (IOException ignore) {
-        }
-    }
-
-    /**
-     * Result of parsing a Scala source file.
-     */
-    public static class ParseResult {
-        private final ScalaParseResult parseResult;
-        private final List<ParseWarning> warnings;
-
-        public ParseResult(ScalaParseResult parseResult, List<ParseWarning> warnings) {
-            this.parseResult = parseResult;
-            this.warnings = warnings;
-        }
-
-        public ScalaParseResult getParseResult() {
-            return parseResult;
-        }
-
-        public List<ParseWarning> getWarnings() {
-            return warnings;
-        }
-    }
+  }
 }

@@ -17,19 +17,19 @@ package org.openrewrite.kotlin.tree;
 
 @SuppressWarnings("unused")
 public class KLeftPadded {
-    @SuppressWarnings("LombokGetterMayBeUsed")
-    public enum Location {
-        BINARY_OPERATOR(KSpace.Location.BINARY_OPERATOR),
-        TYPE_ALIAS_INITIALIZER(KSpace.Location.TYPE_ALIAS_INITIALIZER);
+  @SuppressWarnings("LombokGetterMayBeUsed")
+  public enum Location {
+    BINARY_OPERATOR(KSpace.Location.BINARY_OPERATOR),
+    TYPE_ALIAS_INITIALIZER(KSpace.Location.TYPE_ALIAS_INITIALIZER);
 
-        private final KSpace.Location beforeLocation;
+    private final KSpace.Location beforeLocation;
 
-        Location(KSpace.Location beforeLocation) {
-            this.beforeLocation = beforeLocation;
-        }
-
-        public KSpace.Location getBeforeLocation() {
-            return beforeLocation;
-        }
+    Location(KSpace.Location beforeLocation) {
+      this.beforeLocation = beforeLocation;
     }
+
+    public KSpace.Location getBeforeLocation() {
+      return beforeLocation;
+    }
+  }
 }

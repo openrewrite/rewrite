@@ -16,7 +16,7 @@
 package org.openrewrite.marker;
 
 public interface SourceSet extends Marker {
-    String getName();
+  String getName();
 
-    SourceSet withName(String name);
+  SourceSet withName(String name);
 }

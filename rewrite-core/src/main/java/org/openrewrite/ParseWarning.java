@@ -27,10 +27,10 @@ import static org.openrewrite.Tree.randomId;
 @Value
 @With
 public class ParseWarning implements Marker {
-    UUID id;
-    String message;
+  UUID id;
+  String message;
 
-    public static ParseWarning build(Parser parser, Throwable t) {
-        return new ParseWarning(randomId(), ExceptionUtils.sanitizeStackTrace(t, parser.getClass()));
-    }
+  public static ParseWarning build(Parser parser, Throwable t) {
+    return new ParseWarning(randomId(), ExceptionUtils.sanitizeStackTrace(t, parser.getClass()));
+  }
 }

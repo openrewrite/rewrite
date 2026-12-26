@@ -38,78 +38,78 @@ import java.util.StringJoiner;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ModelBuildingErrors {
 
-    public static Throwable map(ModelBuildingException exception, RepositoryPomReader pomReader) {
-        UnresolvableModelException unresolvable = findUnresolvable(exception);
-        if (unresolvable != null) {
-            GroupArtifactVersion failedOn = gav(unresolvable);
-            MavenDownloadingException downloading =
-                    new MavenDownloadingException(summarize(exception, failedOn, pomReader), unresolvable, failedOn);
-            Map<MavenRepository, String> responses = pomReader.responsesFor(failedOn);
-            if (responses != null && !responses.isEmpty()) {
-                downloading.setRepositoryResponses(responses);
-            }
-            return downloading;
-        }
-        return new MavenParsingException(summarize(exception, null, pomReader));
+  public static Throwable map(ModelBuildingException exception, RepositoryPomReader pomReader) {
+    UnresolvableModelException unresolvable = findUnresolvable(exception);
+    if (unresolvable != null) {
+      GroupArtifactVersion failedOn = gav(unresolvable);
+      MavenDownloadingException downloading =
+        new MavenDownloadingException(summarize(exception, failedOn, pomReader), unresolvable, failedOn);
+      Map<MavenRepository, String> responses = pomReader.responsesFor(failedOn);
+      if (responses != null && !responses.isEmpty()) {
+        downloading.setRepositoryResponses(responses);
+      }
+      return downloading;
     }
+    return new MavenParsingException(summarize(exception, null, pomReader));
+  }
 
-    private static @Nullable UnresolvableModelException findUnresolvable(ModelBuildingException exception) {
-        for (ModelProblem problem : exception.getProblems()) {
-            UnresolvableModelException unresolvable = findUnresolvable(problem);
-            if (unresolvable != null) {
-                return unresolvable;
-            }
-        }
-        return null;
+  private static @Nullable UnresolvableModelException findUnresolvable(ModelBuildingException exception) {
+    for (ModelProblem problem : exception.getProblems()) {
+      UnresolvableModelException unresolvable = findUnresolvable(problem);
+      if (unresolvable != null) {
+        return unresolvable;
+      }
     }
+    return null;
+  }
 
-    private static @Nullable UnresolvableModelException findUnresolvable(ModelProblem problem) {
-        for (Throwable t = problem.getException(); t != null; t = t.getCause()) {
-            if (t instanceof UnresolvableModelException) {
-                return (UnresolvableModelException) t;
-            }
-        }
-        return null;
+  private static @Nullable UnresolvableModelException findUnresolvable(ModelProblem problem) {
+    for (Throwable t = problem.getException(); t != null; t = t.getCause()) {
+      if (t instanceof UnresolvableModelException) {
+        return (UnresolvableModelException) t;
+      }
     }
+    return null;
+  }
 
-    /**
-     * Joins Maven's error messages, or uses the exception message when there are none. Adds what each repository
-     * answered, except for {@code failedOn}, whose answers {@link MavenDownloadingException#getMessage()} lists.
-     */
-    private static String summarize(ModelBuildingException exception, @Nullable GroupArtifactVersion failedOn,
-                                    RepositoryPomReader pomReader) {
-        StringJoiner joiner = new StringJoiner("; ");
-        for (ModelProblem problem : exception.getProblems()) {
-            if (problem.getSeverity() == ModelProblem.Severity.FATAL ||
-                problem.getSeverity() == ModelProblem.Severity.ERROR) {
-                joiner.add(problem.getMessage() + otherResponses(problem, failedOn, pomReader));
-            }
-        }
-        String summary = joiner.toString();
-        return summary.isEmpty() ? exception.getMessage() : summary;
+  /**
+   * Joins Maven's error messages, or uses the exception message when there are none. Adds what each repository
+   * answered, except for {@code failedOn}, whose answers {@link MavenDownloadingException#getMessage()} lists.
+   */
+  private static String summarize(ModelBuildingException exception, @Nullable GroupArtifactVersion failedOn,
+    RepositoryPomReader pomReader) {
+    StringJoiner joiner = new StringJoiner("; ");
+    for (ModelProblem problem : exception.getProblems()) {
+      if (problem.getSeverity() == ModelProblem.Severity.FATAL ||
+        problem.getSeverity() == ModelProblem.Severity.ERROR) {
+        joiner.add(problem.getMessage() + otherResponses(problem, failedOn, pomReader));
+      }
     }
+    String summary = joiner.toString();
+    return summary.isEmpty() ? exception.getMessage() : summary;
+  }
 
-    private static String otherResponses(ModelProblem problem, @Nullable GroupArtifactVersion failedOn,
-                                         RepositoryPomReader pomReader) {
-        UnresolvableModelException unresolvable = findUnresolvable(problem);
-        if (unresolvable == null) {
-            return "";
-        }
-        GroupArtifactVersion gav = gav(unresolvable);
-        if (gav.equals(failedOn)) {
-            return "";
-        }
-        Map<MavenRepository, String> responses = pomReader.responsesFor(gav);
-        if (responses == null || responses.isEmpty()) {
-            return "";
-        }
-        StringJoiner joiner = new StringJoiner(", ", " (", ")");
-        responses.forEach((repository, response) -> joiner.add(UriPasswords.redact(repository.getUri()) + ": " + response));
-        return joiner.toString();
+  private static String otherResponses(ModelProblem problem, @Nullable GroupArtifactVersion failedOn,
+    RepositoryPomReader pomReader) {
+    UnresolvableModelException unresolvable = findUnresolvable(problem);
+    if (unresolvable == null) {
+      return "";
     }
+    GroupArtifactVersion gav = gav(unresolvable);
+    if (gav.equals(failedOn)) {
+      return "";
+    }
+    Map<MavenRepository, String> responses = pomReader.responsesFor(gav);
+    if (responses == null || responses.isEmpty()) {
+      return "";
+    }
+    StringJoiner joiner = new StringJoiner(", ", " (", ")");
+    responses.forEach((repository, response) -> joiner.add(UriPasswords.redact(repository.getUri()) + ": " + response));
+    return joiner.toString();
+  }
 
-    private static GroupArtifactVersion gav(UnresolvableModelException unresolvable) {
-        return new GroupArtifactVersion(
-                unresolvable.getGroupId(), unresolvable.getArtifactId(), unresolvable.getVersion());
-    }
+  private static GroupArtifactVersion gav(UnresolvableModelException unresolvable) {
+    return new GroupArtifactVersion(
+      unresolvable.getGroupId(), unresolvable.getArtifactId(), unresolvable.getVersion());
+  }
 }

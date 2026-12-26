@@ -26,60 +26,60 @@ import org.openrewrite.java.tree.J;
  */
 final class RenameFooToBarRecipes {
 
-    private RenameFooToBarRecipes() {
+  private RenameFooToBarRecipes() {
+  }
+
+  /**
+   * Renames calls to {@code foo()} to {@code bar()}, keeping the call's prefix.
+   */
+  public static class RenamesFooToBar extends Recipe {
+    @Override
+    public String getDisplayName() {
+      return "Rename `foo()` to `bar()`";
     }
 
-    /**
-     * Renames calls to {@code foo()} to {@code bar()}, keeping the call's prefix.
-     */
-    public static class RenamesFooToBar extends Recipe {
-        @Override
-        public String getDisplayName() {
-            return "Rename `foo()` to `bar()`";
-        }
-
-        @Override
-        public String getDescription() {
-            return "Renames calls to `foo()` to `bar()`.";
-        }
-
-        @Override
-        public TreeVisitor<?, ExecutionContext> getVisitor() {
-            return new JavaIsoVisitor<>() {
-                @Override
-                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                    J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                    return "foo".equals(m.getSimpleName()) ? m.withName(m.getName().withSimpleName("bar")) : m;
-                }
-            };
-        }
+    @Override
+    public String getDescription() {
+      return "Renames calls to `foo()` to `bar()`.";
     }
 
-    /**
-     * Renames calls to {@code foo()} to {@code bar()} and formats the renamed call, which gives its line the
-     * indentation of a file formatted from scratch.
-     */
-    public static class ReformatsWhatItRenames extends Recipe {
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor() {
+      return new JavaIsoVisitor<>() {
         @Override
-        public String getDisplayName() {
-            return "Rename `foo()` to `bar()` and format it";
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+          return "foo".equals(m.getSimpleName()) ? m.withName(m.getName().withSimpleName("bar")) : m;
         }
-
-        @Override
-        public String getDescription() {
-            return "Renames calls to `foo()` to `bar()` and formats the renamed call.";
-        }
-
-        @Override
-        public TreeVisitor<?, ExecutionContext> getVisitor() {
-            return new JavaIsoVisitor<>() {
-                @Override
-                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                    J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                    return "foo".equals(m.getSimpleName()) ?
-                      autoFormat(m.withName(m.getName().withSimpleName("bar")), ctx) : m;
-                }
-            };
-        }
+      };
     }
+  }
+
+  /**
+   * Renames calls to {@code foo()} to {@code bar()} and formats the renamed call, which gives its line the
+   * indentation of a file formatted from scratch.
+   */
+  public static class ReformatsWhatItRenames extends Recipe {
+    @Override
+    public String getDisplayName() {
+      return "Rename `foo()` to `bar()` and format it";
+    }
+
+    @Override
+    public String getDescription() {
+      return "Renames calls to `foo()` to `bar()` and formats the renamed call.";
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor() {
+      return new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+          return "foo".equals(m.getSimpleName()) ?
+            autoFormat(m.withName(m.getName().withSimpleName("bar")), ctx) : m;
+        }
+      };
+    }
+  }
 }

@@ -44,6021 +44,6021 @@ import static org.openrewrite.properties.Assertions.properties;
 
 class UpgradeDependencyVersionTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi())
+      .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null));
+  }
+
+  @DocumentExample
+  @Test
+  void caffeineCompileOnly() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            compileOnly 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+            runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.8.8')
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            compileOnly 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+            runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.9.3')
+          }
+          """,
+        spec -> spec.afterRecipe(after -> {
+          Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+          assertThat(maybeGp).isPresent();
+          GradleDependencyConfiguration compileClasspath = maybeGp.get().getConfiguration("compileClasspath");
+          assertThat(compileClasspath).isNotNull();
+          assertThat(compileClasspath.getRequested())
+            .as("GradleProject requested dependencies should have been updated with the new version of caffeine")
+            .anySatisfy(dep -> {
+              assertThat(dep.getGroupId()).isEqualTo("com.github.ben-manes.caffeine");
+              assertThat(dep.getArtifactId()).isEqualTo("caffeine");
+              assertThat(dep.getVersion()).isEqualTo("2.9.3");
+            });
+          assertThat(compileClasspath.getResolved())
+            .as("GradleProject resolved dependencies should have been updated with the new version of caffeine")
+            .anySatisfy(dep -> {
+              assertThat(dep.getGroupId()).isEqualTo("com.github.ben-manes.caffeine");
+              assertThat(dep.getArtifactId()).isEqualTo("caffeine");
+              assertThat(dep.getVersion()).isEqualTo("2.9.3");
+            });
+        })
+      )
+    );
+  }
+
+  /**
+   * The java-test-fixtures plugin makes a project depend on itself.
+   */
+  @Test
+  void projectWithTestFixtures() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+            id 'java-test-fixtures'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            testImplementation 'com.github.ben-manes.caffeine:caffeine:2.6.2'
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+            id 'java-test-fixtures'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            testImplementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void dependencyInsightFindsUpdatedTransitiveAfterUpgrade() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null),
+        new org.openrewrite.gradle.search.DependencyInsight("org.checkerframework", "checker-qual", null, null)
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            /*~~(org.checkerframework:checker-qual:3.19.0)~~>*/implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void fromMilestoneToLatestPatch() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi())
+        .recipe(new UpgradeDependencyVersion("org.apache.tomcat.embed", "*", "latest.patch", null)),
+      //language=groovy
+      buildGradle(
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+
+          dependencies {
+              implementation 'org.apache.tomcat.embed:tomcat-embed-core:10.0.0-M1'
+          }
+          """,
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+
+          dependencies {
+              implementation 'org.apache.tomcat.embed:tomcat-embed-core:10.0.27'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void mockitoTestImplementation() {
+    rewriteRun(recipeSpec ->
+        recipeSpec.beforeRecipe(withToolingApi())
+          .recipe(new UpgradeDependencyVersion("org.mockito", "*", "4.11.0", null)),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            testImplementation("org.mockito:mockito-junit-jupiter:3.12.4")
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            testImplementation("org.mockito:mockito-junit-jupiter:4.11.0")
+          }
+          """,
+        spec -> spec.afterRecipe(after -> {
+          Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+          assertThat(maybeGp).isPresent();
+          GradleDependencyConfiguration testCompileClasspath = maybeGp.get().getConfiguration("testCompileClasspath");
+          assertThat(testCompileClasspath).isNotNull();
+          assertThat(testCompileClasspath.getRequested())
+            .as("GradleProject requested dependencies should have been updated with the new version of mockito")
+            .anySatisfy(dep -> {
+              assertThat(dep.getGroupId()).isEqualTo("org.mockito");
+              assertThat(dep.getArtifactId()).isEqualTo("mockito-junit-jupiter");
+            });
+          assertThat(testCompileClasspath.getResolved())
+            .as("GradleProject resolved dependencies should have been updated with the new version of mockito")
+            .anySatisfy(dep -> {
+              assertThat(dep.getGroupId()).isEqualTo("org.mockito");
+              assertThat(dep.getArtifactId()).isEqualTo("mockito-junit-jupiter");
+            });
+        })
+      )
+    );
+  }
+
+  @Test
+  void updateVersionInVariable() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          def caffeineVersion = '2.8.8'
+          def otherVersion = "latest.release"
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+            implementation "com.fasterxml.jackson.core:jackson-databind:$otherVersion"
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          def caffeineVersion = '2.9.3'
+          def otherVersion = "latest.release"
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+            implementation "com.fasterxml.jackson.core:jackson-databind:$otherVersion"
+          }
+          """
+      )
+    );
+  }
+
+  /**
+   * The shared {@code caffeineVersion} variable is used by the targeted artifact ({@code caffeine}) and
+   * by a neighbor ({@code jcache}) that the recipe matcher does not match.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "def caffeineVersion = 'VERSION'",
+    "ext { caffeineVersion = 'VERSION' }"
+  })
+  void sharedVersionVariableWithUntargetedNeighbour(String variableDeclarationTemplate) {
+    String beforeDeclaration = variableDeclarationTemplate.replace("VERSION", "2.8.8");
+    String afterDeclaration = variableDeclarationTemplate.replace("VERSION", "2.9.3");
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          %s
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
+            implementation "com.github.ben-manes.caffeine:jcache:$caffeineVersion"
+          }
+          """.formatted(beforeDeclaration),
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          %s
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
+            implementation "com.github.ben-manes.caffeine:jcache:$caffeineVersion"
+          }
+          """.formatted(afterDeclaration)
+      )
+    );
+  }
+
+  @Test
+  void updateVersionInVariableToRelease() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null)),
+      //language=groovy
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          def caffeineVersion = '2.8.0'
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+          }
+          """,
+        spec -> spec.after(actual ->
+          assertThat(actual)
+            .containsPattern("def caffeineVersion = '2\\.9\\.\\d+'")
+            .actual()
+        )
+      )
+    );
+  }
+
+  @Test
+  void deeplyNestedProjectDependency() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          dependencies {
+            implementation project(":foo:bar:baz:qux:quux")
+          }
+          """,
+        spec -> spec.path("build.gradle")
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+          """,
+        spec -> spec.path("foo/bar/baz/qux/quux/build.gradle")
+      ),
+      settingsGradle(
+        """
+          rootProject.name = 'my-project'
+          include("foo:bar:baz:qux:quux")
+          """
+      )
+    );
+  }
+
+  @Test
+  void varargsDependency() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation(
+              'com.github.ben-manes.caffeine:simulator:2.8.8',
+              'com.github.ben-manes.caffeine:caffeine:2.8.8')
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation(
+              'com.github.ben-manes.caffeine:simulator:2.8.8',
+              'com.github.ben-manes.caffeine:caffeine:2.9.3')
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void junitBom_5_to_6() {
+    rewriteRun(
+      spec ->
         spec.beforeRecipe(withToolingApi())
-          .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null));
-    }
-
-    @DocumentExample
-    @Test
-    void caffeineCompileOnly() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.8.8')
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.9.3')
-              }
-              """,
-            spec -> spec.afterRecipe(after -> {
-                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
-                assertThat(maybeGp).isPresent();
-                GradleDependencyConfiguration compileClasspath = maybeGp.get().getConfiguration("compileClasspath");
-                assertThat(compileClasspath).isNotNull();
-                assertThat(compileClasspath.getRequested())
-                  .as("GradleProject requested dependencies should have been updated with the new version of caffeine")
-                  .anySatisfy(dep -> {
-                      assertThat(dep.getGroupId()).isEqualTo("com.github.ben-manes.caffeine");
-                      assertThat(dep.getArtifactId()).isEqualTo("caffeine");
-                      assertThat(dep.getVersion()).isEqualTo("2.9.3");
-                  });
-                assertThat(compileClasspath.getResolved())
-                  .as("GradleProject resolved dependencies should have been updated with the new version of caffeine")
-                  .anySatisfy(dep -> {
-                      assertThat(dep.getGroupId()).isEqualTo("com.github.ben-manes.caffeine");
-                      assertThat(dep.getArtifactId()).isEqualTo("caffeine");
-                      assertThat(dep.getVersion()).isEqualTo("2.9.3");
-                  });
-            })
-          )
-        );
-    }
-
-    /**
-     * The java-test-fixtures plugin makes a project depend on itself.
-     */
-    @Test
-    void projectWithTestFixtures() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-                id 'java-test-fixtures'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                testImplementation 'com.github.ben-manes.caffeine:caffeine:2.6.2'
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-                id 'java-test-fixtures'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                testImplementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void dependencyInsightFindsUpdatedTransitiveAfterUpgrade() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null),
-            new org.openrewrite.gradle.search.DependencyInsight("org.checkerframework", "checker-qual", null, null)
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                /*~~(org.checkerframework:checker-qual:3.19.0)~~>*/implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void fromMilestoneToLatestPatch() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("org.apache.tomcat.embed", "*", "latest.patch", null)),
-          //language=groovy
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-
-              dependencies {
-                  implementation 'org.apache.tomcat.embed:tomcat-embed-core:10.0.0-M1'
-              }
-              """,
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-
-              dependencies {
-                  implementation 'org.apache.tomcat.embed:tomcat-embed-core:10.0.27'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void mockitoTestImplementation() {
-        rewriteRun(recipeSpec ->
-              recipeSpec.beforeRecipe(withToolingApi())
-                .recipe(new UpgradeDependencyVersion("org.mockito", "*", "4.11.0", null)),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                testImplementation("org.mockito:mockito-junit-jupiter:3.12.4")
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                testImplementation("org.mockito:mockito-junit-jupiter:4.11.0")
-              }
-              """,
-            spec -> spec.afterRecipe(after -> {
-                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
-                assertThat(maybeGp).isPresent();
-                GradleDependencyConfiguration testCompileClasspath = maybeGp.get().getConfiguration("testCompileClasspath");
-                assertThat(testCompileClasspath).isNotNull();
-                assertThat(testCompileClasspath.getRequested())
-                  .as("GradleProject requested dependencies should have been updated with the new version of mockito")
-                  .anySatisfy(dep -> {
-                      assertThat(dep.getGroupId()).isEqualTo("org.mockito");
-                      assertThat(dep.getArtifactId()).isEqualTo("mockito-junit-jupiter");
-                  });
-                assertThat(testCompileClasspath.getResolved())
-                  .as("GradleProject resolved dependencies should have been updated with the new version of mockito")
-                  .anySatisfy(dep -> {
-                      assertThat(dep.getGroupId()).isEqualTo("org.mockito");
-                      assertThat(dep.getArtifactId()).isEqualTo("mockito-junit-jupiter");
-                  });
-            })
-          )
-        );
-    }
-
-    @Test
-    void updateVersionInVariable() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              def caffeineVersion = '2.8.8'
-              def otherVersion = "latest.release"
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-                implementation "com.fasterxml.jackson.core:jackson-databind:$otherVersion"
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              def caffeineVersion = '2.9.3'
-              def otherVersion = "latest.release"
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-                implementation "com.fasterxml.jackson.core:jackson-databind:$otherVersion"
-              }
-              """
-          )
-        );
-    }
-
-    /**
-     * The shared {@code caffeineVersion} variable is used by the targeted artifact ({@code caffeine}) and
-     * by a neighbor ({@code jcache}) that the recipe matcher does not match.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "def caffeineVersion = 'VERSION'",
-      "ext { caffeineVersion = 'VERSION' }"
-    })
-    void sharedVersionVariableWithUntargetedNeighbour(String variableDeclarationTemplate) {
-        String beforeDeclaration = variableDeclarationTemplate.replace("VERSION", "2.8.8");
-        String afterDeclaration = variableDeclarationTemplate.replace("VERSION", "2.9.3");
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              %s
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
-                implementation "com.github.ben-manes.caffeine:jcache:$caffeineVersion"
-              }
-              """.formatted(beforeDeclaration),
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              %s
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
-                implementation "com.github.ben-manes.caffeine:jcache:$caffeineVersion"
-              }
-              """.formatted(afterDeclaration)
-          )
-        );
-    }
-
-    @Test
-    void updateVersionInVariableToRelease() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null)),
-          //language=groovy
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              def caffeineVersion = '2.8.0'
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-              }
-              """,
-            spec -> spec.after(actual ->
-              assertThat(actual)
-                .containsPattern("def caffeineVersion = '2\\.9\\.\\d+'")
-                .actual()
-            )
-          )
-        );
-    }
-
-    @Test
-    void deeplyNestedProjectDependency() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              dependencies {
-                implementation project(":foo:bar:baz:qux:quux")
-              }
-              """,
-            spec -> spec.path("build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-              """,
-            spec -> spec.path("foo/bar/baz/qux/quux/build.gradle")
-          ),
-          settingsGradle(
-            """
-              rootProject.name = 'my-project'
-              include("foo:bar:baz:qux:quux")
-              """
-          )
-        );
-    }
-
-    @Test
-    void varargsDependency() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation(
-                  'com.github.ben-manes.caffeine:simulator:2.8.8',
-                  'com.github.ben-manes.caffeine:caffeine:2.8.8')
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation(
-                  'com.github.ben-manes.caffeine:simulator:2.8.8',
-                  'com.github.ben-manes.caffeine:caffeine:2.9.3')
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void junitBom_5_to_6() {
-        rewriteRun(
-          spec ->
-            spec.beforeRecipe(withToolingApi())
-              .recipe(new UpgradeDependencyVersion("org.junit", "junit-bom", "6.x", null)),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                testImplementation(platform('org.junit:junit-bom:5.9.3'))
-              }
-
-              java {
-                toolchain {
-                  languageVersion = JavaLanguageVersion.of(17)
-                }
-              }
-              """,
-            spec -> spec.after(actual ->
-              assertThat(actual)
-                .doesNotContain("5.9.3")
-                .containsPattern("junit-bom:6.\\d+(.\\d+)?")
-                .actual())
-          )
-        );
-    }
-
-    @Test
-    void mapNotationVariable() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              def caffeineVersion = '2.8.8'
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              def caffeineVersion = '2.9.3'
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void mapNotationLiteral() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation (group: "com.github.ben-manes.caffeine", name: "caffeine", version: '2.8.8')
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation (group: "com.github.ben-manes.caffeine", name: "caffeine", version: '2.9.3')
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void multiComponentLiteralNotation() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine", "caffeine", "2.8.8")
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine", "caffeine", "2.9.3")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void multiComponentVariableReferenceNotation() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val caffeineVersion = "2.8.8"
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val caffeineVersion = "2.9.3"
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void multiComponentVariableReferenceWithExtraProperties() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val caffeineVersion = "2.8.8"
-              extra["caffeineVersion"] = caffeineVersion
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val caffeineVersion = "2.9.3"
-              extra["caffeineVersion"] = caffeineVersion
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void multiComponentVariableReferenceSharedAcrossMultipleDependencies() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.awspring.cloud", "*", "3.4.2", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val awsVersion = "3.3.1"
-
-              dependencies {
-                  implementation("io.awspring.cloud", "spring-cloud-aws-starter", awsVersion)
-                  implementation("io.awspring.cloud", "spring-cloud-aws-starter-sqs", awsVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val awsVersion = "3.4.2"
-
-              dependencies {
-                  implementation("io.awspring.cloud", "spring-cloud-aws-starter", awsVersion)
-                  implementation("io.awspring.cloud", "spring-cloud-aws-starter-sqs", awsVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"$caffeineVersion", "${caffeineVersion}"})
-    void mapNotationGStringInterpolation(String stringInterpolationReference) {
-        rewriteRun(
-          buildGradle(
-                  """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              def caffeineVersion = '2.8.8'
-
-              dependencies {
-                implementation(group: "com.github.ben-manes.caffeine", name: "caffeine", version: "%s")
-              }
-              """.formatted(stringInterpolationReference),
-                  """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              def caffeineVersion = '2.9.3'
-
-              dependencies {
-                implementation(group: "com.github.ben-manes.caffeine", name: "caffeine", version: "%s")
-              }
-              """.formatted(stringInterpolationReference)
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"$caffeineVersion", "${caffeineVersion}"})
-    void mapNotationKStringTemplateInterpolation(String stringInterpolationReference) {
-        rewriteRun(
-          buildGradleKts(
-                  """
-              plugins {
-                `java-library`
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              val caffeineVersion = "2.8.8"
-
-              dependencies {
-                implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "%s")
-              }
-              """.formatted(stringInterpolationReference),
-                  """
-              plugins {
-                `java-library`
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              val caffeineVersion = "2.9.3"
-
-              dependencies {
-                implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "%s")
-              }
-              """.formatted(stringInterpolationReference)
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/3227")
-    @Test
-    void worksWithPlatform() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation platform("com.github.ben-manes.caffeine:caffeine:2.8.8")
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation platform("com.github.ben-manes.caffeine:caffeine:2.9.3")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void platformWithoutParenthesesAsParenthesizedArgument() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                api (platform "com.github.ben-manes.caffeine:caffeine:2.8.8")
-                implementation(platform "com.github.ben-manes.caffeine:caffeine:2.8.8")
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                api (platform "com.github.ben-manes.caffeine:caffeine:2.9.3")
-                implementation(platform "com.github.ben-manes.caffeine:caffeine:2.9.3")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void platformsAreManagedVersionAware() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null)),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation platform("org.springframework.boot:spring-boot-dependencies:2.4.0")
-                implementation("javax.servlet:javax.servlet-api")
-                implementation("org.apache.activemq:activemq-client-jakarta:5.18.2")
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation platform("org.springframework.boot:spring-boot-dependencies:3.2.4")
-                implementation("javax.servlet:javax.servlet-api:4.0.1")
-                implementation("org.apache.activemq:activemq-client-jakarta")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVersionManagedByPlatform() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
-                  implementation 'org.yaml:snakeyaml'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
-                  implementation 'org.yaml:snakeyaml:1.29'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVersionManagedByPlatformKotlinDsl() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  `java`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.5.7"))
-                  implementation("org.yaml:snakeyaml")
-              }
-              """,
-            """
-              plugins {
-                  `java`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.5.7"))
-                  implementation("org.yaml:snakeyaml:1.29")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVersionManagedByEnforcedPlatform() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:2.5.7')
-                  implementation 'org.yaml:snakeyaml'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:2.5.7')
-                  implementation 'org.yaml:snakeyaml:1.29'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void versionDeclaredAlongsidePlatformIsUpgradedInPlace() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
-                  implementation 'org.yaml:snakeyaml:1.27'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
-                  implementation 'org.yaml:snakeyaml:1.29'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotPinAVersionAConstraintGoverns() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  constraints {
-                      implementation 'org.yaml:snakeyaml:1.28'
-                  }
-                  implementation 'org.yaml:snakeyaml'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVariablesDefinedInExtraProperties() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  caffeineVersion2 = "2.8.8"
-              }
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  caffeineVersion2 = "2.9.3"
-              }
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptSharedKotlinValVariable() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation("com.fasterxml.jackson.core", "jackson-annotations", jacksonVersion)
-                  implementation("com.fasterxml.jackson.core", "jackson-core", jacksonVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation("com.fasterxml.jackson.core", "jackson-annotations", "2.21")
-                  implementation("com.fasterxml.jackson.core", "jackson-core", jacksonVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptSharedExtProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  jacksonVersion = "2.17.3"
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
-                  implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  jacksonVersion = "2.17.3"
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                  implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptSharedVariableInMapNotation() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              def jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation group: "com.fasterxml.jackson.core", name: "jackson-annotations", version: jacksonVersion
-                  implementation group: "com.fasterxml.jackson.core", name: "jackson-core", version: jacksonVersion
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              def jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation group: "com.fasterxml.jackson.core", name: "jackson-annotations", version: "2.21"
-                  implementation group: "com.fasterxml.jackson.core", name: "jackson-core", version: jacksonVersion
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptSharedVariableInKotlinNamedArguments() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation(group = "com.fasterxml.jackson.core", name = "jackson-annotations", version = jacksonVersion)
-                  implementation(group = "com.fasterxml.jackson.core", name = "jackson-core", version = jacksonVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation(group = "com.fasterxml.jackson.core", name = "jackson-annotations", version = "2.21")
-                  implementation(group = "com.fasterxml.jackson.core", name = "jackson-core", version = jacksonVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptSharedGradleProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          properties(
-            """
-              jacksonVersion=2.17.3
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
-                  implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                  implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVersionInExtSubscriptNotation() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext['caffeine.version'] = "2.8.8"
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext['caffeine.version'] = "2.9.3"
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVersionInExtBlockSetMethod() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  set('caffeine.version', "2.8.8")
-              }
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  set('caffeine.version', "2.9.3")
-              }
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVariablesDefinedInExtraPropertiesInBuildscript() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.8.8"
-                  }
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
-                  }
-              }
-              """,
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.9.3"
-                  }
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
-                  }
-              }
-              """,
-            spec -> spec.afterRecipe(cu ->
-                //noinspection DataFlowIssue
-                assertThat(cu.getMarkers().findFirst(GradleProject.class))
-                  .get()
-                  .asInstanceOf(type(GradleProject.class))
-                  .extracting(gp -> gp.getBuildscript().getConfigurations())
-                  .asInstanceOf(list(GradleDependencyConfiguration.class))
-                  .singleElement()
-                  .extracting(conf -> conf.findResolvedDependency("com.github.ben-manes.caffeine", "caffeine"))
-                  .isNotNull()
-                  .extracting(ResolvedDependency::getVersion)
-                  .as("GradleProject model should reflect the updated caffeine version")
-                  .isEqualTo("2.9.3"))
-          )
-        );
-    }
-
-    @Test
-    void upgradesMultiModuleVariablesDefinedInExtraPropertiesInBuildscript() {
-        rewriteRun(
-          settingsGradle(
-            """
-              rootProject.name = 'test'
-              include 'module1'
-              include 'module2'
-              """
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.8.8"
-                  }
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              subprojects {
-                  apply plugin: 'java'
-
-                  repositories {
-                      mavenCentral()
-                  }
-              }
-              """,
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.9.3"
-                  }
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              subprojects {
-                  apply plugin: 'java'
-
-                  repositories {
-                      mavenCentral()
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              dependencies {
-                  implementation 'com.github.ben-manes.caffeine:caffeine:' + caffeineVersion
-              }
-              """,
-            spec -> spec.path("module1/build.gradle")
-          ), buildGradle(
-            """
-              dependencies {
-                  implementation 'com.github.ben-manes.caffeine:caffeine:' + caffeineVersion
-              }
-              """,
-            spec -> spec.path("module2/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void upgradesVariablesDefinedInExtraPropertiesAlsoInBuildscript() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.8.8"
-                  }
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
-                  }
-              }
-
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  caffeineVersion2 = "2.8.8"
-              }
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
-              }
-              """,
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.9.3"
-                  }
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
-                  }
-              }
-
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  caffeineVersion2 = "2.9.3"
-              }
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void matchesGlobs() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.*", "caff*", "2.9.x", null)),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
+          .recipe(new UpgradeDependencyVersion("org.junit", "junit-bom", "6.x", null)),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            testImplementation(platform('org.junit:junit-bom:5.9.3'))
+          }
+
+          java {
+            toolchain {
+              languageVersion = JavaLanguageVersion.of(17)
+            }
+          }
+          """,
+        spec -> spec.after(actual ->
+          assertThat(actual)
+            .doesNotContain("5.9.3")
+            .containsPattern("junit-bom:6.\\d+(.\\d+)?")
+            .actual())
+      )
+    );
+  }
+
+  @Test
+  void mapNotationVariable() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          def caffeineVersion = '2.8.8'
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          def caffeineVersion = '2.9.3'
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void mapNotationLiteral() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation (group: "com.github.ben-manes.caffeine", name: "caffeine", version: '2.8.8')
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation (group: "com.github.ben-manes.caffeine", name: "caffeine", version: '2.9.3')
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void multiComponentLiteralNotation() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine", "caffeine", "2.8.8")
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine", "caffeine", "2.9.3")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void multiComponentVariableReferenceNotation() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          val caffeineVersion = "2.8.8"
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          val caffeineVersion = "2.9.3"
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void multiComponentVariableReferenceWithExtraProperties() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          val caffeineVersion = "2.8.8"
+          extra["caffeineVersion"] = caffeineVersion
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          val caffeineVersion = "2.9.3"
+          extra["caffeineVersion"] = caffeineVersion
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine", "caffeine", caffeineVersion)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void multiComponentVariableReferenceSharedAcrossMultipleDependencies() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.awspring.cloud", "*", "3.4.2", null)),
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          val awsVersion = "3.3.1"
+
+          dependencies {
+              implementation("io.awspring.cloud", "spring-cloud-aws-starter", awsVersion)
+              implementation("io.awspring.cloud", "spring-cloud-aws-starter-sqs", awsVersion)
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          val awsVersion = "3.4.2"
+
+          dependencies {
+              implementation("io.awspring.cloud", "spring-cloud-aws-starter", awsVersion)
+              implementation("io.awspring.cloud", "spring-cloud-aws-starter-sqs", awsVersion)
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"$caffeineVersion", "${caffeineVersion}"})
+  void mapNotationGStringInterpolation(String stringInterpolationReference) {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          def caffeineVersion = '2.8.8'
+
+          dependencies {
+            implementation(group: "com.github.ben-manes.caffeine", name: "caffeine", version: "%s")
+          }
+          """.formatted(stringInterpolationReference),
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          def caffeineVersion = '2.9.3'
+
+          dependencies {
+            implementation(group: "com.github.ben-manes.caffeine", name: "caffeine", version: "%s")
+          }
+          """.formatted(stringInterpolationReference)
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"$caffeineVersion", "${caffeineVersion}"})
+  void mapNotationKStringTemplateInterpolation(String stringInterpolationReference) {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+            `java-library`
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          val caffeineVersion = "2.8.8"
+
+          dependencies {
+            implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "%s")
+          }
+          """.formatted(stringInterpolationReference),
+        """
+          plugins {
+            `java-library`
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          val caffeineVersion = "2.9.3"
+
+          dependencies {
+            implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "%s")
+          }
+          """.formatted(stringInterpolationReference)
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/3227")
+  @Test
+  void worksWithPlatform() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation platform("com.github.ben-manes.caffeine:caffeine:2.8.8")
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation platform("com.github.ben-manes.caffeine:caffeine:2.9.3")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void platformWithoutParenthesesAsParenthesizedArgument() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            api (platform "com.github.ben-manes.caffeine:caffeine:2.8.8")
+            implementation(platform "com.github.ben-manes.caffeine:caffeine:2.8.8")
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            api (platform "com.github.ben-manes.caffeine:caffeine:2.9.3")
+            implementation(platform "com.github.ben-manes.caffeine:caffeine:2.9.3")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void platformsAreManagedVersionAware() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null)),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation platform("org.springframework.boot:spring-boot-dependencies:2.4.0")
+            implementation("javax.servlet:javax.servlet-api")
+            implementation("org.apache.activemq:activemq-client-jakarta:5.18.2")
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation platform("org.springframework.boot:spring-boot-dependencies:3.2.4")
+            implementation("javax.servlet:javax.servlet-api:4.0.1")
+            implementation("org.apache.activemq:activemq-client-jakarta")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesVersionManagedByPlatform() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
+              implementation 'org.yaml:snakeyaml'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
+              implementation 'org.yaml:snakeyaml:1.29'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesVersionManagedByPlatformKotlinDsl() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
+      buildGradleKts(
+        """
+          plugins {
+              `java`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation(platform("org.springframework.boot:spring-boot-dependencies:2.5.7"))
+              implementation("org.yaml:snakeyaml")
+          }
+          """,
+        """
+          plugins {
+              `java`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation(platform("org.springframework.boot:spring-boot-dependencies:2.5.7"))
+              implementation("org.yaml:snakeyaml:1.29")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesVersionManagedByEnforcedPlatform() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:2.5.7')
+              implementation 'org.yaml:snakeyaml'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:2.5.7')
+              implementation 'org.yaml:snakeyaml:1.29'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void versionDeclaredAlongsidePlatformIsUpgradedInPlace() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
+              implementation 'org.yaml:snakeyaml:1.27'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
+              implementation 'org.yaml:snakeyaml:1.29'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotPinAVersionAConstraintGoverns() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              constraints {
+                  implementation 'org.yaml:snakeyaml:1.28'
+              }
+              implementation 'org.yaml:snakeyaml'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesVariablesDefinedInExtraProperties() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              caffeineVersion2 = "2.8.8"
+          }
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
+          }
+          """,
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              caffeineVersion2 = "2.9.3"
+          }
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptSharedKotlinValVariable() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          val jacksonVersion = "2.17.3"
+
+          dependencies {
+              implementation("com.fasterxml.jackson.core", "jackson-annotations", jacksonVersion)
+              implementation("com.fasterxml.jackson.core", "jackson-core", jacksonVersion)
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          val jacksonVersion = "2.17.3"
+
+          dependencies {
+              implementation("com.fasterxml.jackson.core", "jackson-annotations", "2.21")
+              implementation("com.fasterxml.jackson.core", "jackson-core", jacksonVersion)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptSharedExtProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              jacksonVersion = "2.17.3"
+          }
+
+          dependencies {
+              implementation "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
+              implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
+          }
+          """,
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              jacksonVersion = "2.17.3"
+          }
+
+          dependencies {
+              implementation "com.fasterxml.jackson.core:jackson-annotations:2.21"
+              implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptSharedVariableInMapNotation() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          def jacksonVersion = "2.17.3"
+
+          dependencies {
+              implementation group: "com.fasterxml.jackson.core", name: "jackson-annotations", version: jacksonVersion
+              implementation group: "com.fasterxml.jackson.core", name: "jackson-core", version: jacksonVersion
+          }
+          """,
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          def jacksonVersion = "2.17.3"
+
+          dependencies {
+              implementation group: "com.fasterxml.jackson.core", name: "jackson-annotations", version: "2.21"
+              implementation group: "com.fasterxml.jackson.core", name: "jackson-core", version: jacksonVersion
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptSharedVariableInKotlinNamedArguments() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          val jacksonVersion = "2.17.3"
+
+          dependencies {
+              implementation(group = "com.fasterxml.jackson.core", name = "jackson-annotations", version = jacksonVersion)
+              implementation(group = "com.fasterxml.jackson.core", name = "jackson-core", version = jacksonVersion)
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          val jacksonVersion = "2.17.3"
+
+          dependencies {
+              implementation(group = "com.fasterxml.jackson.core", name = "jackson-annotations", version = "2.21")
+              implementation(group = "com.fasterxml.jackson.core", name = "jackson-core", version = jacksonVersion)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptSharedGradleProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      properties(
+        """
+          jacksonVersion=2.17.3
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
+              implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
+          }
+          """,
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation "com.fasterxml.jackson.core:jackson-annotations:2.21"
+              implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesVersionInExtSubscriptNotation() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext['caffeine.version'] = "2.8.8"
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
+          }
+          """,
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext['caffeine.version'] = "2.9.3"
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesVersionInExtBlockSetMethod() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              set('caffeine.version', "2.8.8")
+          }
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
+          }
+          """,
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              set('caffeine.version', "2.9.3")
+          }
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${findProperty('caffeine.version')}"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesVariablesDefinedInExtraPropertiesInBuildscript() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
               ext {
                   caffeineVersion = "2.8.8"
               }
-
-              def caffeineVersion2 = "2.8.8"
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
-                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "2.8.8"
-                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
-                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion2
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
               repositories {
                   mavenCentral()
               }
-
+              dependencies {
+                  classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
+              }
+          }
+          """,
+        """
+          buildscript {
               ext {
                   caffeineVersion = "2.9.3"
               }
-
-              def caffeineVersion2 = "2.9.3"
+              repositories {
+                  mavenCentral()
+              }
               dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
-                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "2.9.3"
-                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
-                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion2
+                  classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        spec -> spec.afterRecipe(cu ->
+          //noinspection DataFlowIssue
+          assertThat(cu.getMarkers().findFirst(GradleProject.class))
+            .get()
+            .asInstanceOf(type(GradleProject.class))
+            .extracting(gp -> gp.getBuildscript().getConfigurations())
+            .asInstanceOf(list(GradleDependencyConfiguration.class))
+            .singleElement()
+            .extracting(conf -> conf.findResolvedDependency("com.github.ben-manes.caffeine", "caffeine"))
+            .isNotNull()
+            .extracting(ResolvedDependency::getVersion)
+            .as("GradleProject model should reflect the updated caffeine version")
+            .isEqualTo("2.9.3"))
+      )
+    );
+  }
 
-    @Test
-    void defaultsToLatestRelease() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", null, "-jre")),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation 'com.google.guava:guava:29.0-jre'
-              }
-              """,
-            spec -> spec.after(after -> assertThat(after)
-              .startsWith("""
-                plugins {
-                  id 'java-library'
-                }
-
-                repositories {
-                  mavenCentral()
-                }
-
-                dependencies {
-                  implementation 'com.google.guava:guava:""")
-              .doesNotContain("guava:29.0-jre'")
-              .containsPattern("implementation 'com\\.google\\.guava:guava:[^']+'\n}\n?$")
-              .actual())
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "$caffeineVersion",
-      "${caffeineVersion}",
-      "${property('caffeineVersion')}",
-      "${project.property('caffeineVersion')}",
-      "${findProperty('caffeineVersion')}",
-      "${project.findProperty('caffeineVersion')}",
-      "${project.properties['caffeineVersion']}"
-    })
-    void versionInPropertiesFile(String propertyNotation) {
-        rewriteRun(
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.github.ben-manes.caffeine:caffeine:%s")
-              }
-              """.formatted(propertyNotation)
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "${property(\"caffeineVersion\")}",
-      "${project.property(\"caffeineVersion\")}",
-      "${findProperty(\"caffeineVersion\")}",
-      "${project.findProperty(\"caffeineVersion\")}"
-    })
-    void kotlinDslVersionInPropertiesFileUsingPropertyMethod(String propertyNotation) {
-        rewriteRun(
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine:%s")
-              }
-              """.formatted(propertyNotation)
-          )
-        );
-    }
-
-    @Test
-    void versionInPropertiesFileNotUpdatedIfNoDependencyVariable() {
-        rewriteRun(
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.github.ben-manes.caffeine:caffeine:2.9.3")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void versionInParentAndMultiModulePropertiesFiles() {
-        rewriteRun(
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("moduleA/gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-              }
-              """,
-            spec -> spec.path("build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-              }
-              """,
-            spec -> spec.path("moduleA/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void selectsVersionFromSubprojectRepositoriesInRootSubprojectsBlock() {
-        rewriteRun(
-          // Without Maven settings, so that only the projects' own repositories are searched
-          spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
-              throw new AssertionError(t);
-          }))),
-          settingsGradle(
-            """
-              rootProject.name = 'root'
-              include 'app'
-              """
-          ),
-          buildGradle(
-            """
-              subprojects {
-                  apply plugin: 'java-library'
-
-                  repositories {
-                      mavenCentral()
-                  }
-
-                  dependencies {
-                      implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-                  }
-              }
-              """,
-            """
-              subprojects {
-                  apply plugin: 'java-library'
-
-                  repositories {
-                      mavenCentral()
-                  }
-
-                  dependencies {
-                      implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              description = 'app'
-              """,
-            spec -> spec.path("app/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void selectsVersionFromSubprojectRepositoriesInRootAllprojectsBlock() {
-        rewriteRun(
-          spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
-              throw new AssertionError(t);
-          }))),
-          settingsGradle(
-            """
-              rootProject.name = 'root'
-              include 'app'
-              """
-          ),
-          buildGradle(
-            """
-              allprojects {
-                  apply plugin: 'java-library'
-
-                  dependencies {
-                      implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-                  }
-              }
-
-              subprojects {
-                  repositories {
-                      mavenCentral()
-                  }
-              }
-              """,
-            """
-              allprojects {
-                  apply plugin: 'java-library'
-
-                  dependencies {
-                      implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-                  }
-              }
-
-              subprojects {
-                  repositories {
-                      mavenCentral()
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              description = 'app'
-              """,
-            spec -> spec.path("app/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void selectsPropertyVersionFromSubprojectRepositoriesInRootSubprojectsBlock() {
-        rewriteRun(
-          spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
-              throw new AssertionError(t);
-          }))),
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          settingsGradle(
-            """
-              rootProject.name = 'root'
-              include 'app'
-              """
-          ),
-          buildGradle(
-            """
-              subprojects {
-                  apply plugin: 'java-library'
-
-                  repositories {
-                      mavenCentral()
-                  }
-
-                  dependencies {
-                      implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              description = 'app'
-              """,
-            spec -> spec.path("app/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void versionInParentSubprojectDefinitionWithPropertiesFiles() {
-        rewriteRun(
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                      mavenCentral()
-              }
-
-              subprojects {
-                  repositories {
-                      mavenCentral()
-                  }
-
-                  apply plugin: "java-library"
-
-                  dependencies {
-                    implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-                  }
-              }
-              """,
-            spec -> spec.path("build.gradle")
-          ),
-          settingsGradle(
-            """
-              rootProject.name = 'my-project'
-              include("moduleA")
-              """
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-              """,
-            spec -> spec.path("moduleA/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void versionInParentPropertiesFiles() {
-        rewriteRun(
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-              """,
-            spec -> spec.path("build.gradle")
-          ),
-          settingsGradle(
-            """
-              rootProject.name = 'my-project'
-              include("moduleA")
-              """
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-              }
-              """,
-            spec -> spec.path("moduleA/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void versionInParentUsedInChildModules() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
+  @Test
+  void upgradesMultiModuleVariablesDefinedInExtraPropertiesInBuildscript() {
+    rewriteRun(
+      settingsGradle(
+        """
+          rootProject.name = 'test'
+          include 'module1'
+          include 'module2'
+          """
+      ),
+      buildGradle(
+        """
+          buildscript {
               ext {
-                caffeineVersion = "2.8.8"
+                  caffeineVersion = "2.8.8"
               }
+          }
 
-              repositories {
-                mavenCentral()
-              }
-              """,
-              """
-              plugins {
-                id 'java-library'
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              ext {
-                caffeineVersion = "2.9.3"
-              }
-
-              repositories {
-                mavenCentral()
-              }
-              """,
-            spec -> spec.path("build.gradle")
-          ),
-          settingsGradle(
-            """
-              rootProject.name = 'my-project'
-              include("moduleA")
-              """
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
-              }
-              """,
-            spec -> spec.path("moduleA/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void versionOnlyInMultiModuleChildPropertiesFiles() {
-        rewriteRun(
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("moduleA/gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
+          subprojects {
+              apply plugin: 'java'
 
               repositories {
                   mavenCentral()
               }
+          }
+          """,
+        """
+          buildscript {
+              ext {
+                  caffeineVersion = "2.9.3"
+              }
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          subprojects {
+              apply plugin: 'java'
+
+              repositories {
+                  mavenCentral()
+              }
+          }
+          """
+      ),
+      buildGradle(
+        """
+          dependencies {
+              implementation 'com.github.ben-manes.caffeine:caffeine:' + caffeineVersion
+          }
+          """,
+        spec -> spec.path("module1/build.gradle")
+      ), buildGradle(
+      """
+        dependencies {
+            implementation 'com.github.ben-manes.caffeine:caffeine:' + caffeineVersion
+        }
+        """,
+      spec -> spec.path("module2/build.gradle")
+    )
+    );
+  }
+
+  @Test
+  void upgradesVariablesDefinedInExtraPropertiesAlsoInBuildscript() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
+              ext {
+                  caffeineVersion = "2.8.8"
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
+              }
+          }
+
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              caffeineVersion2 = "2.8.8"
+          }
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
+          }
+          """,
+        """
+          buildscript {
+              ext {
+                  caffeineVersion = "2.9.3"
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
+              }
+          }
+
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              caffeineVersion2 = "2.9.3"
+          }
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion2}"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void matchesGlobs() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.*", "caff*", "2.9.x", null)),
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              caffeineVersion = "2.8.8"
+          }
+
+          def caffeineVersion2 = "2.8.8"
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
+              implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "2.8.8"
+              implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+              implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion2
+          }
+          """,
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              caffeineVersion = "2.9.3"
+          }
+
+          def caffeineVersion2 = "2.9.3"
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
+              implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "2.9.3"
+              implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+              implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion2
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void defaultsToLatestRelease() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", null, "-jre")),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation 'com.google.guava:guava:29.0-jre'
+          }
+          """,
+        spec -> spec.after(after -> assertThat(after)
+          .startsWith("""
+            plugins {
+              id 'java-library'
+            }
+
+            repositories {
+              mavenCentral()
+            }
+
+            dependencies {
+              implementation 'com.google.guava:guava:""")
+          .doesNotContain("guava:29.0-jre'")
+          .containsPattern("implementation 'com\\.google\\.guava:guava:[^']+'\n}\n?$")
+          .actual())
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "$caffeineVersion",
+    "${caffeineVersion}",
+    "${property('caffeineVersion')}",
+    "${project.property('caffeineVersion')}",
+    "${findProperty('caffeineVersion')}",
+    "${project.findProperty('caffeineVersion')}",
+    "${project.properties['caffeineVersion']}"
+  })
+  void versionInPropertiesFile(String propertyNotation) {
+    rewriteRun(
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+            implementation ("com.github.ben-manes.caffeine:caffeine:%s")
+          }
+          """.formatted(propertyNotation)
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "${property(\"caffeineVersion\")}",
+    "${project.property(\"caffeineVersion\")}",
+    "${findProperty(\"caffeineVersion\")}",
+    "${project.findProperty(\"caffeineVersion\")}"
+  })
+  void kotlinDslVersionInPropertiesFileUsingPropertyMethod(String propertyNotation) {
+    rewriteRun(
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine:%s")
+          }
+          """.formatted(propertyNotation)
+      )
+    );
+  }
+
+  @Test
+  void versionInPropertiesFileNotUpdatedIfNoDependencyVariable() {
+    rewriteRun(
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+            implementation ("com.github.ben-manes.caffeine:caffeine:2.9.3")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void versionInParentAndMultiModulePropertiesFiles() {
+    rewriteRun(
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("moduleA/gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+            implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+          }
+          """,
+        spec -> spec.path("build.gradle")
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+            implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+          }
+          """,
+        spec -> spec.path("moduleA/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void selectsVersionFromSubprojectRepositoriesInRootSubprojectsBlock() {
+    rewriteRun(
+      // Without Maven settings, so that only the projects' own repositories are searched
+      spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
+        throw new AssertionError(t);
+      }))),
+      settingsGradle(
+        """
+          rootProject.name = 'root'
+          include 'app'
+          """
+      ),
+      buildGradle(
+        """
+          subprojects {
+              apply plugin: 'java-library'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+              }
+          }
+          """,
+        """
+          subprojects {
+              apply plugin: 'java-library'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+          }
+          """
+      ),
+      buildGradle(
+        """
+          description = 'app'
+          """,
+        spec -> spec.path("app/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void selectsVersionFromSubprojectRepositoriesInRootAllprojectsBlock() {
+    rewriteRun(
+      spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
+        throw new AssertionError(t);
+      }))),
+      settingsGradle(
+        """
+          rootProject.name = 'root'
+          include 'app'
+          """
+      ),
+      buildGradle(
+        """
+          allprojects {
+              apply plugin: 'java-library'
+
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+              }
+          }
+
+          subprojects {
+              repositories {
+                  mavenCentral()
+              }
+          }
+          """,
+        """
+          allprojects {
+              apply plugin: 'java-library'
+
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+          }
+
+          subprojects {
+              repositories {
+                  mavenCentral()
+              }
+          }
+          """
+      ),
+      buildGradle(
+        """
+          description = 'app'
+          """,
+        spec -> spec.path("app/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void selectsPropertyVersionFromSubprojectRepositoriesInRootSubprojectsBlock() {
+    rewriteRun(
+      spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
+        throw new AssertionError(t);
+      }))),
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      settingsGradle(
+        """
+          rootProject.name = 'root'
+          include 'app'
+          """
+      ),
+      buildGradle(
+        """
+          subprojects {
+              apply plugin: 'java-library'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
+              }
+          }
+          """
+      ),
+      buildGradle(
+        """
+          description = 'app'
+          """,
+        spec -> spec.path("app/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void versionInParentSubprojectDefinitionWithPropertiesFiles() {
+    rewriteRun(
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+                  mavenCentral()
+          }
+
+          subprojects {
+              repositories {
+                  mavenCentral()
+              }
+
+              apply plugin: "java-library"
 
               dependencies {
                 implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
               }
-              """,
-            spec -> spec.path("moduleA/build.gradle")
-          )
-        );
-    }
+          }
+          """,
+        spec -> spec.path("build.gradle")
+      ),
+      settingsGradle(
+        """
+          rootProject.name = 'my-project'
+          include("moduleA")
+          """
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "caffeineVersion",
-      "\"$caffeineVersion\"",
-      "\"${caffeineVersion}\"",
-      "property('caffeineVersion')",
-      "\"${property('caffeineVersion')}\"",
-      "\"${project.property('caffeineVersion')}\"",
-      "findProperty('caffeineVersion')",
-      "\"${findProperty('caffeineVersion')}\"",
-      "\"${project.findProperty('caffeineVersion')}\"",
-      "project.properties['caffeineVersion']",
-      "\"${project.properties['caffeineVersion']}\""
-    })
-    void mapNotationVariableInPropertiesFile(String propertyNotation) {
-        rewriteRun(
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
+          repositories {
+              mavenCentral()
+          }
+          """,
+        spec -> spec.path("moduleA/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void versionInParentPropertiesFiles() {
+    rewriteRun(
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+          """,
+        spec -> spec.path("build.gradle")
+      ),
+      settingsGradle(
+        """
+          rootProject.name = 'my-project'
+          include("moduleA")
+          """
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+            implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+          }
+          """,
+        spec -> spec.path("moduleA/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void versionInParentUsedInChildModules() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          ext {
+            caffeineVersion = "2.8.8"
+          }
+
+          repositories {
+            mavenCentral()
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          ext {
+            caffeineVersion = "2.9.3"
+          }
+
+          repositories {
+            mavenCentral()
+          }
+          """,
+        spec -> spec.path("build.gradle")
+      ),
+      settingsGradle(
+        """
+          rootProject.name = 'my-project'
+          include("moduleA")
+          """
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+          }
+          """,
+        spec -> spec.path("moduleA/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void versionOnlyInMultiModuleChildPropertiesFiles() {
+    rewriteRun(
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("moduleA/gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+            implementation ("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+          }
+          """,
+        spec -> spec.path("moduleA/build.gradle")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "caffeineVersion",
+    "\"$caffeineVersion\"",
+    "\"${caffeineVersion}\"",
+    "property('caffeineVersion')",
+    "\"${property('caffeineVersion')}\"",
+    "\"${project.property('caffeineVersion')}\"",
+    "findProperty('caffeineVersion')",
+    "\"${findProperty('caffeineVersion')}\"",
+    "\"${project.findProperty('caffeineVersion')}\"",
+    "project.properties['caffeineVersion']",
+    "\"${project.properties['caffeineVersion']}\""
+  })
+  void mapNotationVariableInPropertiesFile(String propertyNotation) {
+    rewriteRun(
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: %s
+          }
+          """.formatted(propertyNotation)
+      )
+    );
+  }
+
+  @Test
+  void mapNotationGStringVariableInPropertiesFile() {
+    rewriteRun(
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "${caffeineVersion}"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void globVersionsInPropertiesFileWithMultipleVersionsOnlyUpdatesCorrectProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "2.8.x", null)),
+      properties(
+        """
+          springBootVersion=3.0.0
+          caffeineVersion=2.8.0
+          """,
+        """
+          springBootVersion=3.0.0
+          caffeineVersion=2.8.8
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation("org.springframework.boot:spring-boot-starter-actuator:${springBootVersion}")
+              implementation("com.github.ben-manes.caffeine:simulator:${caffeineVersion}")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void retainLatestReleaseOrLatestIntegrationIfUsed() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.projectlombok", "lombok", "1.18.*", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation("org.projectlombok:lombok:latest.release")
+              testImplementation("org.projectlombok:lombok:latest.integration")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void dontDowngradeWhenExactVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "28.0", "-jre")),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            implementation 'com.google.guava:guava:29.0-jre'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void leaveConstraintsAlone() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0", "-jre")),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              constraints {
+                  implementation("com.google.guava:guava:28.0-jre")
               }
+              implementation("com.google.guava:guava")
+          }
+          """
+      )
+    );
+  }
 
-              repositories {
-                mavenCentral()
-              }
+  @Test
+  void unknownConfiguration() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.openapitools", "openapi-generator-cli", "5.2.1", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id "org.hidetake.swagger.generator" version "2.18.2"
+          }
 
-              dependencies {
-                implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: %s
-              }
-              """.formatted(propertyNotation)
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
 
-    @Test
-    void mapNotationGStringVariableInPropertiesFile() {
-        rewriteRun(
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
+          dependencies {
+              swaggerCodegen "org.openapitools:openapi-generator-cli:5.2.0"
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id "org.hidetake.swagger.generator" version "2.18.2"
+          }
 
-              repositories {
-                mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "${caffeineVersion}"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              swaggerCodegen "org.openapitools:openapi-generator-cli:5.2.1"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void globVersionsInPropertiesFileWithMultipleVersionsOnlyUpdatesCorrectProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "2.8.x", null)),
-          properties(
-            """
-              springBootVersion=3.0.0
-              caffeineVersion=2.8.0
-              """,
-            """
-              springBootVersion=3.0.0
-              caffeineVersion=2.8.8
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4275")
+  @Test
+  void noActionForNonStringLiterals() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+            mavenCentral()
+          }
 
-              dependencies {
-                  implementation("org.springframework.boot:spring-boot-starter-actuator:${springBootVersion}")
-                  implementation("com.github.ben-manes.caffeine:simulator:${caffeineVersion}")
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+            implementation(gradleApi())
+            jar {
+              enabled(true)
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void retainLatestReleaseOrLatestIntegrationIfUsed() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.projectlombok", "lombok", "1.18.*", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
+  @Issue("https://github.com/openrewrite/rewrite-java-dependencies/pull/106")
+  @Test
+  void isAcceptable() {
+    // Mimic org.openrewrite.java.dependencies.UpgradeTransitiveDependencyVersion#getVisitor
+    var caffeine = new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null);
+    TreeVisitor<?, ExecutionContext> visitor = caffeine.getVisitor();
 
-              repositories {
-                  mavenCentral()
-              }
+    SourceFile sourceFile = PlainTextParser.builder().build().parse("not a gradle file").findFirst().orElseThrow().withSourcePath(Path.of("not-a-gradle-file.txt"));
+    assertThat(visitor.isAcceptable(sourceFile, new InMemoryExecutionContext())).isFalse();
 
-              dependencies {
-                  implementation("org.projectlombok:lombok:latest.release")
-                  testImplementation("org.projectlombok:lombok:latest.integration")
-              }
-              """
-          )
-        );
-    }
+    sourceFile = PropertiesParser.builder().build().parse("caffeineVersion=2.8.8").findFirst().orElseThrow();
+    assertThat(visitor.isAcceptable(sourceFile, new InMemoryExecutionContext())).isTrue();
+  }
 
-    @Test
-    void dontDowngradeWhenExactVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "28.0", "-jre")),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4333")
+  @Test
+  void exactVersionWithExactPattern() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "32.1.1", "-jre")),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
 
-              repositories {
-                mavenCentral()
-              }
+          repositories {
+            mavenCentral()
+          }
 
-              dependencies {
-                implementation 'com.google.guava:guava:29.0-jre'
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+            implementation('com.google.guava:guava:29.0-jre')
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
 
-    @Test
-    void leaveConstraintsAlone() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0", "-jre")),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+          repositories {
+            mavenCentral()
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          dependencies {
+            implementation('com.google.guava:guava:32.1.1-jre')
+          }
+          """
+      )
+    );
+  }
 
-              dependencies {
-                  constraints {
-                      implementation("com.google.guava:guava:28.0-jre")
-                  }
-                  implementation("com.google.guava:guava")
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4333")
+  @Test
+  void exactVersionWithRegexPattern() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "32.1.1", "-.*?droid")),
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
 
-    @Test
-    void unknownConfiguration() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.openapitools", "openapi-generator-cli", "5.2.1", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id "org.hidetake.swagger.generator" version "2.18.2"
-              }
+          repositories {
+            mavenCentral()
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          dependencies {
+            implementation('com.google.guava:guava:29.0-android')
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
 
-              dependencies {
-                  swaggerCodegen "org.openapitools:openapi-generator-cli:5.2.0"
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id "org.hidetake.swagger.generator" version "2.18.2"
-              }
+          repositories {
+            mavenCentral()
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          dependencies {
+            implementation('com.google.guava:guava:32.1.1-android')
+          }
+          """
+      )
+    );
+  }
 
-              dependencies {
-                  swaggerCodegen "org.openapitools:openapi-generator-cli:5.2.1"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void upgradesDependencyVersionDefinedInJvmTestSuite() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id "java-library"
+              id 'jvm-test-suite'
+          }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4275")
-    @Test
-    void noActionForNonStringLiterals() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java'
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation(gradleApi())
-                jar {
-                  enabled(true)
-                }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-java-dependencies/pull/106")
-    @Test
-    void isAcceptable() {
-        // Mimic org.openrewrite.java.dependencies.UpgradeTransitiveDependencyVersion#getVisitor
-        var caffeine = new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null);
-        TreeVisitor<?, ExecutionContext> visitor = caffeine.getVisitor();
-
-        SourceFile sourceFile = PlainTextParser.builder().build().parse("not a gradle file").findFirst().orElseThrow().withSourcePath(Path.of("not-a-gradle-file.txt"));
-        assertThat(visitor.isAcceptable(sourceFile, new InMemoryExecutionContext())).isFalse();
-
-        sourceFile = PropertiesParser.builder().build().parse("caffeineVersion=2.8.8").findFirst().orElseThrow();
-        assertThat(visitor.isAcceptable(sourceFile, new InMemoryExecutionContext())).isTrue();
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/4333")
-    @Test
-    void exactVersionWithExactPattern() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "32.1.1", "-jre")),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation('com.google.guava:guava:29.0-jre')
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation('com.google.guava:guava:32.1.1-jre')
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/4333")
-    @Test
-    void exactVersionWithRegexPattern() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "32.1.1", "-.*?droid")),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation('com.google.guava:guava:29.0-android')
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation('com.google.guava:guava:32.1.1-android')
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesDependencyVersionDefinedInJvmTestSuite() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java-library"
-                  id 'jvm-test-suite'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              testing {
-                  suites {
-                      test {
-                          dependencies {
-                              implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-                          }
+          testing {
+              suites {
+                  test {
+                      dependencies {
+                          implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
                       }
                   }
               }
-              """,
-            """
-              plugins {
-                  id "java-library"
-                  id 'jvm-test-suite'
-              }
+          }
+          """,
+        """
+          plugins {
+              id "java-library"
+              id 'jvm-test-suite'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              testing {
-                  suites {
-                      test {
-                          dependencies {
-                              implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-                          }
+          testing {
+              suites {
+                  test {
+                      dependencies {
+                          implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
                       }
                   }
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removesTransitiveDependenciesFromGradleProjectMarker() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("io.vertx", "vertx-core", "5.0.1", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation 'io.vertx:vertx-core:3.9.8'
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation 'io.vertx:vertx-core:5.0.1'
-              }
-              """,
-            spec -> spec.afterRecipe(after -> {
-                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
-                assertThat(maybeGp).isPresent();
-                GradleDependencyConfiguration compileClasspath = maybeGp.get().getConfiguration("compileClasspath");
-                assertThat(compileClasspath).isNotNull();
-
-                // Check that vertx-core is updated to 5.0.1
-                assertThat(compileClasspath.getResolved())
-                  .as("GradleProject resolved dependencies should have vertx-core 5.0.1")
-                  .anySatisfy(dep -> {
-                      assertThat(dep.getGroupId()).isEqualTo("io.vertx");
-                      assertThat(dep.getArtifactId()).isEqualTo("vertx-core");
-                      assertThat(dep.getVersion()).isEqualTo("5.0.1");
-                  });
-
-                // Check that netty-codec is NOT listed amongst the dependencies as it is not a dependency of vertx-core 5.0.1
-                assertThat(compileClasspath.getResolved())
-                  .as("GradleProject resolved dependencies should NOT contain netty-codec after upgrade to vertx-core 5.0.1")
-                  .noneMatch(dep -> "io.netty".equals(dep.getGroupId()) && "netty-codec".equals(dep.getArtifactId()));
-            })
-          )
-        );
-    }
-
-    @Test
-    void dependenciesBlockInFreestandingScript() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.0-2.17.2", null)),
-          buildGradle(
-            """
-              repositories {
-                  mavenLocal()
-                  mavenCentral()
-                  maven {
-                     url = uri("https://central.sonatype.com/repository/maven-snapshots")
-                  }
-              }
-              dependencies {
-                  implementation("com.fasterxml.jackson.core:jackson-databind:2.15.2")
-              }
-              """,
-            """
-              repositories {
-                  mavenLocal()
-                  mavenCentral()
-                  maven {
-                     url = uri("https://central.sonatype.com/repository/maven-snapshots")
-                  }
-              }
-              dependencies {
-                  implementation("com.fasterxml.jackson.core:jackson-databind:2.17.2")
-              }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id("java")
-              }
-              apply from: 'dependencies.gradle'
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/4655")
-    @Test
-    void issue4655() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              version='ORC-246-1-SNAPSHOT'
-              dependencies {
-                implementation "com.veon.eurasia.oraculum:jira-api:$version"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void cannotDownloadMetaDataWhenNoRepositoriesAreDefined() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              dependencies {
-                implementation "com.github.ben-manes.caffeine:caffeine:2.8.8"
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              dependencies {
-                /*~~(com.github.ben-manes.caffeine:caffeine failed. Unable to download metadata.)~~>*/implementation "com.github.ben-manes.caffeine:caffeine:2.8.8"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void cannotDownloadMetaDataForOneNotationOfSeveralInOneCall() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              dependencies {
-                implementation "commons-lang:commons-lang:2.6", "com.github.ben-manes.caffeine:caffeine:2.8.8"
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              dependencies {
-                /*~~(com.github.ben-manes.caffeine:caffeine failed. Unable to download metadata.)~~>*/implementation "commons-lang:commons-lang:2.6", "com.github.ben-manes.caffeine:caffeine:2.8.8"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void kotlinDslString() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void kotlinDslMap() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "2.8.8")
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "2.9.3")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void kotlinDslVariable() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  val caffeineVersion = "2.8.8"
-                  implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = caffeineVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  val caffeineVersion = "2.9.3"
-                  implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = caffeineVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void kotlinDslStringInterpolation() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  val caffeineVersion = "2.8.8"
-                  implementation("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  val caffeineVersion = "2.9.3"
-                  implementation("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void shellCommandsWithEscapes() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.8.8')
-              }
-
-              task executeShellCommands {
-                  doLast {
-                      exec {
-                          commandLine 'bash', '-c', \"""
-                              RESPONSE=\\$(curl --location -s --request POST "https://localhost")
-                              echo "TEST" > "$someVar"
-                          \"""
-                      }
-                  }
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.9.3')
-              }
-
-              task executeShellCommands {
-                  doLast {
-                      exec {
-                          commandLine 'bash', '-c', \"""
-                              RESPONSE=\\$(curl --location -s --request POST "https://localhost")
-                              echo "TEST" > "$someVar"
-                          \"""
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void updateVersionDefinedInExtraPropertiesWithInlineReferenceInDependenciesGradle() {
-        rewriteRun(
-          buildGradle(
-            """
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
-              }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.8.8"
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              apply from: 'dependencies.gradle'
-              """,
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.9.3"
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              apply from: 'dependencies.gradle'
-              """
-          )
-        );
-    }
-
-    @Test
-    void updateVersionDefinedInExtraPropertiesWithConcatenatedReferenceInDependenciesGradle() {
-        rewriteRun(
-          buildGradle(
-            """
-              dependencies {
-                  implementation 'com.github.ben-manes.caffeine:caffeine:' + caffeineVersion
-              }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.8.8"
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              apply from: 'dependencies.gradle'
-              """,
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.9.3"
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              apply from: 'dependencies.gradle'
-              """
-          )
-        );
-    }
-
-    @Test
-    void ignoreVersionDefinedInExtraPropertiesWithConcatenatedReferenceInDependenciesGradleWhenConcatenationLeftIsNotADependency() {
-        rewriteRun(
-          buildGradle(
-            """
-              dependencies {
-                  implementation 'com.github.ben-manes.caffeine:' + 'caffeine:' + caffeineVersion
-              }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      caffeineVersion = "2.8.8"
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              apply from: 'dependencies.gradle'
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "\"com.fasterxml.jackson.core:jackson-databind:${gradle.jackson}\"",
-      "group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: gradle.jackson",
-      "group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: \"$gradle.jackson\"",
-      "group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: \"${gradle.jackson}\""
-    })
-    void upgradeVersionInSettingsGradleExt(String dependencyNotation) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.0", null)),
-          settingsGradle(
-            """
-              gradle.ext {
-                  jackson = '2.13.3'
-              }
-              """,
-            """
-              gradle.ext {
-                  jackson = '2.15.0'
-              }
-              """
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation %s
-              }
-              """.formatted(dependencyNotation)
-          )
-        );
-    }
-
-    @Test
-    void doesNotDowngradeRegularDependencyVersion() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("org.apache.tomcat.embed", "tomcat-embed-core", "10.1.33", null)),
-          //language=groovy
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-
-              dependencies {
-                  implementation 'org.apache.tomcat.embed:tomcat-embed-core:10.1.43'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotDowngradeBuildscriptDependencyVersion() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0-jre", null)),
-          //language=groovy
-          buildGradle(
-            """
-              buildscript {
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath("com.google.guava:guava:30.1.1-jre")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotDowngradeRegularDependencyVersionInSettingsGradleExt() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.13.2", null)),
-          settingsGradle(
-            """
-              gradle.ext {
-                  jackson = '2.13.3'
-              }
-              """
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-databind:${gradle.jackson}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotDowngradeBuildscriptDependencyVersionInSettingsGradleExt() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.13.2", null)),
-          settingsGradle(
-            """
-              gradle.ext {
-                  jackson = '2.13.3'
-              }
-              """
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath "com.fasterxml.jackson.core:jackson-databind:${gradle.jackson}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotDowngradeExtPropertyVersion() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0-jre", null)),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  guavaVersion = "30.1.1-jre"
-              }
-
-              dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradeAnnotationProcessors() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.mapstruct", "mapstruct*", "1.6.x", null)),
-          buildGradle(
-            //language=groovy
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation 'org.mapstruct:mapstruct:1.4.1.Final'
-                  annotationProcessor 'org.mapstruct:mapstruct-processor:1.4.1.Final'
-              }
-              """,
-            spec -> spec.after(actual ->
-              assertThat(actual)
-                .doesNotContain("1.4.1.Final")
-                .containsPattern("1.6.\\d+(.\\d+)?")
-                .actual())
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "$springCloudVersion",
-      "${springCloudVersion}",
-      "${property('springCloudVersion')}",
-      "${project.property('springCloudVersion')}",
-      "${findProperty('springCloudVersion')}",
-      "${project.findProperty('springCloudVersion')}",
-      "${project.properties['springCloudVersion']}"
-    })
-    void upgradesSpringDependencyManagementPluginMavenBomVersionPropertyWithGroovyDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
-          buildGradle(
-            //language=groovy
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              springCloudVersion=2021.0.8
-              """,
-            """
-              springCloudVersion=2023.0.6
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "$springCloudVersion",
-      "${springCloudVersion}",
-      "${property(\"springCloudVersion\")}",
-      "${project.property(\"springCloudVersion\")}",
-      "${findProperty(\"springCloudVersion\")}",
-      "${project.findProperty(\"springCloudVersion\")}"
-    })
-    void upgradesSpringDependencyManagementPluginMavenBomVersionPropertyWithKotlinDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val springCloudVersion: String by project
-
-              dependencyManagement {
-                  imports {
-                      mavenBom("org.springframework.cloud:spring-cloud-dependencies:%s")
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              springCloudVersion=2021.0.8
-              """,
-            """
-              springCloudVersion=2023.0.6
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
-      ext.versions = [springCloud: '%s']                                 | ${versions.springCloud}
-      ext.set('versions', [springCloud: '%s'])                           | ${rootProject.ext.versions.springCloud}
-      def versions = [springCloud: '%s']                                 | ${versions.springCloud}
-      ext.deps = [versions: [springCloud: '%s']]                         | ${deps.versions.springCloud}
-      class Versions { static final String springCloud = '%s' }          | ${Versions.springCloud}
-      """)
-    void upgradesFieldOfSpringDependencyManagementPluginMavenBomVersionWithGroovyDSL(String declaration, String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              %s
-              def springCloud = '2021.0.8'
-
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
-                  }
-              }
-              """.formatted(declaration.formatted("2021.0.8"), versionRef),
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              %s
-              def springCloud = '2021.0.8'
-
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
-                  }
-              }
-              """.formatted(declaration.formatted("2023.0.6"), versionRef)
-          )
-        );
-    }
-
-    @Test
-    void upgradesVariableOfSpringDependencyManagementPluginMavenBomButNotFieldOfTheSameNameWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              class Versions {
-                  static final String springCloud = '2021.0.8'
-              }
-              ext.springCloud = '2021.0.8'
-
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloud}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              class Versions {
-                  static final String springCloud = '2021.0.8'
-              }
-              ext.springCloud = '2023.0.6'
-
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloud}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesMapEntryOfDependencyVersionWithGroovyDSL() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-
-              ext.versions = [caffeine: '2.8.8']
-              def caffeine = '2.8.8'
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${versions.caffeine}"
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-
-              ext.versions = [caffeine: '2.9.3']
-              def caffeine = '2.8.8'
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${versions.caffeine}"
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
-      ext.caffeineVersion = '%s'         | ${project.caffeineVersion}
-      ext.caffeineVersion = '%s'         | ${project.rootProject.caffeineVersion}
-      ext.versions = [caffeine: '%s']    | ${rootProject.ext.versions.caffeine}
-      """)
-    void upgradesExtraPropertyReadThroughProjectWithGroovyDSL(String declaration, String versionRef) {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-
-              %s
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:%s"
-              }
-              """.formatted(declaration.formatted("2.8.8"), versionRef),
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-
-              %s
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:%s"
-              }
-              """.formatted(declaration.formatted("2.9.3"), versionRef)
-          )
-        );
-    }
-
-    @Test
-    void upgradesGradlePropertyReadThroughProjectWithGroovyDSL() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:${project.caffeineVersion}"
-              }
-              """
-          ),
-          properties(
-            """
-              caffeineVersion=2.8.8
-              """,
-            """
-              caffeineVersion=2.9.3
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
-    void doesNotUpgradeTheBuildsOwnVersionThroughDependencyWithGroovyDSL(String versionRef) {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:caffeine:%s"
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              version=2.8.8
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "object Versions { const val springCloud = \"%s\" }",
-      "class Versions { companion object { const val springCloud = \"%s\" } }"
-    })
-    void upgradesObjectPropertyOfSpringDependencyManagementPluginMavenBomVersionWithKotlinDSL(String declaration) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              %s
-              val springCloud = "2021.0.8"
-
-              dependencyManagement {
-                  imports {
-                      mavenBom("org.springframework.cloud:spring-cloud-dependencies:${Versions.springCloud}")
-                  }
-              }
-              """.formatted(declaration.formatted("2021.0.8")),
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              %s
-              val springCloud = "2021.0.8"
-
-              dependencyManagement {
-                  imports {
-                      mavenBom("org.springframework.cloud:spring-cloud-dependencies:${Versions.springCloud}")
-                  }
-              }
-              """.formatted(declaration.formatted("2023.0.6"))
-          )
-        );
-    }
-
-    @Test
-    void upgradesVariableDeclaredInMethodWithGroovyDSL() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-
-              void addCaffeine() {
-                  def caffeineVersion = '2.8.8'
-                  dependencies {
-                      implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
-                  }
-              }
-              addCaffeine()
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-
-              void addCaffeine() {
-                  def caffeineVersion = '2.9.3'
-                  dependencies {
-                      implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
-                  }
-              }
-              addCaffeine()
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
-    void doesNotUpgradeTheBuildsOwnVersionThroughSpringDependencyManagementPluginMavenBomWithGroovyDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              version=2021.0.8
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
-    void doesNotUpgradeTheBuildsOwnVersionThroughSpringDependencyManagementPluginMavenBomWithKotlinDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  imports {
-                      mavenBom("org.springframework.cloud:spring-cloud-dependencies:%s")
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              version=2021.0.8
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @Test
-    void upgradesSpringDependencyManagementEntryWithLiteralVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency 'io.netty:netty-codec-http:4.1.136.Final'
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency 'io.netty:netty-codec-http:4.1.141.Final'
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesSpringDependencyManagementEntryWithLiteralVersionWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:4.1.136.Final")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:4.1.141.Final")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "dependency \"io.netty:netty-codec-http:${nettyVersion}\"",
-      "dependency group: 'io.netty', name: 'netty-codec-http', version: nettyVersion",
-      "dependencySet(group: 'io.netty', version: nettyVersion) { entry 'netty-codec-http' }",
-      "dependencySet(group: 'io.netty', version: \"${nettyVersion}\") { entry 'netty-codec-http' }",
-      "dependencySet(\"io.netty:${nettyVersion}\") { entry 'netty-codec-http' }"
-    })
-    void upgradesVariableOfSpringDependencyManagementEntryWithGroovyDSL(String entry) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.136.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      %s
-                  }
-              }
-              """.formatted(entry),
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.141.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      %s
-                  }
-              }
-              """.formatted(entry)
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "${nettyVersion}",
-      "${property('nettyVersion')}",
-      "${project.properties['nettyVersion']}"
-    })
-    void upgradesGradlePropertyOfSpringDependencyManagementEntryWithGroovyDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:%s"
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              nettyVersion=4.1.136.Final
-              """,
-            """
-              nettyVersion=4.1.141.Final
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @Test
-    void upgradesGradlePropertyOfSpringDependencyManagementEntryWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion: String by project
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                  }
-              }
-              """
-          ),
-          properties(
-            """
-              nettyVersion=4.1.136.Final
-              """,
-            """
-              nettyVersion=4.1.141.Final
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "ext { nettyVersion = '%s' }",
-      "ext.nettyVersion = '%s'",
-      "ext['nettyVersion'] = '%s'",
-      "ext { set('nettyVersion', '%s') }"
-    })
-    void upgradesExtraPropertyOfSpringDependencyManagementEntryWithGroovyDSL(String declaration) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              %s
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                  }
-              }
-              """.formatted(declaration.formatted("4.1.136.Final")),
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              %s
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                  }
-              }
-              """.formatted(declaration.formatted("4.1.141.Final"))
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "val nettyVersion by extra(\"%s\")",
-      "extra[\"nettyVersion\"] = \"%s\"\nval nettyVersion: String by extra",
-      "extra.set(\"nettyVersion\", \"%s\")\nval nettyVersion: String by extra"
-    })
-    void upgradesExtraPropertyOfSpringDependencyManagementEntryWithKotlinDSL(String declaration) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              %s
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                  }
-              }
-              """.formatted(declaration.formatted("4.1.136.Final")),
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              %s
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                  }
-              }
-              """.formatted(declaration.formatted("4.1.141.Final"))
-          )
-        );
-    }
-
-    @Test
-    void upgradesExtraPropertyReferencedByPropertyCallOfSpringDependencyManagementEntryWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              extra["nettyVersion"] = "4.1.136.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:${property("nettyVersion")}")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              extra["nettyVersion"] = "4.1.141.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:${property("nettyVersion")}")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"latest.patch", "2.8.x"})
-    void upgradesVariableOfSpringDependencyManagementEntriesFromItsValueWithGroovyDSL(String newVersion) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", newVersion, null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def caffeineVersion = '2.8.0'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
-                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def caffeineVersion = '2.8.8'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
-                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"latest.patch", "2.8.x"})
-    void upgradesVariableOfSpringDependencyManagementEntriesFromItsValueWithKotlinDSL(String newVersion) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", newVersion, null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val caffeineVersion = "2.8.0"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-                      dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removesTransitiveDependenciesFromGradleProjectMarker() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi())
+        .recipe(new UpgradeDependencyVersion("io.vertx", "vertx-core", "5.0.1", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation 'io.vertx:vertx-core:3.9.8'
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation 'io.vertx:vertx-core:5.0.1'
+          }
+          """,
+        spec -> spec.afterRecipe(after -> {
+          Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+          assertThat(maybeGp).isPresent();
+          GradleDependencyConfiguration compileClasspath = maybeGp.get().getConfiguration("compileClasspath");
+          assertThat(compileClasspath).isNotNull();
+
+          // Check that vertx-core is updated to 5.0.1
+          assertThat(compileClasspath.getResolved())
+            .as("GradleProject resolved dependencies should have vertx-core 5.0.1")
+            .anySatisfy(dep -> {
+              assertThat(dep.getGroupId()).isEqualTo("io.vertx");
+              assertThat(dep.getArtifactId()).isEqualTo("vertx-core");
+              assertThat(dep.getVersion()).isEqualTo("5.0.1");
+            });
+
+          // Check that netty-codec is NOT listed amongst the dependencies as it is not a dependency of vertx-core 5.0.1
+          assertThat(compileClasspath.getResolved())
+            .as("GradleProject resolved dependencies should NOT contain netty-codec after upgrade to vertx-core 5.0.1")
+            .noneMatch(dep -> "io.netty".equals(dep.getGroupId()) && "netty-codec".equals(dep.getArtifactId()));
+        })
+      )
+    );
+  }
+
+  @Test
+  void dependenciesBlockInFreestandingScript() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.0-2.17.2", null)),
+      buildGradle(
+        """
+          repositories {
+              mavenLocal()
+              mavenCentral()
+              maven {
+                 url = uri("https://central.sonatype.com/repository/maven-snapshots")
+              }
+          }
+          dependencies {
+              implementation("com.fasterxml.jackson.core:jackson-databind:2.15.2")
+          }
+          """,
+        """
+          repositories {
+              mavenLocal()
+              mavenCentral()
+              maven {
+                 url = uri("https://central.sonatype.com/repository/maven-snapshots")
+              }
+          }
+          dependencies {
+              implementation("com.fasterxml.jackson.core:jackson-databind:2.17.2")
+          }
+          """,
+        spec -> spec.path("dependencies.gradle")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id("java")
+          }
+          apply from: 'dependencies.gradle'
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/4655")
+  @Test
+  void issue4655() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          version='ORC-246-1-SNAPSHOT'
+          dependencies {
+            implementation "com.veon.eurasia.oraculum:jira-api:$version"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void cannotDownloadMetaDataWhenNoRepositoriesAreDefined() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          dependencies {
+            implementation "com.github.ben-manes.caffeine:caffeine:2.8.8"
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          dependencies {
+            /*~~(com.github.ben-manes.caffeine:caffeine failed. Unable to download metadata.)~~>*/implementation "com.github.ben-manes.caffeine:caffeine:2.8.8"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void cannotDownloadMetaDataForOneNotationOfSeveralInOneCall() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          dependencies {
+            implementation "commons-lang:commons-lang:2.6", "com.github.ben-manes.caffeine:caffeine:2.8.8"
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          dependencies {
+            /*~~(com.github.ben-manes.caffeine:caffeine failed. Unable to download metadata.)~~>*/implementation "commons-lang:commons-lang:2.6", "com.github.ben-manes.caffeine:caffeine:2.8.8"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void kotlinDslString() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void kotlinDslMap() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "2.8.8")
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "2.9.3")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void kotlinDslVariable() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
               val caffeineVersion = "2.8.8"
+              implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = caffeineVersion)
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
 
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-                      dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              val caffeineVersion = "2.9.3"
+              implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = caffeineVersion)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void kotlinDslStringInterpolation() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              val caffeineVersion = "2.8.8"
+              implementation("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              val caffeineVersion = "2.9.3"
+              implementation("com.github.ben-manes.caffeine:caffeine:${caffeineVersion}")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void shellCommandsWithEscapes() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+
+          repositories {
+            mavenCentral()
+          }
+
+          dependencies {
+            compileOnly 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+            runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.8.8')
+          }
+
+          task executeShellCommands {
+              doLast {
+                  exec {
+                      commandLine 'bash', '-c', \"""
+                          RESPONSE=\\$(curl --location -s --request POST "https://localhost")
+                          echo "TEST" > "$someVar"
+                      \"""
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
 
-    @Test
-    void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValueWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
+          repositories {
+            mavenCentral()
+          }
 
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+          dependencies {
+            compileOnly 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+            runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.9.3')
+          }
+
+          task executeShellCommands {
+              doLast {
+                  exec {
+                      commandLine 'bash', '-c', \"""
+                          RESPONSE=\\$(curl --location -s --request POST "https://localhost")
+                          echo "TEST" > "$someVar"
+                      \"""
                   }
               }
-              """
-          ),
-          properties(
-            """
-              caffeineVersion=2.8.0
-              """,
-            """
-              caffeineVersion=2.8.8
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValueWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
+  @Test
+  void updateVersionDefinedInExtraPropertiesWithInlineReferenceInDependenciesGradle() {
+    rewriteRun(
+      buildGradle(
+        """
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+          }
+          """,
+        spec -> spec.path("dependencies.gradle")
+      ),
+      buildGradle(
+        """
+          buildscript {
+              ext {
+                  caffeineVersion = "2.8.8"
               }
-              repositories { mavenCentral() }
+          }
 
-              val caffeineVersion: String by project
+          plugins {
+              id("java")
+          }
 
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+          repositories {
+              mavenCentral()
+          }
+
+          apply from: 'dependencies.gradle'
+          """,
+        """
+          buildscript {
+              ext {
+                  caffeineVersion = "2.9.3"
+              }
+          }
+
+          plugins {
+              id("java")
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          apply from: 'dependencies.gradle'
+          """
+      )
+    );
+  }
+
+  @Test
+  void updateVersionDefinedInExtraPropertiesWithConcatenatedReferenceInDependenciesGradle() {
+    rewriteRun(
+      buildGradle(
+        """
+          dependencies {
+              implementation 'com.github.ben-manes.caffeine:caffeine:' + caffeineVersion
+          }
+          """,
+        spec -> spec.path("dependencies.gradle")
+      ),
+      buildGradle(
+        """
+          buildscript {
+              ext {
+                  caffeineVersion = "2.8.8"
+              }
+          }
+
+          plugins {
+              id("java")
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          apply from: 'dependencies.gradle'
+          """,
+        """
+          buildscript {
+              ext {
+                  caffeineVersion = "2.9.3"
+              }
+          }
+
+          plugins {
+              id("java")
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          apply from: 'dependencies.gradle'
+          """
+      )
+    );
+  }
+
+  @Test
+  void ignoreVersionDefinedInExtraPropertiesWithConcatenatedReferenceInDependenciesGradleWhenConcatenationLeftIsNotADependency() {
+    rewriteRun(
+      buildGradle(
+        """
+          dependencies {
+              implementation 'com.github.ben-manes.caffeine:' + 'caffeine:' + caffeineVersion
+          }
+          """,
+        spec -> spec.path("dependencies.gradle")
+      ),
+      buildGradle(
+        """
+          buildscript {
+              ext {
+                  caffeineVersion = "2.8.8"
+              }
+          }
+
+          plugins {
+              id("java")
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          apply from: 'dependencies.gradle'
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "\"com.fasterxml.jackson.core:jackson-databind:${gradle.jackson}\"",
+    "group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: gradle.jackson",
+    "group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: \"$gradle.jackson\"",
+    "group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: \"${gradle.jackson}\""
+  })
+  void upgradeVersionInSettingsGradleExt(String dependencyNotation) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.0", null)),
+      settingsGradle(
+        """
+          gradle.ext {
+              jackson = '2.13.3'
+          }
+          """,
+        """
+          gradle.ext {
+              jackson = '2.15.0'
+          }
+          """
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation %s
+          }
+          """.formatted(dependencyNotation)
+      )
+    );
+  }
+
+  @Test
+  void doesNotDowngradeRegularDependencyVersion() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi())
+        .recipe(new UpgradeDependencyVersion("org.apache.tomcat.embed", "tomcat-embed-core", "10.1.33", null)),
+      //language=groovy
+      buildGradle(
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+
+          dependencies {
+              implementation 'org.apache.tomcat.embed:tomcat-embed-core:10.1.43'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotDowngradeBuildscriptDependencyVersion() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi())
+        .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0-jre", null)),
+      //language=groovy
+      buildGradle(
+        """
+          buildscript {
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath("com.google.guava:guava:30.1.1-jre")
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotDowngradeRegularDependencyVersionInSettingsGradleExt() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.13.2", null)),
+      settingsGradle(
+        """
+          gradle.ext {
+              jackson = '2.13.3'
+          }
+          """
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation "com.fasterxml.jackson.core:jackson-databind:${gradle.jackson}"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotDowngradeBuildscriptDependencyVersionInSettingsGradleExt() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.13.2", null)),
+      settingsGradle(
+        """
+          gradle.ext {
+              jackson = '2.13.3'
+          }
+          """
+      ),
+      buildGradle(
+        """
+          buildscript {
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath "com.fasterxml.jackson.core:jackson-databind:${gradle.jackson}"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotDowngradeExtPropertyVersion() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi())
+        .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0-jre", null)),
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext {
+              guavaVersion = "30.1.1-jre"
+          }
+
+          dependencies {
+              implementation "com.google.guava:guava:${guavaVersion}"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradeAnnotationProcessors() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.mapstruct", "mapstruct*", "1.6.x", null)),
+      buildGradle(
+        //language=groovy
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation 'org.mapstruct:mapstruct:1.4.1.Final'
+              annotationProcessor 'org.mapstruct:mapstruct-processor:1.4.1.Final'
+          }
+          """,
+        spec -> spec.after(actual ->
+          assertThat(actual)
+            .doesNotContain("1.4.1.Final")
+            .containsPattern("1.6.\\d+(.\\d+)?")
+            .actual())
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "$springCloudVersion",
+    "${springCloudVersion}",
+    "${property('springCloudVersion')}",
+    "${project.property('springCloudVersion')}",
+    "${findProperty('springCloudVersion')}",
+    "${project.findProperty('springCloudVersion')}",
+    "${project.properties['springCloudVersion']}"
+  })
+  void upgradesSpringDependencyManagementPluginMavenBomVersionPropertyWithGroovyDSL(String versionRef) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+      buildGradle(
+        //language=groovy
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              imports {
+                  mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
+              }
+          }
+          """.formatted(versionRef)
+      ),
+      properties(
+        """
+          springCloudVersion=2021.0.8
+          """,
+        """
+          springCloudVersion=2023.0.6
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "$springCloudVersion",
+    "${springCloudVersion}",
+    "${property(\"springCloudVersion\")}",
+    "${project.property(\"springCloudVersion\")}",
+    "${findProperty(\"springCloudVersion\")}",
+    "${project.findProperty(\"springCloudVersion\")}"
+  })
+  void upgradesSpringDependencyManagementPluginMavenBomVersionPropertyWithKotlinDSL(String versionRef) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val springCloudVersion: String by project
+
+          dependencyManagement {
+              imports {
+                  mavenBom("org.springframework.cloud:spring-cloud-dependencies:%s")
+              }
+          }
+          """.formatted(versionRef)
+      ),
+      properties(
+        """
+          springCloudVersion=2021.0.8
+          """,
+        """
+          springCloudVersion=2023.0.6
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
+    ext.versions = [springCloud: '%s']                                 | ${versions.springCloud}
+    ext.set('versions', [springCloud: '%s'])                           | ${rootProject.ext.versions.springCloud}
+    def versions = [springCloud: '%s']                                 | ${versions.springCloud}
+    ext.deps = [versions: [springCloud: '%s']]                         | ${deps.versions.springCloud}
+    class Versions { static final String springCloud = '%s' }          | ${Versions.springCloud}
+    """)
+  void upgradesFieldOfSpringDependencyManagementPluginMavenBomVersionWithGroovyDSL(String declaration, String versionRef) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          %s
+          def springCloud = '2021.0.8'
+
+          dependencyManagement {
+              imports {
+                  mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
+              }
+          }
+          """.formatted(declaration.formatted("2021.0.8"), versionRef),
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          %s
+          def springCloud = '2021.0.8'
+
+          dependencyManagement {
+              imports {
+                  mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
+              }
+          }
+          """.formatted(declaration.formatted("2023.0.6"), versionRef)
+      )
+    );
+  }
+
+  @Test
+  void upgradesVariableOfSpringDependencyManagementPluginMavenBomButNotFieldOfTheSameNameWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          class Versions {
+              static final String springCloud = '2021.0.8'
+          }
+          ext.springCloud = '2021.0.8'
+
+          dependencyManagement {
+              imports {
+                  mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloud}"
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          class Versions {
+              static final String springCloud = '2021.0.8'
+          }
+          ext.springCloud = '2023.0.6'
+
+          dependencyManagement {
+              imports {
+                  mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloud}"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesMapEntryOfDependencyVersionWithGroovyDSL() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+
+          ext.versions = [caffeine: '2.8.8']
+          def caffeine = '2.8.8'
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${versions.caffeine}"
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+
+          ext.versions = [caffeine: '2.9.3']
+          def caffeine = '2.8.8'
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${versions.caffeine}"
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
+    ext.caffeineVersion = '%s'         | ${project.caffeineVersion}
+    ext.caffeineVersion = '%s'         | ${project.rootProject.caffeineVersion}
+    ext.versions = [caffeine: '%s']    | ${rootProject.ext.versions.caffeine}
+    """)
+  void upgradesExtraPropertyReadThroughProjectWithGroovyDSL(String declaration, String versionRef) {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+
+          %s
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:%s"
+          }
+          """.formatted(declaration.formatted("2.8.8"), versionRef),
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+
+          %s
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:%s"
+          }
+          """.formatted(declaration.formatted("2.9.3"), versionRef)
+      )
+    );
+  }
+
+  @Test
+  void upgradesGradlePropertyReadThroughProjectWithGroovyDSL() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:${project.caffeineVersion}"
+          }
+          """
+      ),
+      properties(
+        """
+          caffeineVersion=2.8.8
+          """,
+        """
+          caffeineVersion=2.9.3
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
+  void doesNotUpgradeTheBuildsOwnVersionThroughDependencyWithGroovyDSL(String versionRef) {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:%s"
+          }
+          """.formatted(versionRef)
+      ),
+      properties(
+        """
+          version=2.8.8
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "object Versions { const val springCloud = \"%s\" }",
+    "class Versions { companion object { const val springCloud = \"%s\" } }"
+  })
+  void upgradesObjectPropertyOfSpringDependencyManagementPluginMavenBomVersionWithKotlinDSL(String declaration) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          %s
+          val springCloud = "2021.0.8"
+
+          dependencyManagement {
+              imports {
+                  mavenBom("org.springframework.cloud:spring-cloud-dependencies:${Versions.springCloud}")
+              }
+          }
+          """.formatted(declaration.formatted("2021.0.8")),
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          %s
+          val springCloud = "2021.0.8"
+
+          dependencyManagement {
+              imports {
+                  mavenBom("org.springframework.cloud:spring-cloud-dependencies:${Versions.springCloud}")
+              }
+          }
+          """.formatted(declaration.formatted("2023.0.6"))
+      )
+    );
+  }
+
+  @Test
+  void upgradesVariableDeclaredInMethodWithGroovyDSL() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+
+          void addCaffeine() {
+              def caffeineVersion = '2.8.8'
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
+              }
+          }
+          addCaffeine()
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+
+          void addCaffeine() {
+              def caffeineVersion = '2.9.3'
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
+              }
+          }
+          addCaffeine()
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
+  void doesNotUpgradeTheBuildsOwnVersionThroughSpringDependencyManagementPluginMavenBomWithGroovyDSL(String versionRef) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              imports {
+                  mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
+              }
+          }
+          """.formatted(versionRef)
+      ),
+      properties(
+        """
+          version=2021.0.8
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
+  void doesNotUpgradeTheBuildsOwnVersionThroughSpringDependencyManagementPluginMavenBomWithKotlinDSL(String versionRef) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              imports {
+                  mavenBom("org.springframework.cloud:spring-cloud-dependencies:%s")
+              }
+          }
+          """.formatted(versionRef)
+      ),
+      properties(
+        """
+          version=2021.0.8
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @Test
+  void upgradesSpringDependencyManagementEntryWithLiteralVersionWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              dependencies {
+                  dependency 'io.netty:netty-codec-http:4.1.136.Final'
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              dependencies {
+                  dependency 'io.netty:netty-codec-http:4.1.141.Final'
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesSpringDependencyManagementEntryWithLiteralVersionWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:4.1.136.Final")
+              }
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:4.1.141.Final")
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "dependency \"io.netty:netty-codec-http:${nettyVersion}\"",
+    "dependency group: 'io.netty', name: 'netty-codec-http', version: nettyVersion",
+    "dependencySet(group: 'io.netty', version: nettyVersion) { entry 'netty-codec-http' }",
+    "dependencySet(group: 'io.netty', version: \"${nettyVersion}\") { entry 'netty-codec-http' }",
+    "dependencySet(\"io.netty:${nettyVersion}\") { entry 'netty-codec-http' }"
+  })
+  void upgradesVariableOfSpringDependencyManagementEntryWithGroovyDSL(String entry) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def nettyVersion = '4.1.136.Final'
+
+          dependencyManagement {
+              dependencies {
+                  %s
+              }
+          }
+          """.formatted(entry),
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def nettyVersion = '4.1.141.Final'
+
+          dependencyManagement {
+              dependencies {
+                  %s
+              }
+          }
+          """.formatted(entry)
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "${nettyVersion}",
+    "${property('nettyVersion')}",
+    "${project.properties['nettyVersion']}"
+  })
+  void upgradesGradlePropertyOfSpringDependencyManagementEntryWithGroovyDSL(String versionRef) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              dependencies {
+                  dependency "io.netty:netty-codec-http:%s"
+              }
+          }
+          """.formatted(versionRef)
+      ),
+      properties(
+        """
+          nettyVersion=4.1.136.Final
+          """,
+        """
+          nettyVersion=4.1.141.Final
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @Test
+  void upgradesGradlePropertyOfSpringDependencyManagementEntryWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val nettyVersion: String by project
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:$nettyVersion")
+              }
+          }
+          """
+      ),
+      properties(
+        """
+          nettyVersion=4.1.136.Final
+          """,
+        """
+          nettyVersion=4.1.141.Final
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "ext { nettyVersion = '%s' }",
+    "ext.nettyVersion = '%s'",
+    "ext['nettyVersion'] = '%s'",
+    "ext { set('nettyVersion', '%s') }"
+  })
+  void upgradesExtraPropertyOfSpringDependencyManagementEntryWithGroovyDSL(String declaration) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          %s
+
+          dependencyManagement {
+              dependencies {
+                  dependency "io.netty:netty-codec-http:${nettyVersion}"
+              }
+          }
+          """.formatted(declaration.formatted("4.1.136.Final")),
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          %s
+
+          dependencyManagement {
+              dependencies {
+                  dependency "io.netty:netty-codec-http:${nettyVersion}"
+              }
+          }
+          """.formatted(declaration.formatted("4.1.141.Final"))
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "val nettyVersion by extra(\"%s\")",
+    "extra[\"nettyVersion\"] = \"%s\"\nval nettyVersion: String by extra",
+    "extra.set(\"nettyVersion\", \"%s\")\nval nettyVersion: String by extra"
+  })
+  void upgradesExtraPropertyOfSpringDependencyManagementEntryWithKotlinDSL(String declaration) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          %s
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:$nettyVersion")
+              }
+          }
+          """.formatted(declaration.formatted("4.1.136.Final")),
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          %s
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:$nettyVersion")
+              }
+          }
+          """.formatted(declaration.formatted("4.1.141.Final"))
+      )
+    );
+  }
+
+  @Test
+  void upgradesExtraPropertyReferencedByPropertyCallOfSpringDependencyManagementEntryWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          extra["nettyVersion"] = "4.1.136.Final"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:${property("nettyVersion")}")
+              }
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          extra["nettyVersion"] = "4.1.141.Final"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:${property("nettyVersion")}")
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"latest.patch", "2.8.x"})
+  void upgradesVariableOfSpringDependencyManagementEntriesFromItsValueWithGroovyDSL(String newVersion) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", newVersion, null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def caffeineVersion = '2.8.0'
+
+          dependencyManagement {
+              dependencies {
+                  dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                  dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def caffeineVersion = '2.8.8'
+
+          dependencyManagement {
+              dependencies {
+                  dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                  dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"latest.patch", "2.8.x"})
+  void upgradesVariableOfSpringDependencyManagementEntriesFromItsValueWithKotlinDSL(String newVersion) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", newVersion, null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val caffeineVersion = "2.8.0"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+                  dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
+              }
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val caffeineVersion = "2.8.8"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+                  dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValueWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              dependencies {
+                  dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+              }
+          }
+          """
+      ),
+      properties(
+        """
+          caffeineVersion=2.8.0
+          """,
+        """
+          caffeineVersion=2.8.8
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @Test
+  void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValueWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val caffeineVersion: String by project
+
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+              }
+          }
+          """
+      ),
+      properties(
+        """
+          caffeineVersion=2.8.0
+          """,
+        """
+          caffeineVersion=2.8.8
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "dependency(\"io.netty:netty-codec-http:$nettyVersion\")",
+    "dependency(\"io.netty:netty-codec-http:${nettyVersion}\")",
+    "dependencySet(\"io.netty:$nettyVersion\") { entry(\"netty-codec-http\") }",
+    "dependencySet(\"io.netty:${nettyVersion}\") { entry(\"netty-codec-http\") }"
+  })
+  void upgradesVariableOfSpringDependencyManagementEntryWithKotlinDSL(String entry) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val nettyVersion = "4.1.136.Final"
+
+          dependencyManagement {
+              dependencies {
+                  %s
+              }
+          }
+          """.formatted(entry),
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val nettyVersion = "4.1.141.Final"
+
+          dependencyManagement {
+              dependencies {
+                  %s
+              }
+          }
+          """.formatted(entry)
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptVariableSharedBySpringDependencyManagementEntriesWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def jacksonVersion = '2.17.3'
+
+          dependencyManagement {
+              dependencies {
+                  dependency "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
+                  dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def jacksonVersion = '2.17.3'
+
+          dependencyManagement {
+              dependencies {
+                  dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
+                  dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptVariableSharedBySpringDependencyManagementEntriesWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val jacksonVersion = "2.17.3"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
+                  dependency("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
+              }
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val jacksonVersion = "2.17.3"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
+                  dependency("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptVariableSharedWithImportedBomWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def jacksonVersion = '2.17.3'
+
+          dependencyManagement {
+              imports {
+                  mavenBom "com.fasterxml.jackson:jackson-bom:${jacksonVersion}"
+              }
+              dependencies {
+                  dependency "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def jacksonVersion = '2.17.3'
+
+          dependencyManagement {
+              imports {
+                  mavenBom "com.fasterxml.jackson:jackson-bom:${jacksonVersion}"
+              }
+              dependencies {
+                  dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptVariableSharedWithImportedBomWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val jacksonVersion = "2.17.3"
+
+          dependencyManagement {
+              imports {
+                  mavenBom("com.fasterxml.jackson:jackson-bom:$jacksonVersion")
+              }
+              dependencies {
+                  dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
+              }
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val jacksonVersion = "2.17.3"
+
+          dependencyManagement {
+              imports {
+                  mavenBom("com.fasterxml.jackson:jackson-bom:$jacksonVersion")
+              }
+              dependencies {
+                  dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void pinsEntryKeepingItsExclusionsWhenAnotherEntryLacksTheNewVersionWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def nettyVersion = '4.1.136.Final'
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:${nettyVersion}") {
+                      exclude 'io.netty:netty-common'
+                  }
+                  dependency "com.example:no-such-artifact:${nettyVersion}"
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def nettyVersion = '4.1.136.Final'
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:4.1.141.Final") {
+                      exclude 'io.netty:netty-common'
+                  }
+                  dependency "com.example:no-such-artifact:${nettyVersion}"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void pinsEntryKeepingItsExclusionsWhenAnotherEntryLacksTheNewVersionWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val nettyVersion = "4.1.136.Final"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:$nettyVersion") {
+                      exclude("io.netty:netty-common")
+                  }
+                  dependency("com.example:no-such-artifact:$nettyVersion")
+              }
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val nettyVersion = "4.1.136.Final"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:4.1.141.Final") {
+                      exclude("io.netty:netty-common")
+                  }
+                  dependency("com.example:no-such-artifact:$nettyVersion")
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Disabled("A version given as a literal isn't upgraded again by a later recipe in the same run; a dependencies {} line on main stops the same way")
+  @Test
+  void pinnedEntryFollowsALaterUpgradeInTheSameRunWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.110.Final", null),
+        new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.115.Final", null)
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def nettyVersion = '4.1.100.Final'
+
+          dependencyManagement {
+              dependencies {
+                  dependency "io.netty:netty-codec-http:${nettyVersion}"
+                  dependency "com.example:no-such-artifact:${nettyVersion}"
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def nettyVersion = '4.1.100.Final'
+
+          dependencyManagement {
+              dependencies {
+                  dependency "io.netty:netty-codec-http:4.1.115.Final"
+                  dependency "com.example:no-such-artifact:${nettyVersion}"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptVariableSharedByConfiguredDependencySetEntryWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def jacksonVersion = '2.17.3'
+
+          dependencyManagement {
+              dependencies {
+                  dependencySet("com.fasterxml.jackson.core:${jacksonVersion}") {
+                      entry 'jackson-annotations'
+                      entry('jackson-core') { exclude 'org.example:legacy' }
                   }
               }
-              """
-          ),
-          properties(
-            """
-              caffeineVersion=2.8.0
-              """,
-            """
-              caffeineVersion=2.8.8
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "dependency(\"io.netty:netty-codec-http:$nettyVersion\")",
-      "dependency(\"io.netty:netty-codec-http:${nettyVersion}\")",
-      "dependencySet(\"io.netty:$nettyVersion\") { entry(\"netty-codec-http\") }",
-      "dependencySet(\"io.netty:${nettyVersion}\") { entry(\"netty-codec-http\") }"
-    })
-    void upgradesVariableOfSpringDependencyManagementEntryWithKotlinDSL(String entry) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
+  @Test
+  void doesNotCorruptVariableSharedByConfiguredDependencySetEntryWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
 
-              val nettyVersion = "4.1.136.Final"
+          val jacksonVersion = "2.17.3"
 
-              dependencyManagement {
-                  dependencies {
-                      %s
+          dependencyManagement {
+              dependencies {
+                  dependencySet("com.fasterxml.jackson.core:$jacksonVersion") {
+                      entry("jackson-annotations")
+                      entry("jackson-core") { exclude("org.example:legacy") }
                   }
               }
-              """.formatted(entry),
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntryWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          ext.jacksonVersion = '2.17.3'
+
+          dependencyManagement {
+              dependencies {
+                  dependency "com.fasterxml.jackson.core:jackson-annotations:${project.jacksonVersion}"
               }
+          }
+
+          dependencies {
+              implementation "com.fasterxml.jackson.core:jackson-core:${project.jacksonVersion}"
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          ext.jacksonVersion = '2.17.3'
+
+          dependencyManagement {
+              dependencies {
+                  dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
+              }
+          }
+
+          dependencies {
+              implementation "com.fasterxml.jackson.core:jackson-core:${project.jacksonVersion}"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntryWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val jacksonVersion = "2.17.3"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
+              }
+          }
+
+          dependencies {
+              implementation("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val jacksonVersion = "2.17.3"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
+              }
+          }
+
+          dependencies {
+              implementation("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"${project.version}", "$version", "${rootProject.version}"})
+  void doesNotUpgradeSpringDependencyManagementEntryOfTheBuildsOwnVersionWithGroovyDSL(String versionRef) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              dependencies {
+                  dependency "io.netty:netty-codec-http:%s"
+              }
+          }
+          """.formatted(versionRef)
+      ),
+      properties(
+        """
+          version=4.1.100.Final
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"${project.version}", "$version", "${rootProject.version}"})
+  void doesNotUpgradeSpringDependencyManagementEntryOfTheBuildsOwnVersionWithKotlinDSL(String versionRef) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:%s")
+              }
+          }
+          """.formatted(versionRef)
+      ),
+      properties(
+        """
+          version=4.1.100.Final
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"4.1.141.Final", "4.1.139.Final"})
+  void doesNotDowngradeVariableOfSpringDependencyManagementEntryWithGroovyDSL(String newVersion) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def nettyVersion = '4.1.141.Final'
+
+          dependencyManagement {
+              dependencies {
+                  dependency "io.netty:netty-codec-http:${nettyVersion}"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"4.1.141.Final", "4.1.139.Final"})
+  void doesNotDowngradeVariableOfSpringDependencyManagementEntryWithKotlinDSL(String newVersion) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val nettyVersion = "4.1.141.Final"
+
+          dependencyManagement {
+              dependencies {
+                  dependency("io.netty:netty-codec-http:$nettyVersion")
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "dependency \"io.netty:netty-handler:${nettyVersion}\"",
+    "dependency \"io.netty:netty-codec-http:${nettyVersion}-x\"",
+    "dependency \"${nettyGroup}:netty-codec-http:${nettyVersion}\"",
+    "dependency \"io.netty:netty-codec-http:4.1.${nettyPatch}\""
+  })
+  void doesNotChangeVariableOfUntargetedOrPartlyInterpolatedSpringDependencyManagementEntryWithGroovyDSL(String entry) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def nettyGroup = 'io.netty'
+          def nettyVersion = '4.1.136.Final'
+          def nettyPatch = '136.Final'
+
+          dependencyManagement {
+              dependencies {
+                  %s
+              }
+          }
+          """.formatted(entry)
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "dependency(\"io.netty:netty-handler:$nettyVersion\")",
+    "dependency(\"io.netty:netty-codec-http:$nettyVersion-x\")",
+    "dependency(\"$nettyGroup:netty-codec-http:$nettyVersion\")",
+    "dependency(\"io.netty:netty-codec-http:4.1.$nettyPatch\")"
+  })
+  void doesNotChangeVariableOfUntargetedOrPartlyInterpolatedSpringDependencyManagementEntryWithKotlinDSL(String entry) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val nettyGroup = "io.netty"
+          val nettyVersion = "4.1.136.Final"
+          val nettyPatch = "136.Final"
+
+          dependencyManagement {
+              dependencies {
+                  %s
+              }
+          }
+          """.formatted(entry)
+      )
+    );
+  }
+
+  @Test
+  void upgradesVariableSharedWithSpringDependencyManagementEntryOfAppliedScriptWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "*", "latest.patch", null)),
+      buildGradle(
+        """
+          buildscript {
+              ext.kotlinVersion = '1.8.21'
               repositories { mavenCentral() }
+              dependencies {
+                  classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
+              }
+          }
+          plugins {
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          apply from: 'dependencies.gradle'
+          """,
+        """
+          buildscript {
+              ext.kotlinVersion = '1.8.22'
+              repositories { mavenCentral() }
+              dependencies {
+                  classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
+              }
+          }
+          plugins {
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          apply from: 'dependencies.gradle'
+          """
+      ),
+      buildGradle(
+        """
+          dependencyManagement {
+              dependencies {
+                  dependency "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
+              }
+          }
+          """,
+        spec -> spec.path("dependencies.gradle")
+      )
+    );
+  }
 
-              val nettyVersion = "4.1.141.Final"
+  @Test
+  void upgradesGradlePropertySharedWithSpringDependencyManagementEntryOfScriptNoProjectAppliesWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("*", "*", "latest.patch", null)),
+      properties(
+        """
+          springBootVersion=3.0.12
+          """,
+        """
+          springBootVersion=3.0.13
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradle(
+        """
+          buildscript {
+              repositories { mavenCentral() }
+              dependencies {
+                  classpath "org.springframework.boot:spring-boot-gradle-plugin:$springBootVersion"
+              }
+          }
+          """
+      ),
+      buildGradle(
+        """
+          dependencyManagement {
+              dependencies {
+                  dependency "org.springframework.boot:spring-boot-starter:$springBootVersion"
+              }
+          }
+          """,
+        spec -> spec.path("gradle/dependency-management.gradle")
+      )
+    );
+  }
 
+  @Test
+  void keepsVariableOfSpringDependencyManagementEntryAlreadyOnTheNewestPatchWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+      properties("caffeineVersion=2.8.8", spec -> spec.path("gradle.properties")),
+      buildGradle(
+        """
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:jcache:2.8.8"
+          }
+          """,
+        spec -> spec.path("a-deps.gradle")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          apply from: 'a-deps.gradle'
+          dependencyManagement {
+              dependencies {
+                  dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                  dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"1.1.0.Final", "latest.release"})
+  void leavesSpringDependencyManagementEntryOfSubprojectsBlockAloneWithGroovyDSL(String newVersion) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("javax.validation", "validation-api", newVersion, null)),
+      settingsGradle("include 'a'"),
+      buildGradle(
+        """
+          plugins { id 'io.spring.dependency-management' version '1.1.7' apply false }
+          ext.validationVersion = '2.0.1.Final'
+
+          subprojects {
+              apply plugin: 'java'
+              apply plugin: 'io.spring.dependency-management'
+              repositories { mavenCentral() }
               dependencyManagement {
                   dependencies {
-                      %s
+                      dependency "javax.validation:validation-api:${validationVersion}"
+                      dependency "com.example.unpublished:private-api:${validationVersion}"
                   }
               }
-              """.formatted(entry)
-          )
-        );
-    }
+          }
+          """
+      ),
+      buildGradle("", spec -> spec.path("a/build.gradle"))
+    );
+  }
 
-    @Test
-    void doesNotCorruptVariableSharedBySpringDependencyManagementEntriesWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
+  @Test
+  void selectsFromManagedVersionForDeclarationWithoutVersionWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def caffeineVersion = '2.8.0'
+
+          dependencies {
+              implementation 'com.github.ben-manes.caffeine:caffeine'
+          }
+
+          dependencyManagement {
+              dependencies {
+                  dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                  dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
               }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def caffeineVersion = '2.8.8'
+
+          dependencies {
+              implementation 'com.github.ben-manes.caffeine:caffeine'
+          }
+
+          dependencyManagement {
+              dependencies {
+                  dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                  dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void selectsFromManagedVersionForDeclarationWithoutVersionWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val caffeineVersion = "2.8.0"
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine")
+          }
+
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+                  dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
+              }
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+
+          val caffeineVersion = "2.8.8"
+
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine")
+          }
+
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+                  dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersionWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+      settingsGradle("include 'a', 'b'"),
+      buildGradle(""),
+      buildGradle(
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.0')
+              implementation 'com.github.ben-manes.caffeine:caffeine'
+          }
+          """,
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.0')
+              implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+          }
+          """,
+        spec -> spec.path("a/build.gradle")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency 'com.github.ben-manes.caffeine:caffeine:2.9.0'
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+          }
+          """,
+        spec -> spec.path("b/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersionWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+      settingsGradle("include 'a', 'b'"),
+      buildGradleKts(""),
+      buildGradleKts(
+        """
+          plugins { java }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.0"))
+              implementation("com.github.ben-manes.caffeine:caffeine")
+          }
+          """,
+        """
+          plugins { java }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.0"))
+              implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
+          }
+          """,
+        spec -> spec.path("a/build.gradle.kts")
+      ),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:2.9.0")
+              }
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:2.9.3")
+              }
+          }
+          """,
+        spec -> spec.path("b/build.gradle.kts")
+      )
+    );
+  }
+
+  @Test
+  void upgradesLiteralSpringDependencyManagementEntryAnotherProjectResolvesAboveWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
+      settingsGradle("include 'a', 'b'"),
+      buildGradle(""),
+      buildGradle(
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:3.4.0')
+              implementation 'com.fasterxml.jackson.core:jackson-databind'
+          }
+          """,
+        spec -> spec.path("a/build.gradle")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency 'com.fasterxml.jackson.core:jackson-databind:2.17.0'
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency 'com.fasterxml.jackson.core:jackson-databind:2.17.3'
+              }
+          }
+          """,
+        spec -> spec.path("b/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void upgradesLiteralSpringDependencyManagementEntryAnotherProjectResolvesAboveWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
+      settingsGradle("include 'a', 'b'"),
+      buildGradleKts(""),
+      buildGradleKts(
+        """
+          plugins { java }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation(platform("org.springframework.boot:spring-boot-dependencies:3.4.0"))
+              implementation("com.fasterxml.jackson.core:jackson-databind")
+          }
+          """,
+        spec -> spec.path("a/build.gradle.kts")
+      ),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency("com.fasterxml.jackson.core:jackson-databind:2.17.0")
+              }
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency("com.fasterxml.jackson.core:jackson-databind:2.17.3")
+              }
+          }
+          """,
+        spec -> spec.path("b/build.gradle.kts")
+      )
+    );
+  }
+
+  @Test
+  void updatesModelOfUpgradedDependencyAnotherProjectResolvesAboveWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
+      settingsGradle("include 'a', 'b'"),
+      buildGradle(""),
+      buildGradle(
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:3.4.0')
+              implementation 'com.fasterxml.jackson.core:jackson-databind'
+          }
+          """,
+        spec -> spec.path("a/build.gradle")
+      ),
+      buildGradle(
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.0'
+          }
+          """,
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.3'
+          }
+          """,
+        spec -> spec.path("b/build.gradle").afterRecipe(after -> {
+          Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+          assertThat(maybeGp).isPresent();
+          GradleDependencyConfiguration implementation = maybeGp.get().getConfiguration("implementation");
+          assertThat(implementation).isNotNull();
+          assertThat(implementation.getRequested())
+            .as("b's model should follow its upgraded declaration")
+            .anySatisfy(dep -> {
+              assertThat(dep.getArtifactId()).isEqualTo("jackson-databind");
+              assertThat(dep.getVersion()).isEqualTo("2.17.3");
+            });
+        })
+      )
+    );
+  }
+
+  @Test
+  void updatesModelOfPinnedDependencyMatchedAlongsideAnotherWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "*", "2.17.3", null)),
+      buildGradle(
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
+              implementation 'com.fasterxml.jackson.core:jackson-annotations'
+              implementation 'com.fasterxml.jackson.core:jackson-core:2.17.0'
+          }
+          """,
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
+              implementation 'com.fasterxml.jackson.core:jackson-annotations:2.17.3'
+              implementation 'com.fasterxml.jackson.core:jackson-core:2.17.3'
+          }
+          """,
+        spec -> spec.afterRecipe(after -> {
+          Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+          assertThat(maybeGp).isPresent();
+          GradleDependencyConfiguration implementation = maybeGp.get().getConfiguration("implementation");
+          assertThat(implementation).isNotNull();
+          assertThat(implementation.getRequested())
+            .as("the model should follow the version the declaration was pinned to")
+            .anySatisfy(dep -> {
+              assertThat(dep.getArtifactId()).isEqualTo("jackson-annotations");
+              assertThat(dep.getVersion()).isEqualTo("2.17.3");
+            });
+        })
+      )
+    );
+  }
+
+  @Test
+  void selectsPatchOfPlatformManagedVersionForDependencyWithoutVersionWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+      buildGradle(
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.6.1')
+              implementation 'com.github.ben-manes.caffeine:caffeine'
+          }
+          """,
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.6.1')
+              implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+          }
+          """,
+        spec -> spec.afterRecipe(after -> {
+          Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+          assertThat(maybeGp).isPresent();
+          GradleDependencyConfiguration implementation = maybeGp.get().getConfiguration("implementation");
+          assertThat(implementation).isNotNull();
+          assertThat(implementation.getRequested())
+            .as("the model should stay on the patch line the platform manages")
+            .anySatisfy(dep -> {
+              assertThat(dep.getArtifactId()).isEqualTo("caffeine");
+              assertThat(dep.getVersion()).isEqualTo("2.9.3");
+            });
+        })
+      )
+    );
+  }
+
+  @Test
+  void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+      settingsGradle("include 'a', 'b'"),
+      buildGradle(""),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          def caffeinePatch = '0'
+          dependencyManagement {
+              dependencies {
+                  dependency "com.github.ben-manes.caffeine:caffeine:2.8.${caffeinePatch}"
+              }
+          }
+          """,
+        spec -> spec.path("a/build.gradle")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency 'com.github.ben-manes.caffeine:caffeine:2.9.0'
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+          }
+          """,
+        spec -> spec.path("b/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+      settingsGradle("include 'a', 'b'"),
+      buildGradleKts(""),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+          val caffeinePatch = "0"
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:2.8.$caffeinePatch")
+              }
+          }
+          """,
+        spec -> spec.path("a/build.gradle.kts")
+      ),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:2.9.0")
+              }
+          }
+          """,
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:2.9.3")
+              }
+          }
+          """,
+        spec -> spec.path("b/build.gradle.kts")
+      )
+    );
+  }
+
+  @Test
+  void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersionWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+      properties("caffeineVersion=2.9.3", spec -> spec.path("gradle.properties")),
+      settingsGradle("include 'a', 'b'"),
+      buildGradle(""),
+      buildGradle(
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation 'com.github.ben-manes.caffeine:caffeine:2.8.0'
+          }
+          """,
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+          }
+          """,
+        spec -> spec.path("a/build.gradle")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              dependencies {
+                  dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                  dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
+              }
+          }
+          """,
+        spec -> spec.path("b/build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersionWithKotlinDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
+      properties("caffeineVersion=2.9.3", spec -> spec.path("gradle.properties")),
+      settingsGradle("include 'a', 'b'"),
+      buildGradleKts(""),
+      buildGradleKts(
+        """
+          plugins { java }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine:2.8.0")
+          }
+          """,
+        """
+          plugins { java }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
+          }
+          """,
+        spec -> spec.path("a/build.gradle.kts")
+      ),
+      buildGradleKts(
+        """
+          plugins {
+              java
+              id("io.spring.dependency-management") version "1.1.7"
+          }
+          repositories { mavenCentral() }
+          val caffeineVersion: String by project
+
+          dependencyManagement {
+              dependencies {
+                  dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
+                  dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
+              }
+          }
+          """,
+        spec -> spec.path("b/build.gradle.kts")
+      )
+    );
+  }
+
+  @Test
+  void detachesSpringDependencyManagementEntryWhoseVariableASubprojectsBlockEntrySharesWithGroovyDSL() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+      properties("jacksonVersion=2.17.3", spec -> spec.path("gradle.properties")),
+      settingsGradle("include 'a'"),
+      buildGradle(
+        """
+          plugins { id 'io.spring.dependency-management' version '1.1.7' apply false }
+          subprojects {
+              apply plugin: 'java'
+              apply plugin: 'io.spring.dependency-management'
               repositories { mavenCentral() }
-
-              def jacksonVersion = '2.17.3'
-
               dependencyManagement {
                   dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
                       dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
                   }
               }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
+          }
+          """
+      ),
+      buildGradle(
+        """
+          dependencyManagement {
+              dependencies {
+                  dependency "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
               }
-              repositories { mavenCentral() }
+          }
+          """,
+        """
+          dependencyManagement {
+              dependencies {
+                  dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
+              }
+          }
+          """,
+        spec -> spec.path("a/build.gradle")
+      )
+    );
+  }
 
-              def jacksonVersion = '2.17.3'
+  @Test
+  void upgradesStrictlyVersionConstraintInClosure() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation('com.github.ben-manes.caffeine:caffeine:2.8.8') {
+                  version { strictly('2.8.8') }
+              }
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation('com.github.ben-manes.caffeine:caffeine:2.9.3') {
+                  version { strictly('2.9.3') }
+              }
+          }
+          """
+      )
+    );
+  }
 
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                      dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
+  @Test
+  void upgradesRequireAndPreferVersionConstraintsInClosure() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation('com.github.ben-manes.caffeine:caffeine:2.8.8') {
+                  version {
+                      require('2.8.8')
+                      prefer('2.8.8')
                   }
               }
-              """
-          )
-        );
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation('com.github.ben-manes.caffeine:caffeine:2.9.3') {
+                  version {
+                      require('2.9.3')
+                      prefer('2.9.3')
+                  }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesStrictlyVersionConstraintInClosureWithMultiComponentNotation() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation(group: 'com.github.ben-manes.caffeine', name: 'caffeine', version: '2.8.8') {
+                  version { strictly('2.8.8') }
+              }
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation(group: 'com.github.ben-manes.caffeine', name: 'caffeine', version: '2.9.3') {
+                  version { strictly('2.9.3') }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void upgradesStrictlyVersionConstraintInKotlinClosure() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine:2.8.8") {
+                  version { strictly("2.8.8") }
+              }
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation("com.github.ben-manes.caffeine:caffeine:2.9.3") {
+                  version { strictly("2.9.3") }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotTouchConstraintsOnUnrelatedDependencies() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation('com.github.ben-manes.caffeine:caffeine:2.8.8')
+              implementation('org.openrewrite:rewrite-core:8.0.0') {
+                  version { strictly('8.0.0') }
+              }
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation('com.github.ben-manes.caffeine:caffeine:2.9.3')
+              implementation('org.openrewrite:rewrite-core:8.0.0') {
+                  version { strictly('8.0.0') }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void springBoot3xBomDepManagementLatestPatch() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "latest.patch", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.0'
+          }
+          repositories {
+              mavenCentral()
+          }
+          dependencyManagement {
+              imports {
+                  mavenBom "org.springframework.boot:spring-boot-dependencies:3.1.0"
+              }
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.0'
+          }
+          repositories {
+              mavenCentral()
+          }
+          dependencyManagement {
+              imports {
+                  mavenBom "org.springframework.boot:spring-boot-dependencies:3.1.12"
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/10617")
+  @Test
+  void lowerConstraintDoesNotHoldBackTransitiveVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              constraints {
+                  implementation('org.checkerframework:checker-qual:3.10.0')
+              }
+
+              implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              constraints {
+                  implementation('org.checkerframework:checker-qual:3.10.0')
+              }
+
+              implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+          }
+          """,
+        spec -> spec.afterRecipe(after -> {
+          GradleDependencyConfiguration runtimeClasspath = after.getMarkers().findFirst(GradleProject.class)
+            .map(gp -> gp.getConfiguration("runtimeClasspath"))
+            .orElseThrow();
+          // A constraint is a lower bound, so caffeine 2.9.3 brings checker-qual to 3.19.0, as in Gradle
+          assertThat(runtimeClasspath.findResolvedDependency("org.checkerframework", "checker-qual"))
+            .extracting(ResolvedDependency::getVersion)
+            .isEqualTo("3.19.0");
+        })
+      )
+    );
+  }
+
+  @Test
+  void declaredConstraintStillAppliesAfterReResolution() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              constraints {
+                  implementation('org.checkerframework:checker-qual:3.21.0')
+              }
+
+              implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              constraints {
+                  implementation('org.checkerframework:checker-qual:3.21.0')
+              }
+
+              implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+          }
+          """,
+        spec -> spec.afterRecipe(after -> {
+          GradleDependencyConfiguration runtimeClasspath = after.getMarkers().findFirst(GradleProject.class)
+            .map(gp -> gp.getConfiguration("runtimeClasspath"))
+            .orElseThrow();
+          // Caffeine 2.9.3 asks for checker-qual 3.19.0, and the constraint raises it
+          assertThat(runtimeClasspath.findResolvedDependency("org.checkerframework", "checker-qual"))
+            .extracting(ResolvedDependency::getVersion)
+            .isEqualTo("3.21.0");
+        })
+      )
+    );
+  }
+
+  @Nested
+  class OnGradle8 implements RewriteTest {
+
+    // Spring Boot 2's Gradle plugin calls Configuration#getUploadTaskName, which Gradle 9 removed
+    // Kotlin 1.7's Gradle plugin, the last to add kotlin-stdlib-jdk8, uses SelfResolvingDependency, which Gradle 9 removed
+    @Override
+    public void defaults(RecipeSpec spec) {
+      spec.afterRecipe(matchesRealGradle());
+      spec.beforeRecipe(withToolingApi("8.14.5"))
+        .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null));
     }
 
     @Test
-    void doesNotCorruptVariableSharedBySpringDependencyManagementEntriesWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
+    void leavesVersionlessDependencyManagedByAnUpgradedPlatform() {
+      rewriteRun(
+        spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "*", "2.7.18", null)),
+        buildGradle(
+          """
+            plugins {
+                id "java"
+                id "org.springframework.boot" version "2.6.15"
+            }
+
+            repositories {
+                mavenCentral()
+            }
+
+            dependencies {
+                implementation platform("org.springframework.boot:spring-boot-dependencies:2.6.15")
+                implementation "org.springframework.boot:spring-boot-starter-web"
+            }
+            """,
+          """
+            plugins {
+                id "java"
+                id "org.springframework.boot" version "2.6.15"
+            }
+
+            repositories {
+                mavenCentral()
+            }
+
+            dependencies {
+                implementation platform("org.springframework.boot:spring-boot-dependencies:2.7.18")
+                implementation "org.springframework.boot:spring-boot-starter-web"
+            }
             """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
-                      dependency("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
-                      dependency("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
-                  }
-              }
-              """
-          )
-        );
+        )
+      );
     }
 
+    /**
+     * Plugin-provided direct dependencies are upgraded by adding a direct dependency declaration.
+     * Uses 'api' configuration because the Kotlin plugin exposes kotlin-stdlib-jdk8 as an API dependency.
+     */
     @Test
-    void doesNotCorruptVariableSharedWithImportedBomWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
+    void groovyDslUpgradesPluginProvidedDirectDependency() {
+      rewriteRun(
+        spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "kotlin-stdlib-jdk8", "1.9.0", null)),
+        buildGradle(
+          //language=groovy
+          """
+            plugins {
+                id 'org.jetbrains.kotlin.jvm' version '1.7.21'
+            }
+            repositories { mavenCentral() }
+            """,
+          //language=groovy
+          """
+            plugins {
+                id 'org.jetbrains.kotlin.jvm' version '1.7.21'
+            }
+            repositories { mavenCentral() }
+
+            dependencies {
+                api "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.0"
+            }
             """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  imports {
-                      mavenBom "com.fasterxml.jackson:jackson-bom:${jacksonVersion}"
-                  }
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  imports {
-                      mavenBom "com.fasterxml.jackson:jackson-bom:${jacksonVersion}"
-                  }
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                  }
-              }
-              """
-          )
-        );
+        )
+      );
     }
 
+    /**
+     * Plugin-provided direct dependencies are upgraded by adding a direct dependency declaration (Kotlin DSL).
+     * Uses 'api' configuration because the Kotlin plugin exposes kotlin-stdlib-jdk8 as an API dependency.
+     */
     @Test
-    void doesNotCorruptVariableSharedWithImportedBomWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
+    void kotlinDslUpgradesPluginProvidedDirectDependency() {
+      rewriteRun(
+        spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "kotlin-stdlib-jdk8", "1.9.0", null)),
+        buildGradleKts(
+          //language=kotlin
+          """
+            plugins {
+                kotlin("jvm") version "1.7.21"
+            }
+            repositories { mavenCentral() }
+            """,
+          //language=kotlin
+          """
+            plugins {
+                kotlin("jvm") version "1.7.21"
+            }
+            repositories { mavenCentral() }
+
+            dependencies {
+                api("org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.0")
+            }
             """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  imports {
-                      mavenBom("com.fasterxml.jackson:jackson-bom:$jacksonVersion")
-                  }
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  imports {
-                      mavenBom("com.fasterxml.jackson:jackson-bom:$jacksonVersion")
-                  }
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
-                  }
-              }
-              """
-          )
-        );
+        )
+      );
     }
 
+    /**
+     * The Kotlin plugin resolves its own tooling, such as swift-export-embeddable, at the plugin's version.
+     * That is no dependency of the project, so no declaration is added for it.
+     */
     @Test
-    void pinsEntryKeepingItsExclusionsWhenAnotherEntryLacksTheNewVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
+    void doesNotDeclarePluginToolingDependency() {
+      rewriteRun(
+        spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "swift-export-embeddable", "2.3.x", null)),
+        buildGradleKts(
+          //language=kotlin
+          """
+            plugins {
+                kotlin("jvm") version "2.2.21"
+            }
+            repositories { mavenCentral() }
             """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.136.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:${nettyVersion}") {
-                          exclude 'io.netty:netty-common'
-                      }
-                      dependency "com.example:no-such-artifact:${nettyVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.136.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:4.1.141.Final") {
-                          exclude 'io.netty:netty-common'
-                      }
-                      dependency "com.example:no-such-artifact:${nettyVersion}"
-                  }
-              }
-              """
-          )
-        );
+        )
+      );
     }
 
+    /**
+     * Transitive dependencies from plugins should not be upgraded by this recipe.
+     * kotlin-stdlib is a transitive dependency of kotlin-stdlib-jdk8 which is added by the Kotlin plugin.
+     */
     @Test
-    void pinsEntryKeepingItsExclusionsWhenAnotherEntryLacksTheNewVersionWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
+    void doesNotUpgradePluginProvidedTransitiveDependency() {
+      rewriteRun(
+        spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "kotlin-stdlib", "1.9.0", null)),
+        buildGradle(
+          //language=groovy
+          """
+            plugins {
+                id 'org.jetbrains.kotlin.jvm' version '1.7.21'
+            }
+            repositories { mavenCentral() }
             """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.1.136.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion") {
-                          exclude("io.netty:netty-common")
-                      }
-                      dependency("com.example:no-such-artifact:$nettyVersion")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.1.136.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:4.1.141.Final") {
-                          exclude("io.netty:netty-common")
-                      }
-                      dependency("com.example:no-such-artifact:$nettyVersion")
-                  }
-              }
-              """
-          )
-        );
+        )
+      );
     }
-
-    @Disabled("A version given as a literal isn't upgraded again by a later recipe in the same run; a dependencies {} line on main stops the same way")
-    @Test
-    void pinnedEntryFollowsALaterUpgradeInTheSameRunWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.110.Final", null),
-            new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.115.Final", null)
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.100.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                      dependency "com.example:no-such-artifact:${nettyVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.100.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:4.1.115.Final"
-                      dependency "com.example:no-such-artifact:${nettyVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedByConfiguredDependencySetEntryWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  dependencies {
-                      dependencySet("com.fasterxml.jackson.core:${jacksonVersion}") {
-                          entry 'jackson-annotations'
-                          entry('jackson-core') { exclude 'org.example:legacy' }
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedByConfiguredDependencySetEntryWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  dependencies {
-                      dependencySet("com.fasterxml.jackson.core:$jacksonVersion") {
-                          entry("jackson-annotations")
-                          entry("jackson-core") { exclude("org.example:legacy") }
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntryWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              ext.jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:${project.jacksonVersion}"
-                  }
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-core:${project.jacksonVersion}"
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              ext.jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                  }
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-core:${project.jacksonVersion}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntryWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
-                  }
-              }
-
-              dependencies {
-                  implementation("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
-                  }
-              }
-
-              dependencies {
-                  implementation("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"${project.version}", "$version", "${rootProject.version}"})
-    void doesNotUpgradeSpringDependencyManagementEntryOfTheBuildsOwnVersionWithGroovyDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:%s"
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              version=4.1.100.Final
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"${project.version}", "$version", "${rootProject.version}"})
-    void doesNotUpgradeSpringDependencyManagementEntryOfTheBuildsOwnVersionWithKotlinDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:%s")
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              version=4.1.100.Final
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"4.1.141.Final", "4.1.139.Final"})
-    void doesNotDowngradeVariableOfSpringDependencyManagementEntryWithGroovyDSL(String newVersion) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.141.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"4.1.141.Final", "4.1.139.Final"})
-    void doesNotDowngradeVariableOfSpringDependencyManagementEntryWithKotlinDSL(String newVersion) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.1.141.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "dependency \"io.netty:netty-handler:${nettyVersion}\"",
-      "dependency \"io.netty:netty-codec-http:${nettyVersion}-x\"",
-      "dependency \"${nettyGroup}:netty-codec-http:${nettyVersion}\"",
-      "dependency \"io.netty:netty-codec-http:4.1.${nettyPatch}\""
-    })
-    void doesNotChangeVariableOfUntargetedOrPartlyInterpolatedSpringDependencyManagementEntryWithGroovyDSL(String entry) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyGroup = 'io.netty'
-              def nettyVersion = '4.1.136.Final'
-              def nettyPatch = '136.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      %s
-                  }
-              }
-              """.formatted(entry)
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "dependency(\"io.netty:netty-handler:$nettyVersion\")",
-      "dependency(\"io.netty:netty-codec-http:$nettyVersion-x\")",
-      "dependency(\"$nettyGroup:netty-codec-http:$nettyVersion\")",
-      "dependency(\"io.netty:netty-codec-http:4.1.$nettyPatch\")"
-    })
-    void doesNotChangeVariableOfUntargetedOrPartlyInterpolatedSpringDependencyManagementEntryWithKotlinDSL(String entry) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyGroup = "io.netty"
-              val nettyVersion = "4.1.136.Final"
-              val nettyPatch = "136.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      %s
-                  }
-              }
-              """.formatted(entry)
-          )
-        );
-    }
-
-    @Test
-    void upgradesVariableSharedWithSpringDependencyManagementEntryOfAppliedScriptWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "*", "latest.patch", null)),
-          buildGradle(
-            """
-              buildscript {
-                  ext.kotlinVersion = '1.8.21'
-                  repositories { mavenCentral() }
-                  dependencies {
-                      classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
-                  }
-              }
-              plugins {
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              apply from: 'dependencies.gradle'
-              """,
-            """
-              buildscript {
-                  ext.kotlinVersion = '1.8.22'
-                  repositories { mavenCentral() }
-                  dependencies {
-                      classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
-                  }
-              }
-              plugins {
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              apply from: 'dependencies.gradle'
-              """
-          ),
-          buildGradle(
-            """
-              dependencyManagement {
-                  dependencies {
-                      dependency "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
-                  }
-              }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          )
-        );
-    }
-
-    @Test
-    void upgradesGradlePropertySharedWithSpringDependencyManagementEntryOfScriptNoProjectAppliesWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("*", "*", "latest.patch", null)),
-          properties(
-            """
-              springBootVersion=3.0.12
-              """,
-            """
-              springBootVersion=3.0.13
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  repositories { mavenCentral() }
-                  dependencies {
-                      classpath "org.springframework.boot:spring-boot-gradle-plugin:$springBootVersion"
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              dependencyManagement {
-                  dependencies {
-                      dependency "org.springframework.boot:spring-boot-starter:$springBootVersion"
-                  }
-              }
-              """,
-            spec -> spec.path("gradle/dependency-management.gradle")
-          )
-        );
-    }
-
-    @Test
-    void keepsVariableOfSpringDependencyManagementEntryAlreadyOnTheNewestPatchWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
-          properties("caffeineVersion=2.8.8", spec -> spec.path("gradle.properties")),
-          buildGradle(
-            """
-              dependencies {
-                  implementation "com.github.ben-manes.caffeine:jcache:2.8.8"
-              }
-              """,
-            spec -> spec.path("a-deps.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              apply from: 'a-deps.gradle'
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
-                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"1.1.0.Final", "latest.release"})
-    void leavesSpringDependencyManagementEntryOfSubprojectsBlockAloneWithGroovyDSL(String newVersion) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("javax.validation", "validation-api", newVersion, null)),
-          settingsGradle("include 'a'"),
-          buildGradle(
-            """
-              plugins { id 'io.spring.dependency-management' version '1.1.7' apply false }
-              ext.validationVersion = '2.0.1.Final'
-
-              subprojects {
-                  apply plugin: 'java'
-                  apply plugin: 'io.spring.dependency-management'
-                  repositories { mavenCentral() }
-                  dependencyManagement {
-                      dependencies {
-                          dependency "javax.validation:validation-api:${validationVersion}"
-                          dependency "com.example.unpublished:private-api:${validationVersion}"
-                      }
-                  }
-              }
-              """
-          ),
-          buildGradle("", spec -> spec.path("a/build.gradle"))
-        );
-    }
-
-    @Test
-    void selectsFromManagedVersionForDeclarationWithoutVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def caffeineVersion = '2.8.0'
-
-              dependencies {
-                  implementation 'com.github.ben-manes.caffeine:caffeine'
-              }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
-                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def caffeineVersion = '2.8.8'
-
-              dependencies {
-                  implementation 'com.github.ben-manes.caffeine:caffeine'
-              }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
-                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void selectsFromManagedVersionForDeclarationWithoutVersionWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val caffeineVersion = "2.8.0"
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine")
-              }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-                      dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val caffeineVersion = "2.8.8"
-
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine")
-              }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-                      dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradle(""),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.0')
-                  implementation 'com.github.ben-manes.caffeine:caffeine'
-              }
-              """,
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.0')
-                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'com.github.ben-manes.caffeine:caffeine:2.9.0'
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersionWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradleKts(""),
-          buildGradleKts(
-            """
-              plugins { java }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.0"))
-                  implementation("com.github.ben-manes.caffeine:caffeine")
-              }
-              """,
-            """
-              plugins { java }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.0"))
-                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
-              }
-              """,
-            spec -> spec.path("a/build.gradle.kts")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:2.9.0")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:2.9.3")
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle.kts")
-          )
-        );
-    }
-
-    @Test
-    void upgradesLiteralSpringDependencyManagementEntryAnotherProjectResolvesAboveWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradle(""),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.4.0')
-                  implementation 'com.fasterxml.jackson.core:jackson-databind'
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'com.fasterxml.jackson.core:jackson-databind:2.17.0'
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'com.fasterxml.jackson.core:jackson-databind:2.17.3'
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void upgradesLiteralSpringDependencyManagementEntryAnotherProjectResolvesAboveWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradleKts(""),
-          buildGradleKts(
-            """
-              plugins { java }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.4.0"))
-                  implementation("com.fasterxml.jackson.core:jackson-databind")
-              }
-              """,
-            spec -> spec.path("a/build.gradle.kts")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-databind:2.17.0")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-databind:2.17.3")
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle.kts")
-          )
-        );
-    }
-
-    @Test
-    void updatesModelOfUpgradedDependencyAnotherProjectResolvesAboveWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradle(""),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.4.0')
-                  implementation 'com.fasterxml.jackson.core:jackson-databind'
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.0'
-              }
-              """,
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.3'
-              }
-              """,
-            spec -> spec.path("b/build.gradle").afterRecipe(after -> {
-                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
-                assertThat(maybeGp).isPresent();
-                GradleDependencyConfiguration implementation = maybeGp.get().getConfiguration("implementation");
-                assertThat(implementation).isNotNull();
-                assertThat(implementation.getRequested())
-                  .as("b's model should follow its upgraded declaration")
-                  .anySatisfy(dep -> {
-                      assertThat(dep.getArtifactId()).isEqualTo("jackson-databind");
-                      assertThat(dep.getVersion()).isEqualTo("2.17.3");
-                  });
-            })
-          )
-        );
-    }
-
-    @Test
-    void updatesModelOfPinnedDependencyMatchedAlongsideAnotherWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "*", "2.17.3", null)),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
-                  implementation 'com.fasterxml.jackson.core:jackson-annotations'
-                  implementation 'com.fasterxml.jackson.core:jackson-core:2.17.0'
-              }
-              """,
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
-                  implementation 'com.fasterxml.jackson.core:jackson-annotations:2.17.3'
-                  implementation 'com.fasterxml.jackson.core:jackson-core:2.17.3'
-              }
-              """,
-            spec -> spec.afterRecipe(after -> {
-                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
-                assertThat(maybeGp).isPresent();
-                GradleDependencyConfiguration implementation = maybeGp.get().getConfiguration("implementation");
-                assertThat(implementation).isNotNull();
-                assertThat(implementation.getRequested())
-                  .as("the model should follow the version the declaration was pinned to")
-                  .anySatisfy(dep -> {
-                      assertThat(dep.getArtifactId()).isEqualTo("jackson-annotations");
-                      assertThat(dep.getVersion()).isEqualTo("2.17.3");
-                  });
-            })
-          )
-        );
-    }
-
-    @Test
-    void selectsPatchOfPlatformManagedVersionForDependencyWithoutVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.6.1')
-                  implementation 'com.github.ben-manes.caffeine:caffeine'
-              }
-              """,
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.6.1')
-                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-              }
-              """,
-            spec -> spec.afterRecipe(after -> {
-                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
-                assertThat(maybeGp).isPresent();
-                GradleDependencyConfiguration implementation = maybeGp.get().getConfiguration("implementation");
-                assertThat(implementation).isNotNull();
-                assertThat(implementation.getRequested())
-                  .as("the model should stay on the patch line the platform manages")
-                  .anySatisfy(dep -> {
-                      assertThat(dep.getArtifactId()).isEqualTo("caffeine");
-                      assertThat(dep.getVersion()).isEqualTo("2.9.3");
-                  });
-            })
-          )
-        );
-    }
-
-    @Test
-    void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradle(""),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              def caffeinePatch = '0'
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.github.ben-manes.caffeine:caffeine:2.8.${caffeinePatch}"
-                  }
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'com.github.ben-manes.caffeine:caffeine:2.9.0'
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradleKts(""),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              val caffeinePatch = "0"
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:2.8.$caffeinePatch")
-                  }
-              }
-              """,
-            spec -> spec.path("a/build.gradle.kts")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:2.9.0")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:2.9.3")
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle.kts")
-          )
-        );
-    }
-
-    @Test
-    void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
-          properties("caffeineVersion=2.9.3", spec -> spec.path("gradle.properties")),
-          settingsGradle("include 'a', 'b'"),
-          buildGradle(""),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.0'
-              }
-              """,
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
-                      dependency "com.github.ben-manes.caffeine:jcache:${caffeineVersion}"
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersionWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "latest.patch", null)),
-          properties("caffeineVersion=2.9.3", spec -> spec.path("gradle.properties")),
-          settingsGradle("include 'a', 'b'"),
-          buildGradleKts(""),
-          buildGradleKts(
-            """
-              plugins { java }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.0")
-              }
-              """,
-            """
-              plugins { java }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
-              }
-              """,
-            spec -> spec.path("a/build.gradle.kts")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              val caffeineVersion: String by project
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.github.ben-manes.caffeine:caffeine:$caffeineVersion")
-                      dependency("com.github.ben-manes.caffeine:jcache:$caffeineVersion")
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle.kts")
-          )
-        );
-    }
-
-    @Test
-    void detachesSpringDependencyManagementEntryWhoseVariableASubprojectsBlockEntrySharesWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          properties("jacksonVersion=2.17.3", spec -> spec.path("gradle.properties")),
-          settingsGradle("include 'a'"),
-          buildGradle(
-            """
-              plugins { id 'io.spring.dependency-management' version '1.1.7' apply false }
-              subprojects {
-                  apply plugin: 'java'
-                  apply plugin: 'io.spring.dependency-management'
-                  repositories { mavenCentral() }
-                  dependencyManagement {
-                      dependencies {
-                          dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-                      }
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
-                  }
-              }
-              """,
-            """
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                  }
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void upgradesStrictlyVersionConstraintInClosure() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.github.ben-manes.caffeine:caffeine:2.8.8') {
-                      version { strictly('2.8.8') }
-                  }
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.github.ben-manes.caffeine:caffeine:2.9.3') {
-                      version { strictly('2.9.3') }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesRequireAndPreferVersionConstraintsInClosure() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.github.ben-manes.caffeine:caffeine:2.8.8') {
-                      version {
-                          require('2.8.8')
-                          prefer('2.8.8')
-                      }
-                  }
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.github.ben-manes.caffeine:caffeine:2.9.3') {
-                      version {
-                          require('2.9.3')
-                          prefer('2.9.3')
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesStrictlyVersionConstraintInClosureWithMultiComponentNotation() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation(group: 'com.github.ben-manes.caffeine', name: 'caffeine', version: '2.8.8') {
-                      version { strictly('2.8.8') }
-                  }
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation(group: 'com.github.ben-manes.caffeine', name: 'caffeine', version: '2.9.3') {
-                      version { strictly('2.9.3') }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesStrictlyVersionConstraintInKotlinClosure() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8") {
-                      version { strictly("2.8.8") }
-                  }
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation("com.github.ben-manes.caffeine:caffeine:2.9.3") {
-                      version { strictly("2.9.3") }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotTouchConstraintsOnUnrelatedDependencies() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.github.ben-manes.caffeine:caffeine:2.8.8')
-                  implementation('org.openrewrite:rewrite-core:8.0.0') {
-                      version { strictly('8.0.0') }
-                  }
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.github.ben-manes.caffeine:caffeine:2.9.3')
-                  implementation('org.openrewrite:rewrite-core:8.0.0') {
-                      version { strictly('8.0.0') }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void springBoot3xBomDepManagementLatestPatch() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "latest.patch", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.0'
-              }
-              repositories {
-                  mavenCentral()
-              }
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.boot:spring-boot-dependencies:3.1.0"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.0'
-              }
-              repositories {
-                  mavenCentral()
-              }
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.boot:spring-boot-dependencies:3.1.12"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/10617")
-    @Test
-    void lowerConstraintDoesNotHoldBackTransitiveVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  constraints {
-                      implementation('org.checkerframework:checker-qual:3.10.0')
-                  }
-
-                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  constraints {
-                      implementation('org.checkerframework:checker-qual:3.10.0')
-                  }
-
-                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-              }
-              """,
-            spec -> spec.afterRecipe(after -> {
-                GradleDependencyConfiguration runtimeClasspath = after.getMarkers().findFirst(GradleProject.class)
-                  .map(gp -> gp.getConfiguration("runtimeClasspath"))
-                  .orElseThrow();
-                // A constraint is a lower bound, so caffeine 2.9.3 brings checker-qual to 3.19.0, as in Gradle
-                assertThat(runtimeClasspath.findResolvedDependency("org.checkerframework", "checker-qual"))
-                  .extracting(ResolvedDependency::getVersion)
-                  .isEqualTo("3.19.0");
-            })
-          )
-        );
-    }
-
-    @Test
-    void declaredConstraintStillAppliesAfterReResolution() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  constraints {
-                      implementation('org.checkerframework:checker-qual:3.21.0')
-                  }
-
-                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  constraints {
-                      implementation('org.checkerframework:checker-qual:3.21.0')
-                  }
-
-                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
-              }
-              """,
-            spec -> spec.afterRecipe(after -> {
-                GradleDependencyConfiguration runtimeClasspath = after.getMarkers().findFirst(GradleProject.class)
-                  .map(gp -> gp.getConfiguration("runtimeClasspath"))
-                  .orElseThrow();
-                // Caffeine 2.9.3 asks for checker-qual 3.19.0, and the constraint raises it
-                assertThat(runtimeClasspath.findResolvedDependency("org.checkerframework", "checker-qual"))
-                  .extracting(ResolvedDependency::getVersion)
-                  .isEqualTo("3.21.0");
-            })
-          )
-        );
-    }
-
-    @Nested
-    class OnGradle8 implements RewriteTest {
-
-        // Spring Boot 2's Gradle plugin calls Configuration#getUploadTaskName, which Gradle 9 removed
-        // Kotlin 1.7's Gradle plugin, the last to add kotlin-stdlib-jdk8, uses SelfResolvingDependency, which Gradle 9 removed
-        @Override
-        public void defaults(RecipeSpec spec) {
-            spec.afterRecipe(matchesRealGradle());
-            spec.beforeRecipe(withToolingApi("8.14.5"))
-              .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null));
-        }
-
-        @Test
-        void leavesVersionlessDependencyManagedByAnUpgradedPlatform() {
-            rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "*", "2.7.18", null)),
-              buildGradle(
-                """
-                  plugins {
-                      id "java"
-                      id "org.springframework.boot" version "2.6.15"
-                  }
-
-                  repositories {
-                      mavenCentral()
-                  }
-
-                  dependencies {
-                      implementation platform("org.springframework.boot:spring-boot-dependencies:2.6.15")
-                      implementation "org.springframework.boot:spring-boot-starter-web"
-                  }
-                  """,
-                """
-                  plugins {
-                      id "java"
-                      id "org.springframework.boot" version "2.6.15"
-                  }
-
-                  repositories {
-                      mavenCentral()
-                  }
-
-                  dependencies {
-                      implementation platform("org.springframework.boot:spring-boot-dependencies:2.7.18")
-                      implementation "org.springframework.boot:spring-boot-starter-web"
-                  }
-                  """
-              )
-            );
-        }
-
-        /**
-         * Plugin-provided direct dependencies are upgraded by adding a direct dependency declaration.
-         * Uses 'api' configuration because the Kotlin plugin exposes kotlin-stdlib-jdk8 as an API dependency.
-         */
-        @Test
-        void groovyDslUpgradesPluginProvidedDirectDependency() {
-            rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "kotlin-stdlib-jdk8", "1.9.0", null)),
-              buildGradle(
-                //language=groovy
-                """
-                  plugins {
-                      id 'org.jetbrains.kotlin.jvm' version '1.7.21'
-                  }
-                  repositories { mavenCentral() }
-                  """,
-                //language=groovy
-                """
-                  plugins {
-                      id 'org.jetbrains.kotlin.jvm' version '1.7.21'
-                  }
-                  repositories { mavenCentral() }
-
-                  dependencies {
-                      api "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.0"
-                  }
-                  """
-              )
-            );
-        }
-
-        /**
-         * Plugin-provided direct dependencies are upgraded by adding a direct dependency declaration (Kotlin DSL).
-         * Uses 'api' configuration because the Kotlin plugin exposes kotlin-stdlib-jdk8 as an API dependency.
-         */
-        @Test
-        void kotlinDslUpgradesPluginProvidedDirectDependency() {
-            rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "kotlin-stdlib-jdk8", "1.9.0", null)),
-              buildGradleKts(
-                //language=kotlin
-                """
-                  plugins {
-                      kotlin("jvm") version "1.7.21"
-                  }
-                  repositories { mavenCentral() }
-                  """,
-                //language=kotlin
-                """
-                  plugins {
-                      kotlin("jvm") version "1.7.21"
-                  }
-                  repositories { mavenCentral() }
-
-                  dependencies {
-                      api("org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.0")
-                  }
-                  """
-              )
-            );
-        }
-
-        /**
-         * The Kotlin plugin resolves its own tooling, such as swift-export-embeddable, at the plugin's version.
-         * That is no dependency of the project, so no declaration is added for it.
-         */
-        @Test
-        void doesNotDeclarePluginToolingDependency() {
-            rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "swift-export-embeddable", "2.3.x", null)),
-              buildGradleKts(
-                //language=kotlin
-                """
-                  plugins {
-                      kotlin("jvm") version "2.2.21"
-                  }
-                  repositories { mavenCentral() }
-                  """
-              )
-            );
-        }
-
-        /**
-         * Transitive dependencies from plugins should not be upgraded by this recipe.
-         * kotlin-stdlib is a transitive dependency of kotlin-stdlib-jdk8 which is added by the Kotlin plugin.
-         */
-        @Test
-        void doesNotUpgradePluginProvidedTransitiveDependency() {
-            rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "kotlin-stdlib", "1.9.0", null)),
-              buildGradle(
-                //language=groovy
-                """
-                  plugins {
-                      id 'org.jetbrains.kotlin.jvm' version '1.7.21'
-                  }
-                  repositories { mavenCentral() }
-                  """
-              )
-            );
-        }
-    }
+  }
 }

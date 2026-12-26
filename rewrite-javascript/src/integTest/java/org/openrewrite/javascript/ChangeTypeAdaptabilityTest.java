@@ -31,44 +31,44 @@ import static org.openrewrite.javascript.Assertions.javascript;
  */
 class ChangeTypeAdaptabilityTest implements RewriteTest {
 
-    @Test
-    void functionCallDoesNotThrow() {
-        AtomicBoolean hasFunctionCall = new AtomicBoolean(false);
-        rewriteRun(
-          spec -> spec.recipe(new ChangeType("Foo", "Bar", false)),
-          javascript(
-            """
-              class Foo {
-                  getHandler() {
-                      return function() { return 1; };
-                  }
+  @Test
+  void functionCallDoesNotThrow() {
+    AtomicBoolean hasFunctionCall = new AtomicBoolean(false);
+    rewriteRun(
+      spec -> spec.recipe(new ChangeType("Foo", "Bar", false)),
+      javascript(
+        """
+          class Foo {
+              getHandler() {
+                  return function() { return 1; };
               }
-              var result = new Foo().getHandler()();
-              """,
-            """
-              class Bar {
-                  getHandler() {
-                      return function() { return 1; };
-                  }
+          }
+          var result = new Foo().getHandler()();
+          """,
+        """
+          class Bar {
+              getHandler() {
+                  return function() { return 1; };
               }
-              var result = new Bar().getHandler()();
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                new JavaScriptVisitor<Integer>() {
-                    @Override
-                    public JS.FunctionCall visitFunctionCall(JS.FunctionCall functionCall, Integer p) {
-                        hasFunctionCall.set(true);
-                        return functionCall;
-                    }
-                }.visit(cu, 0);
-                assertThat(hasFunctionCall.get())
-                  .as("Expected parsed JavaScript to contain a JS.FunctionCall node")
-                  .isTrue();
-                assertThat(cu.getClasses().getFirst().getType())
-                  .as("Expected JS ClassDeclaration to have type attribution")
-                  .isNotNull();
-            })
-          )
-        );
-    }
+          }
+          var result = new Bar().getHandler()();
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          new JavaScriptVisitor<Integer>() {
+            @Override
+            public JS.FunctionCall visitFunctionCall(JS.FunctionCall functionCall, Integer p) {
+              hasFunctionCall.set(true);
+              return functionCall;
+            }
+          }.visit(cu, 0);
+          assertThat(hasFunctionCall.get())
+            .as("Expected parsed JavaScript to contain a JS.FunctionCall node")
+            .isTrue();
+          assertThat(cu.getClasses().getFirst().getType())
+            .as("Expected JS ClassDeclaration to have type attribution")
+            .isNotNull();
+        })
+      )
+    );
+  }
 }

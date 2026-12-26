@@ -39,95 +39,95 @@ import static org.openrewrite.xml.Assertions.xml;
  */
 class AndroidTraitScanningRecipeIntegrationTest implements RewriteTest {
 
-    public static class FindMissingStringResources extends ScanningRecipe<Set<String>> {
-        @Override
-        public String getDisplayName() {
-            return "Find missing R.string.* references";
-        }
-
-        @Override
-        public String getDescription() {
-            return "Flag every `R.string.<name>` reference whose `<string name=\"<name>\">` is not declared " +
-                    "in any scanned XML resource file.";
-        }
-
-        @Override
-        public Set<String> getInitialValue(ExecutionContext ctx) {
-            return new HashSet<>();
-        }
-
-        @Override
-        public TreeVisitor<?, ExecutionContext> getScanner(Set<String> known) {
-            return new XmlIsoVisitor<ExecutionContext>() {
-                @Override
-                public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                    if ("string".equals(tag.getName())) {
-                        for (Xml.Attribute a : tag.getAttributes()) {
-                            if ("name".equals(a.getKeyAsString())) {
-                                known.add(a.getValueAsString());
-                            }
-                        }
-                    }
-                    return super.visitTag(tag, ctx);
-                }
-            };
-        }
-
-        @Override
-        public TreeVisitor<?, ExecutionContext> getVisitor(Set<String> known) {
-            return new AndroidResourceReference.Matcher().asVisitor((ref, ctx) -> {
-                if ("string".equals(ref.getResourceType()) && !known.contains(ref.getResourceName())) {
-                    return SearchResult.found(ref.getTree(),
-                            "missing string resource: " + ref.getResourceName());
-                }
-                return ref.getTree();
-            });
-        }
+  public static class FindMissingStringResources extends ScanningRecipe<Set<String>> {
+    @Override
+    public String getDisplayName() {
+      return "Find missing R.string.* references";
     }
 
-    @Test
-    void flagsOnlyMissingStringResources() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMissingStringResources()),
-          xml(
-            """
-              <resources>
-                  <string name="app_name">Demo</string>
-                  <string name="known_label">Known</string>
-              </resources>
-              """,
-            spec -> spec.path("res/values/strings.xml")
-          ),
-          java(
-            """
-              class R {
-                  static class string {
-                      static int app_name = 0;
-                      static int known_label = 0;
-                      static int missing_label = 0;
-                  }
-              }
-              class Test {
-                  int a() { return R.string.app_name; }
-                  int b() { return R.string.known_label; }
-                  int c() { return R.string.missing_label; }
-              }
-              """,
-            """
-              class R {
-                  static class string {
-                      static int app_name = 0;
-                      static int known_label = 0;
-                      static int missing_label = 0;
-                  }
-              }
-              class Test {
-                  int a() { return R.string.app_name; }
-                  int b() { return R.string.known_label; }
-                  int c() { return /*~~(missing string resource: missing_label)~~>*/R.string.missing_label; }
-              }
-              """
-          )
-        );
+    @Override
+    public String getDescription() {
+      return "Flag every `R.string.<name>` reference whose `<string name=\"<name>\">` is not declared " +
+        "in any scanned XML resource file.";
     }
+
+    @Override
+    public Set<String> getInitialValue(ExecutionContext ctx) {
+      return new HashSet<>();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Set<String> known) {
+      return new XmlIsoVisitor<ExecutionContext>() {
+        @Override
+        public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+          if ("string".equals(tag.getName())) {
+            for (Xml.Attribute a : tag.getAttributes()) {
+              if ("name".equals(a.getKeyAsString())) {
+                known.add(a.getValueAsString());
+              }
+            }
+          }
+          return super.visitTag(tag, ctx);
+        }
+      };
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Set<String> known) {
+      return new AndroidResourceReference.Matcher().asVisitor((ref, ctx) -> {
+        if ("string".equals(ref.getResourceType()) && !known.contains(ref.getResourceName())) {
+          return SearchResult.found(ref.getTree(),
+            "missing string resource: " + ref.getResourceName());
+        }
+        return ref.getTree();
+      });
+    }
+  }
+
+  @Test
+  void flagsOnlyMissingStringResources() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMissingStringResources()),
+      xml(
+        """
+          <resources>
+              <string name="app_name">Demo</string>
+              <string name="known_label">Known</string>
+          </resources>
+          """,
+        spec -> spec.path("res/values/strings.xml")
+      ),
+      java(
+        """
+          class R {
+              static class string {
+                  static int app_name = 0;
+                  static int known_label = 0;
+                  static int missing_label = 0;
+              }
+          }
+          class Test {
+              int a() { return R.string.app_name; }
+              int b() { return R.string.known_label; }
+              int c() { return R.string.missing_label; }
+          }
+          """,
+        """
+          class R {
+              static class string {
+                  static int app_name = 0;
+                  static int known_label = 0;
+                  static int missing_label = 0;
+              }
+          }
+          class Test {
+              int a() { return R.string.app_name; }
+              int b() { return R.string.known_label; }
+              int c() { return /*~~(missing string resource: missing_label)~~>*/R.string.missing_label; }
+          }
+          """
+      )
+    );
+  }
 }

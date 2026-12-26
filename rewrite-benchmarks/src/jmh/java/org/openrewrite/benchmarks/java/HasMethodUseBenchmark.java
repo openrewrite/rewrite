@@ -56,95 +56,95 @@ import static org.openrewrite.java.tree.JavaType.ShallowClass.build;
 @State(Scope.Benchmark)
 public class HasMethodUseBenchmark {
 
-    @State(Scope.Benchmark)
-    public static class MethodSet {
-        @Param({"100", "1000", "5000"})
-        int methodCount;
+  @State(Scope.Benchmark)
+  public static class MethodSet {
+    @Param({"100", "1000", "5000"})
+    int methodCount;
 
-        JavaSourceFile cu;
-        TypesInUse typesInUse;
-        MethodMatcher matcher;
-        Field usedMethodIndex;
+    JavaSourceFile cu;
+    TypesInUse typesInUse;
+    MethodMatcher matcher;
+    Field usedMethodIndex;
 
-        @Setup(Level.Trial)
-        public void setup() throws NoSuchFieldException {
-            List<SourceFile> parsed = JavaParser.fromJavaVersion()
-                    .build()
-                    .parse(new InMemoryExecutionContext(), "class A {}")
-                    .toList();
-            cu = (JavaSourceFile) parsed.get(0);
+    @Setup(Level.Trial)
+    public void setup() throws NoSuchFieldException {
+      List<SourceFile> parsed = JavaParser.fromJavaVersion()
+        .build()
+        .parse(new InMemoryExecutionContext(), "class A {}")
+        .toList();
+      cu = (JavaSourceFile) parsed.get(0);
 
-            Set<JavaType.Method> usedMethods = newSetFromMap(new IdentityHashMap<>());
-            for (int i = 0; i < methodCount; i++) {
-                usedMethods.add(newMethodType("com.example.svc" + i + ".Service" + i, "find", "long"));
-            }
-            typesInUse = TypesInUse.of(cu, emptySet(), emptySet(), usedMethods, emptySet());
+      Set<JavaType.Method> usedMethods = newSetFromMap(new IdentityHashMap<>());
+      for (int i = 0; i < methodCount; i++) {
+        usedMethods.add(newMethodType("com.example.svc" + i + ".Service" + i, "find", "long"));
+      }
+      typesInUse = TypesInUse.of(cu, emptySet(), emptySet(), usedMethods, emptySet());
 
-            // A literal-prefix pattern targeting the middle declaring type, so the indexed path narrows
-            // to a single candidate while the scan must walk the whole set on a negative-leaning query.
-            int mid = methodCount / 2;
-            matcher = new MethodMatcher("com.example.svc" + mid + ".Service" + mid + " find(..)");
+      // A literal-prefix pattern targeting the middle declaring type, so the indexed path narrows
+      // to a single candidate while the scan must walk the whole set on a negative-leaning query.
+      int mid = methodCount / 2;
+      matcher = new MethodMatcher("com.example.svc" + mid + ".Service" + mid + " find(..)");
 
-            usedMethodIndex = TypesInUse.class.getDeclaredField("usedMethodIndex");
-            usedMethodIndex.setAccessible(true);
+      usedMethodIndex = TypesInUse.class.getDeclaredField("usedMethodIndex");
+      usedMethodIndex.setAccessible(true);
 
-            // Build and cache the index once so indexedHot measures only the binary search.
-            typesInUse.hasMethodUse(matcher);
-        }
+      // Build and cache the index once so indexedHot measures only the binary search.
+      typesInUse.hasMethodUse(matcher);
     }
+  }
 
-    /** Index already built; measures the steady-state binary-search-and-confirm cost. */
-    @Benchmark
-    public void indexedHot(MethodSet state, Blackhole bh) {
-        bh.consume(state.typesInUse.hasMethodUse(state.matcher));
+  /** Index already built; measures the steady-state binary-search-and-confirm cost. */
+  @Benchmark
+  public void indexedHot(MethodSet state, Blackhole bh) {
+    bh.consume(state.typesInUse.hasMethodUse(state.matcher));
+  }
+
+  /** Index cleared before each invocation; measures the one-time sort plus a single query. */
+  @Benchmark
+  public void indexedCold(MethodSet state, Blackhole bh) throws IllegalAccessException {
+    state.usedMethodIndex.set(state.typesInUse, null);
+    bh.consume(state.typesInUse.hasMethodUse(state.matcher));
+  }
+
+  /** Replicates the pre-change behavior: scan every used method calling {@link MethodMatcher#matches}. */
+  @Benchmark
+  public void scan(MethodSet state, Blackhole bh) {
+    boolean found = false;
+    for (JavaType.Method m : state.typesInUse.getUsedMethods()) {
+      if (state.matcher.matches(m)) {
+        found = true;
+        break;
+      }
     }
+    bh.consume(found);
+  }
 
-    /** Index cleared before each invocation; measures the one-time sort plus a single query. */
-    @Benchmark
-    public void indexedCold(MethodSet state, Blackhole bh) throws IllegalAccessException {
-        state.usedMethodIndex.set(state.typesInUse, null);
-        bh.consume(state.typesInUse.hasMethodUse(state.matcher));
+  private static JavaType.Method newMethodType(String type, String method, String... parameterTypes) {
+    List<JavaType> parameterTypeList = new java.util.ArrayList<>(parameterTypes.length);
+    for (String name : parameterTypes) {
+      JavaType.Primitive primitive = JavaType.Primitive.fromKeyword(name);
+      parameterTypeList.add(primitive != null ? primitive : JavaType.ShallowClass.build(name));
     }
+    return new JavaType.Method(
+      null,
+      1L,
+      build(type),
+      method,
+      null,
+      null,
+      parameterTypeList,
+      emptyList(),
+      emptyList(),
+      emptyList(),
+      null
+    );
+  }
 
-    /** Replicates the pre-change behavior: scan every used method calling {@link MethodMatcher#matches}. */
-    @Benchmark
-    public void scan(MethodSet state, Blackhole bh) {
-        boolean found = false;
-        for (JavaType.Method m : state.typesInUse.getUsedMethods()) {
-            if (state.matcher.matches(m)) {
-                found = true;
-                break;
-            }
-        }
-        bh.consume(found);
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(HasMethodUseBenchmark.class.getSimpleName())
+      .build();
 
-    private static JavaType.Method newMethodType(String type, String method, String... parameterTypes) {
-        List<JavaType> parameterTypeList = new java.util.ArrayList<>(parameterTypes.length);
-        for (String name : parameterTypes) {
-            JavaType.Primitive primitive = JavaType.Primitive.fromKeyword(name);
-            parameterTypeList.add(primitive != null ? primitive : JavaType.ShallowClass.build(name));
-        }
-        return new JavaType.Method(
-                null,
-                1L,
-                build(type),
-                method,
-                null,
-                null,
-                parameterTypeList,
-                emptyList(),
-                emptyList(),
-                emptyList(),
-                null
-        );
-    }
-
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(HasMethodUseBenchmark.class.getSimpleName())
-                .build();
-
-        new Runner(opt).run();
-    }
+    new Runner(opt).run();
+  }
 }

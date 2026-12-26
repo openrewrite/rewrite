@@ -25,136 +25,136 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class FindTagsTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void simpleElement() {
-        rewriteRun(
-          spec -> spec.recipe(new FindTags("/dependencies/dependency")),
-          xml(
-            """
-              <dependencies>
-                  <dependency>
-                      <artifactId scope="compile">org.openrewrite</artifactId>
-                  </dependency>
-              </dependencies>
-              """,
-            """
-              <dependencies>
-                  <!--~~>--><dependency>
-                      <artifactId scope="compile">org.openrewrite</artifactId>
-                  </dependency>
-              </dependencies>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void simpleElement() {
+    rewriteRun(
+      spec -> spec.recipe(new FindTags("/dependencies/dependency")),
+      xml(
+        """
+          <dependencies>
+              <dependency>
+                  <artifactId scope="compile">org.openrewrite</artifactId>
+              </dependency>
+          </dependencies>
+          """,
+        """
+          <dependencies>
+              <!--~~>--><dependency>
+                  <artifactId scope="compile">org.openrewrite</artifactId>
+              </dependency>
+          </dependencies>
+          """
+      )
+    );
+  }
 
-    @Test
-    void wildcard() {
-        rewriteRun(
-          spec -> spec.recipe(new FindTags("/dependencies/*")),
-          xml(
-            """
-              <dependencies>
-                  <dependency>
-                      <artifactId scope="compile">org.openrewrite</artifactId>
-                  </dependency>
-              </dependencies>
-              """,
-            """
-              <dependencies>
-                  <!--~~>--><dependency>
-                      <artifactId scope="compile">org.openrewrite</artifactId>
-                  </dependency>
-              </dependencies>
-              """
-          )
-        );
-    }
+  @Test
+  void wildcard() {
+    rewriteRun(
+      spec -> spec.recipe(new FindTags("/dependencies/*")),
+      xml(
+        """
+          <dependencies>
+              <dependency>
+                  <artifactId scope="compile">org.openrewrite</artifactId>
+              </dependency>
+          </dependencies>
+          """,
+        """
+          <dependencies>
+              <!--~~>--><dependency>
+                  <artifactId scope="compile">org.openrewrite</artifactId>
+              </dependency>
+          </dependencies>
+          """
+      )
+    );
+  }
 
-    @Test
-    void noMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new FindTags("/dependencies/dne")),
-          xml(
-            """
-              <dependencies>
-                  <dependency>
-                      <artifactId scope="compile">org.openrewrite</artifactId>
-                  </dependency>
-              </dependencies>
-              """
-          )
-        );
-    }
+  @Test
+  void noMatch() {
+    rewriteRun(
+      spec -> spec.recipe(new FindTags("/dependencies/dne")),
+      xml(
+        """
+          <dependencies>
+              <dependency>
+                  <artifactId scope="compile">org.openrewrite</artifactId>
+              </dependency>
+          </dependencies>
+          """
+      )
+    );
+  }
 
-    @Test
-    void staticFind() {
-        //noinspection ConstantConditions
-        rewriteRun(
-          xml(
-            """
-            <dependencies>
-                <dependency>
-                    <artifactId scope="compile">org.openrewrite</artifactId>
-                </dependency>
-            </dependencies>
-            """,
-            spec -> spec.beforeRecipe(xml -> assertThat(FindTags.find(xml, "/dependencies/dependency"))
-              .isNotEmpty()
-              .allMatch(tag -> tag instanceof Xml.Tag))
-          )
-        );
-    }
+  @Test
+  void staticFind() {
+    //noinspection ConstantConditions
+    rewriteRun(
+      xml(
+        """
+          <dependencies>
+              <dependency>
+                  <artifactId scope="compile">org.openrewrite</artifactId>
+              </dependency>
+          </dependencies>
+          """,
+        spec -> spec.beforeRecipe(xml -> assertThat(FindTags.find(xml, "/dependencies/dependency"))
+          .isNotEmpty()
+          .allMatch(tag -> tag instanceof Xml.Tag))
+      )
+    );
+  }
 
 
-    @Test
-    void findRelativeTags() {
-        rewriteRun(
-          spec -> spec.recipe(new FindTags("//configuration/agent")),
-          xml(
-            """
-            <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.openrewrite.example</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <build>
-                    <plugins>
-                        <plugin>
-                            <groupId>org.springframework.boot</groupId>
-                            <artifactId>spring-boot-maven-plugin</artifactId>
-                            <configuration>
-                                <agent>some/directory/here.jar</agent>
-                            </configuration>
-                        </plugin>
-                    </plugins>
-                </build>
-            </project>
-            """,
-            """
-            <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.openrewrite.example</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <build>
-                    <plugins>
-                        <plugin>
-                            <groupId>org.springframework.boot</groupId>
-                            <artifactId>spring-boot-maven-plugin</artifactId>
-                            <configuration>
-                                <!--~~>--><agent>some/directory/here.jar</agent>
-                            </configuration>
-                        </plugin>
-                    </plugins>
-                </build>
-            </project>
-            """,
-            spec -> spec.beforeRecipe(xml -> assertThat(FindTags.find(xml, "//configuration/agent"))
-              .hasSize(1))
+  @Test
+  void findRelativeTags() {
+    rewriteRun(
+      spec -> spec.recipe(new FindTags("//configuration/agent")),
+      xml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.openrewrite.example</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-maven-plugin</artifactId>
+                          <configuration>
+                              <agent>some/directory/here.jar</agent>
+                          </configuration>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.openrewrite.example</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-maven-plugin</artifactId>
+                          <configuration>
+                              <!--~~>--><agent>some/directory/here.jar</agent>
+                          </configuration>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        spec -> spec.beforeRecipe(xml -> assertThat(FindTags.find(xml, "//configuration/agent"))
+          .hasSize(1))
 
-          )
-        );
-    }
+      )
+    );
+  }
 }

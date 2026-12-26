@@ -51,42 +51,42 @@ import static java.util.Collections.singletonList;
 @EqualsAndHashCode(callSuper = false)
 public class NormalizeDockerHubImageName extends Recipe {
 
-    private static final List<String> DOCKER_HUB_HOSTS = Arrays.asList(
-            "docker.io",
-            "index.docker.io",
-            "registry.hub.docker.com",
-            "registry-1.docker.io");
+  private static final List<String> DOCKER_HUB_HOSTS = Arrays.asList(
+    "docker.io",
+    "index.docker.io",
+    "registry.hub.docker.com",
+    "registry-1.docker.io");
 
-    /**
-     * Pattern to match Docker Hub image references.
-     * Groups: 1=host, 2=library/ (optional), 3=image name
-     */
-    private static final Pattern DOCKER_HUB_PATTERN = Pattern.compile(
-            format("^(%s)/(library/)?(.+)$", join("|", DOCKER_HUB_HOSTS).replace(".", "\\.")));
+  /**
+   * Pattern to match Docker Hub image references.
+   * Groups: 1=host, 2=library/ (optional), 3=image name
+   */
+  private static final Pattern DOCKER_HUB_PATTERN = Pattern.compile(
+    format("^(%s)/(library/)?(.+)$", join("|", DOCKER_HUB_HOSTS).replace(".", "\\.")));
 
-    String displayName = "Normalize Docker Hub image names";
-    String description = "Normalizes Docker Hub image names to their canonical short form by removing " +
-            "redundant registry prefixes like `docker.io/library/` or `index.docker.io/`.";
+  String displayName = "Normalize Docker Hub image names";
+  String description = "Normalizes Docker Hub image names to their canonical short form by removing " +
+    "redundant registry prefixes like `docker.io/library/` or `index.docker.io/`.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new DockerFrom.Matcher()
-                .excludeScratch()
-                .asVisitor(image -> {
-                    Optional<String> imageName = image.getImageName();
-                    if (!imageName.isPresent()) {
-                        return image.getTree();
-                    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new DockerFrom.Matcher()
+      .excludeScratch()
+      .asVisitor(image -> {
+        Optional<String> imageName = image.getImageName();
+        if (!imageName.isPresent()) {
+          return image.getTree();
+        }
 
-                    Matcher matcher = DOCKER_HUB_PATTERN.matcher(imageName.get());
-                    if (!matcher.matches()) {
-                        return image.getTree();
-                    }
+        Matcher matcher = DOCKER_HUB_PATTERN.matcher(imageName.get());
+        if (!matcher.matches()) {
+          return image.getTree();
+        }
 
-                    Docker.From f = image.getTree();
-                    return f.withImageName(f.getImageName().withContents(singletonList(new Docker.Literal(
-                            Tree.randomId(), Space.EMPTY, Markers.EMPTY, matcher.group(3), image.getQuoteStyle()))));
-                });
-    }
+        Docker.From f = image.getTree();
+        return f.withImageName(f.getImageName().withContents(singletonList(new Docker.Literal(
+          Tree.randomId(), Space.EMPTY, Markers.EMPTY, matcher.group(3), image.getQuoteStyle()))));
+      });
+  }
 
 }

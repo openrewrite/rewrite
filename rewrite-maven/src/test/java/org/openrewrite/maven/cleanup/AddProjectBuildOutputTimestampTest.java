@@ -24,107 +24,107 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class AddProjectBuildOutputTimestampTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AddProjectBuildOutputTimestamp(null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AddProjectBuildOutputTimestamp(null));
+  }
 
-    @DocumentExample
-    @Test
-    void addsDefaultTimestamp() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void addsDefaultTimestamp() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void respectsCustomTimestamp() {
-        rewriteRun(
-          spec -> spec.recipe(new AddProjectBuildOutputTimestamp("${git.commit.author.time}")),
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <project.build.outputTimestamp>${git.commit.author.time}</project.build.outputTimestamp>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void respectsCustomTimestamp() {
+    rewriteRun(
+      spec -> spec.recipe(new AddProjectBuildOutputTimestamp("${git.commit.author.time}")),
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <project.build.outputTimestamp>${git.commit.author.time}</project.build.outputTimestamp>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void preservesExistingValue() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <project.build.outputTimestamp>2024-06-15T12:00:00Z</project.build.outputTimestamp>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void preservesExistingValue() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <project.build.outputTimestamp>2024-06-15T12:00:00Z</project.build.outputTimestamp>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addsToExistingPropertiesBlock() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <maven.compiler.release>21</maven.compiler.release>
-                </properties>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <maven.compiler.release>21</maven.compiler.release>
-                  <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void addsToExistingPropertiesBlock() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <maven.compiler.release>21</maven.compiler.release>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <maven.compiler.release>21</maven.compiler.release>
+              <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
 }

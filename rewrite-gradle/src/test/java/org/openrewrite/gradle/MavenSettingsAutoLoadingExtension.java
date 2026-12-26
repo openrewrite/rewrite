@@ -37,24 +37,24 @@ import static org.openrewrite.maven.tree.MavenRepository.MAVEN_LOCAL_DEFAULT;
  */
 public class MavenSettingsAutoLoadingExtension implements BeforeAllCallback {
 
-    @Override
-    public void beforeAll(ExtensionContext context) {
-        // In place of MavenCentralMirrorExtension's customizer, whichever registers first
-        RewriteTest.defaultExecutionContextCustomizers.put(
-                MavenCentralMirrorExtension.class,
-                MavenSettingsAutoLoadingExtension::loadMavenSettings);
-    }
+  @Override
+  public void beforeAll(ExtensionContext context) {
+    // In place of MavenCentralMirrorExtension's customizer, whichever registers first
+    RewriteTest.defaultExecutionContextCustomizers.put(
+      MavenCentralMirrorExtension.class,
+      MavenSettingsAutoLoadingExtension::loadMavenSettings);
+  }
 
-    private static void loadMavenSettings(ExecutionContext ctx) {
-        MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
-        boolean nothingConfigured = mctx.getSettings() == null &&
-                                    mctx.getLocalRepository().equals(MAVEN_LOCAL_DEFAULT) &&
-                                    mctx.getRepositories().isEmpty() &&
-                                    mctx.getActiveProfiles().isEmpty() &&
-                                    mctx.getMirrors().isEmpty();
-        if (nothingConfigured) {
-            mctx.setMavenSettings(MavenSettings.readMavenSettingsFromDisk(mctx));
-        }
-        withMavenCentralMirror(mctx);
+  private static void loadMavenSettings(ExecutionContext ctx) {
+    MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
+    boolean nothingConfigured = mctx.getSettings() == null &&
+      mctx.getLocalRepository().equals(MAVEN_LOCAL_DEFAULT) &&
+      mctx.getRepositories().isEmpty() &&
+      mctx.getActiveProfiles().isEmpty() &&
+      mctx.getMirrors().isEmpty();
+    if (nothingConfigured) {
+      mctx.setMavenSettings(MavenSettings.readMavenSettingsFromDisk(mctx));
     }
+    withMavenCentralMirror(mctx);
+  }
 }

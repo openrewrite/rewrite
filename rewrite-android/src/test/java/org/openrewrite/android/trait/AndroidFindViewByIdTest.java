@@ -26,79 +26,79 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class AndroidFindViewByIdTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new AndroidFindViewById.Matcher().asVisitor(
-                (trait, ctx) -> SearchResult.found(trait.getTree(),
-                        trait.getResourceIdExpression().printTrimmed(trait.getCursor()))
-        )));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new AndroidFindViewById.Matcher().asVisitor(
+      (trait, ctx) -> SearchResult.found(trait.getTree(),
+        trait.getResourceIdExpression().printTrimmed(trait.getCursor()))
+    )));
+  }
 
-    @Test
-    void javaFindViewById() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  Object findViewById(int id) { return null; }
-                  Object f() { return findViewById(42); }
-              }
-              """,
-            """
-              class Test {
-                  Object findViewById(int id) { return null; }
-                  Object f() { return /*~~(42)~~>*/findViewById(42); }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void javaFindViewById() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              Object findViewById(int id) { return null; }
+              Object f() { return findViewById(42); }
+          }
+          """,
+        """
+          class Test {
+              Object findViewById(int id) { return null; }
+              Object f() { return /*~~(42)~~>*/findViewById(42); }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinFindViewById() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun findViewById(id: Int): Any? = null
-                  fun f(): Any? = findViewById(42)
-              }
-              """,
-            """
-              class Test {
-                  fun findViewById(id: Int): Any? = null
-                  fun f(): Any? = /*~~(42)~~>*/findViewById(42)
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void kotlinFindViewById() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              fun findViewById(id: Int): Any? = null
+              fun f(): Any? = findViewById(42)
+          }
+          """,
+        """
+          class Test {
+              fun findViewById(id: Int): Any? = null
+              fun f(): Any? = /*~~(42)~~>*/findViewById(42)
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotMatchUnrelatedMethod() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int findOtherById(int id) { return id; }
-                  int f() { return findOtherById(42); }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotMatchUnrelatedMethod() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int findOtherById(int id) { return id; }
+              int f() { return findOtherById(42); }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotMatchTwoArgFindViewById() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  Object findViewById(int id, String tag) { return null; }
-                  Object f() { return findViewById(42, "x"); }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotMatchTwoArgFindViewById() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              Object findViewById(int id, String tag) { return null; }
+              Object f() { return findViewById(42, "x"); }
+          }
+          """
+      )
+    );
+  }
 }

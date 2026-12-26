@@ -20,14 +20,14 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 
 public class LineBreaks extends Recipe {
-    @Getter
-    final String displayName = "Blank lines";
+  @Getter
+  final String displayName = "Blank lines";
 
-    @Getter
-    final String description = "Add line breaks at appropriate places between XML syntax elements.";
+  @Getter
+  final String description = "Add line breaks at appropriate places between XML syntax elements.";
 
-    @Override
-    public LineBreaksVisitor<ExecutionContext> getVisitor() {
-        return new LineBreaksVisitor<>();
-    }
+  @Override
+  public LineBreaksVisitor<ExecutionContext> getVisitor() {
+    return new LineBreaksVisitor<>();
+  }
 }

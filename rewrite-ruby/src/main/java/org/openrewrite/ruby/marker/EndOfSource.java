@@ -25,6 +25,6 @@ import java.util.UUID;
 @Value
 @With
 public class EndOfSource implements Marker {
-    UUID id;
-    String text;
+  UUID id;
+  String text;
 }

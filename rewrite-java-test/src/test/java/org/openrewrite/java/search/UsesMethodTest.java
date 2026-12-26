@@ -27,182 +27,182 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @SuppressWarnings("RedundantOperationOnEmptyContainer")
 class UsesMethodTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void usesMethodReferences() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("A singleArg(String)"))),
-          java(
-            """
-              class Test {
-                  void test() {
-                      new java.util.ArrayList<String>().forEach(new A()::singleArg);
-                  }
+  @DocumentExample
+  @Test
+  void usesMethodReferences() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("A singleArg(String)"))),
+      java(
+        """
+          class Test {
+              void test() {
+                  new java.util.ArrayList<String>().forEach(new A()::singleArg);
               }
-              """,
-            """
-              /*~~>*/class Test {
-                  void test() {
-                      new java.util.ArrayList<String>().forEach(new A()::singleArg);
-                  }
+          }
+          """,
+        """
+          /*~~>*/class Test {
+              void test() {
+                  new java.util.ArrayList<String>().forEach(new A()::singleArg);
               }
-              """
-          ),
-          java(
-            """
-              class A {
-                  public void singleArg(String s) {}
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      ),
+      java(
+        """
+          class A {
+              public void singleArg(String s) {}
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1169")
-    @Test
-    void emptyConstructor() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("abc.Thing newConcurrentHashSet()"))),
-          java(
-            """
-              package abc;
+  @Issue("https://github.com/openrewrite/rewrite/issues/1169")
+  @Test
+  void emptyConstructor() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("abc.Thing newConcurrentHashSet()"))),
+      java(
+        """
+          package abc;
 
-              import java.util.Set;
-              import java.util.Collections;
-              import java.util.concurrent.ConcurrentHashMap;
-              public class Thing {
-                  public static <E> Set<E> newConcurrentHashSet() {
-                      return Collections.newSetFromMap(new ConcurrentHashMap<>());
-                  }
-                  public static <E> Set<E> newConcurrentHashSet(Iterable<? extends E> elements) {
-                      return newConcurrentHashSet();
-                  }
+          import java.util.Set;
+          import java.util.Collections;
+          import java.util.concurrent.ConcurrentHashMap;
+          public class Thing {
+              public static <E> Set<E> newConcurrentHashSet() {
+                  return Collections.newSetFromMap(new ConcurrentHashMap<>());
               }
-              """,
-            SourceSpec::skip
-          ),
-          java(
-            """
-              package abc;
+              public static <E> Set<E> newConcurrentHashSet(Iterable<? extends E> elements) {
+                  return newConcurrentHashSet();
+              }
+          }
+          """,
+        SourceSpec::skip
+      ),
+      java(
+        """
+          package abc;
 
-              import java.util.Set;
-              class Test {
-                  Set<String> s = Thing.newConcurrentHashSet();
-              }
-              """,
-            """
-              /*~~>*/package abc;
+          import java.util.Set;
+          class Test {
+              Set<String> s = Thing.newConcurrentHashSet();
+          }
+          """,
+        """
+          /*~~>*/package abc;
 
-              import java.util.Set;
-              class Test {
-                  Set<String> s = Thing.newConcurrentHashSet();
-              }
-              """
-          )
-        );
-    }
+          import java.util.Set;
+          class Test {
+              Set<String> s = Thing.newConcurrentHashSet();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void usesStaticMethodCalls() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("java.util.Collections emptyList()"))),
-          java(
-            """
-              import java.util.Collections;
-              public class A {
-                 Object o = Collections.emptyList();
-              }
-              """,
-            """
-              /*~~>*/import java.util.Collections;
-              public class A {
-                 Object o = Collections.emptyList();
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void usesStaticMethodCalls() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("java.util.Collections emptyList()"))),
+      java(
+        """
+          import java.util.Collections;
+          public class A {
+             Object o = Collections.emptyList();
+          }
+          """,
+        """
+          /*~~>*/import java.util.Collections;
+          public class A {
+             Object o = Collections.emptyList();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void usesStaticallyImportedMethodCalls() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("java.util.Collections emptyList()"))),
-          java(
-            """
-              import static java.util.Collections.emptyList;
-              public class A {
-                 Object o = emptyList();
-              }
-              """,
-            """
-              /*~~>*/import static java.util.Collections.emptyList;
-              public class A {
-                 Object o = emptyList();
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void usesStaticallyImportedMethodCalls() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("java.util.Collections emptyList()"))),
+      java(
+        """
+          import static java.util.Collections.emptyList;
+          public class A {
+             Object o = emptyList();
+          }
+          """,
+        """
+          /*~~>*/import static java.util.Collections.emptyList;
+          public class A {
+             Object o = emptyList();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void matchVarargs() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("A foo(String, Object...)"))),
-          java(
-            """
-              public class B {
-                 public void test() {
-                     new A().foo("s", "a", 1);
-                 }
-              }
-              """,
-            """
-              /*~~>*/public class B {
-                 public void test() {
-                     new A().foo("s", "a", 1);
-                 }
-              }
-              """
-          ),
-          java(
-            """
-              public class A {
-                  public void foo(String s, Object... o) {}
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void matchVarargs() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("A foo(String, Object...)"))),
+      java(
+        """
+          public class B {
+             public void test() {
+                 new A().foo("s", "a", 1);
+             }
+          }
+          """,
+        """
+          /*~~>*/public class B {
+             public void test() {
+                 new A().foo("s", "a", 1);
+             }
+          }
+          """
+      ),
+      java(
+        """
+          public class A {
+              public void foo(String s, Object... o) {}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void matchOnInnerClass() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("B.C foo()"))),
-          java(
-            """
-              public class A {
-                 void test() {
-                     new B.C().foo();
-                 }
-              }
-              """,
-            """
-              /*~~>*/public class A {
-                 void test() {
-                     new B.C().foo();
-                 }
-              }
-              """
-          ),
-          java(
-            """
-              public class B {
-                 public static class C {
-                     public void foo() {}
-                 }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void matchOnInnerClass() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new UsesMethod<>("B.C foo()"))),
+      java(
+        """
+          public class A {
+             void test() {
+                 new B.C().foo();
+             }
+          }
+          """,
+        """
+          /*~~>*/public class A {
+             void test() {
+                 new B.C().foo();
+             }
+          }
+          """
+      ),
+      java(
+        """
+          public class B {
+             public static class C {
+                 public void foo() {}
+             }
+          }
+          """
+      )
+    );
+  }
 }

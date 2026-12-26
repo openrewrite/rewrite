@@ -43,73 +43,73 @@ import static org.openrewrite.marketplace.RecipeBundle.runtimeClasspath;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class JavaSendReceiveTest implements RewriteTest {
-    RewriteRpc server;
-    RewriteRpc client;
+  RewriteRpc server;
+  RewriteRpc client;
 
-    @BeforeEach
-    void before() throws IOException {
-        var serverOut = new PipedOutputStream();
-        var clientOut = new PipedOutputStream();
-        var serverIn = new PipedInputStream(clientOut);
-        var clientIn = new PipedInputStream(serverOut);
+  @BeforeEach
+  void before() throws IOException {
+    var serverOut = new PipedOutputStream();
+    var clientOut = new PipedOutputStream();
+    var serverIn = new PipedInputStream(clientOut);
+    var clientIn = new PipedInputStream(serverOut);
 
-        Environment env = Environment.builder().build();
+    Environment env = Environment.builder().build();
 
-        var serverFormatter = new JsonMessageFormatter(new ParameterNamesModule());
-        var clientFormatter = new JsonMessageFormatter(new ParameterNamesModule());
+    var serverFormatter = new JsonMessageFormatter(new ParameterNamesModule());
+    var clientFormatter = new JsonMessageFormatter(new ParameterNamesModule());
 
-        server = new RewriteRpc(new JsonRpc(new TraceMessageHandler("server", new HeaderDelimitedMessageHandler(serverFormatter, serverIn, serverOut)), new JsonMessageFormatter()), env.toMarketplace(runtimeClasspath()))
-          .batchSize(1);
-        client = new RewriteRpc(new JsonRpc(new TraceMessageHandler("client", new HeaderDelimitedMessageHandler(clientFormatter, clientIn, clientOut)), new JsonMessageFormatter()), env.toMarketplace(runtimeClasspath()))
-          .batchSize(1);
-    }
+    server = new RewriteRpc(new JsonRpc(new TraceMessageHandler("server", new HeaderDelimitedMessageHandler(serverFormatter, serverIn, serverOut)), new JsonMessageFormatter()), env.toMarketplace(runtimeClasspath()))
+      .batchSize(1);
+    client = new RewriteRpc(new JsonRpc(new TraceMessageHandler("client", new HeaderDelimitedMessageHandler(clientFormatter, clientIn, clientOut)), new JsonMessageFormatter()), env.toMarketplace(runtimeClasspath()))
+      .batchSize(1);
+  }
 
-    @AfterEach
-    void after() {
-        server.shutdown();
-        client.shutdown();
-    }
+  @AfterEach
+  void after() {
+    server.shutdown();
+    client.shutdown();
+  }
 
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new TreeVisitor<>() {
+      @Override
+      @SneakyThrows
+      public Tree preVisit(Tree tree, ExecutionContext ctx) {
+        Tree t = server.visit((SourceFile) tree, ChangeValue.class.getName(), 0);
+        stopAfterPreVisit();
+        return requireNonNull(t);
+      }
+    }));
+  }
+
+  @Disabled("Disabled until we've cleaned up the enum serialization")
+  @DocumentExample
+  @Test
+  void sendReceiveIdempotence() {
+    rewriteRun(
+      java(
+        """
+          class Foo {
+              String s = "value";
+          }
+          """,
+        """
+          class Foo {
+              String s = "changed";
+          }
+          """
+      )
+    );
+  }
+
+  static class ChangeValue extends JavaVisitor<Integer> {
     @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new TreeVisitor<>() {
-            @Override
-            @SneakyThrows
-            public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                Tree t = server.visit((SourceFile) tree, ChangeValue.class.getName(), 0);
-                stopAfterPreVisit();
-                return requireNonNull(t);
-            }
-        }));
+    public J visitLiteral(J.Literal literal, Integer p) {
+      if ("value".equals(literal.getValue())) {
+        return literal.withValue("changed").withValueSource("\"changed\"");
+      }
+      return literal;
     }
-
-    @Disabled("Disabled until we've cleaned up the enum serialization")
-    @DocumentExample
-    @Test
-    void sendReceiveIdempotence() {
-        rewriteRun(
-          java(
-            """
-              class Foo {
-                  String s = "value";
-              }
-              """,
-            """
-              class Foo {
-                  String s = "changed";
-              }
-              """
-          )
-        );
-    }
-
-    static class ChangeValue extends JavaVisitor<Integer> {
-        @Override
-        public J visitLiteral(J.Literal literal, Integer p) {
-            if ("value".equals(literal.getValue())) {
-                return literal.withValue("changed").withValueSource("\"changed\"");
-            }
-            return literal;
-        }
-    }
+  }
 }

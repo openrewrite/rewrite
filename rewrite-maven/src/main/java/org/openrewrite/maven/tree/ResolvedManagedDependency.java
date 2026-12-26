@@ -25,55 +25,55 @@ import java.util.Objects;
 @Value
 @With
 public class ResolvedManagedDependency {
-    GroupArtifactVersion gav;
+  GroupArtifactVersion gav;
 
-    @Nullable
-    Scope scope;
+  @Nullable
+  Scope scope;
 
-    @Nullable
-    String type;
+  @Nullable
+  String type;
 
-    @Nullable
-    String classifier;
+  @Nullable
+  String classifier;
 
-    @Nullable
-    List<GroupArtifact> exclusions;
+  @Nullable
+  List<GroupArtifact> exclusions;
 
-    ManagedDependency requested;
+  ManagedDependency requested;
 
-    @Nullable
-    ManagedDependency requestedBom;
+  @Nullable
+  ManagedDependency requestedBom;
 
-    @Nullable
-    ResolvedGroupArtifactVersion bomGav;
+  @Nullable
+  ResolvedGroupArtifactVersion bomGav;
 
-    public String getType() {
-        return type == null ? "jar" : type;
-    }
+  public String getType() {
+    return type == null ? "jar" : type;
+  }
 
-    public String getGroupId() {
-        assert gav.getGroupId() != null;
-        return gav.getGroupId();
-    }
+  public String getGroupId() {
+    assert gav.getGroupId() != null;
+    return gav.getGroupId();
+  }
 
-    public String getArtifactId() {
-        return gav.getArtifactId();
-    }
+  public String getArtifactId() {
+    return gav.getArtifactId();
+  }
 
-    /**
-     * Return the version of the managed dependency, this can be null if a managed dependency is used
-     * to exclude a transitive dependency vs managed a version of a group/artifact
-     *
-     * @return the version of the dependency
-     */
-    public @Nullable String getVersion() {
-        return gav.getVersion();
-    }
+  /**
+   * Return the version of the managed dependency, this can be null if a managed dependency is used
+   * to exclude a transitive dependency vs managed a version of a group/artifact
+   *
+   * @return the version of the dependency
+   */
+  public @Nullable String getVersion() {
+    return gav.getVersion();
+  }
 
-    public boolean matches(@Nullable String groupId, String artifactId,
-                           @Nullable String type, @Nullable String classifier) {
-        return Objects.equals(groupId, gav.getGroupId()) && artifactId.equals(gav.getArtifactId()) &&
-                (type == null ? "jar" : type).equals(this.type == null ? "jar" : this.type) &&
-                Objects.equals(classifier, this.classifier);
-    }
+  public boolean matches(@Nullable String groupId, String artifactId,
+    @Nullable String type, @Nullable String classifier) {
+    return Objects.equals(groupId, gav.getGroupId()) && artifactId.equals(gav.getArtifactId()) &&
+      (type == null ? "jar" : type).equals(this.type == null ? "jar" : this.type) &&
+      Objects.equals(classifier, this.classifier);
+  }
 }

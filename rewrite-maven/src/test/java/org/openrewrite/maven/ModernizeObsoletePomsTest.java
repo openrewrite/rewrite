@@ -24,17 +24,17 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class ModernizeObsoletePomsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ModernizeObsoletePoms());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ModernizeObsoletePoms());
+  }
 
-    @DocumentExample
-    @Test
-    void oldPom() {
-        rewriteRun(
-          pomXml(
-                """
+  @DocumentExample
+  @Test
+  void oldPom() {
+    rewriteRun(
+      pomXml(
+        """
           <project>
               <pomVersion>3</pomVersion>
               <groupId>org.jvnet.staxex</groupId>
@@ -66,7 +66,7 @@ class ModernizeObsoletePomsTest implements RewriteTest {
               </build>
           </project>
           """,
-          """
+        """
           <project>
               <modelVersion>4.0.0</modelVersion>
               <groupId>org.jvnet.staxex</groupId>
@@ -98,7 +98,7 @@ class ModernizeObsoletePomsTest implements RewriteTest {
               </build>
           </project>
           """
-          )
-        );
-    }
+      )
+    );
+  }
 }

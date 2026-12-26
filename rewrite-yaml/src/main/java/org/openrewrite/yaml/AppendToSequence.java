@@ -29,54 +29,54 @@ import java.util.List;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AppendToSequence extends Recipe {
-    @Option(displayName = "Sequence path",
-            description = "A [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expression to locate a YAML sequence.",
-            example = "$.universe.planets")
-    String sequencePath;
+  @Option(displayName = "Sequence path",
+    description = "A [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expression to locate a YAML sequence.",
+    example = "$.universe.planets")
+  String sequencePath;
 
-    @Option(displayName = "New value",
-            description = "The new value to be appended to the sequence.",
-            example = "earth")
-    String value;
+  @Option(displayName = "New value",
+    description = "The new value to be appended to the sequence.",
+    example = "earth")
+  String value;
 
-    @Option(displayName = "Optional: match existing sequence values",
-            description = "If specified, the item will only be appended if the existing sequence matches these values.",
-            example = "existingValue1",
-            required = false)
-    @Nullable
-    List<String> existingSequenceValues;
+  @Option(displayName = "Optional: match existing sequence values",
+    description = "If specified, the item will only be appended if the existing sequence matches these values.",
+    example = "existingValue1",
+    required = false)
+  @Nullable
+  List<String> existingSequenceValues;
 
-    @Option(displayName = "Optional: match existing sequence values in any order",
-            description = "If specified in combination with the above parameter, the item will only be appended if the existing sequence has the specified values in any order.",
-            example = "true",
-            required = false)
-    @Nullable
-    Boolean matchExistingSequenceValuesInAnyOrder;
+  @Option(displayName = "Optional: match existing sequence values in any order",
+    description = "If specified in combination with the above parameter, the item will only be appended if the existing sequence has the specified values in any order.",
+    example = "true",
+    required = false)
+  @Nullable
+  Boolean matchExistingSequenceValuesInAnyOrder;
 
-    String displayName = "Append to sequence";
+  String displayName = "Append to sequence";
 
-    @Override
-    public String getInstanceName() {
-        return String.format("Append %s to sequence `%s`",
-                value, sequencePath);
-    }
+  @Override
+  public String getInstanceName() {
+    return String.format("Append %s to sequence `%s`",
+      value, sequencePath);
+  }
 
-    String description = "Append item to YAML sequence.";
+  String description = "Append item to YAML sequence.";
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(JsonPathMatcher.validate("sequencePath", sequencePath));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(JsonPathMatcher.validate("sequencePath", sequencePath));
+  }
 
-    @Override
-    public int maxCycles() {
-        return 1;
-    }
+  @Override
+  public int maxCycles() {
+    return 1;
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        JsonPathMatcher matcher = new JsonPathMatcher(sequencePath);
-        return new AppendToSequenceVisitor(matcher, value, existingSequenceValues,
-                Boolean.TRUE.equals(matchExistingSequenceValuesInAnyOrder));
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    JsonPathMatcher matcher = new JsonPathMatcher(sequencePath);
+    return new AppendToSequenceVisitor(matcher, value, existingSequenceValues,
+      Boolean.TRUE.equals(matchExistingSequenceValuesInAnyOrder));
+  }
 }

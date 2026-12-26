@@ -26,126 +26,126 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class GroovyVisitorTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void autoFormatIncludesOmitParentheses() {
-        rewriteRun(
-          spec -> spec
-            // the formatter under test removes the parentheses itself
-            .recipeQualityValidation(RecipeQualityValidation.builder().minimalFormatting(false).build())
-            .recipeExecutionContext(new InMemoryExecutionContext().addObserver(new TreeObserver.Subscription(new TreeObserver() {
-                @Override
-                public Tree treeChanged(Cursor cursor, Tree newTree) {
-                    return newTree;
-                }
-            }).subscribeToType(J.Lambda.class)))
-            .recipe(RewriteTest.toRecipe(() -> new GroovyVisitor<>() {
-                @Override
-                public J visitCompilationUnit(G.CompilationUnit cu, ExecutionContext ctx) {
-                    return autoFormat(super.visitCompilationUnit(cu, ctx), ctx);
-                }
-            })),
-          groovy(
-            """
-              Test.test({ it })
-              """,
-            """
-              Test.test { it }
-              """
-          )
-        );
-    }
-
-    @Test
-    void newArrayWithSize() {
-        rewriteRun(groovy(
-          """
-          class A {
-              static void main(String[] argv) {
-                  int[][][] addr = new int[4+3][3][5];
-              }
+  @DocumentExample
+  @Test
+  void autoFormatIncludesOmitParentheses() {
+    rewriteRun(
+      spec -> spec
+        // the formatter under test removes the parentheses itself
+        .recipeQualityValidation(RecipeQualityValidation.builder().minimalFormatting(false).build())
+        .recipeExecutionContext(new InMemoryExecutionContext().addObserver(new TreeObserver.Subscription(new TreeObserver() {
+          @Override
+          public Tree treeChanged(Cursor cursor, Tree newTree) {
+            return newTree;
           }
-          """
-        ));
-    }
-
-    @Test
-    void newArrayWithEmptyInitializer() {
-        rewriteRun(groovy(
-          """
-          class A {
-              static void main(String[] argv) {int[] addr = new int[]{}}
+        }).subscribeToType(J.Lambda.class)))
+        .recipe(RewriteTest.toRecipe(() -> new GroovyVisitor<>() {
+          @Override
+          public J visitCompilationUnit(G.CompilationUnit cu, ExecutionContext ctx) {
+            return autoFormat(super.visitCompilationUnit(cu, ctx), ctx);
           }
+        })),
+      groovy(
+        """
+          Test.test({ it })
+          """,
+        """
+          Test.test { it }
           """
-        ));
-    }
+      )
+    );
+  }
 
-    @Test
-    void newArrayOfListOfStrings() {
-        rewriteRun(groovy(
-          """
-          class A {
-              static void main(String[] argv) {
-                  List<String>[] l = new List<String>[]{ new ArrayList<String>() };
-              }
-          }
-          """
-        ));
-    }
-
-    @Test
-    void newArrayWithInitializer() {
-        rewriteRun(groovy(
-          """
-          class A {
-              static void main(String[] argv) {
-                  int[] addr = new int[] {
-                      123,
-                      new Integer(456).intValue()
-                  };
-              }
-          }
-          """
-        ));
-    }
-
-    @Test
-    void dynamicallyTypedNewArrayWithSize() {
-        rewriteRun(groovy(
-          """
-          class A {
-              static void main(String[] argv) {
-                  def addr = new int[4+3][3][5];
-              }
-          }
-          """
-        ));
-    }
-
-    @Test
-    void returnNewArray() {
-        rewriteRun(groovy(
-          """
-            class TestMe{
-              String[] getArgs() {
-                return new String[0]
-              }
+  @Test
+  void newArrayWithSize() {
+    rewriteRun(groovy(
+      """
+        class A {
+            static void main(String[] argv) {
+                int[][][] addr = new int[4+3][3][5];
             }
-            """
-        ));
-    }
+        }
+        """
+    ));
+  }
 
-    @Test
-    void spreadOperator() {
-        rewriteRun(groovy(
-          """
-            class A {
-                static void main(String[] argv) {
-                    def l = [1,2,3]
-                    System.out.printf("%d, %d, %d", *l);
-                }
+  @Test
+  void newArrayWithEmptyInitializer() {
+    rewriteRun(groovy(
+      """
+        class A {
+            static void main(String[] argv) {int[] addr = new int[]{}}
+        }
+        """
+    ));
+  }
+
+  @Test
+  void newArrayOfListOfStrings() {
+    rewriteRun(groovy(
+      """
+        class A {
+            static void main(String[] argv) {
+                List<String>[] l = new List<String>[]{ new ArrayList<String>() };
             }
-            """
-        ));
-    }
+        }
+        """
+    ));
+  }
+
+  @Test
+  void newArrayWithInitializer() {
+    rewriteRun(groovy(
+      """
+        class A {
+            static void main(String[] argv) {
+                int[] addr = new int[] {
+                    123,
+                    new Integer(456).intValue()
+                };
+            }
+        }
+        """
+    ));
+  }
+
+  @Test
+  void dynamicallyTypedNewArrayWithSize() {
+    rewriteRun(groovy(
+      """
+        class A {
+            static void main(String[] argv) {
+                def addr = new int[4+3][3][5];
+            }
+        }
+        """
+    ));
+  }
+
+  @Test
+  void returnNewArray() {
+    rewriteRun(groovy(
+      """
+        class TestMe{
+          String[] getArgs() {
+            return new String[0]
+          }
+        }
+        """
+    ));
+  }
+
+  @Test
+  void spreadOperator() {
+    rewriteRun(groovy(
+      """
+        class A {
+            static void main(String[] argv) {
+                def l = [1,2,3]
+                System.out.printf("%d, %d, %d", *l);
+            }
+        }
+        """
+    ));
+  }
 }

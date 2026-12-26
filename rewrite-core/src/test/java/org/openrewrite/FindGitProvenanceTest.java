@@ -29,26 +29,26 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class FindGitProvenanceTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindGitProvenance());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindGitProvenance());
+  }
 
-    @DocumentExample
-    @Test
-    void showGitProvenance() {
-        rewriteRun(
-          spec -> spec.dataTable(DistinctGitProvenance.Row.class, rows -> {
-              assertThat(rows).hasSize(1);
-              assertThat(rows.getFirst().getBranch()).isEqualTo("main");
-              assertThat(rows.getFirst().getChangeset()).isEqualTo("1234567");
-              assertThat(rows.getFirst().getOrigin()).isEqualTo("https://github.com/openrewrite/rewrite");
-          }),
-          text(
-            "Hello, World!",
-            spec -> spec.markers(new GitProvenance(Tree.randomId(), "https://github.com/openrewrite/rewrite",
-              "main", "1234567", False, Native, emptyList()))
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void showGitProvenance() {
+    rewriteRun(
+      spec -> spec.dataTable(DistinctGitProvenance.Row.class, rows -> {
+        assertThat(rows).hasSize(1);
+        assertThat(rows.getFirst().getBranch()).isEqualTo("main");
+        assertThat(rows.getFirst().getChangeset()).isEqualTo("1234567");
+        assertThat(rows.getFirst().getOrigin()).isEqualTo("https://github.com/openrewrite/rewrite");
+      }),
+      text(
+        "Hello, World!",
+        spec -> spec.markers(new GitProvenance(Tree.randomId(), "https://github.com/openrewrite/rewrite",
+          "main", "1234567", False, Native, emptyList()))
+      )
+    );
+  }
 }

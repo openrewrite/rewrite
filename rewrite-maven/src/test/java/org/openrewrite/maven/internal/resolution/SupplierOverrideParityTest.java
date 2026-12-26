@@ -30,35 +30,35 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class SupplierOverrideParityTest {
 
-    // Same-package probe exposing the protected create*() factories on the collect supplier.
-    private static final class Probe extends DependencyGraphCollector.SystemSupplier {
-        Map<String, TransporterFactory> transporters() {
-            return createTransporterFactories();
-        }
-
-        Map<String, ?> filterSources() {
-            return createRemoteRepositoryFilterSources();
-        }
+  // Same-package probe exposing the protected create*() factories on the collect supplier.
+  private static final class Probe extends DependencyGraphCollector.SystemSupplier {
+    Map<String, TransporterFactory> transporters() {
+      return createTransporterFactories();
     }
 
-    @Test
-    void collectSupplierInheritsTheOverrideOwner() {
-        assertThat(RepositorySystemSessionFactory.SystemSupplier.class)
-                .as("the collect supplier must inherit the single override owner, not re-declare the overrides")
-                .isAssignableFrom(DependencyGraphCollector.SystemSupplier.class);
+    Map<String, ?> filterSources() {
+      return createRemoteRepositoryFilterSources();
     }
+  }
 
-    @Test
-    void collectSupplierExposesOnlyFileAndHttpSenderTransports() {
-        Map<String, TransporterFactory> transporters = new Probe().transporters();
-        assertThat(transporters.keySet()).containsExactlyInAnyOrder("file", "openrewrite-http");
-        assertThat(transporters.get("openrewrite-http")).isInstanceOf(HttpSenderTransporter.Factory.class);
-        assertThat(transporters.values())
-                .noneMatch(f -> f.getClass().getName().toLowerCase().contains("apache"));
-    }
+  @Test
+  void collectSupplierInheritsTheOverrideOwner() {
+    assertThat(RepositorySystemSessionFactory.SystemSupplier.class)
+      .as("the collect supplier must inherit the single override owner, not re-declare the overrides")
+      .isAssignableFrom(DependencyGraphCollector.SystemSupplier.class);
+  }
 
-    @Test
-    void collectSupplierKeepsRemoteRepositoryFilteringOff() {
-        assertThat(new Probe().filterSources()).isEmpty();
-    }
+  @Test
+  void collectSupplierExposesOnlyFileAndHttpSenderTransports() {
+    Map<String, TransporterFactory> transporters = new Probe().transporters();
+    assertThat(transporters.keySet()).containsExactlyInAnyOrder("file", "openrewrite-http");
+    assertThat(transporters.get("openrewrite-http")).isInstanceOf(HttpSenderTransporter.Factory.class);
+    assertThat(transporters.values())
+      .noneMatch(f -> f.getClass().getName().toLowerCase().contains("apache"));
+  }
+
+  @Test
+  void collectSupplierKeepsRemoteRepositoryFilteringOff() {
+    assertThat(new Probe().filterSources()).isEmpty();
+  }
 }

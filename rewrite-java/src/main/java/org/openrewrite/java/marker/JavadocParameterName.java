@@ -37,25 +37,25 @@ import java.util.UUID;
 @Value
 @With
 public class JavadocParameterName implements Marker, RpcCodec<JavadocParameterName> {
-    UUID id;
+  UUID id;
 
-    /**
-     * The parameter name as it appeared in the source. Whitespace separating the name from the
-     * parameter type is retained in the parameter's trailing {@link
+  /**
+   * The parameter name as it appeared in the source. Whitespace separating the name from the
+   * parameter type is retained in the parameter's trailing {@link
      * org.openrewrite.java.tree.Space}, not here.
-     */
-    String name;
+   */
+  String name;
 
-    @Override
-    public void rpcSend(JavadocParameterName after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, JavadocParameterName::getName);
-    }
+  @Override
+  public void rpcSend(JavadocParameterName after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, JavadocParameterName::getName);
+  }
 
-    @Override
-    public JavadocParameterName rpcReceive(JavadocParameterName before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withName(q.receiveAndGet(before.getName(), (String s) -> s));
-    }
+  @Override
+  public JavadocParameterName rpcReceive(JavadocParameterName before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withName(q.receiveAndGet(before.getName(), (String s) -> s));
+  }
 }

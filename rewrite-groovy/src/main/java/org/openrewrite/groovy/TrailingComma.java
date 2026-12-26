@@ -26,6 +26,6 @@ import java.util.UUID;
 @Value
 @With
 public class TrailingComma implements Marker {
-    UUID id;
-    Space suffix;
+  UUID id;
+  Space suffix;
 }

@@ -29,13 +29,13 @@ import java.util.UUID;
 @Value
 @With
 public class LambdaParameter implements Marker {
-    UUID id;
+  UUID id;
 
-    public LambdaParameter() {
-        this.id = Tree.randomId();
-    }
+  public LambdaParameter() {
+    this.id = Tree.randomId();
+  }
 
-    public LambdaParameter(UUID id) {
-        this.id = id;
-    }
+  public LambdaParameter(UUID id) {
+    this.id = id;
+  }
 }

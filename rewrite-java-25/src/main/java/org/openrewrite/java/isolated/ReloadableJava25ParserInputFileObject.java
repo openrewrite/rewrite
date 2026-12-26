@@ -35,93 +35,93 @@ import java.nio.file.Path;
  */
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class ReloadableJava25ParserInputFileObject implements JavaFileObject {
-    @EqualsAndHashCode.Include
-    @Nullable
-    private final Path path;
+  @EqualsAndHashCode.Include
+  @Nullable
+  private final Path path;
 
-    @Getter
-    private final Parser.Input input;
+  @Getter
+  private final Parser.Input input;
 
-    private final ExecutionContext ctx;
+  private final ExecutionContext ctx;
 
-    public ReloadableJava25ParserInputFileObject(Parser.Input input, ExecutionContext ctx) {
-        this.input = input;
-        this.path = input.getPath();
-        this.ctx = ctx;
+  public ReloadableJava25ParserInputFileObject(Parser.Input input, ExecutionContext ctx) {
+    this.input = input;
+    this.path = input.getPath();
+    this.ctx = ctx;
+  }
+
+  @Override
+  public @Nullable URI toUri() {
+    if (path == null) {
+      //noinspection ConstantConditions
+      return null;
     }
+    return path.toUri();
+  }
 
-    @Override
-    public @Nullable URI toUri() {
-        if (path == null) {
-            //noinspection ConstantConditions
-            return null;
-        }
-        return path.toUri();
+  @Override
+  public @Nullable String getName() {
+    if (path == null) {
+      //noinspection ConstantConditions
+      return null;
     }
+    return path.toString();
+  }
 
-    @Override
-    public @Nullable String getName() {
-        if (path == null) {
-            //noinspection ConstantConditions
-            return null;
-        }
-        return path.toString();
-    }
+  @Override
+  public InputStream openInputStream() {
+    return input.getSource(ctx);
+  }
 
-    @Override
-    public InputStream openInputStream() {
-        return input.getSource(ctx);
-    }
+  @Override
+  public OutputStream openOutputStream() {
+    throw new UnsupportedOperationException("Should be no need to write output to this file");
+  }
 
-    @Override
-    public OutputStream openOutputStream() {
-        throw new UnsupportedOperationException("Should be no need to write output to this file");
-    }
+  @Override
+  public Reader openReader(boolean ignoreEncodingErrors) {
+    return new InputStreamReader(input.getSource(ctx));
+  }
 
-    @Override
-    public Reader openReader(boolean ignoreEncodingErrors) {
-        return new InputStreamReader(input.getSource(ctx));
-    }
+  @Override
+  public CharSequence getCharContent(boolean ignoreEncodingErrors) {
+    return input.getSource(ctx).readFully();
+  }
 
-    @Override
-    public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-        return input.getSource(ctx).readFully();
-    }
+  @Override
+  public Writer openWriter() {
+    throw new UnsupportedOperationException("Should be no need to write output to this file");
+  }
 
-    @Override
-    public Writer openWriter() {
-        throw new UnsupportedOperationException("Should be no need to write output to this file");
-    }
+  @Override
+  public long getLastModified() {
+    return 0;
+  }
 
-    @Override
-    public long getLastModified() {
-        return 0;
-    }
+  @Override
+  public boolean delete() {
+    return false;
+  }
 
-    @Override
-    public boolean delete() {
-        return false;
-    }
+  @Override
+  public Kind getKind() {
+    return Kind.SOURCE;
+  }
 
-    @Override
-    public Kind getKind() {
-        return Kind.SOURCE;
-    }
+  @Override
+  public boolean isNameCompatible(String simpleName, Kind kind) {
+    String baseName = simpleName + kind.extension;
+    return kind == getKind() &&
+      path.getFileName().toString().equals(baseName);
+  }
 
-    @Override
-    public boolean isNameCompatible(String simpleName, Kind kind) {
-        String baseName = simpleName + kind.extension;
-        return kind == getKind() &&
-                path.getFileName().toString().equals(baseName);
-    }
+  @Override
+  public NestingKind getNestingKind() {
+    return NestingKind.TOP_LEVEL;
+  }
 
-    @Override
-    public NestingKind getNestingKind() {
-        return NestingKind.TOP_LEVEL;
-    }
-
-    @Override
-    public Modifier getAccessLevel() {
-        return Modifier.PUBLIC;
-    }
+  @Override
+  public Modifier getAccessLevel() {
+    return Modifier.PUBLIC;
+  }
 }

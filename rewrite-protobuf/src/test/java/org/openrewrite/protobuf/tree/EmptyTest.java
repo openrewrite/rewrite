@@ -22,27 +22,27 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class EmptyTest implements RewriteTest {
 
-    @Test
-    void empty() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              ; ; ;
-              """
-          )
-        );
-    }
+  @Test
+  void empty() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          ; ; ;
+          """
+      )
+    );
+  }
 
-    @Test
-    void multilineCommentWithUrl() {
-        rewriteRun(
-          proto(
-            """
-              /* https://foo.bar */
-              syntax = 'proto2';
-              """
-          )
-        );
-    }
+  @Test
+  void multilineCommentWithUrl() {
+    rewriteRun(
+      proto(
+        """
+          /* https://foo.bar */
+          syntax = 'proto2';
+          """
+      )
+    );
+  }
 }

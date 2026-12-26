@@ -24,33 +24,33 @@ import java.util.regex.Pattern;
  */
 public final class IsExtglob {
 
-    public enum Release {
-        V1_0_0,
-        V2_1_1
-    }
+  public enum Release {
+    V1_0_0,
+    V2_1_1
+  }
 
-    private static final Pattern EXTGLOB_1_0_0 = V8RegExp.of("[@?!+*]\\(");
-    private static final Pattern EXTGLOB_2_1_1 = V8RegExp.of("(\\\\).|([@?!+*]\\(.*\\))");
+  private static final Pattern EXTGLOB_1_0_0 = V8RegExp.of("[@?!+*]\\(");
+  private static final Pattern EXTGLOB_2_1_1 = V8RegExp.of("(\\\\).|([@?!+*]\\(.*\\))");
 
-    private IsExtglob() {
-    }
+  private IsExtglob() {
+  }
 
-    public static boolean isExtglob(String str, Release release) {
-        if (release == Release.V1_0_0) {
-            return EXTGLOB_1_0_0.matcher(str).find();
-        }
-        if (str.isEmpty()) {
-            return false;
-        }
-        while (true) {
-            Matcher match = EXTGLOB_2_1_1.matcher(str);
-            if (!match.find()) {
-                return false;
-            }
-            if (match.group(2) != null) {
-                return true;
-            }
-            str = str.substring(match.end());
-        }
+  public static boolean isExtglob(String str, Release release) {
+    if (release == Release.V1_0_0) {
+      return EXTGLOB_1_0_0.matcher(str).find();
     }
+    if (str.isEmpty()) {
+      return false;
+    }
+    while (true) {
+      Matcher match = EXTGLOB_2_1_1.matcher(str);
+      if (!match.find()) {
+        return false;
+      }
+      if (match.group(2) != null) {
+        return true;
+      }
+      str = str.substring(match.end());
+    }
+  }
 }

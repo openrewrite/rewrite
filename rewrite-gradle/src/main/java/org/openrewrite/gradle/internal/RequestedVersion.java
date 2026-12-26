@@ -23,31 +23,31 @@ import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
 
 public final class RequestedVersion {
-    private RequestedVersion() {
-    }
+  private RequestedVersion() {
+  }
 
-    /**
-     * The version a configuration already requests of a dependency, or null. The {@code classpath} configuration is
-     * the buildscript's.
-     */
-    public static @Nullable String find(GroupArtifact ga, @Nullable String configuration,
-                                        @Nullable GradleProject gradleProject, @Nullable GradleSettings gradleSettings) {
-        if (configuration == null) {
-            return null;
-        }
-        GradleDependencyConfiguration found = null;
-        if ("classpath".equals(configuration)) {
-            if (gradleSettings != null) {
-                found = gradleSettings.getBuildscript().getConfiguration(configuration);
-            }
-            if (found == null && gradleProject != null) {
-                found = gradleProject.getBuildscript().getConfiguration(configuration);
-            }
-        }
-        if (found == null && gradleProject != null) {
-            found = gradleProject.getConfiguration(configuration);
-        }
-        Dependency requested = found == null ? null : found.findRequestedDependency(ga.getGroupId(), ga.getArtifactId());
-        return requested == null ? null : requested.getVersion();
+  /**
+   * The version a configuration already requests of a dependency, or null. The {@code classpath} configuration is
+   * the buildscript's.
+   */
+  public static @Nullable String find(GroupArtifact ga, @Nullable String configuration,
+    @Nullable GradleProject gradleProject, @Nullable GradleSettings gradleSettings) {
+    if (configuration == null) {
+      return null;
     }
+    GradleDependencyConfiguration found = null;
+    if ("classpath".equals(configuration)) {
+      if (gradleSettings != null) {
+        found = gradleSettings.getBuildscript().getConfiguration(configuration);
+      }
+      if (found == null && gradleProject != null) {
+        found = gradleProject.getBuildscript().getConfiguration(configuration);
+      }
+    }
+    if (found == null && gradleProject != null) {
+      found = gradleProject.getConfiguration(configuration);
+    }
+    Dependency requested = found == null ? null : found.findRequestedDependency(ga.getGroupId(), ga.getArtifactId());
+    return requested == null ? null : requested.getVersion();
+  }
 }

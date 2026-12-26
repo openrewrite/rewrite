@@ -38,107 +38,107 @@ import java.util.function.Predicate;
  */
 final class BunInputs implements Port {
 
-    static final BunInputs PORT = new BunInputs();
+  static final BunInputs PORT = new BunInputs();
 
-    private BunInputs() {
-    }
+  private BunInputs() {
+  }
 
-    @Override
-    public String lockFile() {
-        return "bun.lock";
-    }
+  @Override
+  public String lockFile() {
+    return "bun.lock";
+  }
 
-    @Override
-    public boolean reads(String fileName) {
-        return fileName.endsWith(".patch") || readsOnlyBesideLock(fileName);
-    }
+  @Override
+  public boolean reads(String fileName) {
+    return fileName.endsWith(".patch") || readsOnlyBesideLock(fileName);
+  }
 
-    @Override
-    public boolean readsOnlyBesideLock(String fileName) {
-        return ".npmrc".equals(fileName) || "bunfig.toml".equals(fileName) || DotEnv.FILES.contains(fileName);
-    }
+  @Override
+  public boolean readsOnlyBesideLock(String fileName) {
+    return ".npmrc".equals(fileName) || "bunfig.toml".equals(fileName) || DotEnv.FILES.contains(fileName);
+  }
 
-    @Override
-    public Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client) {
-        Inputs inputs;
-        try {
-            inputs = from(dir, host);
-        } catch (CannotKnow e) {
-            return Result.failure(LockOnlyInstall.cannotKnow(e));
-        }
-        Map<String, String> networkEnvironment = RegistryTransport.environment(host.getSystem(),
-                "http_proxy", "https_proxy", "no_proxy");
-        // Bun reads this one by its upper-case name alone.
-        String rejectUnauthorized = host.getSystem().getenv("NODE_TLS_REJECT_UNAUTHORIZED");
-        if (rejectUnauthorized != null) {
-            networkEnvironment.put("NODE_TLS_REJECT_UNAUTHORIZED", rejectUnauthorized);
-        }
-        return new BunLockRegenerator(inputs, new BunRegistryManifests(host.transport(), client, networkEnvironment))
-                .regenerate();
+  @Override
+  public Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client) {
+    Inputs inputs;
+    try {
+      inputs = from(dir, host);
+    } catch (CannotKnow e) {
+      return Result.failure(LockOnlyInstall.cannotKnow(e));
     }
+    Map<String, String> networkEnvironment = RegistryTransport.environment(host.getSystem(),
+      "http_proxy", "https_proxy", "no_proxy");
+    // Bun reads this one by its upper-case name alone.
+    String rejectUnauthorized = host.getSystem().getenv("NODE_TLS_REJECT_UNAUTHORIZED");
+    if (rejectUnauthorized != null) {
+      networkEnvironment.put("NODE_TLS_REJECT_UNAUTHORIZED", rejectUnauthorized);
+    }
+    return new BunLockRegenerator(inputs, new BunRegistryManifests(host.transport(), client, networkEnvironment))
+      .regenerate();
+  }
 
-    /**
-     * As the Bun release that built the LST ({@code NodeRuntime}), 1.3.10 where the host recorded none. With the host's
-     * registries as bun's user .npmrc, its user npmrc only: bun reads no global npmrc, and the marker's project npmrc
-     * (the repository root's) only as the .npmrc beside the lock.
-     *
-     * @throws CannotKnow where the bun that built the LST is a release the engine does not reproduce
-     */
-    static Inputs from(LockDirectory dir, HostInputs host) {
-        Map<String, String> files = new LinkedHashMap<>();
-        for (Map.Entry<String, String> file : dir.filesUnder("").entrySet()) {
-            if (DotEnv.FILES.contains(file.getKey())) {
-                files.put(file.getKey(), file.getValue());
-            }
-        }
-        // a patch file is wherever patchedDependencies says, above the lock's directory too
-        for (Map.Entry<String, String> file : dir.getFiles().entrySet()) {
-            if (file.getKey().endsWith(".patch")) {
-                files.put(file.getKey(), file.getValue());
-            }
-        }
-        return Inputs.builder()
-                .release(BunReleases.installedAs(host.packageManagerVersion(PackageManager.Bun)))
-                .lock(dir.getLock())
-                .manifests(dir.getManifests())
-                .npmrc(dir.file(".npmrc"))
-                .bunfig(dir.file("bunfig.toml"))
-                .userNpmrc(host.userNpmrc(HostInputs.USER))
-                .files(files)
-                .paths(dir.pathsUnder(""))
-                .runsIn(dir.getRunsIn())
-                .parentManifests(dir.manifestsAbove(dir.getRunsIn()))
-                .host(host.getHost())
-                .now(host.getNow())
-                .build();
+  /**
+   * As the Bun release that built the LST ({@code NodeRuntime}), 1.3.10 where the host recorded none. With the host's
+   * registries as bun's user .npmrc, its user npmrc only: bun reads no global npmrc, and the marker's project npmrc
+   * (the repository root's) only as the .npmrc beside the lock.
+   *
+   * @throws CannotKnow where the bun that built the LST is a release the engine does not reproduce
+   */
+  static Inputs from(LockDirectory dir, HostInputs host) {
+    Map<String, String> files = new LinkedHashMap<>();
+    for (Map.Entry<String, String> file : dir.filesUnder("").entrySet()) {
+      if (DotEnv.FILES.contains(file.getKey())) {
+        files.put(file.getKey(), file.getValue());
+      }
     }
+    // a patch file is wherever patchedDependencies says, above the lock's directory too
+    for (Map.Entry<String, String> file : dir.getFiles().entrySet()) {
+      if (file.getKey().endsWith(".patch")) {
+        files.put(file.getKey(), file.getValue());
+      }
+    }
+    return Inputs.builder()
+      .release(BunReleases.installedAs(host.packageManagerVersion(PackageManager.Bun)))
+      .lock(dir.getLock())
+      .manifests(dir.getManifests())
+      .npmrc(dir.file(".npmrc"))
+      .bunfig(dir.file("bunfig.toml"))
+      .userNpmrc(host.userNpmrc(HostInputs.USER))
+      .files(files)
+      .paths(dir.pathsUnder(""))
+      .runsIn(dir.getRunsIn())
+      .parentManifests(dir.manifestsAbove(dir.getRunsIn()))
+      .host(host.getHost())
+      .now(host.getNow())
+      .build();
+  }
 
-    /**
-     * bun's walk from where it runs; where it finds no bun.lock it stops at a file no regeneration writes (Lockfile's
-     * rule).
-     */
-    @Override
-    public ManifestRules manifestRules() {
-        return BunManifestRules.RULES;
-    }
+  /**
+   * bun's walk from where it runs; where it finds no bun.lock it stops at a file no regeneration writes (Lockfile's
+   * rule).
+   */
+  @Override
+  public ManifestRules manifestRules() {
+    return BunManifestRules.RULES;
+  }
 
-    @Override
-    public InstallRoot installRoot(LockDirectory dir) {
-        // the release from(...) installs as; the regeneration reports one the engine does not reproduce
-        BunRelease release;
-        try {
-            release = BunReleases.installedAs(dir.packageManagerVersion(PackageManager.Bun));
-        } catch (CannotKnow e) {
-            return InstallRoot.STOPS_HERE;
-        }
-        InstallRoot walked = BunLockRegenerator.installRoot(release, dir.getRunsIn(), dir.getManifests(),
-                dir.manifestsAbove(dir.getRunsIn()));
-        String root = dir.aboveRunsIn(walked.getDepth());
-        Predicate<String> holds = name -> dir.holds(RootRelativePath.join(root, name));
-        if (walked.isStopped() || root.isEmpty() && dir.getLock() != null || holds.test("bun.lock")) {
-            return walked;
-        }
-        return Lockfile.rewritesAnotherFile(holds, release) ?
-                InstallRoot.stops(walked.getDepth(), InstallRoot.Stop.WRITES_ANOTHER_FILE) : walked;
+  @Override
+  public InstallRoot installRoot(LockDirectory dir) {
+    // the release from(...) installs as; the regeneration reports one the engine does not reproduce
+    BunRelease release;
+    try {
+      release = BunReleases.installedAs(dir.packageManagerVersion(PackageManager.Bun));
+    } catch (CannotKnow e) {
+      return InstallRoot.STOPS_HERE;
     }
+    InstallRoot walked = BunLockRegenerator.installRoot(release, dir.getRunsIn(), dir.getManifests(),
+      dir.manifestsAbove(dir.getRunsIn()));
+    String root = dir.aboveRunsIn(walked.getDepth());
+    Predicate<String> holds = name -> dir.holds(RootRelativePath.join(root, name));
+    if (walked.isStopped() || root.isEmpty() && dir.getLock() != null || holds.test("bun.lock")) {
+      return walked;
+    }
+    return Lockfile.rewritesAnotherFile(holds, release) ?
+      InstallRoot.stops(walked.getDepth(), InstallRoot.Stop.WRITES_ANOTHER_FILE) : walked;
+  }
 }

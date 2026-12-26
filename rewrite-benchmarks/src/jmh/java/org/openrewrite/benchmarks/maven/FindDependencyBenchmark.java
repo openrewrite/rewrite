@@ -51,125 +51,125 @@ import java.util.concurrent.TimeUnit;
 @State(Scope.Benchmark)
 public class FindDependencyBenchmark {
 
-    CompositeMavenPomCache pomCache = new CompositeMavenPomCache(
-            new InMemoryMavenPomCache(),
-            new RocksdbMavenPomCache(Paths.get(System.getProperty("user.home")))
-    );
+  CompositeMavenPomCache pomCache = new CompositeMavenPomCache(
+    new InMemoryMavenPomCache(),
+    new RocksdbMavenPomCache(Paths.get(System.getProperty("user.home")))
+  );
 
-    ResolvedDependency root;
+  ResolvedDependency root;
 
-    /**
-     * Coordinates of the deepest dependency in {@link #root}'s subtree, so a lookup walks the full graph
-     * before finding a match.
-     */
-    String deepGroupId;
-    String deepArtifactId;
+  /**
+   * Coordinates of the deepest dependency in {@link #root}'s subtree, so a lookup walks the full graph
+   * before finding a match.
+   */
+  String deepGroupId;
+  String deepArtifactId;
 
-    @Setup
-    public void setup() {
-        MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext());
-        ctx.setPomCache(pomCache);
+  @Setup
+  public void setup() {
+    MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext());
+    ctx.setPomCache(pomCache);
 
-        //noinspection OptionalGetWithoutIsPresent
-        SourceFile pom = MavenParser.builder().build().parse(ctx,
-                "" +
-                "<project>" +
-                "  <parent>" +
-                "    <groupId>org.springframework.boot</groupId>" +
-                "    <artifactId>spring-boot-starter-parent</artifactId>" +
-                "    <version>2.6.3</version>" +
-                "  </parent>" +
-                "  <groupId>com.mycompany.app</groupId>" +
-                "  <artifactId>my-app</artifactId>" +
-                "  <version>1</version>" +
-                "  <dependencies>" +
-                "    <dependency>" +
-                "      <groupId>org.springframework.boot</groupId>" +
-                "      <artifactId>spring-boot-starter-web</artifactId>" +
-                "    </dependency>" +
-                "  </dependencies>" +
-                "</project>"
-        ).findFirst().get();
+    //noinspection OptionalGetWithoutIsPresent
+    SourceFile pom = MavenParser.builder().build().parse(ctx,
+      "" +
+        "<project>" +
+        "  <parent>" +
+        "    <groupId>org.springframework.boot</groupId>" +
+        "    <artifactId>spring-boot-starter-parent</artifactId>" +
+        "    <version>2.6.3</version>" +
+        "  </parent>" +
+        "  <groupId>com.mycompany.app</groupId>" +
+        "  <artifactId>my-app</artifactId>" +
+        "  <version>1</version>" +
+        "  <dependencies>" +
+        "    <dependency>" +
+        "      <groupId>org.springframework.boot</groupId>" +
+        "      <artifactId>spring-boot-starter-web</artifactId>" +
+        "    </dependency>" +
+        "  </dependencies>" +
+        "</project>"
+    ).findFirst().get();
 
-        MavenResolutionResult mrr = pom.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
-        List<ResolvedDependency> compile = mrr.getDependencies().get(org.openrewrite.maven.tree.Scope.Compile);
+    MavenResolutionResult mrr = pom.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+    List<ResolvedDependency> compile = mrr.getDependencies().get(org.openrewrite.maven.tree.Scope.Compile);
 
-        // The direct dependency with the largest subtree, to make the recursive walk meaningful.
-        ResolvedDependency widest = null;
-        int widestSize = -1;
-        for (ResolvedDependency d : compile) {
-            if (d.getDepth() == 0) {
-                int size = countSubtree(d);
-                if (size > widestSize) {
-                    widestSize = size;
-                    widest = d;
-                }
-            }
+    // The direct dependency with the largest subtree, to make the recursive walk meaningful.
+    ResolvedDependency widest = null;
+    int widestSize = -1;
+    for (ResolvedDependency d : compile) {
+      if (d.getDepth() == 0) {
+        int size = countSubtree(d);
+        if (size > widestSize) {
+          widestSize = size;
+          widest = d;
         }
-        root = widest == null ? compile.get(0) : widest;
-
-        ResolvedDependency deepest = deepest(root);
-        deepGroupId = deepest.getGroupId();
-        deepArtifactId = deepest.getArtifactId();
+      }
     }
+    root = widest == null ? compile.get(0) : widest;
 
-    private static int countSubtree(ResolvedDependency d) {
-        int count = 1;
-        for (ResolvedDependency child : d.getDependencies()) {
-            count += countSubtree(child);
-        }
-        return count;
+    ResolvedDependency deepest = deepest(root);
+    deepGroupId = deepest.getGroupId();
+    deepArtifactId = deepest.getArtifactId();
+  }
+
+  private static int countSubtree(ResolvedDependency d) {
+    int count = 1;
+    for (ResolvedDependency child : d.getDependencies()) {
+      count += countSubtree(child);
     }
+    return count;
+  }
 
-    /**
-     * @return the dependency with the greatest depth in {@code root}'s subtree, so that looking it up by exact
+  /**
+   * @return the dependency with the greatest depth in {@code root}'s subtree, so that looking it up by exact
      * coordinate forces the recursive walk to descend as far as possible before matching.
-     */
-    private static ResolvedDependency deepest(ResolvedDependency root) {
-        ResolvedDependency deepest = root;
-        Deque<ResolvedDependency> stack = new ArrayDeque<>();
-        stack.push(root);
-        while (!stack.isEmpty()) {
-            ResolvedDependency d = stack.pop();
-            if (d.getDepth() > deepest.getDepth()) {
-                deepest = d;
-            }
-            for (ResolvedDependency child : d.getDependencies()) {
-                stack.push(child);
-            }
-        }
-        return deepest;
+   */
+  private static ResolvedDependency deepest(ResolvedDependency root) {
+    ResolvedDependency deepest = root;
+    Deque<ResolvedDependency> stack = new ArrayDeque<>();
+    stack.push(root);
+    while (!stack.isEmpty()) {
+      ResolvedDependency d = stack.pop();
+      if (d.getDepth() > deepest.getDepth()) {
+        deepest = d;
+      }
+      for (ResolvedDependency child : d.getDependencies()) {
+        stack.push(child);
+      }
     }
+    return deepest;
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(FindDependencyBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(FindDependencyBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 
-    /**
-     * Exact-coordinate lookup that walks the whole subtree before matching the deepest transitive dependency.
-     */
-    @Benchmark
-    public void findDependencyDeepHit(Blackhole blackhole) {
-        blackhole.consume(root.findDependency(deepGroupId, deepArtifactId));
-    }
+  /**
+   * Exact-coordinate lookup that walks the whole subtree before matching the deepest transitive dependency.
+   */
+  @Benchmark
+  public void findDependencyDeepHit(Blackhole blackhole) {
+    blackhole.consume(root.findDependency(deepGroupId, deepArtifactId));
+  }
 
-    /**
-     * Exact-coordinate lookup for a coordinate that is absent, forcing a full graph walk.
-     */
-    @Benchmark
-    public void findDependencyMiss(Blackhole blackhole) {
-        blackhole.consume(root.findDependency("com.example.absent", "does-not-exist"));
-    }
+  /**
+   * Exact-coordinate lookup for a coordinate that is absent, forcing a full graph walk.
+   */
+  @Benchmark
+  public void findDependencyMiss(Blackhole blackhole) {
+    blackhole.consume(root.findDependency("com.example.absent", "does-not-exist"));
+  }
 
-    /**
-     * Glob lookup that collects every Spring artifact in the subtree.
-     */
-    @Benchmark
-    public void findDependenciesGlob(Blackhole blackhole) {
-        blackhole.consume(root.findDependencies("org.springframework*", "*"));
-    }
+  /**
+   * Glob lookup that collects every Spring artifact in the subtree.
+   */
+  @Benchmark
+  public void findDependenciesGlob(Blackhole blackhole) {
+    blackhole.consume(root.findDependencies("org.springframework*", "*"));
+  }
 }

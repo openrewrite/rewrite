@@ -27,134 +27,134 @@ import static java.util.stream.Collectors.toList;
 
 @RequiredArgsConstructor
 public class RecipeMarketplacePrinter {
-    private final Options options;
+  private final Options options;
 
-    public RecipeMarketplacePrinter() {
-        this.options = Options.builder().build();
+  public RecipeMarketplacePrinter() {
+    this.options = Options.builder().build();
+  }
+
+  public RecipeMarketplacePrinter(Consumer<Options.Builder> optionsConfigurer) {
+    Options.Builder builder = Options.builder();
+    optionsConfigurer.accept(builder);
+    this.options = builder.build();
+  }
+
+  public String print(RecipeMarketplace marketplace) {
+    StringJoiner out = new StringJoiner("\n");
+    for (RecipeMarketplace.Category category : marketplace.getCategories()) {
+      print(category, out, 0, options, new BitSet());
     }
 
-    public RecipeMarketplacePrinter(Consumer<Options.Builder> optionsConfigurer) {
-        Options.Builder builder = Options.builder();
-        optionsConfigurer.accept(builder);
-        this.options = builder.build();
+    return out.toString();
+  }
+
+  private void print(RecipeMarketplace.Category category,
+    StringJoiner out,
+    int level,
+    Options options,
+    BitSet lastCategoryMask) {
+    StringBuilder line = new StringBuilder();
+    printTreeLines(line, level, lastCategoryMask);
+    if (level > 0) {
+      line.append("|-");
+    }
+    line.append("\uD83D\uDCC1");
+
+    String displayName = category.getDisplayName();
+    switch(options.getNameStyle()) {
+      case DISPLAY_NAME:
+      case ID:
+        line.append(displayName);
+        break;
+      case BOTH:
+        line.append(displayName);
+        if (!category.getDescription().isEmpty()) {
+          line.append(" (").append(category.getDescription()).append(')');
+        }
+        break;
+    }
+    out.add(line);
+
+    List<RecipeMarketplace.Category> categories = category.getCategories();
+    if (options.isOmitEmptyCategories()) {
+      categories = categories.stream()
+        .filter(cat -> !cat.getRecipes().isEmpty() || !cat.getCategories().isEmpty())
+        .collect(toList());
     }
 
-    public String print(RecipeMarketplace marketplace) {
-        StringJoiner out = new StringJoiner("\n");
-        for (RecipeMarketplace.Category category : marketplace.getCategories()) {
-            print(category, out, 0, options, new BitSet());
-        }
-
-        return out.toString();
-    }
-
-    private void print(RecipeMarketplace.Category category,
-                       StringJoiner out,
-                       int level,
-                       Options options,
-                       BitSet lastCategoryMask) {
-        StringBuilder line = new StringBuilder();
-        printTreeLines(line, level, lastCategoryMask);
-        if (level > 0) {
-            line.append("|-");
-        }
-        line.append("\uD83D\uDCC1");
-
-        String displayName = category.getDisplayName();
-        switch (options.getNameStyle()) {
-            case DISPLAY_NAME:
-            case ID:
-                line.append(displayName);
-                break;
-            case BOTH:
-                line.append(displayName);
-                if (!category.getDescription().isEmpty()) {
-                    line.append(" (").append(category.getDescription()).append(')');
-                }
-                break;
-        }
-        out.add(line);
-
-        List<RecipeMarketplace.Category> categories = category.getCategories();
-        if (options.isOmitEmptyCategories()) {
-            categories = categories.stream()
-                    .filter(cat -> !cat.getRecipes().isEmpty() || !cat.getCategories().isEmpty())
-                    .collect(toList());
-        }
-
-        for (int i = 0; i < categories.size(); i++) {
-            if (i + 1 == categories.size()) {
-                lastCategoryMask.set(level, true);
-            }
-            print(categories.get(i), out, level + 1, options, (BitSet) lastCategoryMask.clone());
-        }
-
+    for (int i = 0; i < categories.size(); i++) {
+      if (i + 1 == categories.size()) {
         lastCategoryMask.set(level, true);
-        level++;
-        for (RecipeListing recipe : category.getRecipes()) {
-            StringBuilder recipeLine = new StringBuilder();
-            printTreeLines(recipeLine, level, lastCategoryMask);
-            recipeLine.append("|-\uD83E\uDD16");
-            switch (options.getNameStyle()) {
-                case DISPLAY_NAME:
-                    recipeLine.append(recipe.getDisplayName());
-                    break;
-                case ID:
-                    recipeLine.append(recipe.getName());
-                    break;
-                case BOTH:
-                    recipeLine.append(recipe.getDisplayName())
-                            .append(" (")
-                            .append(recipe.getName())
-                            .append(')');
-                    break;
-            }
-            out.add(recipeLine);
-        }
+      }
+      print(categories.get(i), out, level + 1, options, (BitSet) lastCategoryMask.clone());
     }
 
-    private static void printTreeLines(StringBuilder line, int level, BitSet lastCategoryMask) {
-        for (int i = 0; i < level - 1; i++) {
-            if (lastCategoryMask.get(i)) {
-                line.append("   ");
-            } else {
-                line.append("│  ");
-            }
-        }
+    lastCategoryMask.set(level, true);
+    level++;
+    for (RecipeListing recipe : category.getRecipes()) {
+      StringBuilder recipeLine = new StringBuilder();
+      printTreeLines(recipeLine, level, lastCategoryMask);
+      recipeLine.append("|-\uD83E\uDD16");
+      switch(options.getNameStyle()) {
+        case DISPLAY_NAME:
+          recipeLine.append(recipe.getDisplayName());
+          break;
+        case ID:
+          recipeLine.append(recipe.getName());
+          break;
+        case BOTH:
+          recipeLine.append(recipe.getDisplayName())
+            .append(" (")
+            .append(recipe.getName())
+            .append(')');
+          break;
+      }
+      out.add(recipeLine);
+    }
+  }
+
+  private static void printTreeLines(StringBuilder line, int level, BitSet lastCategoryMask) {
+    for (int i = 0; i < level - 1; i++) {
+      if (lastCategoryMask.get(i)) {
+        line.append("   ");
+      } else {
+        line.append("│  ");
+      }
+    }
+  }
+
+  public enum NameStyle {
+    DISPLAY_NAME,
+    ID,
+    BOTH
+  }
+
+  @Value
+  public static class Options {
+    boolean omitEmptyCategories;
+    NameStyle nameStyle;
+
+    public static Builder builder() {
+      return new Builder();
     }
 
-    public enum NameStyle {
-        DISPLAY_NAME,
-        ID,
-        BOTH
+    public static class Builder {
+      private boolean omitEmptyCategories = true;
+      private NameStyle nameStyle = NameStyle.ID;
+
+      public Builder omitEmptyCategories(boolean omitEmptyCategories) {
+        this.omitEmptyCategories = omitEmptyCategories;
+        return this;
+      }
+
+      public Builder nameStyle(NameStyle nameStyle) {
+        this.nameStyle = nameStyle;
+        return this;
+      }
+
+      public Options build() {
+        return new Options(omitEmptyCategories, nameStyle);
+      }
     }
-
-    @Value
-    public static class Options {
-        boolean omitEmptyCategories;
-        NameStyle nameStyle;
-
-        public static Builder builder() {
-            return new Builder();
-        }
-
-        public static class Builder {
-            private boolean omitEmptyCategories = true;
-            private NameStyle nameStyle = NameStyle.ID;
-
-            public Builder omitEmptyCategories(boolean omitEmptyCategories) {
-                this.omitEmptyCategories = omitEmptyCategories;
-                return this;
-            }
-
-            public Builder nameStyle(NameStyle nameStyle) {
-                this.nameStyle = nameStyle;
-                return this;
-            }
-
-            public Options build() {
-                return new Options(omitEmptyCategories, nameStyle);
-            }
-        }
-    }
+  }
 }

@@ -39,81 +39,81 @@ import org.openrewrite.trait.VisitFunction2;
 @Incubating(since = "8.65.0")
 @Value
 public class AndroidResourceReference implements Trait<J.FieldAccess> {
-    Cursor cursor;
+  Cursor cursor;
 
-    /**
-     * The resource type segment ({@code "string"}, {@code "layout"}, {@code "id"},
-     * {@code "drawable"}, {@code "color"}, ...).
-     */
-    public String getResourceType() {
-        J.FieldAccess outer = getTree();
-        J.FieldAccess inner = (J.FieldAccess) outer.getTarget();
-        return inner.getName().getSimpleName();
-    }
+  /**
+   * The resource type segment ({@code "string"}, {@code "layout"}, {@code "id"},
+   * {@code "drawable"}, {@code "color"}, ...).
+   */
+  public String getResourceType() {
+    J.FieldAccess outer = getTree();
+    J.FieldAccess inner = (J.FieldAccess) outer.getTarget();
+    return inner.getName().getSimpleName();
+  }
 
-    /**
-     * The resource name segment — the identifier after the type
-     * (e.g., {@code "app_name"} in {@code R.string.app_name}).
-     */
-    public String getResourceName() {
-        return getTree().getName().getSimpleName();
-    }
+  /**
+   * The resource name segment — the identifier after the type
+   * (e.g., {@code "app_name"} in {@code R.string.app_name}).
+   */
+  public String getResourceName() {
+    return getTree().getName().getSimpleName();
+  }
 
-    public static class Matcher extends SimpleTraitMatcher<AndroidResourceReference> {
+  public static class Matcher extends SimpleTraitMatcher<AndroidResourceReference> {
 
+    @Override
+    public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<AndroidResourceReference, P> visitor) {
+      return new JavaVisitor<P>() {
         @Override
-        public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<AndroidResourceReference, P> visitor) {
-            return new JavaVisitor<P>() {
-                @Override
-                public J visitFieldAccess(J.FieldAccess fieldAccess, P p) {
-                    AndroidResourceReference ref = test(getCursor());
-                    return ref != null ?
-                            (J) visitor.visit(ref, p) :
-                            super.visitFieldAccess(fieldAccess, p);
-                }
-            };
+        public J visitFieldAccess(J.FieldAccess fieldAccess, P p) {
+          AndroidResourceReference ref = test(getCursor());
+          return ref != null ?
+            (J) visitor.visit(ref, p) :
+            super.visitFieldAccess(fieldAccess, p);
         }
-
-        @Override
-        protected @Nullable AndroidResourceReference test(Cursor cursor) {
-            Object value = cursor.getValue();
-            if (!(value instanceof J.FieldAccess)) {
-                return null;
-            }
-            J.FieldAccess outer = (J.FieldAccess) value;
-            // `R.string.class` is a class literal, not a resource reference.
-            if ("class".equals(outer.getName().getSimpleName())) {
-                return null;
-            }
-            // Outer access must have its target be `R.<type>` — itself a FieldAccess
-            // whose target is an `R` identifier (or `<pkg>.R` chain ending in `R`).
-            Expression outerTarget = outer.getTarget();
-            if (!(outerTarget instanceof J.FieldAccess)) {
-                return null;
-            }
-            J.FieldAccess inner = (J.FieldAccess) outerTarget;
-            if (!isRReceiver(inner.getTarget())) {
-                return null;
-            }
-            // The parent must NOT itself be a FieldAccess that uses this node as its
-            // target — otherwise we'd also match the `R.string` intermediate in
-            // `R.string.app_name`, which would produce duplicate matches.
-            Object parent = cursor.getParentTreeCursor().getValue();
-            if (parent instanceof J.FieldAccess && ((J.FieldAccess) parent).getTarget() == outer) {
-                return null;
-            }
-            return new AndroidResourceReference(cursor);
-        }
-
-        private static boolean isRReceiver(Expression expr) {
-            if (expr instanceof J.Identifier) {
-                return "R".equals(((J.Identifier) expr).getSimpleName());
-            }
-            if (expr instanceof J.FieldAccess) {
-                // Allow `android.R` or `com.example.R` style receivers.
-                return "R".equals(((J.FieldAccess) expr).getName().getSimpleName());
-            }
-            return false;
-        }
+      };
     }
+
+    @Override
+    protected @Nullable AndroidResourceReference test(Cursor cursor) {
+      Object value = cursor.getValue();
+      if (!(value instanceof J.FieldAccess)) {
+        return null;
+      }
+      J.FieldAccess outer = (J.FieldAccess) value;
+      // `R.string.class` is a class literal, not a resource reference.
+      if ("class".equals(outer.getName().getSimpleName())) {
+        return null;
+      }
+      // Outer access must have its target be `R.<type>` — itself a FieldAccess
+      // whose target is an `R` identifier (or `<pkg>.R` chain ending in `R`).
+      Expression outerTarget = outer.getTarget();
+      if (!(outerTarget instanceof J.FieldAccess)) {
+        return null;
+      }
+      J.FieldAccess inner = (J.FieldAccess) outerTarget;
+      if (!isRReceiver(inner.getTarget())) {
+        return null;
+      }
+      // The parent must NOT itself be a FieldAccess that uses this node as its
+      // target — otherwise we'd also match the `R.string` intermediate in
+      // `R.string.app_name`, which would produce duplicate matches.
+      Object parent = cursor.getParentTreeCursor().getValue();
+      if (parent instanceof J.FieldAccess && ((J.FieldAccess) parent).getTarget() == outer) {
+        return null;
+      }
+      return new AndroidResourceReference(cursor);
+    }
+
+    private static boolean isRReceiver(Expression expr) {
+      if (expr instanceof J.Identifier) {
+        return "R".equals(((J.Identifier) expr).getSimpleName());
+      }
+      if (expr instanceof J.FieldAccess) {
+        // Allow `android.R` or `com.example.R` style receivers.
+        return "R".equals(((J.FieldAccess) expr).getName().getSimpleName());
+      }
+      return false;
+    }
+  }
 }

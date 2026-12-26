@@ -27,23 +27,23 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 class FailedRequests {
 
-    private static final Object KEY = FailedRequests.class.getName();
+  private static final Object KEY = FailedRequests.class.getName();
 
-    private final Map<String, String> responses = new ConcurrentHashMap<>();
+  private final Map<String, String> responses = new ConcurrentHashMap<>();
 
-    static FailedRequests of(RepositorySystemSession session) {
-        return (FailedRequests) session.getData().computeIfAbsent(KEY, FailedRequests::new);
-    }
+  static FailedRequests of(RepositorySystemSession session) {
+    return (FailedRequests) session.getData().computeIfAbsent(KEY, FailedRequests::new);
+  }
 
-    void record(String url, String response) {
-        responses.put(url, response);
-    }
+  void record(String url, String response) {
+    responses.put(url, response);
+  }
 
-    /**
-     * @return The response to the failed request for {@code url}, such as "HTTP 404".
-     */
-    @Nullable
-    String response(String url) {
-        return responses.get(url);
-    }
+  /**
+   * @return The response to the failed request for {@code url}, such as "HTTP 404".
+   */
+  @Nullable
+  String response(String url) {
+    return responses.get(url);
+  }
 }

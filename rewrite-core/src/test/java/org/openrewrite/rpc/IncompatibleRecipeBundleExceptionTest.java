@@ -33,55 +33,55 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 class IncompatibleRecipeBundleExceptionTest {
 
-    // The shape install-recipes.ts sends, see its "refuses a released host" test
-    private static final String REFUSAL_DATA =
-      "{\"packageName\":\"recipes\",\"packageVersion\":\"1.0.0\",\"requiredRange\":\"^8.98.0\",\"hostVersion\":\"8.97.0\"}";
+  // The shape install-recipes.ts sends, see its "refuses a released host" test
+  private static final String REFUSAL_DATA =
+    "{\"packageName\":\"recipes\",\"packageVersion\":\"1.0.0\",\"requiredRange\":\"^8.98.0\",\"hostVersion\":\"8.97.0\"}";
 
-    @Test
-    void readsTheServersRefusal() throws IOException {
-        Throwable refusal = sendAnsweredWith(new JsonRpcError.Detail(1001,
-          "recipes@1.0.0 requires @openrewrite/rewrite ^8.98.0, but this host runs 8.97.0", REFUSAL_DATA));
+  @Test
+  void readsTheServersRefusal() throws IOException {
+    Throwable refusal = sendAnsweredWith(new JsonRpcError.Detail(1001,
+      "recipes@1.0.0 requires @openrewrite/rewrite ^8.98.0, but this host runs 8.97.0", REFUSAL_DATA));
 
-        assertThat(refusal).isInstanceOfSatisfying(IncompatibleRecipeBundleException.class, e -> {
-            assertThat(e.getMessage()).isEqualTo("recipes@1.0.0 requires @openrewrite/rewrite ^8.98.0, but this host runs 8.97.0");
-            assertThat(e.getPackageName()).isEqualTo("recipes");
-            assertThat(e.getPackageVersion()).isEqualTo("1.0.0");
-            assertThat(e.getRequiredRange()).isEqualTo("^8.98.0");
-            assertThat(e.getHostVersion()).isEqualTo("8.97.0");
-        });
+    assertThat(refusal).isInstanceOfSatisfying(IncompatibleRecipeBundleException.class, e -> {
+      assertThat(e.getMessage()).isEqualTo("recipes@1.0.0 requires @openrewrite/rewrite ^8.98.0, but this host runs 8.97.0");
+      assertThat(e.getPackageName()).isEqualTo("recipes");
+      assertThat(e.getPackageVersion()).isEqualTo("1.0.0");
+      assertThat(e.getRequiredRange()).isEqualTo("^8.98.0");
+      assertThat(e.getHostVersion()).isEqualTo("8.97.0");
+    });
+  }
+
+  @Test
+  void leavesOtherErrorsAlone() throws IOException {
+    Throwable failure = sendAnsweredWith(new JsonRpcError.Detail(-32603,
+      "Request InstallRecipes failed with message: boom", REFUSAL_DATA));
+
+    assertThat(failure).isNotInstanceOf(IncompatibleRecipeBundleException.class).hasMessageContaining("boom");
+  }
+
+  /**
+   * What {@link RewriteRpc#send} throws when the server answers its request with this error.
+   */
+  private static Throwable sendAnsweredWith(JsonRpcError.Detail error) throws IOException {
+    PipedOutputStream clientOut = new PipedOutputStream();
+    PipedOutputStream serverOut = new PipedOutputStream();
+    HeaderDelimitedMessageHandler server = new HeaderDelimitedMessageHandler(new PipedInputStream(clientOut), serverOut);
+    RewriteRpc client = new RewriteRpc(new JsonRpc(new HeaderDelimitedMessageHandler(new PipedInputStream(serverOut), clientOut), new JsonMessageFormatter()),
+      new RecipeMarketplace());
+    JsonMessageFormatter formatter = new JsonMessageFormatter();
+    Thread answer = new Thread(() -> {
+      try {
+        JsonRpcRequest request = (JsonRpcRequest) server.receive(formatter);
+        server.send(new JsonRpcError(request.getId(), error), formatter);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    });
+    answer.start();
+    try {
+      return catchThrowable(() -> client.send("InstallRecipes", null, Object.class));
+    } finally {
+      client.shutdown();
     }
-
-    @Test
-    void leavesOtherErrorsAlone() throws IOException {
-        Throwable failure = sendAnsweredWith(new JsonRpcError.Detail(-32603,
-          "Request InstallRecipes failed with message: boom", REFUSAL_DATA));
-
-        assertThat(failure).isNotInstanceOf(IncompatibleRecipeBundleException.class).hasMessageContaining("boom");
-    }
-
-    /**
-     * What {@link RewriteRpc#send} throws when the server answers its request with this error.
-     */
-    private static Throwable sendAnsweredWith(JsonRpcError.Detail error) throws IOException {
-        PipedOutputStream clientOut = new PipedOutputStream();
-        PipedOutputStream serverOut = new PipedOutputStream();
-        HeaderDelimitedMessageHandler server = new HeaderDelimitedMessageHandler(new PipedInputStream(clientOut), serverOut);
-        RewriteRpc client = new RewriteRpc(new JsonRpc(new HeaderDelimitedMessageHandler(new PipedInputStream(serverOut), clientOut), new JsonMessageFormatter()),
-          new RecipeMarketplace());
-        JsonMessageFormatter formatter = new JsonMessageFormatter();
-        Thread answer = new Thread(() -> {
-            try {
-                JsonRpcRequest request = (JsonRpcRequest) server.receive(formatter);
-                server.send(new JsonRpcError(request.getId(), error), formatter);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
-        answer.start();
-        try {
-            return catchThrowable(() -> client.send("InstallRecipes", null, Object.class));
-        } finally {
-            client.shutdown();
-        }
-    }
+  }
 }

@@ -25,23 +25,23 @@ import org.openrewrite.rpc.RpcSendQueue;
 @Getter
 public class JavaScriptSpaceRpcCodec extends DynamicDispatchRpcCodec<Space> {
 
-    @Override
-    public String getSourceFileType() {
-        return J.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return J.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends Space> getType() {
-        return Space.class;
-    }
+  @Override
+  public Class<? extends Space> getType() {
+    return Space.class;
+  }
 
-    @Override
-    public void rpcSend(Space after, RpcSendQueue q) {
-        new JavaScriptSender().visitSpace(after, q);
-    }
+  @Override
+  public void rpcSend(Space after, RpcSendQueue q) {
+    new JavaScriptSender().visitSpace(after, q);
+  }
 
-    @Override
-    public Space rpcReceive(Space before, RpcReceiveQueue q) {
-        return new JavaScriptReceiver().visitSpace(before, q);
-    }
+  @Override
+  public Space rpcReceive(Space before, RpcReceiveQueue q) {
+    return new JavaScriptReceiver().visitSpace(before, q);
+  }
 }

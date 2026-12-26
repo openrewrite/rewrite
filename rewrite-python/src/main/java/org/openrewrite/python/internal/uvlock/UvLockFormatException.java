@@ -21,7 +21,7 @@ package org.openrewrite.python.internal.uvlock;
  */
 public class UvLockFormatException extends RuntimeException {
 
-    public UvLockFormatException(String message) {
-        super(message);
-    }
+  public UvLockFormatException(String message) {
+    super(message);
+  }
 }

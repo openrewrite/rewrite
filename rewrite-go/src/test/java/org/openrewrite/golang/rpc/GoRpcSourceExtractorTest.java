@@ -27,51 +27,51 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class GoRpcSourceExtractorTest {
 
-    @Test
-    void extractsBundledSourceTree(@TempDir Path target) throws IOException {
-        // when
-        GoRpcSourceExtractor.extractTo(target);
+  @Test
+  void extractsBundledSourceTree(@TempDir Path target) throws IOException {
+    // when
+    GoRpcSourceExtractor.extractTo(target);
 
-        // then
-        assertThat(target.resolve("go.mod")).isRegularFile();
-        assertThat(target.resolve("go.sum")).isRegularFile();
-        assertThat(target.resolve("cmd/rpc/main.go")).isRegularFile();
-        assertThat(target.resolve("pkg/rpc")).isDirectory();
-        assertThat(target.resolve("pkg/parser")).isDirectory();
-        assertThat(target.resolve("vendor")).isDirectory();
+    // then
+    assertThat(target.resolve("go.mod")).isRegularFile();
+    assertThat(target.resolve("go.sum")).isRegularFile();
+    assertThat(target.resolve("cmd/rpc/main.go")).isRegularFile();
+    assertThat(target.resolve("pkg/rpc")).isDirectory();
+    assertThat(target.resolve("pkg/parser")).isDirectory();
+    assertThat(target.resolve("vendor")).isDirectory();
+  }
+
+  @Test
+  void bundledTreeContainsNoTestSources(@TempDir Path target) throws IOException {
+    // given
+    GoRpcSourceExtractor.extractTo(target);
+
+    // when / then
+    try (Stream<Path> walk = Files.walk(target)) {
+      assertThat(walk
+        .filter(Files::isRegularFile)
+        .map(p -> p.getFileName().toString())
+        .filter(name -> name.endsWith("_test.go")))
+        .as("bundled Go sources must not include *_test.go")
+        .isEmpty();
+    }
+  }
+
+  @Test
+  void extractIsIdempotent(@TempDir Path target) throws IOException {
+    // given
+    GoRpcSourceExtractor.extractTo(target);
+    long firstCount;
+    try (Stream<Path> walk = Files.walk(target)) {
+      firstCount = walk.filter(Files::isRegularFile).count();
     }
 
-    @Test
-    void bundledTreeContainsNoTestSources(@TempDir Path target) throws IOException {
-        // given
-        GoRpcSourceExtractor.extractTo(target);
+    // when
+    GoRpcSourceExtractor.extractTo(target);
 
-        // when / then
-        try (Stream<Path> walk = Files.walk(target)) {
-            assertThat(walk
-                    .filter(Files::isRegularFile)
-                    .map(p -> p.getFileName().toString())
-                    .filter(name -> name.endsWith("_test.go")))
-                    .as("bundled Go sources must not include *_test.go")
-                    .isEmpty();
-        }
+    // then
+    try (Stream<Path> walk = Files.walk(target)) {
+      assertThat(walk.filter(Files::isRegularFile).count()).isEqualTo(firstCount);
     }
-
-    @Test
-    void extractIsIdempotent(@TempDir Path target) throws IOException {
-        // given
-        GoRpcSourceExtractor.extractTo(target);
-        long firstCount;
-        try (Stream<Path> walk = Files.walk(target)) {
-            firstCount = walk.filter(Files::isRegularFile).count();
-        }
-
-        // when
-        GoRpcSourceExtractor.extractTo(target);
-
-        // then
-        try (Stream<Path> walk = Files.walk(target)) {
-            assertThat(walk.filter(Files::isRegularFile).count()).isEqualTo(firstCount);
-        }
-    }
+  }
 }

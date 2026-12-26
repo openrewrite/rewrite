@@ -35,60 +35,60 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MissingMetaAnnotationReparseTest {
 
-    @TempDir
-    static Path fixtureClasses;
+  @TempDir
+  static Path fixtureClasses;
 
-    @BeforeAll
-    static void compileFixture() throws Exception {
-        Path meta = fixtureClasses.resolve("Meta.java");
-        Files.write(meta, """
-          package fixture;
-          import java.lang.annotation.*;
-          @Target(ElementType.ANNOTATION_TYPE)
-          @Retention(RetentionPolicy.RUNTIME)
-          public @interface Meta {}
-          """.getBytes(UTF_8));
-        Path marked = fixtureClasses.resolve("Marked.java");
-        Files.write(marked, """
-          package fixture;
-          import java.lang.annotation.*;
-          @Target(ElementType.METHOD)
-          @Retention(RetentionPolicy.RUNTIME)
-          @Meta
-          public @interface Marked {}
-          """.getBytes(UTF_8));
-        int exit = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-          "-d", fixtureClasses.toString(), meta.toString(), marked.toString());
-        assertThat(exit).isZero();
-        Files.delete(fixtureClasses.resolve("fixture/Meta.class"));
-    }
+  @BeforeAll
+  static void compileFixture() throws Exception {
+    Path meta = fixtureClasses.resolve("Meta.java");
+    Files.write(meta, """
+      package fixture;
+      import java.lang.annotation.*;
+      @Target(ElementType.ANNOTATION_TYPE)
+      @Retention(RetentionPolicy.RUNTIME)
+      public @interface Meta {}
+      """.getBytes(UTF_8));
+    Path marked = fixtureClasses.resolve("Marked.java");
+    Files.write(marked, """
+      package fixture;
+      import java.lang.annotation.*;
+      @Target(ElementType.METHOD)
+      @Retention(RetentionPolicy.RUNTIME)
+      @Meta
+      public @interface Marked {}
+      """.getBytes(UTF_8));
+    int exit = ToolProvider.getSystemJavaCompiler().run(null, null, null,
+      "-d", fixtureClasses.toString(), meta.toString(), marked.toString());
+    assertThat(exit).isZero();
+    Files.delete(fixtureClasses.resolve("fixture/Meta.class"));
+  }
 
-    @Test
-    void secondParseWithSameBuilderToleratesMissingMetaAnnotation() {
-        // given
-        String source = """
-          import fixture.Marked;
-          class A {
-              @Marked
-              void m() {
-                  boolean b = n() != null && n() > 0;
-              }
-              Integer n() {
-                  return 1;
-              }
+  @Test
+  void secondParseWithSameBuilderToleratesMissingMetaAnnotation() {
+    // given
+    String source = """
+      import fixture.Marked;
+      class A {
+          @Marked
+          void m() {
+              boolean b = n() != null && n() > 0;
           }
-          """;
-        JavaParser.Builder<?, ?> builder = JavaParser.fromJavaVersion().classpath(singletonList(fixtureClasses));
-        assertThat(builder.build().parse(new InMemoryExecutionContext(), source).collect(toList()))
-          .singleElement().isInstanceOf(J.CompilationUnit.class);
+          Integer n() {
+              return 1;
+          }
+      }
+      """;
+    JavaParser.Builder<?, ?> builder = JavaParser.fromJavaVersion().classpath(singletonList(fixtureClasses));
+    assertThat(builder.build().parse(new InMemoryExecutionContext(), source).collect(toList()))
+      .singleElement().isInstanceOf(J.CompilationUnit.class);
 
-        // when
-        List<Throwable> errors = new ArrayList<>();
-        List<SourceFile> second = builder.clone().build()
-          .parse(new InMemoryExecutionContext(errors::add), source).collect(toList());
+    // when
+    List<Throwable> errors = new ArrayList<>();
+    List<SourceFile> second = builder.clone().build()
+      .parse(new InMemoryExecutionContext(errors::add), source).collect(toList());
 
-        // then
-        assertThat(errors).isEmpty();
-        assertThat(second).singleElement().isInstanceOf(J.CompilationUnit.class);
-    }
+    // then
+    assertThat(errors).isEmpty();
+    assertThat(second).singleElement().isInstanceOf(J.CompilationUnit.class);
+  }
 }

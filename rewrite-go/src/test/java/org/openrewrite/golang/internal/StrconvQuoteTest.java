@@ -21,32 +21,32 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StrconvQuoteTest {
 
-    private static String codePoints(int... codePoints) {
-        return new String(codePoints, 0, codePoints.length);
-    }
+  private static String codePoints(int... codePoints) {
+    return new String(codePoints, 0, codePoints.length);
+  }
 
-    @Test
-    void escapesWhatGoDoesNotPrint() {
-        assertThat(StrconvQuote.quote("json:\"a\" back\\slash")).isEqualTo("\"json:\\\"a\\\" back\\\\slash\"");
-        assertThat(StrconvQuote.quote(codePoints(0x07, '\b', '\f', '\n', '\r', '\t', 0x0b, 0x00, 0x7f)))
-                .isEqualTo("\"\\a\\b\\f\\n\\r\\t\\v\\x00\\x7f\"");
-        // no-break space, soft hyphen, line separator, private use
-        assertThat(StrconvQuote.quote(codePoints(0xa0, 0xad, 0x2028, 0xe000)))
-                .isEqualTo("\"\\u00a0\\u00ad\\u2028\\ue000\"");
-        assertThat(StrconvQuote.quote(codePoints(0xe0001, 0x10ffff))).isEqualTo("\"\\U000e0001\\U0010ffff\"");
-    }
+  @Test
+  void escapesWhatGoDoesNotPrint() {
+    assertThat(StrconvQuote.quote("json:\"a\" back\\slash")).isEqualTo("\"json:\\\"a\\\" back\\\\slash\"");
+    assertThat(StrconvQuote.quote(codePoints(0x07, '\b', '\f', '\n', '\r', '\t', 0x0b, 0x00, 0x7f)))
+      .isEqualTo("\"\\a\\b\\f\\n\\r\\t\\v\\x00\\x7f\"");
+    // no-break space, soft hyphen, line separator, private use
+    assertThat(StrconvQuote.quote(codePoints(0xa0, 0xad, 0x2028, 0xe000)))
+      .isEqualTo("\"\\u00a0\\u00ad\\u2028\\ue000\"");
+    assertThat(StrconvQuote.quote(codePoints(0xe0001, 0x10ffff))).isEqualTo("\"\\U000e0001\\U0010ffff\"");
+  }
 
-    @Test
-    void leavesWhatGoPrints() {
-        String printable = codePoints(' ', 0xe9, 0x436, 0x8a9e, 0xfffd, 0x1f600);
-        assertThat(StrconvQuote.quote(printable)).isEqualTo('"' + printable + '"');
-    }
+  @Test
+  void leavesWhatGoPrints() {
+    String printable = codePoints(' ', 0xe9, 0x436, 0x8a9e, 0xfffd, 0x1f600);
+    assertThat(StrconvQuote.quote(printable)).isEqualTo('"' + printable + '"');
+  }
 
-    /**
-     * Unicode 16 made U+1C89 a letter, which a JVM built on it reports and the ranges of Unicode 15 do not.
-     */
-    @Test
-    void doesNotAskTheJvmWhatIsPrintable() {
-        assertThat(StrconvQuote.quote(codePoints(0x1c89))).isEqualTo("\"\\u1c89\"");
-    }
+  /**
+   * Unicode 16 made U+1C89 a letter, which a JVM built on it reports and the ranges of Unicode 15 do not.
+   */
+  @Test
+  void doesNotAskTheJvmWhatIsPrintable() {
+    assertThat(StrconvQuote.quote(codePoints(0x1c89))).isEqualTo("\"\\u1c89\"");
+  }
 }

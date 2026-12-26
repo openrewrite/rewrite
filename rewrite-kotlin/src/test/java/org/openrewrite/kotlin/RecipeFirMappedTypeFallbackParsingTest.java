@@ -50,59 +50,59 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class RecipeFirMappedTypeFallbackParsingTest {
 
-    private static String declaringType(List<Path> classpath, String source, String methodName) {
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        SourceFile cu = KotlinParser.builder()
-          .classpath(classpath)
-          .build()
-          .parse(ctx, source)
-          .findFirst()
-          .orElseThrow();
+  private static String declaringType(List<Path> classpath, String source, String methodName) {
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    SourceFile cu = KotlinParser.builder()
+      .classpath(classpath)
+      .build()
+      .parse(ctx, source)
+      .findFirst()
+      .orElseThrow();
 
-        AtomicReference<JavaType.Method> found = new AtomicReference<>();
-        new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext p) {
-                if (methodName.equals(method.getSimpleName()) && method.getMethodType() != null) {
-                    found.compareAndSet(null, method.getMethodType());
-                }
-                return super.visitMethodInvocation(method, p);
-            }
-        }.visit(cu, ctx);
+    AtomicReference<JavaType.Method> found = new AtomicReference<>();
+    new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext p) {
+        if (methodName.equals(method.getSimpleName()) && method.getMethodType() != null) {
+          found.compareAndSet(null, method.getMethodType());
+        }
+        return super.visitMethodInvocation(method, p);
+      }
+    }.visit(cu, ctx);
 
-        JavaType.Method methodType = found.get();
-        assertThat(methodType)
-          .as("method invocation '%s' should have a resolved method type", methodName)
-          .isNotNull();
-        return methodType.getDeclaringType().toString();
-    }
+    JavaType.Method methodType = found.get();
+    assertThat(methodType)
+      .as("method invocation '%s' should have a resolved method type", methodName)
+      .isNotNull();
+    return methodType.getDeclaringType().toString();
+  }
 
-    private static void assertStringsKt(String source, String methodName) {
-        assertThat(declaringType(emptyList(), source, methodName))
-          .as("empty classpath: %s", methodName)
-          .isEqualTo("kotlin.text.StringsKt");
-        assertThat(declaringType(JavaParser.runtimeClasspath(), source, methodName))
-          .as("runtime classpath: %s", methodName)
-          .isEqualTo("kotlin.text.StringsKt");
-    }
+  private static void assertStringsKt(String source, String methodName) {
+    assertThat(declaringType(emptyList(), source, methodName))
+      .as("empty classpath: %s", methodName)
+      .isEqualTo("kotlin.text.StringsKt");
+    assertThat(declaringType(JavaParser.runtimeClasspath(), source, methodName))
+      .as("runtime classpath: %s", methodName)
+      .isEqualTo("kotlin.text.StringsKt");
+  }
 
-    @Test
-    void toUpperCase() {
-        assertStringsKt("val s: String = \"hello\".toUpperCase()", "toUpperCase");
-    }
+  @Test
+  void toUpperCase() {
+    assertStringsKt("val s: String = \"hello\".toUpperCase()", "toUpperCase");
+  }
 
-    @Test
-    void trim() {
-        assertStringsKt("fun f(s: String): String = s.trim()", "trim");
-    }
+  @Test
+  void trim() {
+    assertStringsKt("fun f(s: String): String = s.trim()", "trim");
+  }
 
-    @Test
-    void isEmpty() {
-        assertStringsKt("fun f(s: String): Boolean = s.trim().isEmpty()", "isEmpty");
-    }
+  @Test
+  void isEmpty() {
+    assertStringsKt("fun f(s: String): Boolean = s.trim().isEmpty()", "isEmpty");
+  }
 
-    @Test
-    void substring() {
-        assertStringsKt("fun f(s: String, n: Int): String = s.substring(0, n)", "substring");
-    }
+  @Test
+  void substring() {
+    assertStringsKt("fun f(s: String, n: Int): String = s.substring(0, n)", "substring");
+  }
 }

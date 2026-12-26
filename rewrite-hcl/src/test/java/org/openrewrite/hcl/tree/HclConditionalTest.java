@@ -22,10 +22,10 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclConditionalTest implements RewriteTest {
 
-    @Test
-    void conditional() {
-        rewriteRun(
-          hcl("a = isTrue() ? 1 : 2")
-        );
-    }
+  @Test
+  void conditional() {
+    rewriteRun(
+      hcl("a = isTrue() ? 1 : 2")
+    );
+  }
 }

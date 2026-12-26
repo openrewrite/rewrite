@@ -32,16 +32,16 @@ import java.net.URI;
  */
 public interface RemoteAuthenticator {
 
-    /**
-     * @param uri The URI about to be downloaded.
-     * @return Whether this authenticator holds credentials for {@code uri}.
-     */
-    boolean appliesTo(URI uri);
+  /**
+   * @param uri The URI about to be downloaded.
+   * @return Whether this authenticator holds credentials for {@code uri}.
+   */
+  boolean appliesTo(URI uri);
 
-    /**
-     * @param uri     The URI being downloaded, for which {@link #appliesTo(URI)} returned {@code true}.
-     * @param request The request to add authentication to.
-     * @return The request with authentication added.
-     */
-    HttpSender.Request.Builder authenticate(URI uri, HttpSender.Request.Builder request);
+  /**
+   * @param uri     The URI being downloaded, for which {@link #appliesTo(URI)} returned {@code true}.
+   * @param request The request to add authentication to.
+   * @return The request with authentication added.
+   */
+  HttpSender.Request.Builder authenticate(URI uri, HttpSender.Request.Builder request);
 }

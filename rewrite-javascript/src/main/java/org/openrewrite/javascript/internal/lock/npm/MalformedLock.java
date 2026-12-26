@@ -20,7 +20,7 @@ package org.openrewrite.javascript.internal.lock.npm;
  * root is not an object. An incremental regeneration cannot start from it.
  */
 public final class MalformedLock extends IllegalStateException {
-    public MalformedLock(String message) {
-        super(message);
-    }
+  public MalformedLock(String message) {
+    super(message);
+  }
 }

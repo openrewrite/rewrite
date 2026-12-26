@@ -29,5 +29,5 @@ import java.util.UUID;
 @Value
 @With
 public class Trait implements Marker {
-    UUID id;
+  UUID id;
 }

@@ -34,75 +34,75 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class BunRegistryManifestsTest {
 
-    private static final String NPM = "https://r.example/npm/";
-    private static final String CORP = "https://r.example/corp/";
+  private static final String NPM = "https://r.example/npm/";
+  private static final String CORP = "https://r.example/corp/";
 
-    @Test
-    void aTokenReachesTheRegistryItIsFor() {
-        NodeRegistry scope = manifests(registry(null, NPM, "user-token"), null).scope("ms", NPM);
+  @Test
+  void aTokenReachesTheRegistryItIsFor() {
+    NodeRegistry scope = manifests(registry(null, NPM, "user-token"), null).scope("ms", NPM);
 
-        assertThat(scope.getUrl()).isEqualTo(NPM);
-        assertThat(scope.getAuthToken()).isEqualTo("user-token");
+    assertThat(scope.getUrl()).isEqualTo(NPM);
+    assertThat(scope.getAuthToken()).isEqualTo("user-token");
+  }
+
+  // npm sends none there: its credentials are by path
+  @Test
+  void aTokenReachesAnotherPathOnItsHost() {
+    assertThat(manifests(registry(null, NPM, "user-token"), null).scope("ms", "https://r.example/other/")
+      .getAuthToken()).isEqualTo("user-token");
+  }
+
+  @Test
+  void aScopesTokenReachesTheDefaultOnItsHost() {
+    BunRegistryManifests manifests = manifests(registry(null, NPM, null), registry("@types", CORP, "corp-token"));
+
+    assertThat(manifests.scope("ms", NPM).getAuthToken()).isEqualTo("corp-token");
+    assertThat(manifests.scope("@types/ms", CORP).getAuthToken()).isEqualTo("corp-token");
+  }
+
+  @Test
+  void theLaterTokenOnAHostWins() {
+    BunRegistryManifests manifests = manifests(registry(null, NPM, "npm-token"),
+      registry("@types", CORP, "corp-token"));
+
+    assertThat(manifests.scope("ms", NPM).getAuthToken()).isEqualTo("corp-token");
+    assertThat(manifests.scope("@types/ms", CORP).getAuthToken()).isEqualTo("corp-token");
+  }
+
+  @Test
+  void anotherHostGetsNone() {
+    NodeRegistry scope = manifests(registry(null, NPM, "user-token"), null)
+      .scope("ms", "https://registry.npmmirror.com/");
+
+    assertThat(scope.getUrl()).isEqualTo("https://registry.npmmirror.com/");
+    assertThat(scope.getAuthToken()).isNull();
+    assertThat(scope.getUsername()).isNull();
+  }
+
+  // a host's own key, //r.example/:_authToken, read from the user's .npmrc as the host reads it
+  @Test
+  void aHostsTokenReachesTheRegistryUnderIt(@TempDir Path home) {
+    NodeRegistries user = HostRegistries.fromUserNpmrc("registry=" + NPM + "\n//r.example/:_authToken=host-token\n",
+      home);
+
+    assertThat(manifests(user).scope("ms", NPM).getAuthToken()).isEqualTo("host-token");
+  }
+
+  private static BunRegistryManifests manifests(NodeRegistry defaultRegistry, @Nullable NodeRegistry scoped) {
+    Map<String, NodeRegistry> byScope = new LinkedHashMap<>();
+    if (scoped != null) {
+      byScope.put(scoped.getScope(), scoped);
     }
+    return manifests(new NodeRegistries(defaultRegistry, byScope, null, null, null));
+  }
 
-    // npm sends none there: its credentials are by path
-    @Test
-    void aTokenReachesAnotherPathOnItsHost() {
-        assertThat(manifests(registry(null, NPM, "user-token"), null).scope("ms", "https://r.example/other/")
-          .getAuthToken()).isEqualTo("user-token");
-    }
+  private static BunRegistryManifests manifests(NodeRegistries registries) {
+    return new BunRegistryManifests(registries, new NpmRegistryClient(request -> {
+      throw new AssertionError("no request: " + request.getUrl());
+    }));
+  }
 
-    @Test
-    void aScopesTokenReachesTheDefaultOnItsHost() {
-        BunRegistryManifests manifests = manifests(registry(null, NPM, null), registry("@types", CORP, "corp-token"));
-
-        assertThat(manifests.scope("ms", NPM).getAuthToken()).isEqualTo("corp-token");
-        assertThat(manifests.scope("@types/ms", CORP).getAuthToken()).isEqualTo("corp-token");
-    }
-
-    @Test
-    void theLaterTokenOnAHostWins() {
-        BunRegistryManifests manifests = manifests(registry(null, NPM, "npm-token"),
-          registry("@types", CORP, "corp-token"));
-
-        assertThat(manifests.scope("ms", NPM).getAuthToken()).isEqualTo("corp-token");
-        assertThat(manifests.scope("@types/ms", CORP).getAuthToken()).isEqualTo("corp-token");
-    }
-
-    @Test
-    void anotherHostGetsNone() {
-        NodeRegistry scope = manifests(registry(null, NPM, "user-token"), null)
-          .scope("ms", "https://registry.npmmirror.com/");
-
-        assertThat(scope.getUrl()).isEqualTo("https://registry.npmmirror.com/");
-        assertThat(scope.getAuthToken()).isNull();
-        assertThat(scope.getUsername()).isNull();
-    }
-
-    // a host's own key, //r.example/:_authToken, read from the user's .npmrc as the host reads it
-    @Test
-    void aHostsTokenReachesTheRegistryUnderIt(@TempDir Path home) {
-        NodeRegistries user = HostRegistries.fromUserNpmrc("registry=" + NPM + "\n//r.example/:_authToken=host-token\n",
-          home);
-
-        assertThat(manifests(user).scope("ms", NPM).getAuthToken()).isEqualTo("host-token");
-    }
-
-    private static BunRegistryManifests manifests(NodeRegistry defaultRegistry, @Nullable NodeRegistry scoped) {
-        Map<String, NodeRegistry> byScope = new LinkedHashMap<>();
-        if (scoped != null) {
-            byScope.put(scoped.getScope(), scoped);
-        }
-        return manifests(new NodeRegistries(defaultRegistry, byScope, null, null, null));
-    }
-
-    private static BunRegistryManifests manifests(NodeRegistries registries) {
-        return new BunRegistryManifests(registries, new NpmRegistryClient(request -> {
-            throw new AssertionError("no request: " + request.getUrl());
-        }));
-    }
-
-    private static NodeRegistry registry(@Nullable String scope, String url, @Nullable String token) {
-        return new NodeRegistry(scope, url, token, null, null, null, false, null, true, false);
-    }
+  private static NodeRegistry registry(@Nullable String scope, String url, @Nullable String token) {
+    return new NodeRegistry(scope, url, token, null, null, null, false, null, true, false);
+  }
 }

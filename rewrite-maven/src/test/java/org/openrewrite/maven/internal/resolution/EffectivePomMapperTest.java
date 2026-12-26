@@ -32,81 +32,81 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class EffectivePomMapperTest {
 
-    // getResolvedManagedDependency matches on `requested` OR `requestedBom` by reference (==).
-    @Test
-    void managedDependencyReferenceIdentity() {
-        FixtureResolution resolution = FixtureHarness.resolve("bom-import-single");
-        Pom requested = resolution.getRequested();
-        MavenResolutionResult mrr = wrap(resolution);
+  // getResolvedManagedDependency matches on `requested` OR `requestedBom` by reference (==).
+  @Test
+  void managedDependencyReferenceIdentity() {
+    FixtureResolution resolution = FixtureHarness.resolve("bom-import-single");
+    Pom requested = resolution.getRequested();
+    MavenResolutionResult mrr = wrap(resolution);
 
-        ManagedDependency importedBom = requested.getDependencyManagement().stream()
-                .filter(d -> d instanceof ManagedDependency.Imported).findFirst().orElseThrow(AssertionError::new);
-        ManagedDependency definedC = requested.getDependencyManagement().stream()
-                .filter(d -> d instanceof ManagedDependency.Defined).findFirst().orElseThrow(AssertionError::new);
+    ManagedDependency importedBom = requested.getDependencyManagement().stream()
+      .filter(d -> d instanceof ManagedDependency.Imported).findFirst().orElseThrow(AssertionError::new);
+    ManagedDependency definedC = requested.getDependencyManagement().stream()
+      .filter(d -> d instanceof ManagedDependency.Defined).findFirst().orElseThrow(AssertionError::new);
 
-        ResolvedManagedDependency viaBom = mrr.getResolvedManagedDependency(importedBom);
-        assertThat(viaBom).isNotNull();
-        assertThat(viaBom.getRequestedBom()).isSameAs(importedBom);
-        assertThat(viaBom.getBomGav()).isNotNull();
+    ResolvedManagedDependency viaBom = mrr.getResolvedManagedDependency(importedBom);
+    assertThat(viaBom).isNotNull();
+    assertThat(viaBom.getRequestedBom()).isSameAs(importedBom);
+    assertThat(viaBom.getBomGav()).isNotNull();
 
-        ResolvedManagedDependency defined = mrr.getResolvedManagedDependency(definedC);
-        assertThat(defined).isNotNull();
-        assertThat(defined.getRequested()).isSameAs(definedC);
-        assertThat(defined.getRequestedBom()).isNull();
-    }
+    ResolvedManagedDependency defined = mrr.getResolvedManagedDependency(definedC);
+    assertThat(defined).isNotNull();
+    assertThat(defined.getRequested()).isSameAs(definedC);
+    assertThat(defined.getRequestedBom()).isNull();
+  }
 
-    // Every declared managed dependency (Defined and the BOM Imported) resolves by reference across fixtures.
-    @Test
-    void managedDependencyThreadingHolds() {
-        for (String fixture : List.of("bom-import-single", "bom-import-multi", "parent-chain", "classifiers")) {
-            FixtureResolution resolution = FixtureHarness.resolve(fixture);
-            MavenResolutionResult mrr = wrap(resolution);
-            for (ResolvedManagedDependency dm : mrr.getPom().getDependencyManagement()) {
-                assertThat(mrr.getResolvedManagedDependency(dm.getRequested()))
-                        .as("%s: requested reference lookup", fixture).isNotNull();
-                if (dm.getRequestedBom() != null) {
-                    assertThat(mrr.getResolvedManagedDependency(dm.getRequestedBom()))
-                            .as("%s: requestedBom reference lookup", fixture).isNotNull();
-                }
-            }
+  // Every declared managed dependency (Defined and the BOM Imported) resolves by reference across fixtures.
+  @Test
+  void managedDependencyThreadingHolds() {
+    for (String fixture : List.of("bom-import-single", "bom-import-multi", "parent-chain", "classifiers")) {
+      FixtureResolution resolution = FixtureHarness.resolve(fixture);
+      MavenResolutionResult mrr = wrap(resolution);
+      for (ResolvedManagedDependency dm : mrr.getPom().getDependencyManagement()) {
+        assertThat(mrr.getResolvedManagedDependency(dm.getRequested()))
+          .as("%s: requested reference lookup", fixture).isNotNull();
+        if (dm.getRequestedBom() != null) {
+          assertThat(mrr.getResolvedManagedDependency(dm.getRequestedBom()))
+            .as("%s: requestedBom reference lookup", fixture).isNotNull();
         }
+      }
     }
+  }
 
-    // Depth-0 requestedDependencies thread the exact declaring Pom.dependencies instances.
-    @Test
-    void requestedDependenciesThreadDeclaringInstances() {
-        FixtureResolution resolution = FixtureHarness.resolve("exclusions");
-        List<Dependency> declared = resolution.getRequested().getDependencies();
-        List<Dependency> requestedDependencies = resolution.getPom().getRequestedDependencies();
-        assertThat(declared).isNotEmpty();
-        for (Dependency dependency : declared) {
-            assertThat(requestedDependencies.stream().anyMatch(d -> d == dependency))
-                    .as("requestedDependencies must thread the declared instance %s", dependency).isTrue();
-        }
+  // Depth-0 requestedDependencies thread the exact declaring Pom.dependencies instances.
+  @Test
+  void requestedDependenciesThreadDeclaringInstances() {
+    FixtureResolution resolution = FixtureHarness.resolve("exclusions");
+    List<Dependency> declared = resolution.getRequested().getDependencies();
+    List<Dependency> requestedDependencies = resolution.getPom().getRequestedDependencies();
+    assertThat(declared).isNotEmpty();
+    for (Dependency dependency : declared) {
+      assertThat(requestedDependencies.stream().anyMatch(d -> d == dependency))
+        .as("requestedDependencies must thread the declared instance %s", dependency).isTrue();
     }
+  }
 
-    // Parser/ctx-injected properties are overlaid and stay visible via getProperties()/getValue().
-    @Test
-    void injectedPropertiesAreVisible() {
-        FixtureResolution resolution = FixtureHarness.resolve("parent-chain");
-        String repoUri = resolution.getInjectedProperties().get("fixture.repo.url");
-        assertThat(resolution.getPom().getProperties()).containsEntry("fixture.repo.url", repoUri);
-        assertThat(resolution.getPom().getValue("${fixture.repo.url}")).isEqualTo(repoUri);
-        // and it does not clobber a lineage-declared property
-        assertThat(resolution.getPom().getProperties()).containsEntry("leaf.version", "1.0");
-    }
+  // Parser/ctx-injected properties are overlaid and stay visible via getProperties()/getValue().
+  @Test
+  void injectedPropertiesAreVisible() {
+    FixtureResolution resolution = FixtureHarness.resolve("parent-chain");
+    String repoUri = resolution.getInjectedProperties().get("fixture.repo.url");
+    assertThat(resolution.getPom().getProperties()).containsEntry("fixture.repo.url", repoUri);
+    assertThat(resolution.getPom().getValue("${fixture.repo.url}")).isEqualTo(repoUri);
+    // and it does not clobber a lineage-declared property
+    assertThat(resolution.getPom().getProperties()).containsEntry("leaf.version", "1.0");
+  }
 
-    // Raw-lineage properties are NOT interpolated (a chained placeholder stays literal; getValue resolves it).
-    @Test
-    void propertiesAreRawNotInterpolated() {
-        FixtureResolution resolution = FixtureHarness.resolve("property-indirection");
-        assertThat(resolution.getPom().getProperties()).containsEntry("dep.version", "${dep.version.actual}");
-        assertThat(resolution.getPom().getProperties()).containsEntry("dep.version.actual", "2.0");
-        assertThat(resolution.getPom().getValue("${dep.version}")).isEqualTo("2.0");
-    }
+  // Raw-lineage properties are NOT interpolated (a chained placeholder stays literal; getValue resolves it).
+  @Test
+  void propertiesAreRawNotInterpolated() {
+    FixtureResolution resolution = FixtureHarness.resolve("property-indirection");
+    assertThat(resolution.getPom().getProperties()).containsEntry("dep.version", "${dep.version.actual}");
+    assertThat(resolution.getPom().getProperties()).containsEntry("dep.version.actual", "2.0");
+    assertThat(resolution.getPom().getValue("${dep.version}")).isEqualTo("2.0");
+  }
 
-    private static MavenResolutionResult wrap(FixtureResolution resolution) {
-        return new MavenResolutionResult(UUID.randomUUID(), null, resolution.getPom(), emptyList(), null,
-                new LinkedHashMap<>(), null, resolution.getActiveProfiles(), resolution.getInjectedProperties());
-    }
+  private static MavenResolutionResult wrap(FixtureResolution resolution) {
+    return new MavenResolutionResult(UUID.randomUUID(), null, resolution.getPom(), emptyList(), null,
+      new LinkedHashMap<>(), null, resolution.getActiveProfiles(), resolution.getInjectedProperties());
+  }
 }

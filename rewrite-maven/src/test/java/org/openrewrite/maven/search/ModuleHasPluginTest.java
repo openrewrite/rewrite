@@ -25,85 +25,85 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class ModuleHasPluginTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ModuleHasPlugin("org.openrewrite.maven", "rewrite-maven-plugin"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ModuleHasPlugin("org.openrewrite.maven", "rewrite-maven-plugin"));
+  }
 
-    @DocumentExample
-    @Test
-    void findPlugin() {
-        rewriteRun(
-          mavenProject("multi-project-build",
-            mavenProject("project-applies-openrewrite-plugin",
-              pomXml("""
-                <project>
-                    <groupId>org.openrewrite.example</groupId>
-                    <artifactId>my-app</artifactId>
-                    <version>1</version>
-                    <build>
-                        <plugins>
-                            <plugin>
-                                <groupId>org.openrewrite.maven</groupId>
-                                <artifactId>rewrite-maven-plugin</artifactId>
-                                <version>6.18.0</version>
-                            </plugin>
-                        </plugins>
-                    </build>
-                </project>
-                """,
-                """
-                <!--~~(Module has plugin: org.openrewrite.maven:rewrite-maven-plugin)~~>--><project>
-                    <groupId>org.openrewrite.example</groupId>
-                    <artifactId>my-app</artifactId>
-                    <version>1</version>
-                    <build>
-                        <plugins>
-                            <plugin>
-                                <groupId>org.openrewrite.maven</groupId>
-                                <artifactId>rewrite-maven-plugin</artifactId>
-                                <version>6.18.0</version>
-                            </plugin>
-                        </plugins>
-                    </build>
-                </project>
-                """
-              ),
-              srcMainJava(
-                java("""
-                    class A {}
-                    """,
-                  """
-                    /*~~(Module has plugin: org.openrewrite.maven:rewrite-maven-plugin)~~>*/class A {}
-                    """)
-              )
-            ),
-            mavenProject("other-project",
-              pomXml(
-                """
-                  <project>
-                      <groupId>org.openrewrite.example</groupId>
-                      <artifactId>other-project</artifactId>
-                      <version>1</version>
-                      <build>
-                          <plugins>
-                              <plugin>
-                                  <groupId>org.openrewrite.maven</groupId>
-                                  <artifactId>not-rewrite-maven-plugin</artifactId>
-                                  <version>6.18.0</version>
-                              </plugin>
-                          </plugins>
-                      </build>
-                  </project>
-                  """
-              ),
-              srcMainJava(
-                java("""
-                  class B {}
-                  """)
-              )
-            )
+  @DocumentExample
+  @Test
+  void findPlugin() {
+    rewriteRun(
+      mavenProject("multi-project-build",
+        mavenProject("project-applies-openrewrite-plugin",
+          pomXml("""
+            <project>
+                <groupId>org.openrewrite.example</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <build>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.openrewrite.maven</groupId>
+                            <artifactId>rewrite-maven-plugin</artifactId>
+                            <version>6.18.0</version>
+                        </plugin>
+                    </plugins>
+                </build>
+            </project>
+            """,
+            """
+              <!--~~(Module has plugin: org.openrewrite.maven:rewrite-maven-plugin)~~>--><project>
+                  <groupId>org.openrewrite.example</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <build>
+                      <plugins>
+                          <plugin>
+                              <groupId>org.openrewrite.maven</groupId>
+                              <artifactId>rewrite-maven-plugin</artifactId>
+                              <version>6.18.0</version>
+                          </plugin>
+                      </plugins>
+                  </build>
+              </project>
+              """
+          ),
+          srcMainJava(
+            java("""
+              class A {}
+              """,
+              """
+                /*~~(Module has plugin: org.openrewrite.maven:rewrite-maven-plugin)~~>*/class A {}
+                """)
           )
-        );
-    }
+        ),
+        mavenProject("other-project",
+          pomXml(
+            """
+              <project>
+                  <groupId>org.openrewrite.example</groupId>
+                  <artifactId>other-project</artifactId>
+                  <version>1</version>
+                  <build>
+                      <plugins>
+                          <plugin>
+                              <groupId>org.openrewrite.maven</groupId>
+                              <artifactId>not-rewrite-maven-plugin</artifactId>
+                              <version>6.18.0</version>
+                          </plugin>
+                      </plugins>
+                  </build>
+              </project>
+              """
+          ),
+          srcMainJava(
+            java("""
+              class B {}
+              """)
+          )
+        )
+      )
+    );
+  }
 }

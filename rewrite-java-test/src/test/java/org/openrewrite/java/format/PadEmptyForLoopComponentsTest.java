@@ -43,112 +43,112 @@ import static org.openrewrite.java.Assertions.java;
  */
 @SuppressWarnings("ClassInitializerMayBeStatic")
 class PadEmptyForLoopComponentsTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new PadEmptyForLoopComponents());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new PadEmptyForLoopComponents());
+  }
 
-    @DocumentExample
-    @Test
-    void addSpaceToEmptyInitializer() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new EmptyForInitializerPadStyle(true))))),
-          java(
-            """
-              public class A {
-                  {
-                      int i = 0;
-                      int j = 10;
-                      for (; i < j; i++, j--) { }
-                  }
+  @DocumentExample
+  @Test
+  void addSpaceToEmptyInitializer() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new EmptyForInitializerPadStyle(true))))),
+      java(
+        """
+          public class A {
+              {
+                  int i = 0;
+                  int j = 10;
+                  for (; i < j; i++, j--) { }
               }
-              """,
-            """
-              public class A {
-                  {
-                      int i = 0;
-                      int j = 10;
-                      for ( ; i < j; i++, j--) { }
-                  }
+          }
+          """,
+        """
+          public class A {
+              {
+                  int i = 0;
+                  int j = 10;
+                  for ( ; i < j; i++, j--) { }
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    private static Iterable<NamedStyles> namedStyles(Collection<Style> styles) {
-        return singletonList(new NamedStyles(Tree.randomId(), "Test", "test", "test", emptySet(), styles));
-    }
+  private static Iterable<NamedStyles> namedStyles(Collection<Style> styles) {
+    return singletonList(new NamedStyles(Tree.randomId(), "Test", "test", "test", emptySet(), styles));
+  }
 
-    @Test
-    void removeSpaceFromEmptyInitializer() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new EmptyForInitializerPadStyle(false))))),
-          java(
-            """
-              public class A {
-                  {
-                      int i = 0;
-                      int j = 10;
-                      for ( ; i < j; i++, j--) { }
-                  }
+  @Test
+  void removeSpaceFromEmptyInitializer() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new EmptyForInitializerPadStyle(false))))),
+      java(
+        """
+          public class A {
+              {
+                  int i = 0;
+                  int j = 10;
+                  for ( ; i < j; i++, j--) { }
               }
-              """,
-            """
-              public class A {
-                  {
-                      int i = 0;
-                      int j = 10;
-                      for (; i < j; i++, j--) { }
-                  }
+          }
+          """,
+        """
+          public class A {
+              {
+                  int i = 0;
+                  int j = 10;
+                  for (; i < j; i++, j--) { }
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    @Test
-    void addSpaceToEmptyIterator() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new EmptyForInitializerPadStyle(true))))),
-          java(
-            """
-              public class A {
-                  {
-                      int j = 0;
-                      for (int i = 0; i < 10;) { i++; }
-                  }
+  @Test
+  void addSpaceToEmptyIterator() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new EmptyForInitializerPadStyle(true))))),
+      java(
+        """
+          public class A {
+              {
+                  int j = 0;
+                  for (int i = 0; i < 10;) { i++; }
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    @Test
-    void removeSpaceFromEmptyIterator() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new EmptyForInitializerPadStyle(false))))),
-          java(
-            """
-              public class A {
-                  {
-                      int j = 0;
-                      for (int i = 0; i < 10; ) { i++; }
-                  }
+  @Test
+  void removeSpaceFromEmptyIterator() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new EmptyForInitializerPadStyle(false))))),
+      java(
+        """
+          public class A {
+              {
+                  int j = 0;
+                  for (int i = 0; i < 10; ) { i++; }
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    private static Consumer<SourceSpec<J.CompilationUnit>> autoFormatIsIdempotent() {
-        return spec -> spec.afterRecipe(cu ->
-          org.assertj.core.api.Assertions.assertThat(
-            new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(new EmptyForIteratorPadStyle(false))), null)
-              .visit(cu, 0)).isEqualTo(cu));
-    }
+  private static Consumer<SourceSpec<J.CompilationUnit>> autoFormatIsIdempotent() {
+    return spec -> spec.afterRecipe(cu ->
+      org.assertj.core.api.Assertions.assertThat(
+        new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(new EmptyForIteratorPadStyle(false))), null)
+          .visit(cu, 0)).isEqualTo(cu));
+  }
 }

@@ -34,24 +34,24 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class GraphAssertions {
 
-    static CollectResult collect(RepositorySystem system, RepositorySystemSession session, RemoteRepository repo,
-                                 String gav) throws Exception {
-        CollectRequest request = new CollectRequest();
-        request.setRoot(new Dependency(new DefaultArtifact(gav), ""));
-        request.setRepositories(Collections.singletonList(repo));
-        return system.collectDependencies(session, request);
-    }
+  static CollectResult collect(RepositorySystem system, RepositorySystemSession session, RemoteRepository repo,
+    String gav) throws Exception {
+    CollectRequest request = new CollectRequest();
+    request.setRoot(new Dependency(new DefaultArtifact(gav), ""));
+    request.setRepositories(Collections.singletonList(repo));
+    return system.collectDependencies(session, request);
+  }
 
-    /** Asserts the linear app -> lib-a -> lib-b chain served by {@link TinyMavenRepo}. */
-    static void assertLinearGraph(CollectResult result) {
-        DependencyNode app = result.getRoot();
-        assertEquals("app", app.getArtifact().getArtifactId());
-        assertEquals(1, app.getChildren().size(), "app should have exactly one dependency");
-        DependencyNode libA = app.getChildren().get(0);
-        assertEquals("lib-a", libA.getArtifact().getArtifactId());
-        assertEquals(1, libA.getChildren().size(), "lib-a should have exactly one dependency");
-        DependencyNode libB = libA.getChildren().get(0);
-        assertEquals("lib-b", libB.getArtifact().getArtifactId());
-        assertEquals(0, libB.getChildren().size(), "lib-b is a leaf");
-    }
+  /** Asserts the linear app -> lib-a -> lib-b chain served by {@link TinyMavenRepo}. */
+  static void assertLinearGraph(CollectResult result) {
+    DependencyNode app = result.getRoot();
+    assertEquals("app", app.getArtifact().getArtifactId());
+    assertEquals(1, app.getChildren().size(), "app should have exactly one dependency");
+    DependencyNode libA = app.getChildren().get(0);
+    assertEquals("lib-a", libA.getArtifact().getArtifactId());
+    assertEquals(1, libA.getChildren().size(), "lib-a should have exactly one dependency");
+    DependencyNode libB = libA.getChildren().get(0);
+    assertEquals("lib-b", libB.getArtifact().getArtifactId());
+    assertEquals(0, libB.getChildren().size(), "lib-b is a leaf");
+  }
 }

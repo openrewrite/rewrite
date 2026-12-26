@@ -22,63 +22,63 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class AliasTest implements RewriteTest {
 
-    @Test
-    void alias() {
-        rewriteRun(
-          ruby(
-            """
-              alias new_name old_name
-              """
-          )
-        );
-    }
+  @Test
+  void alias() {
+    rewriteRun(
+      ruby(
+        """
+          alias new_name old_name
+          """
+      )
+    );
+  }
 
-    @Test
-    void globalAlias() {
-        rewriteRun(
-          ruby(
-            """
-              $old = 42
-              alias $new $old
-              """
-          )
-        );
-    }
+  @Test
+  void globalAlias() {
+    rewriteRun(
+      ruby(
+        """
+          $old = 42
+          alias $new $old
+          """
+      )
+    );
+  }
 
-    @Test
-    void symbolAlias() {
-        rewriteRun(
-          ruby(
-            """
-              alias :new_name :old_name
-              """
-          )
-        );
-    }
+  @Test
+  void symbolAlias() {
+    rewriteRun(
+      ruby(
+        """
+          alias :new_name :old_name
+          """
+      )
+    );
+  }
 
-    @Test
-    void undef() {
-        rewriteRun(
-          ruby(
-            """
-              undef foo
-              undef :foo, :bar
-              undef method_missing, respond_to?
-              """
-          )
-        );
-    }
+  @Test
+  void undef() {
+    rewriteRun(
+      ruby(
+        """
+          undef foo
+          undef :foo, :bar
+          undef method_missing, respond_to?
+          """
+      )
+    );
+  }
 
-    @Test
-    void undefInsideClass() {
-        rewriteRun(
-          ruby(
-            """
-              class Sealed
-                undef  :dup , :clone
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void undefInsideClass() {
+    rewriteRun(
+      ruby(
+        """
+          class Sealed
+            undef  :dup , :clone
+          end
+          """
+      )
+    );
+  }
 }

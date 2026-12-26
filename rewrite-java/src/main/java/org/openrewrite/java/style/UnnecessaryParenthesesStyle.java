@@ -24,32 +24,32 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class UnnecessaryParenthesesStyle implements JavaStyle {
-    Boolean expr;
-    Boolean ident;
-    Boolean numDouble;
-    Boolean numFloat;
-    Boolean numInt;
-    Boolean numLong;
-    Boolean stringLiteral;
-    Boolean literalNull;
-    Boolean literalFalse;
-    Boolean literalTrue;
-    Boolean assign;
-    Boolean bitAndAssign;
-    Boolean bitOrAssign;
-    Boolean bitShiftRightAssign;
-    Boolean bitXorAssign;
-    Boolean divAssign;
-    Boolean minusAssign;
-    Boolean modAssign;
-    Boolean plusAssign;
-    Boolean shiftLeftAssign;
-    Boolean shiftRightAssign;
-    Boolean starAssign;
-    Boolean lambda;
+  Boolean expr;
+  Boolean ident;
+  Boolean numDouble;
+  Boolean numFloat;
+  Boolean numInt;
+  Boolean numLong;
+  Boolean stringLiteral;
+  Boolean literalNull;
+  Boolean literalFalse;
+  Boolean literalTrue;
+  Boolean assign;
+  Boolean bitAndAssign;
+  Boolean bitOrAssign;
+  Boolean bitShiftRightAssign;
+  Boolean bitXorAssign;
+  Boolean divAssign;
+  Boolean minusAssign;
+  Boolean modAssign;
+  Boolean plusAssign;
+  Boolean shiftLeftAssign;
+  Boolean shiftRightAssign;
+  Boolean starAssign;
+  Boolean lambda;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.unnecessaryParentheses(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.unnecessaryParentheses(), this);
+  }
 }

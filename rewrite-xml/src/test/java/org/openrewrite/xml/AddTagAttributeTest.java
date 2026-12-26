@@ -23,174 +23,174 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class AddTagAttributeTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void addsAttributeWhenMissing() {
-        rewriteRun(
-          spec -> spec.recipe(new AddTagAttribute("bean", "scope", "singleton")),
-          xml(
-            """
-              <beans>
-                  <bean id="myBean"/>
-                  <bean id="anotherBean" scope="prototype"/>
-              </beans>
-              """,
-            """
-              <beans>
-                  <bean id="myBean" scope="singleton"/>
-                  <bean id="anotherBean" scope="prototype"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void addsAttributeWhenMissing() {
+    rewriteRun(
+      spec -> spec.recipe(new AddTagAttribute("bean", "scope", "singleton")),
+      xml(
+        """
+          <beans>
+              <bean id="myBean"/>
+              <bean id="anotherBean" scope="prototype"/>
+          </beans>
+          """,
+        """
+          <beans>
+              <bean id="myBean" scope="singleton"/>
+              <bean id="anotherBean" scope="prototype"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNothingIfAttributeExists() {
-        rewriteRun(
-          spec -> spec.recipe(new AddTagAttribute("bean", "id", "newId")),
-          xml(
-            """
-              <beans>
-                  <bean id="myBean"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void doesNothingIfAttributeExists() {
+    rewriteRun(
+      spec -> spec.recipe(new AddTagAttribute("bean", "id", "newId")),
+      xml(
+        """
+          <beans>
+              <bean id="myBean"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addsAttributeToMultipleMatchingTags() {
-        rewriteRun(
-          spec -> spec.recipe(new AddTagAttribute("bean", "type", "service")),
-          xml(
-            """
-              <beans>
-                  <bean id="one"/>
-                  <bean id="two" type="repository"/>
-                  <bean id="three"/>
-              </beans>
-              """,
-            """
-              <beans>
-                  <bean id="one" type="service"/>
-                  <bean id="two" type="repository"/>
-                  <bean id="three" type="service"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addsAttributeToMultipleMatchingTags() {
+    rewriteRun(
+      spec -> spec.recipe(new AddTagAttribute("bean", "type", "service")),
+      xml(
+        """
+          <beans>
+              <bean id="one"/>
+              <bean id="two" type="repository"/>
+              <bean id="three"/>
+          </beans>
+          """,
+        """
+          <beans>
+              <bean id="one" type="service"/>
+              <bean id="two" type="repository"/>
+              <bean id="three" type="service"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addAttributeToTagWithNoAttributes() {
-        rewriteRun(
-          spec -> spec.recipe(new AddTagAttribute("bean", "scope", "singleton")),
-          xml(
-            """
-              <beans>
-                  <bean/>
-              </beans>
-              """,
-            """
-              <beans>
-                  <bean scope="singleton"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addAttributeToTagWithNoAttributes() {
+    rewriteRun(
+      spec -> spec.recipe(new AddTagAttribute("bean", "scope", "singleton")),
+      xml(
+        """
+          <beans>
+              <bean/>
+          </beans>
+          """,
+        """
+          <beans>
+              <bean scope="singleton"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addAttributeToNonSelfClosingEmptyTagWithoutAttributes() {
-        rewriteRun(
-          spec -> spec.recipe(new AddTagAttribute("bean", "scope", "singleton")),
-          xml(
-            """
-              <beans>
-                  <bean></bean>
-              </beans>
-              """,
-            """
-              <beans>
-                  <bean scope="singleton"></bean>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addAttributeToNonSelfClosingEmptyTagWithoutAttributes() {
+    rewriteRun(
+      spec -> spec.recipe(new AddTagAttribute("bean", "scope", "singleton")),
+      xml(
+        """
+          <beans>
+              <bean></bean>
+          </beans>
+          """,
+        """
+          <beans>
+              <bean scope="singleton"></bean>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addAttributeToTagWithNewlineBetweenOpenAndClose() {
-        rewriteRun(
-          spec -> spec.recipe(new AddTagAttribute("bean", "scope", "singleton")),
-          xml(
-            """
-              <beans>
-                  <bean>
-                  </bean>
-              </beans>
-              """,
-            """
-              <beans>
-                  <bean scope="singleton">
-                  </bean>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addAttributeToTagWithNewlineBetweenOpenAndClose() {
+    rewriteRun(
+      spec -> spec.recipe(new AddTagAttribute("bean", "scope", "singleton")),
+      xml(
+        """
+          <beans>
+              <bean>
+              </bean>
+          </beans>
+          """,
+        """
+          <beans>
+              <bean scope="singleton">
+              </bean>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addAttributeWhenSimilarAttributeExists() {
-        rewriteRun(
-          spec -> spec.recipe(new AddTagAttribute("bean", "scope", "singleton")),
-          xml(
-            """
-              <beans>
-                  <bean scope1="singleton">
-                  </bean>
-              </beans>
-              """,
-            """
-              <beans>
-                  <bean scope1="singleton" scope="singleton">
-                  </bean>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addAttributeWhenSimilarAttributeExists() {
+    rewriteRun(
+      spec -> spec.recipe(new AddTagAttribute("bean", "scope", "singleton")),
+      xml(
+        """
+          <beans>
+              <bean scope1="singleton">
+              </bean>
+          </beans>
+          """,
+        """
+          <beans>
+              <bean scope1="singleton" scope="singleton">
+              </bean>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addAttributeUsingXPathExpression() {
-        rewriteRun(
-          spec -> spec.recipe(new AddTagAttribute("//bean/property", "scope", "singleton")),
-          xml(
-            // before
-            """
-              <beans>
-                  <bean>
-                      <property name="myProperty" />
-                  </bean>
-                  <notbean>
-                      <property name="shouldNotChange"/>
-                  </notbean>
-              </beans>
-              """,
-            // after
-            """
-              <beans>
-                  <bean>
-                      <property name="myProperty" scope="singleton" />
-                  </bean>
-                  <notbean>
-                      <property name="shouldNotChange"/>
-                  </notbean>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addAttributeUsingXPathExpression() {
+    rewriteRun(
+      spec -> spec.recipe(new AddTagAttribute("//bean/property", "scope", "singleton")),
+      xml(
+        // before
+        """
+          <beans>
+              <bean>
+                  <property name="myProperty" />
+              </bean>
+              <notbean>
+                  <property name="shouldNotChange"/>
+              </notbean>
+          </beans>
+          """,
+        // after
+        """
+          <beans>
+              <bean>
+                  <property name="myProperty" scope="singleton" />
+              </bean>
+              <notbean>
+                  <property name="shouldNotChange"/>
+              </notbean>
+          </beans>
+          """
+      )
+    );
+  }
 
 }

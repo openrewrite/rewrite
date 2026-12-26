@@ -25,21 +25,21 @@ import org.openrewrite.java.tree.TypeUtils;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class DeimplementInterface<P> extends JavaIsoVisitor<P> {
-    String fullyQualifiedInterfaceName;
+  String fullyQualifiedInterfaceName;
 
-    @Override
-    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
-        maybeRemoveImport(fullyQualifiedInterfaceName);
-        return super.visitClassDeclaration(classDecl, p).withImplements(ListUtils.filter(classDecl.getImplements(), impl ->
-                !TypeUtils.isOfClassType(impl.getType(), fullyQualifiedInterfaceName)));
-    }
+  @Override
+  public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
+    maybeRemoveImport(fullyQualifiedInterfaceName);
+    return super.visitClassDeclaration(classDecl, p).withImplements(ListUtils.filter(classDecl.getImplements(), impl ->
+      !TypeUtils.isOfClassType(impl.getType(), fullyQualifiedInterfaceName)));
+  }
 
-    @Override
-    public  J.@Nullable MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, P p) {
-        if (method.getMethodType() != null && method.getMethodType().isInheritedFrom(fullyQualifiedInterfaceName)) {
-            //noinspection ConstantConditions
-            return null;
-        }
-        return super.visitMethodDeclaration(method, p);
+  @Override
+  public J.@Nullable MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, P p) {
+    if (method.getMethodType() != null && method.getMethodType().isInheritedFrom(fullyQualifiedInterfaceName)) {
+      //noinspection ConstantConditions
+      return null;
     }
+    return super.visitMethodDeclaration(method, p);
+  }
 }

@@ -36,175 +36,175 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 public class IsOrIsNotLikelyTestTest {
 
-    private interface Base extends RewriteTest {
-        @Language("java")
-        String MAIN_INITIAL = """
-          class Main { }
-          """;
+  private interface Base extends RewriteTest {
+    @Language("java")
+    String MAIN_INITIAL = """
+      class Main { }
+      """;
 
-        @Language("java")
-        String MAIN_SEARCH_RESULT = """
-          /*~~>*/class Main { }
-          """;
+    @Language("java")
+    String MAIN_SEARCH_RESULT = """
+      /*~~>*/class Main { }
+      """;
 
-        default SourceSpecs assertMainIsFound() {
-            return java(MAIN_INITIAL, MAIN_SEARCH_RESULT);
-        }
-
-        default SourceSpecs assertMainNoChanges() {
-            return java(MAIN_INITIAL);
-        }
-
-        @Language("java")
-        String TEST_INITIAL = """
-          class ATest { }
-          """;
-
-        @Language("java")
-        String TEST_SEARCH_RESULT = """
-          /*~~>*/class ATest { }
-          """;
-
-        @Language("java")
-        String JUNIT_TEST_INITIAL = """
-          import org.junit.jupiter.api.Test;
-
-          class TestTest {
-            @Test
-            void test() {}
-          }
-          """;
-
-        @Language("java")
-        String JUNIT_TEST_SEARCH_RESULT = """
-          /*~~>*/import org.junit.jupiter.api.Test;
-
-          class TestTest {
-            @Test
-            void test() {}
-          }
-          """;
-
-        default SourceSpecs assertTestIsFound() {
-            return dir("com/example",
-              java(TEST_INITIAL, TEST_SEARCH_RESULT),
-              java(JUNIT_TEST_INITIAL, JUNIT_TEST_SEARCH_RESULT)
-            );
-        }
-
-        default SourceSpecs assertTestNoChanges() {
-            return dir("com/example",
-              java(TEST_INITIAL),
-              java(JUNIT_TEST_INITIAL)
-            );
-        }
-
-        @SuppressWarnings("SpellCheckingInspection")
-        default SourceSpecs srcIntegTestJava(SourceSpecs... javaSources) {
-            return dir("src/integTest/java", spec -> sourceSet(spec, "integTest"), javaSources);
-        }
-
-        default SourceSpecs srcCompatibilityTestJava(SourceSpecs... javaSources) {
-            return dir("src/compatibility-test/java", spec -> sourceSet(spec, "compatibilityTest"), javaSources);
-        }
+    default SourceSpecs assertMainIsFound() {
+      return java(MAIN_INITIAL, MAIN_SEARCH_RESULT);
     }
 
-    @Nested
-    class IsLikelyTestTest implements Base {
-
-        @Override
-        public void defaults(RecipeSpec spec) {
-            spec
-              .parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
-              .recipe(new IsLikelyTest());
-        }
-
-        @Test
-        void standardMainAndTestSourceSet() {
-            rewriteRun(
-              srcMainJava(assertMainNoChanges()),
-              srcTestJava(assertTestIsFound())
-            );
-        }
-
-        @SuppressWarnings("SpellCheckingInspection")
-        @Test
-        void standardMainAndIntegTestSourceSet() {
-            rewriteRun(
-              srcMainJava(assertMainNoChanges()),
-              srcIntegTestJava(assertTestIsFound())
-            );
-        }
-
-        @Test
-        void standardMainAndCompatibilityTestSourceSet() {
-            rewriteRun(
-              srcMainJava(assertMainNoChanges()),
-              srcCompatibilityTestJava(assertTestIsFound())
-            );
-        }
-
-        @Test
-        void junitTestNotInTestSourceSet() {
-            rewriteRun(java(JUNIT_TEST_INITIAL, JUNIT_TEST_SEARCH_RESULT));
-        }
+    default SourceSpecs assertMainNoChanges() {
+      return java(MAIN_INITIAL);
     }
 
-    @Nested
-    class IsLikelyNotTestTest implements Base {
+    @Language("java")
+    String TEST_INITIAL = """
+      class ATest { }
+      """;
 
-        @Override
-        public void defaults(RecipeSpec spec) {
-            spec
-              .parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
-              .recipe(new IsLikelyNotTest());
-        }
+    @Language("java")
+    String TEST_SEARCH_RESULT = """
+      /*~~>*/class ATest { }
+      """;
 
+    @Language("java")
+    String JUNIT_TEST_INITIAL = """
+      import org.junit.jupiter.api.Test;
+
+      class TestTest {
         @Test
-        void standardMainAndTestSourceSet() {
-            rewriteRun(
-              srcMainJava(assertMainIsFound()),
-              srcTestJava(assertTestNoChanges())
-            );
-        }
+        void test() {}
+      }
+      """;
 
+    @Language("java")
+    String JUNIT_TEST_SEARCH_RESULT = """
+      /*~~>*/import org.junit.jupiter.api.Test;
+
+      class TestTest {
         @Test
-        void preconditionForOtherSourceType() {
-            rewriteRun(
-              spec -> spec.recipe(toRecipe(() -> Preconditions.check(
-                Preconditions.or(new IsLikelyTest().getVisitor()),
-                new TreeVisitor<>() {
+        void test() {}
+      }
+      """;
 
-                    @Override
-                    public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                        return tree != null ? SearchResult.found(tree, "recipe") : null;
-                    }
-                }))),
-              text("foo")
-            );
-        }
-
-        @SuppressWarnings("SpellCheckingInspection")
-        @Test
-        void standardMainAndIntegTestSourceSet() {
-            rewriteRun(
-              srcMainJava(assertMainIsFound()),
-              srcIntegTestJava(assertTestNoChanges())
-            );
-        }
-
-        @Test
-        void standardMainAndCompatibilityTestSourceSet() {
-            rewriteRun(
-              srcMainJava(assertMainIsFound()),
-              srcCompatibilityTestJava(assertTestNoChanges())
-            );
-        }
-
-        @Test
-        void junitTestNotInTestSourceSet() {
-            rewriteRun(java(JUNIT_TEST_INITIAL));
-        }
+    default SourceSpecs assertTestIsFound() {
+      return dir("com/example",
+        java(TEST_INITIAL, TEST_SEARCH_RESULT),
+        java(JUNIT_TEST_INITIAL, JUNIT_TEST_SEARCH_RESULT)
+      );
     }
+
+    default SourceSpecs assertTestNoChanges() {
+      return dir("com/example",
+        java(TEST_INITIAL),
+        java(JUNIT_TEST_INITIAL)
+      );
+    }
+
+    @SuppressWarnings("SpellCheckingInspection")
+    default SourceSpecs srcIntegTestJava(SourceSpecs... javaSources) {
+      return dir("src/integTest/java", spec -> sourceSet(spec, "integTest"), javaSources);
+    }
+
+    default SourceSpecs srcCompatibilityTestJava(SourceSpecs... javaSources) {
+      return dir("src/compatibility-test/java", spec -> sourceSet(spec, "compatibilityTest"), javaSources);
+    }
+  }
+
+  @Nested
+  class IsLikelyTestTest implements Base {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+      spec
+        .parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
+        .recipe(new IsLikelyTest());
+    }
+
+    @Test
+    void standardMainAndTestSourceSet() {
+      rewriteRun(
+        srcMainJava(assertMainNoChanges()),
+        srcTestJava(assertTestIsFound())
+      );
+    }
+
+    @SuppressWarnings("SpellCheckingInspection")
+    @Test
+    void standardMainAndIntegTestSourceSet() {
+      rewriteRun(
+        srcMainJava(assertMainNoChanges()),
+        srcIntegTestJava(assertTestIsFound())
+      );
+    }
+
+    @Test
+    void standardMainAndCompatibilityTestSourceSet() {
+      rewriteRun(
+        srcMainJava(assertMainNoChanges()),
+        srcCompatibilityTestJava(assertTestIsFound())
+      );
+    }
+
+    @Test
+    void junitTestNotInTestSourceSet() {
+      rewriteRun(java(JUNIT_TEST_INITIAL, JUNIT_TEST_SEARCH_RESULT));
+    }
+  }
+
+  @Nested
+  class IsLikelyNotTestTest implements Base {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+      spec
+        .parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
+        .recipe(new IsLikelyNotTest());
+    }
+
+    @Test
+    void standardMainAndTestSourceSet() {
+      rewriteRun(
+        srcMainJava(assertMainIsFound()),
+        srcTestJava(assertTestNoChanges())
+      );
+    }
+
+    @Test
+    void preconditionForOtherSourceType() {
+      rewriteRun(
+        spec -> spec.recipe(toRecipe(() -> Preconditions.check(
+          Preconditions.or(new IsLikelyTest().getVisitor()),
+          new TreeVisitor<>() {
+
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+              return tree != null ? SearchResult.found(tree, "recipe") : null;
+            }
+          }))),
+        text("foo")
+      );
+    }
+
+    @SuppressWarnings("SpellCheckingInspection")
+    @Test
+    void standardMainAndIntegTestSourceSet() {
+      rewriteRun(
+        srcMainJava(assertMainIsFound()),
+        srcIntegTestJava(assertTestNoChanges())
+      );
+    }
+
+    @Test
+    void standardMainAndCompatibilityTestSourceSet() {
+      rewriteRun(
+        srcMainJava(assertMainIsFound()),
+        srcCompatibilityTestJava(assertTestNoChanges())
+      );
+    }
+
+    @Test
+    void junitTestNotInTestSourceSet() {
+      rewriteRun(java(JUNIT_TEST_INITIAL));
+    }
+  }
 
 }

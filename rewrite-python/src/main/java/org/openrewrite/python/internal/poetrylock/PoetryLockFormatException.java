@@ -20,7 +20,7 @@ package org.openrewrite.python.internal.poetrylock;
  * re-emission can never silently drop or corrupt data.
  */
 public class PoetryLockFormatException extends RuntimeException {
-    public PoetryLockFormatException(String message) {
-        super(message);
-    }
+  public PoetryLockFormatException(String message) {
+    super(message);
+  }
 }

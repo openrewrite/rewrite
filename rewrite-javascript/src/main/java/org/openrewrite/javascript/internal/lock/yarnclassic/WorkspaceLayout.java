@@ -27,35 +27,35 @@ import java.util.Map;
  */
 final class WorkspaceLayout {
 
-    @Value
-    static class Workspace {
-        String loc;
-        Manifest manifest;
-    }
+  @Value
+  static class Workspace {
+    String loc;
+    Manifest manifest;
+  }
 
-    final Map<String, Workspace> workspaces;
-    final Config config;
-    @Nullable
-    String virtualManifestName;
+  final Map<String, Workspace> workspaces;
+  final Config config;
+  @Nullable
+  String virtualManifestName;
 
-    WorkspaceLayout(Map<String, Workspace> workspaces, Config config) {
-        this.workspaces = workspaces;
-        this.config = config;
-    }
+  WorkspaceLayout(Map<String, Workspace> workspaces, Config config) {
+    this.workspaces = workspaces;
+    this.config = config;
+  }
 
-    @Nullable
-    Workspace getWorkspaceManifest(String key) {
-        return workspaces.get(key);
-    }
+  @Nullable
+  Workspace getWorkspaceManifest(String key) {
+    return workspaces.get(key);
+  }
 
-    @Nullable
-    Workspace getManifestByPattern(String pattern) {
-        NormalizedPattern normalized = NormalizedPattern.normalizePattern(pattern);
-        Workspace workspace = getWorkspaceManifest(normalized.getName());
-        if (workspace == null || !NodeSemver.satisfies(workspace.getManifest().getVersion(), normalized.getRange(),
-                config.isLooseSemver() ? Config.LOOSE_SEMVER : Config.SEMVER)) {
-            return null;
-        }
-        return workspace;
+  @Nullable
+  Workspace getManifestByPattern(String pattern) {
+    NormalizedPattern normalized = NormalizedPattern.normalizePattern(pattern);
+    Workspace workspace = getWorkspaceManifest(normalized.getName());
+    if (workspace == null || !NodeSemver.satisfies(workspace.getManifest().getVersion(), normalized.getRange(),
+      config.isLooseSemver() ? Config.LOOSE_SEMVER : Config.SEMVER)) {
+      return null;
     }
+    return workspace;
+  }
 }

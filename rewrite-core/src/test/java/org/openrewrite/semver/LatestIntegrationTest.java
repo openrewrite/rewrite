@@ -22,60 +22,60 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class LatestIntegrationTest {
-    private final LatestIntegration latestIntegration = new LatestIntegration(null);
+  private final LatestIntegration latestIntegration = new LatestIntegration(null);
 
-    @Test
-    void isValidWhenCurrentIsNull() {
-        assertThat(latestIntegration.isValid(null, "1.0.0")).isTrue();
-    }
+  @Test
+  void isValidWhenCurrentIsNull() {
+    assertThat(latestIntegration.isValid(null, "1.0.0")).isTrue();
+  }
 
-    @Test
-    void nonNumericPartsValid() {
-        assertThat(latestIntegration.isValid("1.0", "1.1.1.1")).isTrue();
-        assertThat(latestIntegration.isValid("1.0", "1.0.RELEASE")).isTrue();
-        assertThat(latestIntegration.isValid("1.0", "1.0.0.Final")).isTrue();
-        assertThat(latestIntegration.isValid("1.0", "1.1.1")).isTrue();
-        assertThat(latestIntegration.isValid("1.0", "1.1")).isTrue();
-        assertThat(latestIntegration.isValid("1.0", "1")).isTrue();
-        assertThat(latestIntegration.isValid("1.0", "1.1.1.1.1")).isTrue();
+  @Test
+  void nonNumericPartsValid() {
+    assertThat(latestIntegration.isValid("1.0", "1.1.1.1")).isTrue();
+    assertThat(latestIntegration.isValid("1.0", "1.0.RELEASE")).isTrue();
+    assertThat(latestIntegration.isValid("1.0", "1.0.0.Final")).isTrue();
+    assertThat(latestIntegration.isValid("1.0", "1.1.1")).isTrue();
+    assertThat(latestIntegration.isValid("1.0", "1.1")).isTrue();
+    assertThat(latestIntegration.isValid("1.0", "1")).isTrue();
+    assertThat(latestIntegration.isValid("1.0", "1.1.1.1.1")).isTrue();
 
-        assertThat(latestIntegration.isValid("1.0", "1.1.0-SNAPSHOT")).isTrue();
-        assertThat(latestIntegration.isValid("1.0", "1.1.a")).isTrue();
-        assertThat(latestIntegration.isValid("1.0", "1.1.1.1.a")).isTrue();
-        assertThat(latestIntegration.isValid("1.0", "2.0.0.Alpha2")).isTrue();
+    assertThat(latestIntegration.isValid("1.0", "1.1.0-SNAPSHOT")).isTrue();
+    assertThat(latestIntegration.isValid("1.0", "1.1.a")).isTrue();
+    assertThat(latestIntegration.isValid("1.0", "1.1.1.1.a")).isTrue();
+    assertThat(latestIntegration.isValid("1.0", "2.0.0.Alpha2")).isTrue();
 
-        assertThat(latestIntegration.compare(null, "1.0", "1.1.a")).isLessThan(0);
-        assertThat(latestIntegration.compare(null, "1.0", "1.1.1.1.a")).isLessThan(0);
-    }
+    assertThat(latestIntegration.compare(null, "1.0", "1.1.a")).isLessThan(0);
+    assertThat(latestIntegration.compare(null, "1.0", "1.1.1.1.a")).isLessThan(0);
+  }
 
-    @Test
-    void compare() {
-        assertThat(latestIntegration.compare(null, "1.0", "latest.integration")).isNegative();
-        assertThat(latestIntegration.compare(null, "latest.integration", "1.0")).isPositive();
-        assertThat(latestIntegration.compare(null, "1.0", "latest.snapshot")).isNegative();
-        assertThat(latestIntegration.compare(null, "latest.snapshot", "1.0")).isPositive();
-    }
+  @Test
+  void compare() {
+    assertThat(latestIntegration.compare(null, "1.0", "latest.integration")).isNegative();
+    assertThat(latestIntegration.compare(null, "latest.integration", "1.0")).isPositive();
+    assertThat(latestIntegration.compare(null, "1.0", "latest.snapshot")).isNegative();
+    assertThat(latestIntegration.compare(null, "latest.snapshot", "1.0")).isPositive();
+  }
 
-    @Test
-    void upgrade() {
-        assertThat(latestIntegration.upgrade("2.10.0", List.of("2.9.0"))).isNotPresent();
+  @Test
+  void upgrade() {
+    assertThat(latestIntegration.upgrade("2.10.0", List.of("2.9.0"))).isNotPresent();
 
-        assertThat(latestIntegration.upgrade("2.10.0", List.of("2.10.1-SNAPSHOT"))).isPresent()
-          .get().isEqualTo("2.10.1-SNAPSHOT");
+    assertThat(latestIntegration.upgrade("2.10.0", List.of("2.10.1-SNAPSHOT"))).isPresent()
+      .get().isEqualTo("2.10.1-SNAPSHOT");
 
-        assertThat(latestIntegration.upgrade("2.10.0", List.of("2.10.1"))).isPresent()
-          .get().isEqualTo("2.10.1");
+    assertThat(latestIntegration.upgrade("2.10.0", List.of("2.10.1"))).isPresent()
+      .get().isEqualTo("2.10.1");
 
-        assertThat(latestIntegration.upgrade("2.10.0", List.of("2.11.0-SNAPSHOT"))).isPresent()
-          .get().isEqualTo("2.11.0-SNAPSHOT");
+    assertThat(latestIntegration.upgrade("2.10.0", List.of("2.11.0-SNAPSHOT"))).isPresent()
+      .get().isEqualTo("2.11.0-SNAPSHOT");
 
-        assertThat(latestIntegration.upgrade("2.10.0", List.of("2.11.0"))).isPresent()
-          .get().isEqualTo("2.11.0");
+    assertThat(latestIntegration.upgrade("2.10.0", List.of("2.11.0"))).isPresent()
+      .get().isEqualTo("2.11.0");
 
-        assertThat(latestIntegration.upgrade("2.10.0", List.of("3.0.0-SNAPSHOT"))).isPresent()
-          .get().isEqualTo("3.0.0-SNAPSHOT");
+    assertThat(latestIntegration.upgrade("2.10.0", List.of("3.0.0-SNAPSHOT"))).isPresent()
+      .get().isEqualTo("3.0.0-SNAPSHOT");
 
-        assertThat(latestIntegration.upgrade("2.10.0", List.of("3.0.0"))).isPresent()
-          .get().isEqualTo("3.0.0");
-    }
+    assertThat(latestIntegration.upgrade("2.10.0", List.of("3.0.0"))).isPresent()
+      .get().isEqualTo("3.0.0");
+  }
 }

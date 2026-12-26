@@ -33,299 +33,299 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class VariableDeclarationsTest implements RewriteTest {
 
-    @Test
-    void varKeyword() {
-        rewriteRun(
-          groovy("var a = 1")
-        );
-    }
+  @Test
+  void varKeyword() {
+    rewriteRun(
+      groovy("var a = 1")
+    );
+  }
 
-    @Test
-    void finalKeyword() {
-        rewriteRun(
-          groovy("final a = 1")
-        );
-    }
+  @Test
+  void finalKeyword() {
+    rewriteRun(
+      groovy("final a = 1")
+    );
+  }
 
-    @Test
-    void nestedGenerics() {
-        rewriteRun(
-          groovy("final map = new HashMap<String, List<String>>()")
-        );
-    }
+  @Test
+  void nestedGenerics() {
+    rewriteRun(
+      groovy("final map = new HashMap<String, List<String>>()")
+    );
+  }
 
-    @Test
-    void singleVariableDeclaration() {
-        rewriteRun(
-          groovy("Integer a = 1")
-        );
-    }
+  @Test
+  void singleVariableDeclaration() {
+    rewriteRun(
+      groovy("Integer a = 1")
+    );
+  }
 
-    @Test
-    void singleVariableDeclarationStaticallyTyped() {
-        rewriteRun(
-          groovy(
-            """
-              int a = 1
-              List<String> l
-              """
-          )
-        );
-    }
+  @Test
+  void singleVariableDeclarationStaticallyTyped() {
+    rewriteRun(
+      groovy(
+        """
+          int a = 1
+          List<String> l
+          """
+      )
+    );
+  }
 
-    @Test
-    void wildcardWithUpperBound() {
-        rewriteRun(
-          groovy(
-            """
-              List<? extends String> l
-              """,
-            spec -> spec.beforeRecipe(cu -> {
-                var varDecl = (J.VariableDeclarations) cu.getStatements().getFirst();
-                assertThat(varDecl.getTypeExpression()).isInstanceOf(J.ParameterizedType.class);
-                var typeExpression = requireNonNull(requireNonNull((J.ParameterizedType) varDecl.getTypeExpression())
-                  .getTypeParameters()).getFirst();
-                assertThat(typeExpression).isInstanceOf(J.Wildcard.class);
-                assertThat(((J.Wildcard) typeExpression).getBound()).isEqualTo(J.Wildcard.Bound.Extends);
-            })
-          )
-        );
-    }
+  @Test
+  void wildcardWithUpperBound() {
+    rewriteRun(
+      groovy(
+        """
+          List<? extends String> l
+          """,
+        spec -> spec.beforeRecipe(cu -> {
+          var varDecl = (J.VariableDeclarations) cu.getStatements().getFirst();
+          assertThat(varDecl.getTypeExpression()).isInstanceOf(J.ParameterizedType.class);
+          var typeExpression = requireNonNull(requireNonNull((J.ParameterizedType) varDecl.getTypeExpression())
+            .getTypeParameters()).getFirst();
+          assertThat(typeExpression).isInstanceOf(J.Wildcard.class);
+          assertThat(((J.Wildcard) typeExpression).getBound()).isEqualTo(J.Wildcard.Bound.Extends);
+        })
+      )
+    );
+  }
 
-    @Test
-    void wildcardWithLowerBound() {
-        rewriteRun(
-          groovy(
-            """
-              List<? super String> l
-              """
-          )
-        );
-    }
+  @Test
+  void wildcardWithLowerBound() {
+    rewriteRun(
+      groovy(
+        """
+          List<? super String> l
+          """
+      )
+    );
+  }
 
-    @Test
-    void diamondOperator() {
-        rewriteRun(
-          groovy("List<String> l = new ArrayList< /* */ >()")
-        );
-    }
+  @Test
+  void diamondOperator() {
+    rewriteRun(
+      groovy("List<String> l = new ArrayList< /* */ >()")
+    );
+  }
 
-    @Test
-    void diamondOperatorOnUnresolvedImportedType() {
-        rewriteRun(
-          groovy(
-            """
-              import a.b.Foo
-              def x = new Foo<>()
-              """
-          )
-        );
-    }
+  @Test
+  void diamondOperatorOnUnresolvedImportedType() {
+    rewriteRun(
+      groovy(
+        """
+          import a.b.Foo
+          def x = new Foo<>()
+          """
+      )
+    );
+  }
 
-    @Test
-    void singleTypeMultipleVariableDeclaration() {
-        rewriteRun(
-          groovy("def a = 1, b = 1")
-        );
-    }
+  @Test
+  void singleTypeMultipleVariableDeclaration() {
+    rewriteRun(
+      groovy("def a = 1, b = 1")
+    );
+  }
 
-    @Test
-    void multipleTypeMultipleVariableDeclaration() {
-        rewriteRun(
-          groovy("def a = 1, b = 's'")
-        );
-    }
+  @Test
+  void multipleTypeMultipleVariableDeclaration() {
+    rewriteRun(
+      groovy("def a = 1, b = 's'")
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/7463")
-    @Test
-    void multipleVariableFieldDeclaration() {
-        rewriteRun(
-          groovy(
-            """
-              class A {
-                  final String first, second
+  @Issue("https://github.com/openrewrite/rewrite/issues/7463")
+  @Test
+  void multipleVariableFieldDeclaration() {
+    rewriteRun(
+      groovy(
+        """
+          class A {
+              final String first, second
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void genericVariableDeclaration() {
+    rewriteRun(
+      groovy("def a = new HashMap<String, String>()")
+    );
+  }
+
+  @Test
+  void anonymousClass() {
+    rewriteRun(
+      groovy(
+        """
+          def a = new Object( ) {
+              def b = new Object() { }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void annotatedField() {
+    rewriteRun(
+      groovy(
+        """
+          class Example {
+              @Deprecated
+              Object fred = new Object()
+          }
+          """,
+        spec -> spec.beforeRecipe(
+          cu -> {
+            List<J.VariableDeclarations> variables = TreeVisitor.collect(new JavaVisitor<>() {
+              @Override
+              public J visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext executionContext) {
+                return SearchResult.found(multiVariable);
               }
-              """
-          )
-        );
-    }
+            }, cu, new ArrayList<>(), J.VariableDeclarations.class, v -> v);
+            assertThat(variables.getFirst().getLeadingAnnotations()).hasSize(1);
+          })
+      )
+    );
+  }
 
-    @Test
-    void genericVariableDeclaration() {
-        rewriteRun(
-          groovy("def a = new HashMap<String, String>()")
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4702")
+  @Test
+  void nestedTypeParameters() {
+    rewriteRun(
+      groovy(
+        """
+          class A {
+              def map = new HashMap<String, List<String>>()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void anonymousClass() {
-        rewriteRun(
-          groovy(
-            """
-              def a = new Object( ) {
-                  def b = new Object() { }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4705")
+  @Test
+  void defAndExplicitReturnType() {
+    rewriteRun(
+      groovy(
+        """
+          def /*int*/ int one = 1
+          def /*Object*/ Object two = 2
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/4877")
+  @Test
+  void defVariableStartsWithDef() {
+    rewriteRun(
+      groovy(
+        """
+          def defaultPublicStaticFinal = 0
+          """
+      )
+    );
+  }
+
+  @Test
+  void typeParameterAsLocalVariableType() {
+    rewriteRun(
+      groovy(
+        """
+          class TaskRunner<E> {
+              void run() {
+                  E task = null
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void annotatedField() {
-        rewriteRun(
-          groovy(
-            """
-              class Example {
-                  @Deprecated
-                  Object fred = new Object()
+  @Test
+  void typeParameterAsLocalVariableTypeFromMethodCall() {
+    rewriteRun(
+      groovy(
+        """
+          class TaskRunner<E> {
+              java.util.concurrent.BlockingQueue<E> queue
+              void run() {
+                  E task = queue.take()
               }
-              """,
-            spec -> spec.beforeRecipe(
-              cu -> {
-                List<J.VariableDeclarations> variables = TreeVisitor.collect(new JavaVisitor<>() {
-                    @Override
-                    public J visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext executionContext) {
-                        return SearchResult.found(multiVariable);
-                    }
-                }, cu, new ArrayList<>(), J.VariableDeclarations.class, v -> v);
-                assertThat(variables.getFirst().getLeadingAnnotations()).hasSize(1);
-            })
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4702")
-    @Test
-    void nestedTypeParameters() {
-        rewriteRun(
-          groovy(
-                """
-            class A {
-                def map = new HashMap<String, List<String>>()
-            }
-            """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/9869")
+  @Test
+  void aDeclaredTypeWhoseInitializerInfersMoreTypeArguments() {
+    rewriteRun(
+      groovy(
+        """
+          import java.util.concurrent.ConcurrentHashMap
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4705")
-    @Test
-    void defAndExplicitReturnType() {
-        rewriteRun(
-          groovy(
-            """
-              def /*int*/ int one = 1
-              def /*Object*/ Object two = 2
-              """
-          )
-        );
-    }
+          def m() {
+            Set<Thread> t = ConcurrentHashMap.newKeySet()
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4877")
-    @Test
-    void defVariableStartsWithDef() {
-        rewriteRun(
-          groovy(
-            """
-              def defaultPublicStaticFinal = 0
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/9869")
+  @Test
+  void followedByAClosure() {
+    rewriteRun(
+      groovy(
+        """
+          import java.util.concurrent.ConcurrentHashMap
 
-    @Test
-    void typeParameterAsLocalVariableType() {
-        rewriteRun(
-          groovy(
-            """
-              class TaskRunner<E> {
-                  void run() {
-                      E task = null
-                  }
-              }
-              """
-          )
-        );
-    }
+          def m() {
+            Set<Thread> t = ConcurrentHashMap.newKeySet()
+            foo { R r -> }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void typeParameterAsLocalVariableTypeFromMethodCall() {
-        rewriteRun(
-          groovy(
-            """
-              class TaskRunner<E> {
-                  java.util.concurrent.BlockingQueue<E> queue
-                  void run() {
-                      E task = queue.take()
-                  }
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/9869")
+  @Test
+  void nestedTypeArgumentsBesideIt() {
+    rewriteRun(
+      groovy(
+        """
+          import java.util.concurrent.ConcurrentHashMap
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/9869")
-    @Test
-    void aDeclaredTypeWhoseInitializerInfersMoreTypeArguments() {
-        rewriteRun(
-          groovy(
-            """
-              import java.util.concurrent.ConcurrentHashMap
+          def m() {
+            Map<String, List<Integer>> t = new HashMap<>()
+            Set<Thread> s = ConcurrentHashMap.newKeySet()
+          }
+          """
+      )
+    );
+  }
 
-              def m() {
-                Set<Thread> t = ConcurrentHashMap.newKeySet()
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/9869")
-    @Test
-    void followedByAClosure() {
-        rewriteRun(
-          groovy(
-            """
-              import java.util.concurrent.ConcurrentHashMap
-
-              def m() {
-                Set<Thread> t = ConcurrentHashMap.newKeySet()
-                foo { R r -> }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/9869")
-    @Test
-    void nestedTypeArgumentsBesideIt() {
-        rewriteRun(
-          groovy(
-            """
-              import java.util.concurrent.ConcurrentHashMap
-
-              def m() {
-                Map<String, List<Integer>> t = new HashMap<>()
-                Set<Thread> s = ConcurrentHashMap.newKeySet()
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/9869")
-    @Test
-    void ordinaryDeclarations() {
-        rewriteRun(
-          groovy(
-            """
-              def m() {
-                List<String> a = []
-                Map<String, Integer> b = [:]
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/9869")
+  @Test
+  void ordinaryDeclarations() {
+    rewriteRun(
+      groovy(
+        """
+          def m() {
+            List<String> a = []
+            Map<String, Integer> b = [:]
+          }
+          """
+      )
+    );
+  }
 }

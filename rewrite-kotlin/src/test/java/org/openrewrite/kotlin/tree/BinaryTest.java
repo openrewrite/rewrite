@@ -33,362 +33,362 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 @SuppressWarnings({"KotlinConstantConditions", "ControlFlowWithEmptyBody"})
 class BinaryTest implements RewriteTest {
 
-    @Test
-    void equals() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val n = 0
-                val b = n == 0
+  @Test
+  void equals() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val n = 0
+            val b = n == 0
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void notEquals() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val n = 0
+            val b = n != 0
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void greaterThan() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val n = 0
+            val b = n > 0
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void greaterThanOrEqual() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val n = 0
+            val b = n >= 0
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void lessThan() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val n = 0
+            val b = n < 0
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void lessThanOrEqual() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val n = 0
+            val b = n <= 0
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void endOfLineBreaks() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+              val b : Boolean = 1 == 1 // c1
+                          && 2 == 2 // c2
+                          && 3 == 3
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void bitwiseAnd() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val a = 0
+            val b = a and 1
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void bitwiseOr() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val a = 0
+            val b = a or 1
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void bitwiseXOr() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val a = 0
+            val b = a xor 1
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void inversion() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val a = 0
+            val b = a . inv ( )
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void shiftLeft() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val a = 0
+            val b = a shl 1
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void shiftRight() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val a = 0
+            val b = a shr 1
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void unsignedShiftRight() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val a = 0
+            val b = a ushr 1
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void identityOperation() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val a = 0 === 0
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void notIdentityOperation() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val a = 0 !== 0
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/8")
+  @Test
+  void parenthesized() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val n = 0
+            val b = n == ( 1 - 1 )
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doubleLogicParenthesized() {
+    rewriteRun(
+      kotlin(
+        """
+          val b : Boolean = true
+          val x = ((b || b) && (b || b))
+          """
+      )
+    );
+  }
+
+  @Test
+  void elvis() {
+    rewriteRun(
+      kotlin(
+        """
+          val a = "S" ?: "X"
+          """
+      )
+    );
+  }
+
+  @Test
+  void rem() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            val n = 0
+            val b = n % 2 == 0
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "1 == 1 == true",
+    "1==1==true"
+  })
+  void multipleEquals(String arg) {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+              if ( %s ) {
               }
-              """
-          )
-        );
-    }
+          }
+          """.formatted(arg)
+      )
+    );
+  }
 
-    @Test
-    void notEquals() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val n = 0
-                val b = n != 0
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void notIn() {
+    rewriteRun(
+      kotlin(
+        """
+          val x = "x" !in arrayOf("x")
+          """
+      )
+    );
+  }
 
-    @Test
-    void greaterThan() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val n = 0
-                val b = n > 0
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/149")
+  @Test
+  void explicitReceiver() {
+    rewriteRun(
+      kotlin(
+        """
+          data class Foo ( val aliases : List < String > ) {
+              fun names ( ) = listOf ( "canonicalName" ) + aliases
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void greaterThanOrEqual() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val n = 0
-                val b = n >= 0
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/139")
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "-- n",
+    "n --"
+  })
+  void unaryOp(String op) {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            var n = 0
+            val a = %s == -1
+            val b = -1 == %s
+          }
+          """.formatted(op, op)
+      )
+    );
+  }
 
-    @Test
-    void lessThan() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val n = 0
-                val b = n < 0
-              }
-              """
-          )
-        );
+  @Disabled
+  @Issue("https://github.com/moderneinc/customer-requests/issues/1694")
+  @Test
+  void deeplyNestedStringConcatenation() {
+    // Test parsing deeply nested string concatenations (many + operations)
+    // K1's FIR builder caused a StackOverflowError at this depth; K2 handles it successfully
+    var sb = new StringBuilder();
+    sb.append("val s = ");
+    for (int i = 0; i < 2000; i++) {
+      sb.append("\"line").append(i).append("\\n\" + ");
     }
+    sb.append("\"end\"");
 
-    @Test
-    void lessThanOrEqual() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val n = 0
-                val b = n <= 0
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void endOfLineBreaks() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                  val b : Boolean = 1 == 1 // c1
-                              && 2 == 2 // c2
-                              && 3 == 3
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void bitwiseAnd() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val a = 0
-                val b = a and 1
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void bitwiseOr() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val a = 0
-                val b = a or 1
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void bitwiseXOr() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val a = 0
-                val b = a xor 1
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void inversion() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val a = 0
-                val b = a . inv ( )
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void shiftLeft() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val a = 0
-                val b = a shl 1
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void shiftRight() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val a = 0
-                val b = a shr 1
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void unsignedShiftRight() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val a = 0
-                val b = a ushr 1
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void identityOperation() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val a = 0 === 0
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void notIdentityOperation() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val a = 0 !== 0
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/8")
-    @Test
-    void parenthesized() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val n = 0
-                val b = n == ( 1 - 1 )
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doubleLogicParenthesized() {
-        rewriteRun(
-          kotlin(
-            """
-              val b : Boolean = true
-              val x = ((b || b) && (b || b))
-              """
-          )
-        );
-    }
-
-    @Test
-    void elvis() {
-        rewriteRun(
-          kotlin(
-            """
-              val a = "S" ?: "X"
-              """
-          )
-        );
-    }
-
-    @Test
-    void rem() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                val n = 0
-                val b = n % 2 == 0
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "1 == 1 == true",
-      "1==1==true"
-    })
-    void multipleEquals(String arg) {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                  if ( %s ) {
-                  }
-              }
-              """.formatted(arg)
-          )
-        );
-    }
-
-    @Test
-    void notIn() {
-        rewriteRun(
-          kotlin(
-            """
-              val x = "x" !in arrayOf("x")
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/149")
-    @Test
-    void explicitReceiver() {
-        rewriteRun(
-          kotlin(
-            """
-              data class Foo ( val aliases : List < String > ) {
-                  fun names ( ) = listOf ( "canonicalName" ) + aliases
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/139")
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "-- n",
-      "n --"
-    })
-    void unaryOp(String op) {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                var n = 0
-                val a = %s == -1
-                val b = -1 == %s
-              }
-              """.formatted(op, op)
-          )
-        );
-    }
-
-    @Disabled
-    @Issue("https://github.com/moderneinc/customer-requests/issues/1694")
-    @Test
-    void deeplyNestedStringConcatenation() {
-        // Test parsing deeply nested string concatenations (many + operations)
-        // K1's FIR builder caused a StackOverflowError at this depth; K2 handles it successfully
-        var sb = new StringBuilder();
-        sb.append("val s = ");
-        for (int i = 0; i < 2000; i++) {
-            sb.append("\"line").append(i).append("\\n\" + ");
-        }
-        sb.append("\"end\"");
-
-        Optional<SourceFile> sf = KotlinParser.builder().build()
-                .parse(sb.toString())
-                .findFirst();
-        assertThat(sf).isPresent();
-        // K2 can handle this nesting depth without StackOverflow
-        assertThat(sf.get()).isNotInstanceOf(ParseError.class);
-    }
+    Optional<SourceFile> sf = KotlinParser.builder().build()
+      .parse(sb.toString())
+      .findFirst();
+    assertThat(sf).isPresent();
+    // K2 can handle this nesting depth without StackOverflow
+    assertThat(sf.get()).isNotInstanceOf(ParseError.class);
+  }
 }

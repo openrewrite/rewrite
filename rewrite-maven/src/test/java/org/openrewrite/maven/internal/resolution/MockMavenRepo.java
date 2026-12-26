@@ -37,94 +37,94 @@ import static java.util.stream.Collectors.toList;
  * HEAD responses never carry a body (a body on a HEAD response poisons MockWebServer keep-alive).
  */
 class MockMavenRepo implements AutoCloseable {
-    private final MockWebServer server = new MockWebServer();
-    private final Map<String, Function<RecordedRequest, MockResponse>> routes = new ConcurrentHashMap<>();
-    private final List<RecordedRequest> recorded = Collections.synchronizedList(new ArrayList<>());
+  private final MockWebServer server = new MockWebServer();
+  private final Map<String, Function<RecordedRequest, MockResponse>> routes = new ConcurrentHashMap<>();
+  private final List<RecordedRequest> recorded = Collections.synchronizedList(new ArrayList<>());
 
-    MockMavenRepo() {
-        server.setDispatcher(new Dispatcher() {
-            @Override
-            public MockResponse dispatch(RecordedRequest request) {
-                recorded.add(request);
-                Function<RecordedRequest, MockResponse> route = request.getPath() == null ? null : routes.get(request.getPath());
-                MockResponse response = route == null ? new MockResponse().setResponseCode(404) : route.apply(request);
-                if ("HEAD".equalsIgnoreCase(request.getMethod())) {
-                    response.setBody("");
-                }
-                return response;
-            }
-        });
-        try {
-            server.start();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+  MockMavenRepo() {
+    server.setDispatcher(new Dispatcher() {
+      @Override
+      public MockResponse dispatch(RecordedRequest request) {
+        recorded.add(request);
+        Function<RecordedRequest, MockResponse> route = request.getPath() == null ? null : routes.get(request.getPath());
+        MockResponse response = route == null ? new MockResponse().setResponseCode(404) : route.apply(request);
+        if ("HEAD".equalsIgnoreCase(request.getMethod())) {
+          response.setBody("");
         }
+        return response;
+      }
+    });
+    try {
+      server.start();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    MockMavenRepo serve(String path, String body) {
-        return serve(path, request -> new MockResponse().setResponseCode(200).setBody(body));
-    }
+  MockMavenRepo serve(String path, String body) {
+    return serve(path, request -> new MockResponse().setResponseCode(200).setBody(body));
+  }
 
-    MockMavenRepo serve(String path, Function<RecordedRequest, MockResponse> responder) {
-        routes.put(path, responder);
-        return this;
-    }
+  MockMavenRepo serve(String path, Function<RecordedRequest, MockResponse> responder) {
+    routes.put(path, responder);
+    return this;
+  }
 
-    /** Uses a literal {@code localhost} authority so {@code ResolutionNormalizer} masks the port. */
-    String url() {
-        return "http://localhost:" + server.getPort() + "/";
-    }
+  /** Uses a literal {@code localhost} authority so {@code ResolutionNormalizer} masks the port. */
+  String url() {
+    return "http://localhost:" + server.getPort() + "/";
+  }
 
-    MavenRepository repo(String id) {
-        return MavenRepository.builder().id(id).uri(url()).knownToExist(true).build();
-    }
+  MavenRepository repo(String id) {
+    return MavenRepository.builder().id(id).uri(url()).knownToExist(true).build();
+  }
 
-    List<RecordedRequest> recorded() {
-        return new ArrayList<>(recorded);
-    }
+  List<RecordedRequest> recorded() {
+    return new ArrayList<>(recorded);
+  }
 
-    List<String> requests() {
-        return recorded().stream().map(r -> r.getMethod() + " " + r.getPath()).collect(toList());
-    }
+  List<String> requests() {
+    return recorded().stream().map(r -> r.getMethod() + " " + r.getPath()).collect(toList());
+  }
 
-    /** Requests for artifact/metadata paths, excluding repository normalization probes. */
-    List<String> artifactRequests() {
-        return requests().stream().filter(r -> r.contains(" /org/")).collect(toList());
-    }
+  /** Requests for artifact/metadata paths, excluding repository normalization probes. */
+  List<String> artifactRequests() {
+    return requests().stream().filter(r -> r.contains(" /org/")).collect(toList());
+  }
 
-    List<RecordedRequest> recordedArtifacts() {
-        return recorded().stream()
-                .filter(r -> r.getPath() != null && r.getPath().startsWith("/org/"))
-                .collect(toList());
-    }
+  List<RecordedRequest> recordedArtifacts() {
+    return recorded().stream()
+      .filter(r -> r.getPath() != null && r.getPath().startsWith("/org/"))
+      .collect(toList());
+  }
 
-    static String pomPath(String groupId, String artifactId, String version, String fileVersion) {
-        return "/" + groupId.replace('.', '/') + "/" + artifactId + "/" + version + "/" + artifactId + "-" + fileVersion + ".pom";
-    }
+  static String pomPath(String groupId, String artifactId, String version, String fileVersion) {
+    return "/" + groupId.replace('.', '/') + "/" + artifactId + "/" + version + "/" + artifactId + "-" + fileVersion + ".pom";
+  }
 
-    static String pomXml(String groupId, String artifactId, String version) {
-        return pomXml(groupId, artifactId, version, "");
-    }
+  static String pomXml(String groupId, String artifactId, String version) {
+    return pomXml(groupId, artifactId, version, "");
+  }
 
-    //language=xml
-    static String pomXml(String groupId, String artifactId, String version, String extraElements) {
-        return """
-          <project>
-              <modelVersion>4.0.0</modelVersion>
-              <groupId>%s</groupId>
-              <artifactId>%s</artifactId>
-              <version>%s</version>
-              %s
-          </project>
-          """.formatted(groupId, artifactId, version, extraElements);
-    }
+  //language=xml
+  static String pomXml(String groupId, String artifactId, String version, String extraElements) {
+    return """
+      <project>
+          <modelVersion>4.0.0</modelVersion>
+          <groupId>%s</groupId>
+          <artifactId>%s</artifactId>
+          <version>%s</version>
+          %s
+      </project>
+      """.formatted(groupId, artifactId, version, extraElements);
+  }
 
-    @Override
-    public void close() {
-        try {
-            server.shutdown();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  @Override
+  public void close() {
+    try {
+      server.shutdown();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 }

@@ -31,15 +31,15 @@ import java.util.UUID;
 @Value
 @With
 public class Union implements Marker, RpcCodec<Union> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(Union after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(Union after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public Union rpcReceive(Union before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public Union rpcReceive(Union before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

@@ -24,41 +24,42 @@ import static org.openrewrite.java.Assertions.java;
 
 class ReplaceStringLiteralValueTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ReplaceStringLiteralValue("apple", "orange"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ReplaceStringLiteralValue("apple", "orange"));
+  }
 
-    @DocumentExample
-    @Test
-    void replaceAppleWithOrange() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  String s = "apple";
-              }
-              """,
-            """
-              class Test {
-                  String s = "orange";
-              }
-              """
-          )
-        );
-    }
-    @Test
-    void doNotReplacePineapply() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  // We only match the full String literal value
-                  String s = "pineapple";
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void replaceAppleWithOrange() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              String s = "apple";
+          }
+          """,
+        """
+          class Test {
+              String s = "orange";
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doNotReplacePineapply() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              // We only match the full String literal value
+              String s = "pineapple";
+          }
+          """
+      )
+    );
+  }
 
 }

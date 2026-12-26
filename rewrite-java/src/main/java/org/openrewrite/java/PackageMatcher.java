@@ -22,66 +22,66 @@ import org.openrewrite.trait.Reference;
 @Getter
 public class PackageMatcher implements Reference.Matcher {
 
-    private final @Nullable String targetPackage;
+  private final @Nullable String targetPackage;
 
-    @Getter
-    private final Boolean recursive;
+  @Getter
+  private final Boolean recursive;
 
-    public PackageMatcher(@Nullable String targetPackage) {
-        this(targetPackage, false);
+  public PackageMatcher(@Nullable String targetPackage) {
+    this(targetPackage, false);
+  }
+
+  public PackageMatcher(@Nullable String targetPackage, boolean recursive) {
+    this.targetPackage = targetPackage;
+    this.recursive = recursive;
+  }
+
+  @Override
+  public boolean matchesReference(Reference reference) {
+    if (reference.getKind() == Reference.Kind.TYPE || reference.getKind() == Reference.Kind.PACKAGE) {
+      return matchesValue(reference.getValue());
     }
+    return false;
+  }
 
-    public PackageMatcher(@Nullable String targetPackage, boolean recursive) {
-        this.targetPackage = targetPackage;
-        this.recursive = recursive;
+  /**
+   * Matches the target package itself and, when non-recursive, types declared directly in it.
+   * Subpackages and the types in them match only when recursive.
+   */
+  boolean matchesValue(String value) {
+    if (targetPackage == null) {
+      return false;
     }
+    return value.equals(targetPackage) ||
+      value.startsWith(targetPackage + ".") && (recursive || namesTypeDirectlyIn(value, targetPackage));
+  }
 
-    @Override
-    public boolean matchesReference(Reference reference) {
-        if (reference.getKind() == Reference.Kind.TYPE || reference.getKind() == Reference.Kind.PACKAGE) {
-            return matchesValue(reference.getValue());
+  /**
+   * Whether the segment following {@code pkg} names a type rather than a subpackage, inferred from
+   * a leading capital. A dotted string alone cannot say where the package ends, so this convention
+   * is what the reference model already uses to tell {@link Reference.Kind#TYPE} from
+   * {@link Reference.Kind#PACKAGE} when the providers in rewrite-properties, rewrite-yaml,
+   * rewrite-xml and the service-provider reader build these references in the first place.
+   */
+  private boolean namesTypeDirectlyIn(String value, String pkg) {
+    return value.length() > pkg.length() + 1 && Character.isUpperCase(value.charAt(pkg.length() + 1));
+  }
+
+  @Override
+  public Reference.Renamer createRenamer(String newName) {
+    return reference -> getReplacement(reference.getValue(), targetPackage, newName);
+  }
+
+  String getReplacement(String value, @Nullable String oldValue, String newValue) {
+    if (oldValue != null) {
+      if (value.equals(oldValue)) {
+        return newValue;
+      } else if (value.startsWith(oldValue)) {
+        if (recursive || namesTypeDirectlyIn(value, oldValue)) {
+          return newValue + value.substring(oldValue.length());
         }
-        return false;
+      }
     }
-
-    /**
-     * Matches the target package itself and, when non-recursive, types declared directly in it.
-     * Subpackages and the types in them match only when recursive.
-     */
-    boolean matchesValue(String value) {
-        if (targetPackage == null) {
-            return false;
-        }
-        return value.equals(targetPackage) ||
-               value.startsWith(targetPackage + ".") && (recursive || namesTypeDirectlyIn(value, targetPackage));
-    }
-
-    /**
-     * Whether the segment following {@code pkg} names a type rather than a subpackage, inferred from
-     * a leading capital. A dotted string alone cannot say where the package ends, so this convention
-     * is what the reference model already uses to tell {@link Reference.Kind#TYPE} from
-     * {@link Reference.Kind#PACKAGE} when the providers in rewrite-properties, rewrite-yaml,
-     * rewrite-xml and the service-provider reader build these references in the first place.
-     */
-    private boolean namesTypeDirectlyIn(String value, String pkg) {
-        return value.length() > pkg.length() + 1 && Character.isUpperCase(value.charAt(pkg.length() + 1));
-    }
-
-    @Override
-    public Reference.Renamer createRenamer(String newName) {
-        return reference -> getReplacement(reference.getValue(), targetPackage, newName);
-    }
-
-    String getReplacement(String value, @Nullable String oldValue, String newValue) {
-        if (oldValue != null) {
-            if (value.equals(oldValue)) {
-                return newValue;
-            } else if (value.startsWith(oldValue)) {
-                if (recursive || namesTypeDirectlyIn(value, oldValue)) {
-                    return newValue + value.substring(oldValue.length());
-                }
-            }
-        }
-        return value;
-    }
+    return value;
+  }
 }

@@ -26,21 +26,21 @@ import static org.openrewrite.java.Assertions.java;
 
 class AssertionsTest implements RewriteTest {
 
-    @SuppressWarnings("deprecation")
-    @Test
-    void aParserGetsAHashMapTypeCacheUnlessTheTestGaveItACacheOrFactory() {
-        JavaParser.Builder<?, ?> own = JavaParser.fromJavaVersion();
-        rewriteRun(spec -> spec.parser(own), java("class A {}"));
-        assertThat(own.javaTypeCache).isInstanceOf(HashMapJavaTypeCache.class);
+  @SuppressWarnings("deprecation")
+  @Test
+  void aParserGetsAHashMapTypeCacheUnlessTheTestGaveItACacheOrFactory() {
+    JavaParser.Builder<?, ?> own = JavaParser.fromJavaVersion();
+    rewriteRun(spec -> spec.parser(own), java("class A {}"));
+    assertThat(own.javaTypeCache).isInstanceOf(HashMapJavaTypeCache.class);
 
-        JavaTypeCache cache = new JavaTypeCache();
-        JavaParser.Builder<?, ?> givenCache = JavaParser.fromJavaVersion().typeCache(cache);
-        rewriteRun(spec -> spec.parser(givenCache), java("class A {}"));
-        assertThat(givenCache.javaTypeCache).isSameAs(cache);
+    JavaTypeCache cache = new JavaTypeCache();
+    JavaParser.Builder<?, ?> givenCache = JavaParser.fromJavaVersion().typeCache(cache);
+    rewriteRun(spec -> spec.parser(givenCache), java("class A {}"));
+    assertThat(givenCache.javaTypeCache).isSameAs(cache);
 
-        JavaParser.Builder<?, ?> givenFactory = JavaParser.fromJavaVersion()
-                .typeFactory(new DefaultJavaTypeFactory(new JavaTypeCache()));
-        rewriteRun(spec -> spec.parser(givenFactory), java("class A {}"));
-        assertThat(givenFactory.javaTypeCache).isNotInstanceOf(HashMapJavaTypeCache.class);
-    }
+    JavaParser.Builder<?, ?> givenFactory = JavaParser.fromJavaVersion()
+      .typeFactory(new DefaultJavaTypeFactory(new JavaTypeCache()));
+    rewriteRun(spec -> spec.parser(givenFactory), java("class A {}"));
+    assertThat(givenFactory.javaTypeCache).isNotInstanceOf(HashMapJavaTypeCache.class);
+  }
 }

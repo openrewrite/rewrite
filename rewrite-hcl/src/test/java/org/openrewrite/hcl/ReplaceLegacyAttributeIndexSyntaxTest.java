@@ -23,23 +23,23 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class ReplaceLegacyAttributeIndexSyntaxTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void simple() {
-        rewriteRun(
-          spec -> spec.recipe(new ReplaceLegacyAttributeIndexSyntax()),
-          hcl(
-            """
-            locals {
-              dns_record = aws_acm_certificate.google_dot_com.0.resource_record_name
-            }
-            """,
-            """
-            locals {
-              dns_record = aws_acm_certificate.google_dot_com[0].resource_record_name
-            }
-            """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void simple() {
+    rewriteRun(
+      spec -> spec.recipe(new ReplaceLegacyAttributeIndexSyntax()),
+      hcl(
+        """
+          locals {
+            dns_record = aws_acm_certificate.google_dot_com.0.resource_record_name
+          }
+          """,
+        """
+          locals {
+            dns_record = aws_acm_certificate.google_dot_com[0].resource_record_name
+          }
+          """
+      )
+    );
+  }
 }

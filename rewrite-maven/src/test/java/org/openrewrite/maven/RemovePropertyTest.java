@@ -28,193 +28,193 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class RemovePropertyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveProperty("bla.version"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveProperty("bla.version"));
+  }
 
-    @DocumentExample
-    @Test
-    void removeProperty() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+  @DocumentExample
+  @Test
+  void removeProperty() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
 
-                <properties>
-                  <a.version>a</a.version>
-                  <bla.version>b</bla.version>
-                </properties>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+            <properties>
+              <a.version>a</a.version>
+              <bla.version>b</bla.version>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
 
-                <properties>
-                  <a.version>a</a.version>
-                </properties>
-              </project>
-              """,
-            sourceSpecs ->
-                sourceSpecs.afterRecipe(d -> {
-                    MavenResolutionResult resolution = d.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
-                    Map<String, String> properties = resolution.getPom().getRequested().getProperties();
-                    assertThat(properties.get("a.version")).isEqualTo("a");
-                    assertThat(properties.get("bla.version")).isNull();
-                })
-          )
-        );
-    }
+            <properties>
+              <a.version>a</a.version>
+            </properties>
+          </project>
+          """,
+        sourceSpecs ->
+          sourceSpecs.afterRecipe(d -> {
+            MavenResolutionResult resolution = d.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+            Map<String, String> properties = resolution.getPom().getRequested().getProperties();
+            assertThat(properties.get("a.version")).isEqualTo("a");
+            assertThat(properties.get("bla.version")).isNull();
+          })
+      )
+    );
+  }
 
-    @Test
-    void removeOnlyProperty() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+  @Test
+  void removeOnlyProperty() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
 
-                <properties>
-                  <bla.version>b</bla.version>
-                </properties>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+            <properties>
+              <bla.version>b</bla.version>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
-            sourceSpecs ->
-                sourceSpecs.afterRecipe(d -> {
-                    MavenResolutionResult resolution = d.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
-                    Map<String, String> properties = resolution.getPom().getRequested().getProperties();
-                    assertThat(properties.isEmpty()).isTrue();
-                })
-          )
-        );
-    }
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        sourceSpecs ->
+          sourceSpecs.afterRecipe(d -> {
+            MavenResolutionResult resolution = d.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+            Map<String, String> properties = resolution.getPom().getRequested().getProperties();
+            assertThat(properties.isEmpty()).isTrue();
+          })
+      )
+    );
+  }
 
-    @Test
-    void removePropertyWithComment() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+  @Test
+  void removePropertyWithComment() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
 
-                <properties>
-                  <a.version>a</a.version>
-                  <!-- I should remove this property -->
-                  <bla.version>b</bla.version>
-                </properties>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+            <properties>
+              <a.version>a</a.version>
+              <!-- I should remove this property -->
+              <bla.version>b</bla.version>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
 
-                <properties>
-                  <a.version>a</a.version>
-                </properties>
-              </project>
-              """,
-            sourceSpecs ->
-              sourceSpecs.afterRecipe(d -> {
-                  MavenResolutionResult resolution = d.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
-                  Map<String, String> properties = resolution.getPom().getRequested().getProperties();
-                  assertThat(properties.get("a.version")).isEqualTo("a");
-                  assertThat(properties.get("bla.version")).isNull();
-              })
-          )
-        );
-    }
+            <properties>
+              <a.version>a</a.version>
+            </properties>
+          </project>
+          """,
+        sourceSpecs ->
+          sourceSpecs.afterRecipe(d -> {
+            MavenResolutionResult resolution = d.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+            Map<String, String> properties = resolution.getPom().getRequested().getProperties();
+            assertThat(properties.get("a.version")).isEqualTo("a");
+            assertThat(properties.get("bla.version")).isNull();
+          })
+      )
+    );
+  }
 
-    @Test
-    void removePropertyWithCommentAndEmptyParents() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+  @Test
+  void removePropertyWithCommentAndEmptyParents() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
 
-                <properties>
-                  <!-- I should remove this property -->
-                  <bla.version>b</bla.version>
-                </properties>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+            <properties>
+              <!-- I should remove this property -->
+              <bla.version>b</bla.version>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """
-          )
-        );
-    }
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void removePropertyWithTwoComments() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+  @Test
+  void removePropertyWithTwoComments() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
 
-                <properties>
-                  <!-- And also remove this comment -->
-                  <!-- I should remove this property -->
-                  <bla.version>b</bla.version>
-                </properties>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+            <properties>
+              <!-- And also remove this comment -->
+              <!-- I should remove this property -->
+              <bla.version>b</bla.version>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """
-          )
-        );
-    }
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """
+      )
+    );
+  }
 }

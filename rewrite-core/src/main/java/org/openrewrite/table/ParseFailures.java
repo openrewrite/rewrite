@@ -24,37 +24,37 @@ import org.openrewrite.Recipe;
 
 @JsonIgnoreType
 public class ParseFailures extends DataTable<ParseFailures.Row> {
-    public ParseFailures(Recipe recipe) {
-        super(recipe,
-                "Parser failures",
-                "A list of files that failed to parse along with stack traces of their failures.");
-    }
+  public ParseFailures(Recipe recipe) {
+    super(recipe,
+      "Parser failures",
+      "A list of files that failed to parse along with stack traces of their failures.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Parser", description = "The parser implementation that failed.")
-        String parser;
+  @Value
+  public static class Row {
+    @Column(displayName = "Parser", description = "The parser implementation that failed.")
+    String parser;
 
-        @Column(displayName = "Source path", description = "The file that failed to parse.")
-        String sourcePath;
+    @Column(displayName = "Source path", description = "The file that failed to parse.")
+    String sourcePath;
 
-        @Column(displayName = "Exception type", description = "The class name of the exception that produce the parse failure.")
-        @Nullable
-        String exceptionType;
+    @Column(displayName = "Exception type", description = "The class name of the exception that produce the parse failure.")
+    @Nullable
+    String exceptionType;
 
-        @Column(displayName = "Tree type", description = "The type of the tree element that was being parsed " +
-                                                         "when the failure occurred. This can refer either to the intended " +
-                                                         "target OpenRewrite Tree type or a parser or compiler internal tree " +
-                                                         "type that we couldn't determine how to map.")
-        @Nullable
-        String treeType;
+    @Column(displayName = "Tree type", description = "The type of the tree element that was being parsed " +
+      "when the failure occurred. This can refer either to the intended " +
+      "target OpenRewrite Tree type or a parser or compiler internal tree " +
+      "type that we couldn't determine how to map.")
+    @Nullable
+    String treeType;
 
-        @Column(displayName = "Snippet",
-                description = "The code snippet that the failure occurred on. Omitted when the parser fails on the whole file.")
-        @Nullable
-        String snippet;
+    @Column(displayName = "Snippet",
+      description = "The code snippet that the failure occurred on. Omitted when the parser fails on the whole file.")
+    @Nullable
+    String snippet;
 
-        @Column(displayName = "Stack trace", description = "The stack trace of the failure.")
-        String stackTrace;
-    }
+    @Column(displayName = "Stack trace", description = "The stack trace of the failure.")
+    String stackTrace;
+  }
 }

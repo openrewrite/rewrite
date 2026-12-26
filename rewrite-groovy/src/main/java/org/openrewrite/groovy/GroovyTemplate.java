@@ -30,75 +30,75 @@ import java.util.function.Consumer;
 import static java.util.Collections.emptySet;
 
 public class GroovyTemplate extends JavaTemplate {
-    private GroovyTemplate(boolean contextSensitive, GroovyParser.Builder parser, String code, Set<String> imports, Consumer<String> onAfterVariableSubstitution, Consumer<String> onBeforeParseTemplate) {
-        super(
-                code,
-                emptySet(),
-                onAfterVariableSubstitution,
-                new GroovyTemplateParser(
-                        contextSensitive,
-                        augmentClasspath(parser),
-                        onAfterVariableSubstitution,
-                        onBeforeParseTemplate,
-                        imports
-                )
-        );
-    }
+  private GroovyTemplate(boolean contextSensitive, GroovyParser.Builder parser, String code, Set<String> imports, Consumer<String> onAfterVariableSubstitution, Consumer<String> onBeforeParseTemplate) {
+    super(
+      code,
+      emptySet(),
+      onAfterVariableSubstitution,
+      new GroovyTemplateParser(
+        contextSensitive,
+        augmentClasspath(parser),
+        onAfterVariableSubstitution,
+        onBeforeParseTemplate,
+        imports
+      )
+    );
+  }
 
-    private static GroovyParser.Builder augmentClasspath(GroovyParser.Builder parserBuilder) {
-        return parserBuilder.addClasspathEntry(getTemplateClasspathDir());
+  private static GroovyParser.Builder augmentClasspath(GroovyParser.Builder parserBuilder) {
+    return parserBuilder.addClasspathEntry(getTemplateClasspathDir());
+  }
+
+  @Override
+  protected Substitutions substitutions(Object[] parameters) {
+    return new GroovySubstitutions(getCode(), parameters);
+  }
+
+  @CheckReturnValue
+  public static <J2 extends J> J2 apply(String template, Cursor scope, JavaCoordinates coordinates, Object... parameters) {
+    return builder(template).build().apply(scope, coordinates, parameters);
+  }
+
+  public static Builder builder(String code) {
+    return new Builder(code);
+  }
+
+  public static boolean matches(String template, Cursor cursor) {
+    return builder(template).build().matches(cursor);
+  }
+
+  @SuppressWarnings("unused")
+  public static class Builder extends JavaTemplate.Builder {
+
+    private GroovyParser.Builder parser = GroovyParser.builder();
+
+    Builder(String code) {
+      super(code);
     }
 
     @Override
-    protected Substitutions substitutions(Object[] parameters) {
-        return new GroovySubstitutions(getCode(), parameters);
+    public JavaTemplate.Builder contextSensitive() {
+      throw new UnsupportedOperationException("Only context-free templates are supported");
     }
 
-    @CheckReturnValue
-    public static <J2 extends J> J2 apply(String template, Cursor scope, JavaCoordinates coordinates, Object... parameters) {
-        return builder(template).build().apply(scope, coordinates, parameters);
+    @Override
+    public Builder imports(String... fullyQualifiedTypeNames) {
+      for (String typeName : fullyQualifiedTypeNames) {
+        validateImport(typeName);
+        this.imports.add("import " + typeName + "\n");
+      }
+      return this;
     }
 
-    public static Builder builder(String code) {
-        return new Builder(code);
+    public Builder parser(GroovyParser.Builder parser) {
+      this.parser = parser;
+      return this;
     }
 
-    public static boolean matches(String template, Cursor cursor) {
-        return builder(template).build().matches(cursor);
+    @Override
+    public GroovyTemplate build() {
+      return new GroovyTemplate(false, parser.clone(), code, imports,
+        onAfterVariableSubstitution, onBeforeParseTemplate);
     }
-
-    @SuppressWarnings("unused")
-    public static class Builder extends JavaTemplate.Builder {
-
-        private GroovyParser.Builder parser = GroovyParser.builder();
-
-        Builder(String code) {
-            super(code);
-        }
-
-        @Override
-        public JavaTemplate.Builder contextSensitive() {
-            throw new UnsupportedOperationException("Only context-free templates are supported");
-        }
-
-        @Override
-        public Builder imports(String... fullyQualifiedTypeNames) {
-            for (String typeName : fullyQualifiedTypeNames) {
-                validateImport(typeName);
-                this.imports.add("import " + typeName + "\n");
-            }
-            return this;
-        }
-
-        public Builder parser(GroovyParser.Builder parser) {
-            this.parser = parser;
-            return this;
-        }
-
-        @Override
-        public GroovyTemplate build() {
-            return new GroovyTemplate(false, parser.clone(), code, imports,
-                    onAfterVariableSubstitution, onBeforeParseTemplate);
-        }
-    }
+  }
 }

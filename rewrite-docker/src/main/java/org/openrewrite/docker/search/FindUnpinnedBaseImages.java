@@ -32,29 +32,29 @@ import org.openrewrite.marker.SearchResult;
 @EqualsAndHashCode(callSuper = false)
 public class FindUnpinnedBaseImages extends Recipe {
 
-    @Override
-    public String getDisplayName() {
-        return "Find unpinned base images";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Find unpinned base images";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Finds FROM instructions that use unpinned base images (CIS Docker Benchmark 4.2). " +
-                "Images without an explicit tag default to 'latest', which is not reproducible. " +
-                "Images pinned by digest are considered acceptable.";
-    }
+  @Override
+  public String getDescription() {
+    return "Finds FROM instructions that use unpinned base images (CIS Docker Benchmark 4.2). " +
+      "Images without an explicit tag default to 'latest', which is not reproducible. " +
+      "Images pinned by digest are considered acceptable.";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new DockerFrom.Matcher()
-                .excludeScratch()
-                .onlyUnpinned()
-                .asVisitor(image -> {
-                    String message = image.getUnpinnedReason()
-                            .filter(reason -> reason == DockerImageReference.UnpinnedReason.IMPLICIT_LATEST)
-                            .map(reason -> "Uses implicit 'latest' tag")
-                            .orElse("Uses 'latest' tag");
-                    return SearchResult.found(image.getTree(), message);
-                });
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new DockerFrom.Matcher()
+      .excludeScratch()
+      .onlyUnpinned()
+      .asVisitor(image -> {
+        String message = image.getUnpinnedReason()
+          .filter(reason -> reason == DockerImageReference.UnpinnedReason.IMPLICIT_LATEST)
+          .map(reason -> "Uses implicit 'latest' tag")
+          .orElse("Uses 'latest' tag");
+        return SearchResult.found(image.getTree(), message);
+      });
+  }
 }

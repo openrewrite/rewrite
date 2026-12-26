@@ -46,61 +46,61 @@ import static org.openrewrite.python.internal.poetrylock.PoetryLockFixtures.reso
 @Disabled("hits pypi.org; run manually to re-record /lock/poetry/http fixtures")
 class PoetryLockEngineLiveTest {
 
-    @Test
-    void upgradeSixByteIdentical() {
-        Recorder http = new Recorder();
-        ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
-        HttpSenderExecutionContextView.view(ctx).setHttpSender(http);
-        PythonExecutionContextView.view(ctx).setPackageIndexes(List.of(
-                new PythonPackageIndex("pypi", "https://pypi.org/simple", true, null, null, false)));
+  @Test
+  void upgradeSixByteIdentical() {
+    Recorder http = new Recorder();
+    ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+    HttpSenderExecutionContextView.view(ctx).setHttpSender(http);
+    PythonExecutionContextView.view(ctx).setPackageIndexes(List.of(
+      new PythonPackageIndex("pypi", "https://pypi.org/simple", true, null, null, false)));
 
-        Result result = PoetryLockEngine.regenerate(
-                resource("i-upgrade/pyproject.toml.after"),
-                resource("i-upgrade/poetry.lock.before"),
-                ctx);
+    Result result = PoetryLockEngine.regenerate(
+      resource("i-upgrade/pyproject.toml.after"),
+      resource("i-upgrade/poetry.lock.before"),
+      ctx);
 
-        http.dump(Paths.get(System.getProperty("java.io.tmpdir"), "poetry-http-recording"));
-        assertThat(result.getErrorMessage()).isNull();
-        assertThat(result.getLockFileContent()).isEqualTo(resource("i-upgrade/poetry.lock.after"));
+    http.dump(Paths.get(System.getProperty("java.io.tmpdir"), "poetry-http-recording"));
+    assertThat(result.getErrorMessage()).isNull();
+    assertThat(result.getLockFileContent()).isEqualTo(resource("i-upgrade/poetry.lock.after"));
+  }
+
+  static final class Recorder implements HttpSender {
+    private final HttpSender delegate = new HttpUrlConnectionSender();
+    private final Map<String, byte[]> recorded = new ConcurrentHashMap<>();
+
+    @Override
+    public Response send(Request request) {
+      Response response = delegate.send(request);
+      byte[] body = response.getBodyAsBytes();
+      recorded.put(request.getUrl().toString(), body);
+      return new Response(response.getCode(), new java.io.ByteArrayInputStream(body), () -> {
+      });
     }
 
-    static final class Recorder implements HttpSender {
-        private final HttpSender delegate = new HttpUrlConnectionSender();
-        private final Map<String, byte[]> recorded = new ConcurrentHashMap<>();
-
-        @Override
-        public Response send(Request request) {
-            Response response = delegate.send(request);
-            byte[] body = response.getBodyAsBytes();
-            recorded.put(request.getUrl().toString(), body);
-            return new Response(response.getCode(), new java.io.ByteArrayInputStream(body), () -> {
-            });
-        }
-
-        @Override
-        public Request.Builder get(String url) {
-            return delegate.get(url);
-        }
-
-        @Override
-        public Request.Builder post(String url) {
-            return delegate.post(url);
-        }
-
-        void dump(Path dir) {
-            try {
-                Files.createDirectories(dir);
-                StringBuilder index = new StringBuilder();
-                int i = 0;
-                for (Map.Entry<String, byte[]> e : recorded.entrySet()) {
-                    String file = "resp-" + (i++) + ".bin";
-                    Files.write(dir.resolve(file), e.getValue());
-                    index.append(file).append('\t').append(e.getKey()).append('\n');
-                }
-                Files.write(dir.resolve("index.tsv"), index.toString().getBytes(StandardCharsets.UTF_8));
-            } catch (IOException ex) {
-                throw new UncheckedIOException(ex);
-            }
-        }
+    @Override
+    public Request.Builder get(String url) {
+      return delegate.get(url);
     }
+
+    @Override
+    public Request.Builder post(String url) {
+      return delegate.post(url);
+    }
+
+    void dump(Path dir) {
+      try {
+        Files.createDirectories(dir);
+        StringBuilder index = new StringBuilder();
+        int i = 0;
+        for (Map.Entry<String, byte[]> e : recorded.entrySet()) {
+          String file = "resp-" + (i++) + ".bin";
+          Files.write(dir.resolve(file), e.getValue());
+          index.append(file).append('\t').append(e.getKey()).append('\n');
+        }
+        Files.write(dir.resolve("index.tsv"), index.toString().getBytes(StandardCharsets.UTF_8));
+      } catch (IOException ex) {
+        throw new UncheckedIOException(ex);
+      }
+    }
+  }
 }

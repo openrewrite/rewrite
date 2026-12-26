@@ -24,8 +24,8 @@ import org.openrewrite.rpc.request.RpcRequest;
  */
 @Value
 class ParseSolutionNext implements RpcRequest {
-    /**
-     * The parse to continue, as {@link ParseSolutionResponse#getNext()} names it.
-     */
-    String id;
+  /**
+   * The parse to continue, as {@link ParseSolutionResponse#getNext()} names it.
+   */
+  String id;
 }

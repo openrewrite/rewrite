@@ -31,22 +31,22 @@ import java.util.UUID;
 @Value
 @With
 public class EtaExpansion implements Marker {
-    UUID id;
+  UUID id;
 
-    /**
-     * The method that is expanded.
-     */
-    JavaType.@Nullable Method method;
+  /**
+   * The method that is expanded.
+   */
+  JavaType.@Nullable Method method;
 
-    /**
-     * The function type the method is expanded to.
-     */
-    @Nullable
-    JavaType type;
+  /**
+   * The function type the method is expanded to.
+   */
+  @Nullable
+  JavaType type;
 
-    public EtaExpansion(UUID id, JavaType.@Nullable Method method, @Nullable JavaType type) {
-        this.id = id;
-        this.method = method;
-        this.type = type;
-    }
+  public EtaExpansion(UUID id, JavaType.@Nullable Method method, @Nullable JavaType type) {
+    this.id = id;
+    this.method = method;
+    this.type = type;
+  }
 }

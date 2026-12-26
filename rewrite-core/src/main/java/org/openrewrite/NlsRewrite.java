@@ -21,11 +21,13 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 
 public class NlsRewrite {
-    @Target({ElementType.TYPE_USE, ElementType.PARAMETER, ElementType.METHOD})
-    public @Nls(capitalization = Nls.Capitalization.Sentence) @interface DisplayName {
-    }
+  @Target({ElementType.TYPE_USE, ElementType.PARAMETER, ElementType.METHOD})
+  public @Nls(capitalization = Nls.Capitalization.Sentence)
+  @interface DisplayName {
+  }
 
-    @Target({ElementType.TYPE_USE, ElementType.PARAMETER, ElementType.METHOD})
-    public @Nls(capitalization = Nls.Capitalization.Sentence) @interface Description {
-    }
+  @Target({ElementType.TYPE_USE, ElementType.PARAMETER, ElementType.METHOD})
+  public @Nls(capitalization = Nls.Capitalization.Sentence)
+  @interface Description {
+  }
 }

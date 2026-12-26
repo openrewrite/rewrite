@@ -27,67 +27,67 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class GroovyParserVisitorTest {
 
-    @Test
-    void eraseCommentsSimple() {
-        assertEquals("a       b", GroovyParserVisitor.eraseComments("a /* */ b"));
-    }
+  @Test
+  void eraseCommentsSimple() {
+    assertEquals("a       b", GroovyParserVisitor.eraseComments("a /* */ b"));
+  }
 
-    @Test
-    void eraseCommentsMultiLine() {
-        assertEquals(
-          """
-            a ____________
-            ____
-            ____________ b
-            """.replace("_", " "), // this is to prevent IntelliJ from removing trailing whitespace
-          GroovyParserVisitor.eraseComments(
-            """
-              a /* something
-              else
-              then this */ b
-              """)
-        );
-    }
+  @Test
+  void eraseCommentsMultiLine() {
+    assertEquals(
+      """
+        a ____________
+        ____
+        ____________ b
+        """.replace("_", " "), // this is to prevent IntelliJ from removing trailing whitespace
+      GroovyParserVisitor.eraseComments(
+        """
+          a /* something
+          else
+          then this */ b
+          """)
+    );
+  }
 
-    @Test
-    void eraseCommentsTwoMultiLinesInALine() {
-        assertEquals("1       2       3", GroovyParserVisitor.eraseComments("1 /* */ 2 /* */ 3"));
-    }
+  @Test
+  void eraseCommentsTwoMultiLinesInALine() {
+    assertEquals("1       2       3", GroovyParserVisitor.eraseComments("1 /* */ 2 /* */ 3"));
+  }
 
-    @Test
-    void eraseCommentsJustAnEmptyLine() {
-        assertEquals("\n", GroovyParserVisitor.eraseComments("\n"));
-    }
+  @Test
+  void eraseCommentsJustAnEmptyLine() {
+    assertEquals("\n", GroovyParserVisitor.eraseComments("\n"));
+  }
 
-    @Test
-    void destructuringAssignmentUsesTupleExpressionDeclarator() {
-        List<G.CompilationUnit> cus = GroovyParser.builder().build()
-          .parse(new InMemoryExecutionContext(), "def (a, b, c) = [1, 2, 3]")
-          .map(G.CompilationUnit.class::cast)
-          .toList();
-        assertEquals(1, cus.size());
+  @Test
+  void destructuringAssignmentUsesTupleExpressionDeclarator() {
+    List<G.CompilationUnit> cus = GroovyParser.builder().build()
+      .parse(new InMemoryExecutionContext(), "def (a, b, c) = [1, 2, 3]")
+      .map(G.CompilationUnit.class::cast)
+      .toList();
+    assertEquals(1, cus.size());
 
-        List<? extends Statement> statements = cus.get(0).getStatements();
-        assertEquals(1, statements.size());
-        assertInstanceOf(J.VariableDeclarations.class, statements.get(0));
+    List<? extends Statement> statements = cus.get(0).getStatements();
+    assertEquals(1, statements.size());
+    assertInstanceOf(J.VariableDeclarations.class, statements.get(0));
 
-        J.VariableDeclarations varDecls = (J.VariableDeclarations) statements.get(0);
-        assertEquals(1, varDecls.getVariables().size(),
-          "Should have a single NamedVariable with TupleExpression declarator");
+    J.VariableDeclarations varDecls = (J.VariableDeclarations) statements.get(0);
+    assertEquals(1, varDecls.getVariables().size(),
+      "Should have a single NamedVariable with TupleExpression declarator");
 
-        J.VariableDeclarations.NamedVariable namedVar = varDecls.getVariables().get(0);
-        assertInstanceOf(G.TupleExpression.class, namedVar.getDeclarator(),
-          "Declarator should be a TupleExpression");
+    J.VariableDeclarations.NamedVariable namedVar = varDecls.getVariables().get(0);
+    assertInstanceOf(G.TupleExpression.class, namedVar.getDeclarator(),
+      "Declarator should be a TupleExpression");
 
-        G.TupleExpression tuple = (G.TupleExpression) namedVar.getDeclarator();
-        assertEquals(3, tuple.getVariables().size());
-        assertInstanceOf(J.VariableDeclarations.class, tuple.getVariables().get(0));
-        assertEquals("a", tuple.getVariables().get(0).getVariables().get(0).getSimpleName());
-        assertEquals("b", tuple.getVariables().get(1).getVariables().get(0).getSimpleName());
-        assertEquals("c", tuple.getVariables().get(2).getVariables().get(0).getSimpleName());
+    G.TupleExpression tuple = (G.TupleExpression) namedVar.getDeclarator();
+    assertEquals(3, tuple.getVariables().size());
+    assertInstanceOf(J.VariableDeclarations.class, tuple.getVariables().get(0));
+    assertEquals("a", tuple.getVariables().get(0).getVariables().get(0).getSimpleName());
+    assertEquals("b", tuple.getVariables().get(1).getVariables().get(0).getSimpleName());
+    assertEquals("c", tuple.getVariables().get(2).getVariables().get(0).getSimpleName());
 
-        assertNotNull(namedVar.getInitializer(),
-          "Initializer should be on the NamedVariable");
-    }
+    assertNotNull(namedVar.getInitializer(),
+      "Initializer should be on the NamedVariable");
+  }
 
 }

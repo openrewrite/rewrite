@@ -26,9 +26,9 @@ import org.openrewrite.marker.SearchResult;
  * Retypes it {@code long} so that the reply carries a type.
  */
 public class ArrayAccessTypeProbe extends CSharpVisitor<ExecutionContext> {
-    @Override
-    public J visitArrayAccess(J.ArrayAccess arrayAccess, ExecutionContext ctx) {
-        J.ArrayAccess a = (J.ArrayAccess) super.visitArrayAccess(arrayAccess, ctx);
-        return SearchResult.found(a.withType(JavaType.Primitive.Long), String.valueOf(a.getType()));
-    }
+  @Override
+  public J visitArrayAccess(J.ArrayAccess arrayAccess, ExecutionContext ctx) {
+    J.ArrayAccess a = (J.ArrayAccess) super.visitArrayAccess(arrayAccess, ctx);
+    return SearchResult.found(a.withType(JavaType.Primitive.Long), String.valueOf(a.getType()));
+  }
 }

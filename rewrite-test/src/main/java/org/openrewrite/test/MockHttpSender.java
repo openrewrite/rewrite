@@ -28,32 +28,32 @@ import static java.util.Collections.emptyMap;
  * Convenient for writing tests that do not depend on the availability of external services.
  */
 public class MockHttpSender implements HttpSender {
-    final UncheckedSupplier<InputStream> is;
-    int responseCode = 200;
-    Map<String, List<String>> responseHeaders = emptyMap();
+  final UncheckedSupplier<InputStream> is;
+  int responseCode = 200;
+  Map<String, List<String>> responseHeaders = emptyMap();
 
-    public MockHttpSender(UncheckedSupplier<InputStream> is) {
-        this.is = is;
-    }
+  public MockHttpSender(UncheckedSupplier<InputStream> is) {
+    this.is = is;
+  }
 
-    public MockHttpSender(int responseCode) {
-        this.is = null;
-        this.responseCode = responseCode;
-    }
+  public MockHttpSender(int responseCode) {
+    this.is = null;
+    this.responseCode = responseCode;
+  }
 
-    public MockHttpSender withResponseHeaders(Map<String, List<String>> headers) {
-        this.responseHeaders = headers;
-        return this;
-    }
+  public MockHttpSender withResponseHeaders(Map<String, List<String>> headers) {
+    this.responseHeaders = headers;
+    return this;
+  }
 
-    @Override
-    public Response send(Request request) {
-        if (responseCode != 200) {
-            return new Response(responseCode, null, responseHeaders, () -> {
-            });
-        } else {
-            return new Response(responseCode, is.get(), responseHeaders, () -> {
-            });
-        }
+  @Override
+  public Response send(Request request) {
+    if (responseCode != 200) {
+      return new Response(responseCode, null, responseHeaders, () -> {
+      });
+    } else {
+      return new Response(responseCode, is.get(), responseHeaders, () -> {
+      });
     }
+  }
 }

@@ -23,29 +23,29 @@ import org.openrewrite.style.Style;
 
 public class BlankLines extends Recipe {
 
-    @Getter
-    final String displayName = "Blank lines";
+  @Getter
+  final String displayName = "Blank lines";
 
-    @Getter
-    final String description = "Add and/or remove blank lines.";
+  @Getter
+  final String description = "Add and/or remove blank lines.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new BlankLinesFromCompilationUnitStyle();
+  }
+
+  private static class BlankLinesFromCompilationUnitStyle extends HclIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new BlankLinesFromCompilationUnitStyle();
+    public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile configFile, ExecutionContext ctx) {
+      BlankLinesStyle style = Style.from(BlankLinesStyle.class, configFile, () -> BlankLinesStyle.DEFAULT);
+      return (Hcl.ConfigFile) new BlankLinesVisitor<>(style).visitNonNull(configFile, ctx);
     }
+  }
 
-    private static class BlankLinesFromCompilationUnitStyle extends HclIsoVisitor<ExecutionContext> {
-        @Override
-        public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile configFile, ExecutionContext ctx) {
-            BlankLinesStyle style = Style.from(BlankLinesStyle.class, configFile, () -> BlankLinesStyle.DEFAULT);
-            return (Hcl.ConfigFile) new BlankLinesVisitor<>(style).visitNonNull(configFile, ctx);
-        }
-    }
-
-    public static <H extends Hcl> H formatBlankLines(Hcl j, Cursor cursor) {
-        BlankLinesStyle style = Style.from(BlankLinesStyle.class, cursor.firstEnclosingOrThrow(SourceFile.class));
-        //noinspection unchecked
-        return (H) new BlankLinesVisitor<>(style == null ? BlankLinesStyle.DEFAULT : style)
-                .visitNonNull(j, 0, cursor);
-    }
+  public static <H extends Hcl> H formatBlankLines(Hcl j, Cursor cursor) {
+    BlankLinesStyle style = Style.from(BlankLinesStyle.class, cursor.firstEnclosingOrThrow(SourceFile.class));
+    //noinspection unchecked
+    return (H) new BlankLinesVisitor<>(style == null ? BlankLinesStyle.DEFAULT : style)
+      .visitNonNull(j, 0, cursor);
+  }
 }

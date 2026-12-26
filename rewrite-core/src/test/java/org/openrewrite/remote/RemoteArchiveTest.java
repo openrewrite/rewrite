@@ -43,170 +43,170 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RemoteArchiveTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"7.4.2", "7.5-rc-1", "7.6"})
-    void gradleWrapper(String version) throws Exception {
-        URL distributionUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader().getResource("gradle-" + version + "-bin.zip"));
+  @ParameterizedTest
+  @ValueSource(strings = {"7.4.2", "7.5-rc-1", "7.6"})
+  void gradleWrapper(String version) throws Exception {
+    URL distributionUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader().getResource("gradle-" + version + "-bin.zip"));
+    ExecutionContext ctx = new InMemoryExecutionContext();
+
+    RemoteArchive remoteArchive = Remote
+      .builder(Path.of("gradle/wrapper/gradle-wrapper.jar"))
+      .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/(?:.*\\/)+gradle-wrapper-(?!shared).*\\.jar");
+
+    long actual = getInputStreamSize(remoteArchive.getInputStream(ctx));
+    assertThat(actual).isGreaterThan(50_000);
+  }
+
+  @Test
+  void gradleWrapperDownloadFails() throws Exception {
+    URL distributionUrl = URI.create("http://example").toURL();
+    ExecutionContext ctx = new InMemoryExecutionContext();
+
+    HttpSenderExecutionContextView.view(ctx)
+      .setLargeFileHttpSender(new MockHttpSender(408));
+
+    RemoteArchive remoteArchive = Remote
+      .builder(Path.of("gradle/wrapper/gradle-wrapper.jar"))
+      .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/(?:.*\\/)+gradle-wrapper-(?!shared).*\\.jar");
+
+    assertThatThrownBy(() -> getInputStreamSize(remoteArchive.getInputStream(ctx)))
+      .isInstanceOf(IllegalStateException.class)
+      .hasMessage("Failed to download " + distributionUrl.toURI() + " to artifact cache");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"7.4.2", "7.5-rc-1", "7.6"})
+  void gradleWrapperConcurrent(String version) throws Exception {
+    int executionCount = 5;
+    ExecutorService executorService = Executors.newFixedThreadPool(executionCount);
+    CompletionService<Long> completionService = new ExecutorCompletionService<>(executorService);
+    LocalRemoteArtifactCache localRemoteArtifactCache = new LocalRemoteArtifactCache(
+      Path.of(System.getProperty("user.home") + "/.rewrite/remote/gradleWrapperConcurrent"));
+
+    for (int i = 0; i < executionCount; i++) {
+      completionService.submit(() -> {
+        URL distributionUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader()
+          .getResource("gradle-" + version + "-bin.zip"));
+
         ExecutionContext ctx = new InMemoryExecutionContext();
-
-        RemoteArchive remoteArchive = Remote
-          .builder(Path.of("gradle/wrapper/gradle-wrapper.jar"))
-          .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/(?:.*\\/)+gradle-wrapper-(?!shared).*\\.jar");
-
-        long actual = getInputStreamSize(remoteArchive.getInputStream(ctx));
-        assertThat(actual).isGreaterThan(50_000);
-    }
-
-    @Test
-    void gradleWrapperDownloadFails() throws Exception {
-        URL distributionUrl = URI.create("http://example").toURL();
-        ExecutionContext ctx = new InMemoryExecutionContext();
-
+        RemoteExecutionContextView.view(ctx).setArtifactCache(localRemoteArtifactCache);
         HttpSenderExecutionContextView.view(ctx)
-          .setLargeFileHttpSender(new MockHttpSender(408));
+          .setLargeFileHttpSender(new MockHttpSender(distributionUrl::openStream));
 
         RemoteArchive remoteArchive = Remote
           .builder(Path.of("gradle/wrapper/gradle-wrapper.jar"))
           .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/(?:.*\\/)+gradle-wrapper-(?!shared).*\\.jar");
 
-        assertThatThrownBy(() -> getInputStreamSize(remoteArchive.getInputStream(ctx)))
-          .isInstanceOf(IllegalStateException.class)
-          .hasMessage("Failed to download " + distributionUrl.toURI() + " to artifact cache");
+        return getInputStreamSize(remoteArchive.getInputStream(ctx));
+      });
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"7.4.2", "7.5-rc-1", "7.6"})
-    void gradleWrapperConcurrent(String version) throws Exception {
-        int executionCount = 5;
-        ExecutorService executorService = Executors.newFixedThreadPool(executionCount);
-        CompletionService<Long> completionService = new ExecutorCompletionService<>(executorService);
-        LocalRemoteArtifactCache localRemoteArtifactCache = new LocalRemoteArtifactCache(
-          Path.of(System.getProperty("user.home") + "/.rewrite/remote/gradleWrapperConcurrent"));
-
-        for (int i = 0; i < executionCount; i++) {
-            completionService.submit(() -> {
-                URL distributionUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader()
-                  .getResource("gradle-" + version + "-bin.zip"));
-
-                ExecutionContext ctx = new InMemoryExecutionContext();
-                RemoteExecutionContextView.view(ctx).setArtifactCache(localRemoteArtifactCache);
-                HttpSenderExecutionContextView.view(ctx)
-                  .setLargeFileHttpSender(new MockHttpSender(distributionUrl::openStream));
-
-                RemoteArchive remoteArchive = Remote
-                  .builder(Path.of("gradle/wrapper/gradle-wrapper.jar"))
-                  .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/(?:.*\\/)+gradle-wrapper-(?!shared).*\\.jar");
-
-                return getInputStreamSize(remoteArchive.getInputStream(ctx));
-            });
-        }
-
-        for (int i = 0; i < executionCount; i++) {
-            Future<Long> result = completionService.take();
-            Long actual = result.get();
-            assertThat(actual).isGreaterThan(50_000);
-        }
-
-        executorService.shutdown();
+    for (int i = 0; i < executionCount; i++) {
+      Future<Long> result = completionService.take();
+      Long actual = result.get();
+      assertThat(actual).isGreaterThan(50_000);
     }
 
-    @Test
-    void cachesExtractedFileNotEntireArchive(@TempDir Path cacheDir) throws Exception {
-        URL distributionUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader().getResource("gradle-7.6-bin.zip"));
-        long archiveSize = Files.size(Path.of(distributionUrl.toURI()));
+    executorService.shutdown();
+  }
 
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        RemoteExecutionContextView.view(ctx).setArtifactCache(new LocalRemoteArtifactCache(cacheDir));
+  @Test
+  void cachesExtractedFileNotEntireArchive(@TempDir Path cacheDir) throws Exception {
+    URL distributionUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader().getResource("gradle-7.6-bin.zip"));
+    long archiveSize = Files.size(Path.of(distributionUrl.toURI()));
 
-        RemoteArchive remoteArchive = Remote
-          .builder(Path.of("gradle/wrapper/gradle-wrapper.jar"))
-          .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/(?:.*\\/)+gradle-wrapper-(?!shared).*\\.jar");
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    RemoteExecutionContextView.view(ctx).setArtifactCache(new LocalRemoteArtifactCache(cacheDir));
 
-        long extractedSize = getInputStreamSize(remoteArchive.getInputStream(ctx));
-        assertThat(extractedSize).isGreaterThan(50_000);
+    RemoteArchive remoteArchive = Remote
+      .builder(Path.of("gradle/wrapper/gradle-wrapper.jar"))
+      .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/(?:.*\\/)+gradle-wrapper-(?!shared).*\\.jar");
 
-        try (Stream<Path> cached = Files.list(cacheDir)) {
-            long cachedBytes = cached.filter(Files::isRegularFile).mapToLong(p -> p.toFile().length()).sum();
-            assertThat(cachedBytes)
-              .as("only the extracted entry should be cached, not the whole archive")
-              .isEqualTo(extractedSize)
-              .isLessThan(archiveSize);
-        }
+    long extractedSize = getInputStreamSize(remoteArchive.getInputStream(ctx));
+    assertThat(extractedSize).isGreaterThan(50_000);
+
+    try (Stream<Path> cached = Files.list(cacheDir)) {
+      long cachedBytes = cached.filter(Files::isRegularFile).mapToLong(p -> p.toFile().length()).sum();
+      assertThat(cachedBytes)
+        .as("only the extracted entry should be cached, not the whole archive")
+        .isEqualTo(extractedSize)
+        .isLessThan(archiveSize);
     }
+  }
 
-    @Test
-    void distinctCacheEntriesPerExtractedPath(@TempDir Path cacheDir) throws Exception {
-        URL distributionUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader().getResource("gradle-7.6-bin.zip"));
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        RemoteExecutionContextView.view(ctx).setArtifactCache(new LocalRemoteArtifactCache(cacheDir));
+  @Test
+  void distinctCacheEntriesPerExtractedPath(@TempDir Path cacheDir) throws Exception {
+    URL distributionUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader().getResource("gradle-7.6-bin.zip"));
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    RemoteExecutionContextView.view(ctx).setArtifactCache(new LocalRemoteArtifactCache(cacheDir));
 
-        // Two different members extracted from the same archive URI: the plugins wrapper jar and the shared wrapper jar.
-        long pluginJar = getInputStreamSize(Remote
-          .builder(Path.of("plugin.jar"))
-          .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/(?:.*\\/)+gradle-wrapper-(?!shared).*\\.jar")
-          .getInputStream(ctx));
-        long sharedJar = getInputStreamSize(Remote
-          .builder(Path.of("shared.jar"))
-          .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/lib\\/gradle-wrapper-shared-.*\\.jar")
-          .getInputStream(ctx));
+    // Two different members extracted from the same archive URI: the plugins wrapper jar and the shared wrapper jar.
+    long pluginJar = getInputStreamSize(Remote
+      .builder(Path.of("plugin.jar"))
+      .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/(?:.*\\/)+gradle-wrapper-(?!shared).*\\.jar")
+      .getInputStream(ctx));
+    long sharedJar = getInputStreamSize(Remote
+      .builder(Path.of("shared.jar"))
+      .build(distributionUrl.toURI(), "gradle-[^\\/]+\\/lib\\/gradle-wrapper-shared-.*\\.jar")
+      .getInputStream(ctx));
 
-        assertThat(pluginJar)
-          .as("each path must extract its own member, not a shared cache entry")
-          .isNotEqualTo(sharedJar);
-        try (Stream<Path> cached = Files.list(cacheDir)) {
-            assertThat(cached.filter(Files::isRegularFile).count())
-              .as("the same archive URI with different paths must produce distinct cache entries")
-              .isEqualTo(2);
-        }
+    assertThat(pluginJar)
+      .as("each path must extract its own member, not a shared cache entry")
+      .isNotEqualTo(sharedJar);
+    try (Stream<Path> cached = Files.list(cacheDir)) {
+      assertThat(cached.filter(Files::isRegularFile).count())
+        .as("the same archive URI with different paths must produce distinct cache entries")
+        .isEqualTo(2);
     }
+  }
 
-    @Test
-    void authenticatedDownloadCachesExtractedFileNotEntireArchive(@TempDir Path cacheDir) throws Exception {
-        // given
-        URL zipUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader().getResource("zipfile.zip"));
-        byte[] archive = Files.readAllBytes(Path.of(zipUrl.toURI()));
-        AuthenticatingHttpSender httpSender = new AuthenticatingHttpSender(archive);
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        RemoteExecutionContextView.view(ctx)
-          .setArtifactCache(new LocalRemoteArtifactCache(cacheDir))
-          .addAuthenticator(authenticatorFor("https://repo.example/maven2/"));
-        HttpSenderExecutionContextView.view(ctx).setLargeFileHttpSender(httpSender);
+  @Test
+  void authenticatedDownloadCachesExtractedFileNotEntireArchive(@TempDir Path cacheDir) throws Exception {
+    // given
+    URL zipUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader().getResource("zipfile.zip"));
+    byte[] archive = Files.readAllBytes(Path.of(zipUrl.toURI()));
+    AuthenticatingHttpSender httpSender = new AuthenticatingHttpSender(archive);
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    RemoteExecutionContextView.view(ctx)
+      .setArtifactCache(new LocalRemoteArtifactCache(cacheDir))
+      .addAuthenticator(authenticatorFor("https://repo.example/maven2/"));
+    HttpSenderExecutionContextView.view(ctx).setLargeFileHttpSender(httpSender);
 
-        // when
-        String content = Remote.builder(Path.of("content.txt"))
-          .charset(StandardCharsets.UTF_8)
-          .build(URI.create("https://repo.example/maven2/zipfile.zip"), "content.txt")
-          .printAll(ctx);
+    // when
+    String content = Remote.builder(Path.of("content.txt"))
+      .charset(StandardCharsets.UTF_8)
+      .build(URI.create("https://repo.example/maven2/zipfile.zip"), "content.txt")
+      .printAll(ctx);
 
-        // then
-        assertThat(content).isEqualTo("this is a zipped file");
-        assertThat(httpSender.authorizations).containsExactly(null, AUTHORIZATION);
-        try (Stream<Path> cached = Files.list(cacheDir)) {
-            assertThat(cached.filter(Files::isRegularFile).mapToLong(p -> p.toFile().length()).sum())
-              .as("only the extracted entry should be cached, not the whole archive")
-              .isEqualTo(content.length())
-              .isLessThan(archive.length);
-        }
+    // then
+    assertThat(content).isEqualTo("this is a zipped file");
+    assertThat(httpSender.authorizations).containsExactly(null, AUTHORIZATION);
+    try (Stream<Path> cached = Files.list(cacheDir)) {
+      assertThat(cached.filter(Files::isRegularFile).mapToLong(p -> p.toFile().length()).sum())
+        .as("only the extracted entry should be cached, not the whole archive")
+        .isEqualTo(content.length())
+        .isLessThan(archive.length);
     }
+  }
 
-    @Test
-    void printingRemoteArchive() throws Exception {
-        URL zipUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader().getResource("zipfile.zip"));
+  @Test
+  void printingRemoteArchive() throws Exception {
+    URL zipUrl = requireNonNull(RemoteArchiveTest.class.getClassLoader().getResource("zipfile.zip"));
 
-        RemoteArchive remoteArchive = Remote
-          .builder(Path.of("content.txt"))
-          .build(zipUrl.toURI(), "content.txt");
+    RemoteArchive remoteArchive = Remote
+      .builder(Path.of("content.txt"))
+      .build(zipUrl.toURI(), "content.txt");
 
-        String printed = remoteArchive.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.DEFAULT));
-        assertThat(printed).isEqualTo("this is a zipped file");
+    String printed = remoteArchive.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.DEFAULT));
+    assertThat(printed).isEqualTo("this is a zipped file");
+  }
+
+  private Long getInputStreamSize(InputStream is) {
+    BlackHoleOutputStream out = new BlackHoleOutputStream();
+    try {
+      return is.transferTo(out);
+    } catch (IOException e) {
+      throw new RuntimeException(e);
     }
-
-    private Long getInputStreamSize(InputStream is) {
-        BlackHoleOutputStream out = new BlackHoleOutputStream();
-        try {
-            return is.transferTo(out);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-    }
+  }
 }

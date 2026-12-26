@@ -31,79 +31,79 @@ import java.util.Map;
  */
 public final class CaseInsensitiveMap<V> {
 
-    private final Map<String, V> entries = new LinkedHashMap<>();
-    private final Map<String, String> keys = new HashMap<>();
-    private final boolean caseInsensitive;
+  private final Map<String, V> entries = new LinkedHashMap<>();
+  private final Map<String, String> keys = new HashMap<>();
+  private final boolean caseInsensitive;
 
-    public CaseInsensitiveMap() {
-        this(true);
-    }
+  public CaseInsensitiveMap() {
+    this(true);
+  }
 
-    /**
-     * @param caseInsensitive false for a plain JavaScript {@code Map}, which keeps a key it sets again in its place
-     */
-    public CaseInsensitiveMap(boolean caseInsensitive) {
-        this.caseInsensitive = caseInsensitive;
-    }
+  /**
+   * @param caseInsensitive false for a plain JavaScript {@code Map}, which keeps a key it sets again in its place
+   */
+  public CaseInsensitiveMap(boolean caseInsensitive) {
+    this.caseInsensitive = caseInsensitive;
+  }
 
-    private String normKey(String key) {
-        return caseInsensitive ? Normalizer.normalize(key, Normalizer.Form.NFKD).toLowerCase(Locale.ROOT) : key;
-    }
+  private String normKey(String key) {
+    return caseInsensitive ? Normalizer.normalize(key, Normalizer.Form.NFKD).toLowerCase(Locale.ROOT) : key;
+  }
 
-    public @Nullable V get(@Nullable Object key) {
-        if (!(key instanceof String)) {
-            return null;
-        }
-        String normKey = normKey((String) key);
-        return keys.containsKey(normKey) ? entries.get(keys.get(normKey)) : null;
+  public @Nullable V get(@Nullable Object key) {
+    if (!(key instanceof String)) {
+      return null;
     }
+    String normKey = normKey((String) key);
+    return keys.containsKey(normKey) ? entries.get(keys.get(normKey)) : null;
+  }
 
-    public void set(String key, V val) {
-        String normKey = normKey(key);
-        if (keys.containsKey(normKey) && caseInsensitive) {
-            entries.remove(keys.get(normKey));
-        }
-        keys.put(normKey, key);
-        entries.put(key, val);
+  public void set(String key, V val) {
+    String normKey = normKey(key);
+    if (keys.containsKey(normKey) && caseInsensitive) {
+      entries.remove(keys.get(normKey));
     }
+    keys.put(normKey, key);
+    entries.put(key, val);
+  }
 
-    public boolean delete(String key) {
-        String normKey = normKey(key);
-        if (keys.containsKey(normKey)) {
-            String prevKey = keys.remove(normKey);
-            return entries.remove(prevKey) != null;
-        }
-        return false;
+  public boolean delete(String key) {
+    String normKey = normKey(key);
+    if (keys.containsKey(normKey)) {
+      String prevKey = keys.remove(normKey);
+      return entries.remove(prevKey) != null;
     }
+    return false;
+  }
 
-    public boolean has(@Nullable Object key) {
-        if (!(key instanceof String)) {
-            return false;
-        }
-        String normKey = normKey((String) key);
-        return keys.containsKey(normKey) && entries.containsKey(keys.get(normKey));
+  public boolean has(@Nullable Object key) {
+    if (!(key instanceof String)) {
+      return false;
     }
+    String normKey = normKey((String) key);
+    return keys.containsKey(normKey) && entries.containsKey(keys.get(normKey));
+  }
 
-    public int size() {
-        return entries.size();
-    }
+  public int size() {
+    return entries.size();
+  }
 
-    public boolean isEmpty() {
-        return entries.isEmpty();
-    }
+  public boolean isEmpty() {
+    return entries.isEmpty();
+  }
 
-    /**
-     * A snapshot, so callers may change the map while iterating as JavaScript code does.
-     */
-    public List<V> values() {
-        return new ArrayList<>(entries.values());
-    }
+  /**
+   * A snapshot, so callers may change the map while iterating as JavaScript code does.
+   */
+  public List<V> values() {
+    return new ArrayList<>(entries.values());
+  }
 
-    public List<String> keys() {
-        return new ArrayList<>(entries.keySet());
-    }
+  public List<String> keys() {
+    return new ArrayList<>(entries.keySet());
+  }
 
-    public List<Map.Entry<String, V>> entries() {
-        return new ArrayList<>(entries.entrySet());
-    }
+  public List<Map.Entry<String, V>> entries() {
+    return new ArrayList<>(entries.entrySet());
+  }
 }

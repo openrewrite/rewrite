@@ -24,24 +24,24 @@ import org.openrewrite.maven.MavenVisitor;
 import org.openrewrite.xml.tree.Xml;
 
 public class FindScm extends Recipe {
-    @Getter
-    final String displayName = "Find SCM tag";
+  @Getter
+  final String displayName = "Find SCM tag";
 
-    @Getter
-    final String description = "Finds any `<scm>` tag directly inside the `<project>` root of a Maven pom.xml file.";
+  @Getter
+  final String description = "Finds any `<scm>` tag directly inside the `<project>` root of a Maven pom.xml file.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if ("project".equals(tag.getName())) {
-                    return super.visitTag(tag, ctx);
-                } else if ("scm".equals(tag.getName())) {
-                    return SearchResult.found(tag);
-                }
-                return tag;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        if ("project".equals(tag.getName())) {
+          return super.visitTag(tag, ctx);
+        } else if ("scm".equals(tag.getName())) {
+          return SearchResult.found(tag);
+        }
+        return tag;
+      }
+    };
+  }
 }

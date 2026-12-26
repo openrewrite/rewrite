@@ -28,25 +28,25 @@ import org.openrewrite.marker.SearchResult;
 
 @RequiredArgsConstructor
 public class UsesField<P> extends JavaIsoVisitor<P> {
-    private final String owner;
-    private final String field;
+  private final String owner;
+  private final String field;
 
-    @Override
-    public J visit(@Nullable Tree tree, P p) {
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile cu = (JavaSourceFile) tree;
-            boolean isGlob = field.contains("*") || field.contains("?");
-            TypeMatcher typeMatcher = null;
-            for (JavaType.Variable variable : cu.getTypesInUse().getVariables()) {
-                if (isGlob && (typeMatcher = typeMatcher == null ? new TypeMatcher(owner, true) : typeMatcher).matches(variable.getOwner()) &&
-                    StringUtils.matchesGlob(variable.getName(), field)) {
-                    return SearchResult.found(cu);
-                } else if (!isGlob && variable.getName().equals(field) &&
-                    (typeMatcher = typeMatcher == null ? new TypeMatcher(owner, true) : typeMatcher).matches(variable.getOwner())) {
-                    return SearchResult.found(cu);
-                }
-            }
+  @Override
+  public J visit(@Nullable Tree tree, P p) {
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile cu = (JavaSourceFile) tree;
+      boolean isGlob = field.contains("*") || field.contains("?");
+      TypeMatcher typeMatcher = null;
+      for (JavaType.Variable variable : cu.getTypesInUse().getVariables()) {
+        if (isGlob && (typeMatcher = typeMatcher == null ? new TypeMatcher(owner, true) : typeMatcher).matches(variable.getOwner()) &&
+          StringUtils.matchesGlob(variable.getName(), field)) {
+          return SearchResult.found(cu);
+        } else if (!isGlob && variable.getName().equals(field) &&
+          (typeMatcher = typeMatcher == null ? new TypeMatcher(owner, true) : typeMatcher).matches(variable.getOwner())) {
+          return SearchResult.found(cu);
         }
-        return (J) tree;
+      }
     }
+    return (J) tree;
+  }
 }

@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class Semicolon implements Marker {
-    UUID id;
+  UUID id;
 
-    public Semicolon(UUID id) {
-        this.id = id;
-    }
+  public Semicolon(UUID id) {
+    this.id = id;
+  }
 }

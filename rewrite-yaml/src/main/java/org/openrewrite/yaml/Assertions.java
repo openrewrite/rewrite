@@ -27,32 +27,31 @@ import java.util.function.Consumer;
 @CheckReturnValue
 public class Assertions {
 
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    public static SourceSpecs yaml(@Language("yml") @Nullable String before) {
-        return yaml(before, s -> {
-        });
-    }
+  public static SourceSpecs yaml(@Language("yml") @Nullable String before) {
+    return yaml(before, s -> {
+    });
+  }
 
-    public static SourceSpecs yaml(@Language("yml") @Nullable String before, Consumer<SourceSpec<Yaml.Documents>> spec) {
-        SourceSpec<Yaml.Documents> yaml = new SourceSpec<>(Yaml.Documents.class, null, YamlParser.builder(),  before, null);
-        spec.accept(yaml);
-        return yaml;
-    }
+  public static SourceSpecs yaml(@Language("yml") @Nullable String before, Consumer<SourceSpec<Yaml.Documents>> spec) {
+    SourceSpec<Yaml.Documents> yaml = new SourceSpec<>(Yaml.Documents.class, null, YamlParser.builder(), before, null);
+    spec.accept(yaml);
+    return yaml;
+  }
 
-    public static SourceSpecs yaml(@Language("yml") @Nullable String before, @Language("yml") @Nullable String after) {
-        return yaml(before, after, s -> {
-        });
-    }
+  public static SourceSpecs yaml(@Language("yml") @Nullable String before, @Language("yml") @Nullable String after) {
+    return yaml(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs yaml(@Language("yml") @Nullable String before, @Language("yml") @Nullable String after,
-                             Consumer<SourceSpec<Yaml.Documents>> spec) {
-        SourceSpec<Yaml.Documents> yaml = new SourceSpec<>(Yaml.Documents.class, null, YamlParser.builder(), before, s -> after);
-        spec.accept(yaml);
-        return yaml;
-    }
-
+  public static SourceSpecs yaml(@Language("yml") @Nullable String before, @Language("yml") @Nullable String after,
+    Consumer<SourceSpec<Yaml.Documents>> spec) {
+    SourceSpec<Yaml.Documents> yaml = new SourceSpec<>(Yaml.Documents.class, null, YamlParser.builder(), before, s -> after);
+    spec.accept(yaml);
+    return yaml;
+  }
 
 
 }

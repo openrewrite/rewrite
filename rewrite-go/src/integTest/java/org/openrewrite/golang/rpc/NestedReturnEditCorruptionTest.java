@@ -48,197 +48,197 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class NestedReturnEditCorruptionTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(binaryPath)
-                .log(tempDir.resolve("go-rpc.log")));
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log")));
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Override
-    public void defaults(org.openrewrite.test.RecipeSpec spec) {
-        spec.typeValidationOptions(TypeValidation.builder()
-                .identifiers(false)
-                .methodInvocations(false)
-                .build());
-    }
+  @Override
+  public void defaults(org.openrewrite.test.RecipeSpec spec) {
+    spec.typeValidationOptions(TypeValidation.builder()
+      .identifiers(false)
+      .methodInvocations(false)
+      .build());
+  }
 
-    /**
-     * Renames the identifier in any {@code return a} to {@code b} — the simplest
-     * possible edit to a statement. Used by every case below.
-     */
-    private static org.openrewrite.Recipe renameReturned() {
-        return toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.Return visitReturn(J.Return aReturn, ExecutionContext ctx) {
-                if (aReturn.getExpression() instanceof J.Identifier id && "a".equals(id.getSimpleName())) {
-                    return aReturn.withExpression(id.withSimpleName("b"));
-                }
-                return aReturn;
-            }
-        });
-    }
+  /**
+   * Renames the identifier in any {@code return a} to {@code b} — the simplest
+   * possible edit to a statement. Used by every case below.
+   */
+  private static org.openrewrite.Recipe renameReturned() {
+    return toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.Return visitReturn(J.Return aReturn, ExecutionContext ctx) {
+        if (aReturn.getExpression() instanceof J.Identifier id && "a".equals(id.getSimpleName())) {
+          return aReturn.withExpression(id.withSimpleName("b"));
+        }
+        return aReturn;
+      }
+    });
+  }
 
-    /** if-with-init, inside a for. */
-    @Test
-    void ifWithInitInsideFor() {
-        rewriteRun(
-                spec -> spec.recipe(renameReturned()),
-                go(
-                        """
-                        package main
+  /** if-with-init, inside a for. */
+  @Test
+  void ifWithInitInsideFor() {
+    rewriteRun(
+      spec -> spec.recipe(renameReturned()),
+      go(
+        """
+          package main
 
-                        func f(items []int) int {
-                        \tfor _, item := range items {
-                        \t\tif a := g(item); a != 0 {
-                        \t\t\treturn a
-                        \t\t}
-                        \t}
-                        \treturn 0
-                        }
-                        """,
-                        """
-                        package main
+          func f(items []int) int {
+          \tfor _, item := range items {
+          \t\tif a := g(item); a != 0 {
+          \t\t\treturn a
+          \t\t}
+          \t}
+          \treturn 0
+          }
+          """,
+        """
+          package main
 
-                        func f(items []int) int {
-                        \tfor _, item := range items {
-                        \t\tif a := g(item); a != 0 {
-                        \t\t\treturn b
-                        \t\t}
-                        \t}
-                        \treturn 0
-                        }
-                        """
-                )
-        );
-    }
+          func f(items []int) int {
+          \tfor _, item := range items {
+          \t\tif a := g(item); a != 0 {
+          \t\t\treturn b
+          \t\t}
+          \t}
+          \treturn 0
+          }
+          """
+      )
+    );
+  }
 
-    /** plain if (no init), inside a for. */
-    @Test
-    void plainIfInsideFor() {
-        rewriteRun(
-                spec -> spec.recipe(renameReturned()),
-                go(
-                        """
-                        package main
+  /** plain if (no init), inside a for. */
+  @Test
+  void plainIfInsideFor() {
+    rewriteRun(
+      spec -> spec.recipe(renameReturned()),
+      go(
+        """
+          package main
 
-                        func f(items []int, a int) int {
-                        \tfor _, item := range items {
-                        \t\tif a != 0 {
-                        \t\t\treturn a
-                        \t\t}
-                        \t}
-                        \treturn 0
-                        }
-                        """,
-                        """
-                        package main
+          func f(items []int, a int) int {
+          \tfor _, item := range items {
+          \t\tif a != 0 {
+          \t\t\treturn a
+          \t\t}
+          \t}
+          \treturn 0
+          }
+          """,
+        """
+          package main
 
-                        func f(items []int, a int) int {
-                        \tfor _, item := range items {
-                        \t\tif a != 0 {
-                        \t\t\treturn b
-                        \t\t}
-                        \t}
-                        \treturn 0
-                        }
-                        """
-                )
-        );
-    }
+          func f(items []int, a int) int {
+          \tfor _, item := range items {
+          \t\tif a != 0 {
+          \t\t\treturn b
+          \t\t}
+          \t}
+          \treturn 0
+          }
+          """
+      )
+    );
+  }
 
-    /** if-with-init at top level (no enclosing for). */
-    @Test
-    void ifWithInitNoFor() {
-        rewriteRun(
-                spec -> spec.recipe(renameReturned()),
-                go(
-                        """
-                        package main
+  /** if-with-init at top level (no enclosing for). */
+  @Test
+  void ifWithInitNoFor() {
+    rewriteRun(
+      spec -> spec.recipe(renameReturned()),
+      go(
+        """
+          package main
 
-                        func f(item int) int {
-                        \tif a := g(item); a != 0 {
-                        \t\treturn a
-                        \t}
-                        \treturn 0
-                        }
-                        """,
-                        """
-                        package main
+          func f(item int) int {
+          \tif a := g(item); a != 0 {
+          \t\treturn a
+          \t}
+          \treturn 0
+          }
+          """,
+        """
+          package main
 
-                        func f(item int) int {
-                        \tif a := g(item); a != 0 {
-                        \t\treturn b
-                        \t}
-                        \treturn 0
-                        }
-                        """
-                )
-        );
-    }
+          func f(item int) int {
+          \tif a := g(item); a != 0 {
+          \t\treturn b
+          \t}
+          \treturn 0
+          }
+          """
+      )
+    );
+  }
 
-    private static org.openrewrite.Recipe lowercaseErrorfFormat() {
-        return toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if ("Errorf".equals(m.getSimpleName()) && m.getArguments().size() == 3 &&
-                    m.getArguments().get(0) instanceof J.Literal lit && lit.getValue() instanceof String s &&
-                    s.startsWith("Expected error")) {
-                    String replaced = "expected error" + s.substring("Expected error".length());
-                    J.Literal newLit = lit.withValue(replaced).withValueSource("\"" + replaced + "\"");
-                    return m.withArguments(List.of(newLit, m.getArguments().get(1), m.getArguments().get(2)));
-                }
-                return m;
-            }
-        });
-    }
+  private static org.openrewrite.Recipe lowercaseErrorfFormat() {
+    return toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+        if ("Errorf".equals(m.getSimpleName()) && m.getArguments().size() == 3 &&
+          m.getArguments().get(0) instanceof J.Literal lit && lit.getValue() instanceof String s &&
+          s.startsWith("Expected error")) {
+          String replaced = "expected error" + s.substring("Expected error".length());
+          J.Literal newLit = lit.withValue(replaced).withValueSource("\"" + replaced + "\"");
+          return m.withArguments(List.of(newLit, m.getArguments().get(1), m.getArguments().get(2)));
+        }
+        return m;
+      }
+    });
+  }
 
-    @Test
-    void editCaseBodyStatementKeepsSiblingFields() {
-        rewriteRun(
-                spec -> spec.recipe(lowercaseErrorfFormat()),
-                go(
-                        """
-                        package main
+  @Test
+  void editCaseBodyStatementKeepsSiblingFields() {
+    rewriteRun(
+      spec -> spec.recipe(lowercaseErrorfFormat()),
+      go(
+        """
+          package main
 
-                        func TestRun(t *T) {
-                        \tfor _, tc := range testcases {
-                        \t\terr := c.Execute()
-                        \t\tswitch {
-                        \t\tcase err == nil && len(tc.expectErr) > 0:
-                        \t\t\tt.Errorf("Expected error %q but got nil", tc.expectErr)
-                        \t\tcase err != nil && err.Error() != tc.expectErr:
-                        \t\t\tt.Errorf("Expected error %q but got %q", tc.expectErr, err)
-                        \t\t}
-                        \t}
-                        }
-                        """,
-                        """
-                        package main
+          func TestRun(t *T) {
+          \tfor _, tc := range testcases {
+          \t\terr := c.Execute()
+          \t\tswitch {
+          \t\tcase err == nil && len(tc.expectErr) > 0:
+          \t\t\tt.Errorf("Expected error %q but got nil", tc.expectErr)
+          \t\tcase err != nil && err.Error() != tc.expectErr:
+          \t\t\tt.Errorf("Expected error %q but got %q", tc.expectErr, err)
+          \t\t}
+          \t}
+          }
+          """,
+        """
+          package main
 
-                        func TestRun(t *T) {
-                        \tfor _, tc := range testcases {
-                        \t\terr := c.Execute()
-                        \t\tswitch {
-                        \t\tcase err == nil && len(tc.expectErr) > 0:
-                        \t\t\tt.Errorf("Expected error %q but got nil", tc.expectErr)
-                        \t\tcase err != nil && err.Error() != tc.expectErr:
-                        \t\t\tt.Errorf("expected error %q but got %q", tc.expectErr, err)
-                        \t\t}
-                        \t}
-                        }
-                        """
-                )
-        );
-    }
+          func TestRun(t *T) {
+          \tfor _, tc := range testcases {
+          \t\terr := c.Execute()
+          \t\tswitch {
+          \t\tcase err == nil && len(tc.expectErr) > 0:
+          \t\t\tt.Errorf("Expected error %q but got nil", tc.expectErr)
+          \t\tcase err != nil && err.Error() != tc.expectErr:
+          \t\t\tt.Errorf("expected error %q but got %q", tc.expectErr, err)
+          \t\t}
+          \t}
+          }
+          """
+      )
+    );
+  }
 }

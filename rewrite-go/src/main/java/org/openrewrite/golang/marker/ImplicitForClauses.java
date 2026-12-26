@@ -34,15 +34,15 @@ import java.util.UUID;
 @Value
 @With
 public class ImplicitForClauses implements Marker, RpcCodec<ImplicitForClauses> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(ImplicitForClauses after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(ImplicitForClauses after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public ImplicitForClauses rpcReceive(ImplicitForClauses before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public ImplicitForClauses rpcReceive(ImplicitForClauses before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

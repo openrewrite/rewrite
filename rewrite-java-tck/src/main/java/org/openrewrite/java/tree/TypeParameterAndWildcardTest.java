@@ -23,98 +23,98 @@ import static org.openrewrite.java.Assertions.java;
 
 class TypeParameterAndWildcardTest implements RewriteTest {
 
-    @Test
-    void annotatedTypeParametersOnWildcardBounds() {
-        rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.builder().identifiers(false).build()),
-          java(
-            """
-              import java.util.List;
-              interface B {}
-              class A {
-                  List<? extends @NotNull B> checks;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void annotatedTypeParametersOnWildcardBounds() {
+    rewriteRun(
+      spec -> spec.typeValidationOptions(TypeValidation.builder().identifiers(false).build()),
+      java(
+        """
+          import java.util.List;
+          interface B {}
+          class A {
+              List<? extends @NotNull B> checks;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void annotatedTypeParametersOnReturnTypeExpression() {
-        rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.builder().identifiers(false).build()),
-          java(
-            """
-              import java.util.List;
-              interface B {}
-              class A {
-                  public List<
-                      @NotNull(groups = Prioritized.P1.class)
-                      @javax.validation.Valid
-                      B> foo() {
-                      return null;
-                  }
+  @Test
+  void annotatedTypeParametersOnReturnTypeExpression() {
+    rewriteRun(
+      spec -> spec.typeValidationOptions(TypeValidation.builder().identifiers(false).build()),
+      java(
+        """
+          import java.util.List;
+          interface B {}
+          class A {
+              public List<
+                  @NotNull(groups = Prioritized.P1.class)
+                  @javax.validation.Valid
+                  B> foo() {
+                  return null;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void extendsAndSuper() {
-        rewriteRun(
-          java(
-            """
-              import java.util.List;
-              interface B {}
-              interface C {}
-              public class A {
-                  public <P  extends B> void foo(List<P> out, List<? super C> in) {}
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void extendsAndSuper() {
+    rewriteRun(
+      java(
+        """
+          import java.util.List;
+          interface B {}
+          interface C {}
+          public class A {
+              public <P  extends B> void foo(List<P> out, List<? super C> in) {}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleExtends() {
-        rewriteRun(
-          java(
-            """
-              interface B {}
-              interface C {}
-              public class A< T extends  B & C > {}
-              """
-          )
-        );
-    }
+  @Test
+  void multipleExtends() {
+    rewriteRun(
+      java(
+        """
+          interface B {}
+          interface C {}
+          public class A< T extends  B & C > {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void wildcardExtends() {
-        rewriteRun(
-          java(
-            """
-              import java.util.*;
-              interface B {}
-              public class A {
-                  List< ?  extends  B > bs;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void wildcardExtends() {
+    rewriteRun(
+      java(
+        """
+          import java.util.*;
+          interface B {}
+          public class A {
+              List< ?  extends  B > bs;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyWildcard() {
-        rewriteRun(
-          java(
-            """
-              import java.util.*;
-              public class A {
-                  List< ? > a;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void emptyWildcard() {
+    rewriteRun(
+      java(
+        """
+          import java.util.*;
+          public class A {
+              List< ? > a;
+          }
+          """
+      )
+    );
+  }
 }

@@ -24,35 +24,35 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class TypecastParenPadKotlinTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new TypecastParenPad());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new TypecastParenPad());
+  }
 
-    @Test
-    void asCast() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method(list: List<Any>) {
-                  val b = list.get(0) as List<*>
-                  val c = list.get(0) as String
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void asCast() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method(list: List<Any>) {
+              val b = list.get(0) as List<*>
+              val c = list.get(0) as String
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nullSafeCast() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method(a: Any) {
-                  val b = a as? List<*>
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void nullSafeCast() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method(a: Any) {
+              val b = a as? List<*>
+          }
+          """
+      )
+    );
+  }
 }

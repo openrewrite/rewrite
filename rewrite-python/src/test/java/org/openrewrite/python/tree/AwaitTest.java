@@ -26,13 +26,13 @@ import static org.openrewrite.python.Assertions.python;
 @Python3Only
 class AwaitTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "await x",
-      "await  x"
-    })
-    void await(@Language("py") String arg) {
-        rewriteRun(python(arg));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "await x",
+    "await  x"
+  })
+  void await(@Language("py") String arg) {
+    rewriteRun(python(arg));
+  }
 
 }

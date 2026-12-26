@@ -33,32 +33,32 @@ import java.util.Map;
  */
 public interface MavenResolution {
 
-    static MavenResolution get() {
-        return MavenResolverClassLoader.resolution();
-    }
+  static MavenResolution get() {
+    return MavenResolverClassLoader.resolution();
+  }
 
-    /**
-     * @param mavenVersion the version of Maven that builds the project, or null when unknown. It picks the super POM.
-     */
-    ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion,
-                             MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException;
+  /**
+   * @param mavenVersion the version of Maven that builds the project, or null when unknown. It picks the super POM.
+   */
+  ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion,
+    MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException;
 
-    /**
-     * Collects the dependency graph once and returns it for all four scopes.
-     */
-    Map<Scope, List<ResolvedDependency>> dependencyGraph(ResolvedPom pom, Iterable<String> activeProfiles,
-                                                         MavenPomDownloader downloader, ExecutionContext ctx)
-            throws MavenDownloadingExceptions;
+  /**
+   * Collects the dependency graph once and returns it for all four scopes.
+   */
+  Map<Scope, List<ResolvedDependency>> dependencyGraph(ResolvedPom pom, Iterable<String> activeProfiles,
+    MavenPomDownloader downloader, ExecutionContext ctx)
+    throws MavenDownloadingExceptions;
 
-    /**
-     * One scope of {@link #dependencyGraph}.
-     */
-    List<ResolvedDependency> dependencyGraphScope(ResolvedPom pom, Scope scope, MavenPomDownloader downloader,
-                                                  ExecutionContext ctx) throws MavenDownloadingExceptions;
+  /**
+   * One scope of {@link #dependencyGraph}.
+   */
+  List<ResolvedDependency> dependencyGraphScope(ResolvedPom pom, Scope scope, MavenPomDownloader downloader,
+    ExecutionContext ctx) throws MavenDownloadingExceptions;
 
-    /**
-     * The direct dependencies in one scope, without collecting their transitive dependencies.
-     */
-    List<ResolvedDependency> directDependencies(ResolvedPom pom, Scope scope, MavenPomDownloader downloader,
-                                                ExecutionContext ctx) throws MavenDownloadingExceptions;
+  /**
+   * The direct dependencies in one scope, without collecting their transitive dependencies.
+   */
+  List<ResolvedDependency> directDependencies(ResolvedPom pom, Scope scope, MavenPomDownloader downloader,
+    ExecutionContext ctx) throws MavenDownloadingExceptions;
 }

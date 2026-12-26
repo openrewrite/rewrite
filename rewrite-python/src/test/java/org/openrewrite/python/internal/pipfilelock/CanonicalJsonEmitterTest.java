@@ -33,68 +33,68 @@ import static org.openrewrite.python.internal.pipfilelock.Fixtures.resource;
  */
 class CanonicalJsonEmitterTest {
 
-    @Test
-    void tortureCorpusMatchesPythonJsonDumps() {
-        Map<String, Object> torture = PipfileLockWriter.read(resource("torture.input"));
-        assertThat(CanonicalJsonEmitter.emit(torture)).isEqualTo(resource("torture.expected.compact"));
-    }
+  @Test
+  void tortureCorpusMatchesPythonJsonDumps() {
+    Map<String, Object> torture = PipfileLockWriter.read(resource("torture.input"));
+    assertThat(CanonicalJsonEmitter.emit(torture)).isEqualTo(resource("torture.expected.compact"));
+  }
 
-    @Test
-    void keysSortByCodePointNotUtf16CodeUnit() {
-        // Python sorts str by code point: U+FFFD before U+1F600; String.compareTo would reverse them
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("\uD83D\uDE00", 2L);
-        map.put("\uFFFD", 1L);
-        assertThat(CanonicalJsonEmitter.emit(map)).isEqualTo("{\"\\ufffd\":1,\"\\ud83d\\ude00\":2}");
-    }
+  @Test
+  void keysSortByCodePointNotUtf16CodeUnit() {
+    // Python sorts str by code point: U+FFFD before U+1F600; String.compareTo would reverse them
+    Map<String, Object> map = new LinkedHashMap<>();
+    map.put("\uD83D\uDE00", 2L);
+    map.put("\uFFFD", 1L);
+    assertThat(CanonicalJsonEmitter.emit(map)).isEqualTo("{\"\\ufffd\":1,\"\\ud83d\\ude00\":2}");
+  }
 
-    @Test
-    void scalars() {
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("b", true);
-        map.put("a", null);
-        map.put("n", -3L);
-        map.put("big", new BigInteger("123456789012345678901234567890"));
-        map.put("s", "x/y");
-        assertThat(CanonicalJsonEmitter.emit(map))
-          .isEqualTo("{\"a\":null,\"b\":true,\"big\":123456789012345678901234567890,\"n\":-3,\"s\":\"x/y\"}");
-    }
+  @Test
+  void scalars() {
+    Map<String, Object> map = new LinkedHashMap<>();
+    map.put("b", true);
+    map.put("a", null);
+    map.put("n", -3L);
+    map.put("big", new BigInteger("123456789012345678901234567890"));
+    map.put("s", "x/y");
+    assertThat(CanonicalJsonEmitter.emit(map))
+      .isEqualTo("{\"a\":null,\"b\":true,\"big\":123456789012345678901234567890,\"n\":-3,\"s\":\"x/y\"}");
+  }
 
-    @Test
-    void nestedContainersSortAtEveryLevel() {
-        Map<String, Object> nested = new LinkedHashMap<>();
-        nested.put("z", asList());
-        nested.put("y", new LinkedHashMap<>());
-        Map<String, Object> inner = new LinkedHashMap<>();
-        inner.put("b", 1L);
-        inner.put("a", 2L);
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("nested", nested);
-        map.put("list", asList(inner, asList(true, false, null)));
-        assertThat(CanonicalJsonEmitter.emit(map))
-          .isEqualTo("{\"list\":[{\"a\":2,\"b\":1},[true,false,null]],\"nested\":{\"y\":{},\"z\":[]}}");
-    }
+  @Test
+  void nestedContainersSortAtEveryLevel() {
+    Map<String, Object> nested = new LinkedHashMap<>();
+    nested.put("z", asList());
+    nested.put("y", new LinkedHashMap<>());
+    Map<String, Object> inner = new LinkedHashMap<>();
+    inner.put("b", 1L);
+    inner.put("a", 2L);
+    Map<String, Object> map = new LinkedHashMap<>();
+    map.put("nested", nested);
+    map.put("list", asList(inner, asList(true, false, null)));
+    assertThat(CanonicalJsonEmitter.emit(map))
+      .isEqualTo("{\"list\":[{\"a\":2,\"b\":1},[true,false,null]],\"nested\":{\"y\":{},\"z\":[]}}");
+  }
 
-    @Test
-    void loneSurrogateEscapesLikePython() {
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("k", "\uD800");
-        assertThat(CanonicalJsonEmitter.emit(map)).isEqualTo("{\"k\":\"\\ud800\"}");
-    }
+  @Test
+  void loneSurrogateEscapesLikePython() {
+    Map<String, Object> map = new LinkedHashMap<>();
+    map.put("k", "\uD800");
+    assertThat(CanonicalJsonEmitter.emit(map)).isEqualTo("{\"k\":\"\\ud800\"}");
+  }
 
-    @Test
-    void rejectsFloats() {
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("f", 1.5d);
-        assertThatThrownBy(() -> CanonicalJsonEmitter.emit(map))
-          .isInstanceOf(IllegalArgumentException.class);
-    }
+  @Test
+  void rejectsFloats() {
+    Map<String, Object> map = new LinkedHashMap<>();
+    map.put("f", 1.5d);
+    assertThatThrownBy(() -> CanonicalJsonEmitter.emit(map))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
 
-    @Test
-    void rejectsNonStringKeys() {
-        Map<Object, Object> map = new LinkedHashMap<>();
-        map.put(1L, "v");
-        assertThatThrownBy(() -> CanonicalJsonEmitter.emit(map))
-          .isInstanceOf(IllegalArgumentException.class);
-    }
+  @Test
+  void rejectsNonStringKeys() {
+    Map<Object, Object> map = new LinkedHashMap<>();
+    map.put(1L, "v");
+    assertThatThrownBy(() -> CanonicalJsonEmitter.emit(map))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
 }

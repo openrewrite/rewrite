@@ -23,23 +23,23 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class DeleteContentTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void deleteBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new DeleteContent("$.before")),
-          hcl(
-            """
-              after {
-              }
-              before {
-              }
-              """,
-            """
-              after {
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void deleteBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new DeleteContent("$.before")),
+      hcl(
+        """
+          after {
+          }
+          before {
+          }
+          """,
+        """
+          after {
+          }
+          """
+      )
+    );
+  }
 }

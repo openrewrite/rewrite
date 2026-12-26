@@ -22,19 +22,19 @@ import static org.openrewrite.java.Assertions.java;
 
 class AssignmentOperationTest implements RewriteTest {
 
-    @Test
-    void compoundAssignment() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      int n = 0;
-                      n += 1;
-                  }
+  @Test
+  void compoundAssignment() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  int n = 0;
+                  n += 1;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

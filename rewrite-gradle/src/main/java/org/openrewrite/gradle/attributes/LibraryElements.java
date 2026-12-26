@@ -22,72 +22,72 @@ import org.openrewrite.maven.attributes.Attribute;
  * Attribute representing the technical elements of a  <a href="https://docs.gradle.org/current/javadoc/org/gradle/api/attributes/LibraryElements.html">library variant</a>.
  */
 public enum LibraryElements implements Attribute {
-    /**
-     * The JVM classes format
-     */
-    CLASSES,
+  /**
+   * The JVM classes format
+   */
+  CLASSES,
 
-    /**
-     * The JVM class files and resources
-     */
-    CLASSES_AND_RESOURCES,
+  /**
+   * The JVM class files and resources
+   */
+  CLASSES_AND_RESOURCES,
 
-    /**
-     * Dynamic libraries for native modules
-     */
-    DYNAMIC_LIB,
+  /**
+   * Dynamic libraries for native modules
+   */
+  DYNAMIC_LIB,
 
-    /**
-     * Header files for C++
-     */
-    HEADERS_CPLUSPLUS,
+  /**
+   * Header files for C++
+   */
+  HEADERS_CPLUSPLUS,
 
-    /**
-     * The JVM archive format
-     */
-    JAR,
+  /**
+   * The JVM archive format
+   */
+  JAR,
 
-    /**
-     * Link archives for native modules
-     */
-    LINK_ARCHIVE,
-    /**
-     * Objects for native modules
-     */
-    OBJECTS,
+  /**
+   * Link archives for native modules
+   */
+  LINK_ARCHIVE,
+  /**
+   * Objects for native modules
+   */
+  OBJECTS,
 
-    /**
-     * JVM resources
-     */
-    RESOURCES;
+  /**
+   * JVM resources
+   */
+  RESOURCES;
 
-    public static String key() {
-        return "org.gradle.libraryelements";
+  public static String key() {
+    return "org.gradle.libraryelements";
+  }
+
+  public static @Nullable LibraryElements from(@Nullable String libraryElements) {
+    if (libraryElements == null) {
+      return null;
     }
-
-    public static @Nullable LibraryElements from(@Nullable String libraryElements) {
-        if (libraryElements == null) {
-            return null;
-        }
-        switch (libraryElements) {
-            case "classes":
-                return LibraryElements.CLASSES;
-            case "classes+resources":
-                return LibraryElements.CLASSES_AND_RESOURCES;
-            case "dynamic-lib":
-                return LibraryElements.DYNAMIC_LIB;
-            case "headers-cplusplus":
-                return LibraryElements.HEADERS_CPLUSPLUS;
-            case "jar":
-                return LibraryElements.JAR;
-            case "link-archive":
-                return LibraryElements.LINK_ARCHIVE;
-            case "objects":
-                return LibraryElements.OBJECTS;
-            case "resources":
-                return LibraryElements.RESOURCES;
-            default:
-                return null;
-        }
+    switch(libraryElements) {
+      case "classes":
+        return LibraryElements.CLASSES;
+      case "classes+resources":
+        return LibraryElements.CLASSES_AND_RESOURCES;
+      case "dynamic-lib":
+        return LibraryElements.DYNAMIC_LIB;
+      case "headers-cplusplus":
+        return LibraryElements.HEADERS_CPLUSPLUS;
+      case "jar":
+        return LibraryElements.JAR;
+      case "link-archive":
+        return LibraryElements.LINK_ARCHIVE;
+      case "objects":
+        return LibraryElements.OBJECTS;
+      case "resources":
+        return LibraryElements.RESOURCES;
+      default:
+        return null;
     }
+  }
 }

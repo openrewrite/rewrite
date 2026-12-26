@@ -28,350 +28,350 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class ChangeDependencyExtensionTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi());
+  }
 
-    @DocumentExample
-    @Test
-    void worksWithEmptyStringConfig() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "war", "")),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @DocumentExample
+  @Test
+  void worksWithEmptyStringConfig() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "war", "")),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-gradle:latest.integration@jar'
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api 'org.openrewrite:rewrite-gradle:latest.integration@jar'
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-gradle:latest.integration@war'
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api 'org.openrewrite:rewrite-gradle:latest.integration@war'
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void findDependency(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension(group, artifact, "war", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void findDependency(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyExtension(group, artifact, "war", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-core:latest.release@jar'
-                  api "org.openrewrite:rewrite-core:latest.release@jar"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api 'org.openrewrite:rewrite-core:latest.release@jar'
+              api "org.openrewrite:rewrite-core:latest.release@jar"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.openrewrite:rewrite-core:latest.release@war'
-                  api "org.openrewrite:rewrite-core:latest.release@war"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api 'org.openrewrite:rewrite-core:latest.release@war'
+              api "org.openrewrite:rewrite-core:latest.release@war"
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void findMapStyleDependency(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension(group, artifact, "war", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void findMapStyleDependency(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyExtension(group, artifact, "war", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', ext: 'jar'
-                  api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", ext: "jar"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', ext: 'jar'
+              api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", ext: "jar"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', ext: 'war'
-                  api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", ext: "war"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api group: 'org.openrewrite', name: 'rewrite-core', version: 'latest.release', ext: 'war'
+              api group: "org.openrewrite", name: "rewrite-core", version: "latest.release", ext: "war"
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void worksWithoutVersion(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension(group, artifact, "war", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.openrewrite:rewrite-core", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void worksWithoutVersion(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyExtension(group, artifact, "war", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  implementation(platform("org.openrewrite.recipe:rewrite-recipe-bom:latest.release"))
-                  api group: 'org.openrewrite', name: 'rewrite-core', ext: 'jar'
-                  api group: "org.openrewrite", name: "rewrite-core", ext: "jar"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              implementation(platform("org.openrewrite.recipe:rewrite-recipe-bom:latest.release"))
+              api group: 'org.openrewrite', name: 'rewrite-core', ext: 'jar'
+              api group: "org.openrewrite", name: "rewrite-core", ext: "jar"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  implementation(platform("org.openrewrite.recipe:rewrite-recipe-bom:latest.release"))
-                  api group: 'org.openrewrite', name: 'rewrite-core', ext: 'war'
-                  api group: "org.openrewrite", name: "rewrite-core", ext: "war"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              implementation(platform("org.openrewrite.recipe:rewrite-recipe-bom:latest.release"))
+              api group: 'org.openrewrite', name: 'rewrite-core', ext: 'war'
+              api group: "org.openrewrite", name: "rewrite-core", ext: "war"
+          }
+          """
+      )
+    );
+  }
 
-    @CsvSource(value = {"org.eclipse.jetty:jetty-servlet", "*:*"}, delimiterString = ":")
-    @ParameterizedTest
-    void worksWithClassifier(String group, String artifact) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension(group, artifact, "war", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @CsvSource(value = {"org.eclipse.jetty:jetty-servlet", "*:*"}, delimiterString = ":")
+  @ParameterizedTest
+  void worksWithClassifier(String group, String artifact) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyExtension(group, artifact, "war", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.eclipse.jetty:jetty-servlet:9.4.50.v20221201:tests@jar'
-                  api "org.eclipse.jetty:jetty-servlet:9.4.50.v20221201:tests@jar"
-                  api group: 'org.eclipse.jetty', name: 'jetty-servlet', version: '9.4.50.v20221201', classifier: 'tests', ext: 'jar'
-                  api group: "org.eclipse.jetty", name: "jetty-servlet", version: "9.4.50.v20221201", classifier: "tests", ext: "jar"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api 'org.eclipse.jetty:jetty-servlet:9.4.50.v20221201:tests@jar'
+              api "org.eclipse.jetty:jetty-servlet:9.4.50.v20221201:tests@jar"
+              api group: 'org.eclipse.jetty', name: 'jetty-servlet', version: '9.4.50.v20221201', classifier: 'tests', ext: 'jar'
+              api group: "org.eclipse.jetty", name: "jetty-servlet", version: "9.4.50.v20221201", classifier: "tests", ext: "jar"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'org.eclipse.jetty:jetty-servlet:9.4.50.v20221201:tests@war'
-                  api "org.eclipse.jetty:jetty-servlet:9.4.50.v20221201:tests@war"
-                  api group: 'org.eclipse.jetty', name: 'jetty-servlet', version: '9.4.50.v20221201', classifier: 'tests', ext: 'war'
-                  api group: "org.eclipse.jetty", name: "jetty-servlet", version: "9.4.50.v20221201", classifier: "tests", ext: "war"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api 'org.eclipse.jetty:jetty-servlet:9.4.50.v20221201:tests@war'
+              api "org.eclipse.jetty:jetty-servlet:9.4.50.v20221201:tests@war"
+              api group: 'org.eclipse.jetty', name: 'jetty-servlet', version: '9.4.50.v20221201', classifier: 'tests', ext: 'war'
+              api group: "org.eclipse.jetty", name: "jetty-servlet", version: "9.4.50.v20221201", classifier: "tests", ext: "war"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void worksWithDependencyDefinedInJvmTestSuite() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "war", "")),
-          buildGradle(
-            """
-              plugins {
-                  id "java-library"
-                  id 'jvm-test-suite'
-              }
+  @Test
+  void worksWithDependencyDefinedInJvmTestSuite() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "war", "")),
+      buildGradle(
+        """
+          plugins {
+              id "java-library"
+              id 'jvm-test-suite'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              testing {
-                  suites {
-                      test {
-                          dependencies {
-                              implementation 'org.openrewrite:rewrite-gradle:latest.integration@jar'
-                          }
+          testing {
+              suites {
+                  test {
+                      dependencies {
+                          implementation 'org.openrewrite:rewrite-gradle:latest.integration@jar'
                       }
                   }
               }
-              """,
-            """
-              plugins {
-                  id "java-library"
-                  id 'jvm-test-suite'
-              }
+          }
+          """,
+        """
+          plugins {
+              id "java-library"
+              id 'jvm-test-suite'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              testing {
-                  suites {
-                      test {
-                          dependencies {
-                              implementation 'org.openrewrite:rewrite-gradle:latest.integration@war'
-                          }
+          testing {
+              suites {
+                  test {
+                      dependencies {
+                          implementation 'org.openrewrite:rewrite-gradle:latest.integration@war'
                       }
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void worksWithDependencyDefinedInBuildScript() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "pom", "")),
-          buildGradle(
-            """
-              buildscript {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-                  dependencies {
-                      classpath 'org.openrewrite:rewrite-gradle:latest.integration@jar'
-                  }
-              }
-              """,
-            """
-              buildscript {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-                  dependencies {
-                      classpath 'org.openrewrite:rewrite-gradle:latest.integration@pom'
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void dependenciesBlockInFreestandingScript() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "war", "")),
-          buildGradle(
-            """
+  @Test
+  void worksWithDependencyDefinedInBuildScript() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "pom", "")),
+      buildGradle(
+        """
+          buildscript {
               repositories {
-                  mavenLocal()
-                  mavenCentral()
-                  maven {
-                     url = uri("https://central.sonatype.com/repository/maven-snapshots")
-                  }
+                  gradlePluginPortal()
               }
               dependencies {
-                  implementation("org.openrewrite:rewrite-gradle:latest.integration@jar")
+                  classpath 'org.openrewrite:rewrite-gradle:latest.integration@jar'
               }
-              """,
-            """
+          }
+          """,
+        """
+          buildscript {
               repositories {
-                  mavenLocal()
-                  mavenCentral()
-                  maven {
-                     url = uri("https://central.sonatype.com/repository/maven-snapshots")
-                  }
+                  gradlePluginPortal()
               }
               dependencies {
-                  implementation("org.openrewrite:rewrite-gradle:latest.integration@war")
+                  classpath 'org.openrewrite:rewrite-gradle:latest.integration@pom'
               }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id("java")
-              }
-              apply from: 'dependencies.gradle'
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void mapEntryExtensionWithAnEscapeSequence() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "rewrite-core", "war", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
+  @Test
+  void dependenciesBlockInFreestandingScript() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "war", "")),
+      buildGradle(
+        """
+          repositories {
+              mavenLocal()
+              mavenCentral()
+              maven {
+                 url = uri("https://central.sonatype.com/repository/maven-snapshots")
               }
+          }
+          dependencies {
+              implementation("org.openrewrite:rewrite-gradle:latest.integration@jar")
+          }
+          """,
+        """
+          repositories {
+              mavenLocal()
+              mavenCentral()
+              maven {
+                 url = uri("https://central.sonatype.com/repository/maven-snapshots")
+              }
+          }
+          dependencies {
+              implementation("org.openrewrite:rewrite-gradle:latest.integration@war")
+          }
+          """,
+        spec -> spec.path("dependencies.gradle")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id("java")
+          }
+          apply from: 'dependencies.gradle'
+          """
+      )
+    );
+  }
 
-              dependencies {
-                  api group: 'org.openrewrite', name: 'rewrite-core', ext: 'j\\u0061r'
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void mapEntryExtensionWithAnEscapeSequence() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "rewrite-core", "war", null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              dependencies {
-                  api group: 'org.openrewrite', name: 'rewrite-core', ext: 'war'
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api group: 'org.openrewrite', name: 'rewrite-core', ext: 'j\\u0061r'
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
+
+          dependencies {
+              api group: 'org.openrewrite', name: 'rewrite-core', ext: 'war'
+          }
+          """
+      )
+    );
+  }
 }

@@ -50,178 +50,178 @@ import java.util.List;
 @Incubating(since = "8.86.0")
 @Value
 public class Comments implements Trait<Tree> {
-    Cursor cursor;
+  Cursor cursor;
 
-    /**
-     * @return The text of each comment associated with this element, in source order.
-     */
-    public List<String> getComments() {
-        return service().getComments(cursor);
-    }
+  /**
+   * @return The text of each comment associated with this element, in source order.
+   */
+  public List<String> getComments() {
+    return service().getComments(cursor);
+  }
 
-    /**
-     * @return The text of each comment at the given placement relative to this element, in source order.
-     */
-    public List<String> getComments(Placement placement) {
-        return service().getComments(cursor, placement);
-    }
+  /**
+   * @return The text of each comment at the given placement relative to this element, in source order.
+   */
+  public List<String> getComments(Placement placement) {
+    return service().getComments(cursor, placement);
+  }
 
-    public boolean hasComment(String text) {
-        return service().hasComment(cursor, text);
-    }
+  public boolean hasComment(String text) {
+    return service().hasComment(cursor, text);
+  }
 
-    public boolean hasComment(String text, Placement placement) {
-        return service().hasComment(cursor, text, placement);
-    }
+  public boolean hasComment(String text, Placement placement) {
+    return service().hasComment(cursor, text, placement);
+  }
 
-    /**
-     * Add a line comment immediately preceding this element ({@link Placement#BEFORE}). Idempotent.
-     *
-     * @return The comment's owner with the comment added, typed as the caller expects. This is the
+  /**
+   * Add a line comment immediately preceding this element ({@link Placement#BEFORE}). Idempotent.
+   *
+   * @return The comment's owner with the comment added, typed as the caller expects. This is the
      * element itself for prefix-based languages and the parent for languages (such as XML) where a
      * preceding comment is a sibling.
-     */
-    public <T extends Tree> T comment(String text) {
-        return comment(text, Placement.BEFORE);
-    }
+   */
+  public <T extends Tree> T comment(String text) {
+    return comment(text, Placement.BEFORE);
+  }
 
-    /**
-     * Add a line comment relative to this element at the given {@link Placement}. Idempotent.
-     *
-     * @param placement Where to place the comment relative to this element.
-     * @return The comment's owner with the comment added, typed as the caller expects. The owner
+  /**
+   * Add a line comment relative to this element at the given {@link Placement}. Idempotent.
+   *
+   * @param placement Where to place the comment relative to this element.
+   * @return The comment's owner with the comment added, typed as the caller expects. The owner
      * depends on the placement and language: e.g. {@link Placement#FIRST_CHILD} returns the element
      * itself, while {@link Placement#BEFORE} returns the parent for languages where a preceding
      * comment is a sibling.
-     */
-    public <T extends Tree> T comment(String text, Placement placement) {
-        return comment(text, placement, null);
-    }
+   */
+  public <T extends Tree> T comment(String text, Placement placement) {
+    return comment(text, placement, null);
+  }
 
-    /**
-     * Add a line comment relative to this element, controlling the whitespace placed between the
-     * comment and the element it precedes. Idempotent.
-     *
-     * @param placement Where to place the comment relative to this element.
-     * @param suffix    The whitespace separating the comment from the element (e.g. a newline plus
+  /**
+   * Add a line comment relative to this element, controlling the whitespace placed between the
+   * comment and the element it precedes. Idempotent.
+   *
+   * @param placement Where to place the comment relative to this element.
+   * @param suffix    The whitespace separating the comment from the element (e.g. a newline plus
      *                  indentation to put it on the line above, or a space to keep it inline), or
      *                  {@code null} to use the element's own leading indentation. Honored only by
      *                  languages that store comments as element prefix metadata; see
      *                  {@link CommentService#addComment(Cursor, String, boolean, Placement, String)}.
-     * @return The comment's owner with the comment added, typed as the caller expects.
-     */
-    public <T extends Tree> T comment(String text, Placement placement, @Nullable String suffix) {
-        return add(text, false, placement, suffix);
-    }
+   * @return The comment's owner with the comment added, typed as the caller expects.
+   */
+  public <T extends Tree> T comment(String text, Placement placement, @Nullable String suffix) {
+    return add(text, false, placement, suffix);
+  }
 
-    /**
-     * Add a block ({@code /* ... *​/}) comment immediately preceding this element
-     * ({@link Placement#BEFORE}). Idempotent.
-     *
-     * @return The comment's owner with the comment added, typed as the caller expects.
-     */
-    public <T extends Tree> T multilineComment(String text) {
-        return multilineComment(text, Placement.BEFORE);
-    }
+  /**
+   * Add a block ({@code /* ... *​/}) comment immediately preceding this element
+   * ({@link Placement#BEFORE}). Idempotent.
+   *
+   * @return The comment's owner with the comment added, typed as the caller expects.
+   */
+  public <T extends Tree> T multilineComment(String text) {
+    return multilineComment(text, Placement.BEFORE);
+  }
 
-    /**
-     * Add a block comment relative to this element at the given {@link Placement}. Idempotent.
-     *
-     * @param placement Where to place the comment relative to this element.
-     * @return The comment's owner with the comment added, typed as the caller expects.
-     */
-    public <T extends Tree> T multilineComment(String text, Placement placement) {
-        return multilineComment(text, placement, null);
-    }
+  /**
+   * Add a block comment relative to this element at the given {@link Placement}. Idempotent.
+   *
+   * @param placement Where to place the comment relative to this element.
+   * @return The comment's owner with the comment added, typed as the caller expects.
+   */
+  public <T extends Tree> T multilineComment(String text, Placement placement) {
+    return multilineComment(text, placement, null);
+  }
 
-    /**
-     * Add a block comment relative to this element, controlling the whitespace placed between the
-     * comment and the element it precedes. Idempotent.
-     *
-     * @param placement Where to place the comment relative to this element.
-     * @param suffix    The whitespace separating the comment from the element, or {@code null} to use
+  /**
+   * Add a block comment relative to this element, controlling the whitespace placed between the
+   * comment and the element it precedes. Idempotent.
+   *
+   * @param placement Where to place the comment relative to this element.
+   * @param suffix    The whitespace separating the comment from the element, or {@code null} to use
      *                  the element's own leading indentation. Honored only by languages that store
      *                  comments as element prefix metadata; see
      *                  {@link CommentService#addComment(Cursor, String, boolean, Placement, String)}.
-     * @return The comment's owner with the comment added, typed as the caller expects.
-     */
-    public <T extends Tree> T multilineComment(String text, Placement placement, @Nullable String suffix) {
-        return add(text, true, placement, suffix);
-    }
+   * @return The comment's owner with the comment added, typed as the caller expects.
+   */
+  public <T extends Tree> T multilineComment(String text, Placement placement, @Nullable String suffix) {
+    return add(text, true, placement, suffix);
+  }
 
-    private <T extends Tree> T add(String text, boolean multiline, Placement placement, @Nullable String suffix) {
-        //noinspection unchecked
-        return (T) service().addComment(cursor, text, multiline, placement, suffix);
+  private <T extends Tree> T add(String text, boolean multiline, Placement placement, @Nullable String suffix) {
+    //noinspection unchecked
+    return (T) service().addComment(cursor, text, multiline, placement, suffix);
+  }
+
+  /**
+   * Remove every comment associated with this element whose text exactly matches {@code text}.
+   */
+  public <T extends Tree> T removeComment(String text) {
+    //noinspection unchecked
+    return (T) service().removeComment(cursor, text);
+  }
+
+  /**
+   * Remove every comment at the given placement relative to this element whose text exactly matches
+   * {@code text}.
+   */
+  public <T extends Tree> T removeComment(String text, Placement placement) {
+    //noinspection unchecked
+    return (T) service().removeComment(cursor, text, placement);
+  }
+
+  /**
+   * Edit every comment associated with this element matching {@code existingText}, preserving its
+   * position.
+   */
+  public <T extends Tree> T replaceComment(String existingText, String newText) {
+    //noinspection unchecked
+    return (T) service().replaceComment(cursor, existingText, newText);
+  }
+
+  private CommentService service() {
+    SourceFile sourceFile = cursor.firstEnclosing(SourceFile.class);
+    if (sourceFile == null) {
+      throw new IllegalStateException("The Comments trait requires a cursor rooted at a " +
+        "SourceFile in order to resolve the language-specific CommentService.");
     }
+    return sourceFile.service(CommentService.class);
+  }
+
+  /**
+   * Ergonomic entry point mirroring {@code SearchResult.found(...)}: obtain the comments trait
+   * for the tree at this cursor.
+   */
+  public static Comments of(Cursor cursor) {
+    return new Comments(cursor);
+  }
+
+  /**
+   * Where to place an added comment relative to the element it is associated with.
+   */
+  public enum Placement {
+    /**
+     * Immediately before the element — a preceding sibling, or (for prefix-based languages) on
+     * the line above. Supported by every language; the default.
+     */
+    BEFORE,
 
     /**
-     * Remove every comment associated with this element whose text exactly matches {@code text}.
+     * As the first child of the element. Meaningful for container elements (e.g. an XML tag).
+     * Languages that have no notion of children for the element fall back to {@link #BEFORE}.
      */
-    public <T extends Tree> T removeComment(String text) {
-        //noinspection unchecked
-        return (T) service().removeComment(cursor, text);
-    }
+    FIRST_CHILD
+  }
 
-    /**
-     * Remove every comment at the given placement relative to this element whose text exactly matches
-     * {@code text}.
-     */
-    public <T extends Tree> T removeComment(String text, Placement placement) {
-        //noinspection unchecked
-        return (T) service().removeComment(cursor, text, placement);
+  /**
+   * Matches every {@link Tree}, exposing its comments. Useful with
+   * {@link TraitMatcher#asVisitor} when a recipe wants to inspect or rewrite comments uniformly.
+   */
+  public static class Matcher extends SimpleTraitMatcher<Comments> {
+    @Override
+    protected @Nullable Comments test(Cursor cursor) {
+      return cursor.getValue() instanceof Tree ? new Comments(cursor) : null;
     }
-
-    /**
-     * Edit every comment associated with this element matching {@code existingText}, preserving its
-     * position.
-     */
-    public <T extends Tree> T replaceComment(String existingText, String newText) {
-        //noinspection unchecked
-        return (T) service().replaceComment(cursor, existingText, newText);
-    }
-
-    private CommentService service() {
-        SourceFile sourceFile = cursor.firstEnclosing(SourceFile.class);
-        if (sourceFile == null) {
-            throw new IllegalStateException("The Comments trait requires a cursor rooted at a " +
-                    "SourceFile in order to resolve the language-specific CommentService.");
-        }
-        return sourceFile.service(CommentService.class);
-    }
-
-    /**
-     * Ergonomic entry point mirroring {@code SearchResult.found(...)}: obtain the comments trait
-     * for the tree at this cursor.
-     */
-    public static Comments of(Cursor cursor) {
-        return new Comments(cursor);
-    }
-
-    /**
-     * Where to place an added comment relative to the element it is associated with.
-     */
-    public enum Placement {
-        /**
-         * Immediately before the element — a preceding sibling, or (for prefix-based languages) on
-         * the line above. Supported by every language; the default.
-         */
-        BEFORE,
-
-        /**
-         * As the first child of the element. Meaningful for container elements (e.g. an XML tag).
-         * Languages that have no notion of children for the element fall back to {@link #BEFORE}.
-         */
-        FIRST_CHILD
-    }
-
-    /**
-     * Matches every {@link Tree}, exposing its comments. Useful with
-     * {@link TraitMatcher#asVisitor} when a recipe wants to inspect or rewrite comments uniformly.
-     */
-    public static class Matcher extends SimpleTraitMatcher<Comments> {
-        @Override
-        protected @Nullable Comments test(Cursor cursor) {
-            return cursor.getValue() instanceof Tree ? new Comments(cursor) : null;
-        }
-    }
+  }
 }

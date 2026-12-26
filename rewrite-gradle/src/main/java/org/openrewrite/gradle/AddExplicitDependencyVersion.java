@@ -48,90 +48,90 @@ import static org.openrewrite.marker.Markup.info;
 @EqualsAndHashCode(callSuper = false)
 public class AddExplicitDependencyVersion extends JavaIsoVisitor<ExecutionContext> {
 
-    DependencyMatcher dependencyMatcher;
+  DependencyMatcher dependencyMatcher;
 
-    public AddExplicitDependencyVersion(String groupId, String artifactId) {
-        this.dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
-        this.gp = null;
-    }
+  public AddExplicitDependencyVersion(String groupId, String artifactId) {
+    this.dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
+    this.gp = null;
+  }
 
-    @Nullable
-    @NonFinal
-    GradleProject gp;
+  @Nullable
+  @NonFinal
+  GradleProject gp;
 
-    /**
-     * The versions this visit added, by the configuration that declares each dependency.
-     */
-    @EqualsAndHashCode.Exclude
-    Map<String, Map<GroupArtifact, String>> added = new HashMap<>();
+  /**
+   * The versions this visit added, by the configuration that declares each dependency.
+   */
+  @EqualsAndHashCode.Exclude
+  Map<String, Map<GroupArtifact, String>> added = new HashMap<>();
 
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-        J visited = super.visit(tree, ctx);
-        if (tree instanceof SourceFile && visited != null && visited != tree && gp != null && !added.isEmpty()) {
-            // The model requests the versions the script now declares
-            GradleProject updated = gp;
-            for (Map.Entry<String, Map<GroupArtifact, String>> declared : added.entrySet()) {
-                if (updated.getConfiguration(declared.getKey()) == null) {
-                    continue;
-                }
-                Map<GroupArtifact, String> versions = declared.getValue();
-                updated = updated.mapConfiguration(declared.getKey(), c -> c.mapDependencies(d -> {
-                    String version = versions.get(new GroupArtifact(d.getGroupId() == null ? "" : d.getGroupId(), d.getArtifactId()));
-                    return version != null && StringUtils.isBlank(d.getVersion()) ? d.withGav(d.getGav().withVersion(version)) : d;
-                }, gp.getMavenRepositories(), ctx), ctx);
-            }
-            visited = visited.withMarkers(visited.getMarkers().setByType(updated));
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+    J visited = super.visit(tree, ctx);
+    if (tree instanceof SourceFile && visited != null && visited != tree && gp != null && !added.isEmpty()) {
+      // The model requests the versions the script now declares
+      GradleProject updated = gp;
+      for (Map.Entry<String, Map<GroupArtifact, String>> declared : added.entrySet()) {
+        if (updated.getConfiguration(declared.getKey()) == null) {
+          continue;
         }
-        return visited;
+        Map<GroupArtifact, String> versions = declared.getValue();
+        updated = updated.mapConfiguration(declared.getKey(), c -> c.mapDependencies(d -> {
+          String version = versions.get(new GroupArtifact(d.getGroupId() == null ? "" : d.getGroupId(), d.getArtifactId()));
+          return version != null && StringUtils.isBlank(d.getVersion()) ? d.withGav(d.getGav().withVersion(version)) : d;
+        }, gp.getMavenRepositories(), ctx), ctx);
+      }
+      visited = visited.withMarkers(visited.getMarkers().setByType(updated));
     }
+    return visited;
+  }
 
-    @Override
-    public @Nullable J preVisit(J tree, ExecutionContext ctx) {
-        if (tree instanceof SourceFile) {
-            added.clear();
-            Optional<GradleProject> gradleProject = tree.getMarkers().findFirst(GradleProject.class);
-            if (gradleProject.isPresent()) {
-                gp = gradleProject.get();
-            } else {
-                stopAfterPreVisit();
-            }
+  @Override
+  public @Nullable J preVisit(J tree, ExecutionContext ctx) {
+    if (tree instanceof SourceFile) {
+      added.clear();
+      Optional<GradleProject> gradleProject = tree.getMarkers().findFirst(GradleProject.class);
+      if (gradleProject.isPresent()) {
+        gp = gradleProject.get();
+      } else {
+        stopAfterPreVisit();
+      }
+    }
+    return super.preVisit(tree, ctx);
+  }
+
+  @Override
+  public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+    // Can't do anything without GradleProject
+    if (gp == null) {
+      return method;
+    }
+    J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+
+    // Use the GradleDependency trait to match dependencies
+    return new GradleDependency.Matcher()
+      .matcher(dependencyMatcher)
+      .configuration(m.getSimpleName())
+      .get(getCursor())
+      .map(gradleDep -> {
+        // Skip if version is already declared
+        String declaredVersion = gradleDep.getResolvedDependency().getVersion();
+        if (!StringUtils.isBlank(declaredVersion) && gradleDep.getDeclaredVersion() != null) {
+          return m;
         }
-        return super.preVisit(tree, ctx);
-    }
 
-    @Override
-    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-        // Can't do anything without GradleProject
-        if (gp == null) {
-            return method;
+        // Look up the resolved version from the GradleProject marker
+        String versionToAdd = gradleDep.getVersion();
+
+        if (StringUtils.isBlank(versionToAdd)) {
+          return info(m, "The Gradle project marker did not contain a resolved version for this dependency. No version was added.");
         }
-        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
 
-        // Use the GradleDependency trait to match dependencies
-        return new GradleDependency.Matcher()
-                .matcher(dependencyMatcher)
-                .configuration(m.getSimpleName())
-                .get(getCursor())
-                .map(gradleDep -> {
-                    // Skip if version is already declared
-                    String declaredVersion = gradleDep.getResolvedDependency().getVersion();
-                    if (!StringUtils.isBlank(declaredVersion) && gradleDep.getDeclaredVersion() != null) {
-                        return m;
-                    }
-
-                    // Look up the resolved version from the GradleProject marker
-                    String versionToAdd = gradleDep.getVersion();
-
-                    if (StringUtils.isBlank(versionToAdd)) {
-                        return info(m, "The Gradle project marker did not contain a resolved version for this dependency. No version was added.");
-                    }
-
-                    added.computeIfAbsent(gradleDep.getConfigurationName(), k -> new HashMap<>())
-                            .put(new GroupArtifact(gradleDep.getGroupId(), gradleDep.getArtifactId()), versionToAdd);
-                    // Use the trait's withDeclaredVersion to add the version
-                    return gradleDep.withDeclaredVersion(versionToAdd).getTree();
-                })
-                .orElse(m);
-    }
+        added.computeIfAbsent(gradleDep.getConfigurationName(), k -> new HashMap<>())
+          .put(new GroupArtifact(gradleDep.getGroupId(), gradleDep.getArtifactId()), versionToAdd);
+        // Use the trait's withDeclaredVersion to add the version
+        return gradleDep.withDeclaredVersion(versionToAdd).getTree();
+      })
+      .orElse(m);
+  }
 }

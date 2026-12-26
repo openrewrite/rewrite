@@ -23,30 +23,30 @@ import org.openrewrite.javascript.JavaScriptStyle;
 @Value
 @With
 public class BlankLinesStyle implements JavaScriptStyle {
-    KeepMaximum keepMaximum;
-    Minimum minimum;
+  KeepMaximum keepMaximum;
+  Minimum minimum;
 
-    @Value
-    @With
-    public static class KeepMaximum {
-        Integer inCode;
-    }
+  @Value
+  @With
+  public static class KeepMaximum {
+    Integer inCode;
+  }
 
-    @Value
-    @With
-    public static class Minimum {
-        Integer afterImports;
-        Integer aroundClass;
+  @Value
+  @With
+  public static class Minimum {
+    Integer afterImports;
+    Integer aroundClass;
 
-        @Nullable
-        Integer aroundFieldInInterface;
+    @Nullable
+    Integer aroundFieldInInterface;
 
-        Integer aroundField;
+    Integer aroundField;
 
-        @Nullable
-        Integer aroundMethodInInterface;
+    @Nullable
+    Integer aroundMethodInInterface;
 
-        Integer aroundMethod;
-        Integer aroundFunction;
-    }
+    Integer aroundMethod;
+    Integer aroundFunction;
+  }
 }

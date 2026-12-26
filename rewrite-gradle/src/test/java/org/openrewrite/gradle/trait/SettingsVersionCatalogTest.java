@@ -24,292 +24,292 @@ import static org.openrewrite.gradle.Assertions.*;
 
 class SettingsVersionCatalogTest implements RewriteTest {
 
-    @Test
-    void matchesInlineInSettingsGradle() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree())))),
-          settingsGradle(
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      libs {
-                          version('lombokVersion', '1.18.30')
-                          library('projectLombok', 'org.projectlombok', 'lombok').versionRef('lombokVersion')
-                      }
-                  }
-              }
-              """,
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      /*~~>*/libs {
-                          version('lombokVersion', '1.18.30')
-                          library('projectLombok', 'org.projectlombok', 'lombok').versionRef('lombokVersion')
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void matchesWhenSplitIntoASeparateGradleFile() {
-        // Mirrors the `apply from: './gradle/versions.gradle'` pattern
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree())))),
-          buildGradle(
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      libs {
-                          version('lombokVersion', '1.18.30')
-                          library('projectLombok', 'org.projectlombok', 'lombok').versionRef('lombokVersion')
-                      }
-                  }
-              }
-              """,
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      /*~~>*/libs {
-                          version('lombokVersion', '1.18.30')
-                          library('projectLombok', 'org.projectlombok', 'lombok').versionRef('lombokVersion')
-                      }
-                  }
-              }
-              """,
-            spec1 -> spec1.path("gradle/versions.gradle")
-          )
-        );
-    }
-
-    @Test
-    void getVersionResolvesInlineVersion() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree(),
-              catalog.getVersion(new GroupArtifact("com.acme", "acme-core")))))),
-          settingsGradle(
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      libs {
-                          library('acmeCoreLib', 'com.acme', 'acme-core').version('1.0.0')
-                      }
-                  }
-              }
-              """,
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      /*~~(1.0.0)~~>*/libs {
-                          library('acmeCoreLib', 'com.acme', 'acme-core').version('1.0.0')
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void getVersionResolvesThroughVersionRef() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree(),
-              catalog.getVersion(new GroupArtifact("com.acme", "acme-gadget")))))),
-          settingsGradle(
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      libs {
-                          version('acmeGadgetVersion', '1.0')
-                          library('acmeGadgetLib', 'com.acme', 'acme-gadget').versionRef('acmeGadgetVersion')
-                      }
-                  }
-              }
-              """,
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      /*~~(1.0)~~>*/libs {
-                          version('acmeGadgetVersion', '1.0')
-                          library('acmeGadgetLib', 'com.acme', 'acme-gadget').versionRef('acmeGadgetVersion')
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void getVersionReturnsNullForLibraryWithoutVersion() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree(),
-              "version=" + catalog.getVersion(new GroupArtifact("com.acme", "acme-tool")))))),
-          settingsGradle(
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      libs {
-                          library('acmeToolLib', 'com.acme', 'acme-tool').withoutVersion()
-                      }
-                  }
-              }
-              """,
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      /*~~(version=null)~~>*/libs {
-                          library('acmeToolLib', 'com.acme', 'acme-tool').withoutVersion()
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void getVersionReturnsNullWhenLibraryNotFound() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree(),
-              "version=" + catalog.getVersion(new GroupArtifact("com.acme", "does-not-exist")))))),
-          settingsGradle(
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      libs {
-                          library('acmeCoreLib', 'com.acme', 'acme-core').version('1.0.0')
-                      }
-                  }
-              }
-              """,
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      /*~~(version=null)~~>*/libs {
-                          library('acmeCoreLib', 'com.acme', 'acme-core').version('1.0.0')
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void kotlinMatchesInlineInSettingsGradle() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree())))),
-          settingsGradleKts(
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      create("libs") {
-                          version("lombokVersion", "1.18.30")
-                          library("projectLombok", "org.projectlombok", "lombok").versionRef("lombokVersion")
-                      }
-                  }
-              }
-              """,
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      /*~~>*/create("libs") {
-                          version("lombokVersion", "1.18.30")
-                          library("projectLombok", "org.projectlombok", "lombok").versionRef("lombokVersion")
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void matchesVersionCatalogProducerBlock() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree(),
-              catalog.getVersion(new GroupArtifact("org.projectlombok", "lombok")))))),
-          buildGradle(
-            """
-              apply plugin: 'version-catalog'
-
-              catalog {
-                  versionCatalog {
+  @Test
+  void matchesInlineInSettingsGradle() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree())))),
+      settingsGradle(
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  libs {
                       version('lombokVersion', '1.18.30')
                       library('projectLombok', 'org.projectlombok', 'lombok').versionRef('lombokVersion')
                   }
               }
-              """,
-            """
-              apply plugin: 'version-catalog'
-
-              /*~~(1.18.30)~~>*/catalog {
-                  versionCatalog {
+          }
+          """,
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  /*~~>*/libs {
                       version('lombokVersion', '1.18.30')
                       library('projectLombok', 'org.projectlombok', 'lombok').versionRef('lombokVersion')
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinMatchesVersionCatalogProducerBlock() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree())))),
-          buildGradleKts(
-            """
-              plugins {
-                  `version-catalog`
+  @Test
+  void matchesWhenSplitIntoASeparateGradleFile() {
+    // Mirrors the `apply from: './gradle/versions.gradle'` pattern
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree())))),
+      buildGradle(
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  libs {
+                      version('lombokVersion', '1.18.30')
+                      library('projectLombok', 'org.projectlombok', 'lombok').versionRef('lombokVersion')
+                  }
               }
+          }
+          """,
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  /*~~>*/libs {
+                      version('lombokVersion', '1.18.30')
+                      library('projectLombok', 'org.projectlombok', 'lombok').versionRef('lombokVersion')
+                  }
+              }
+          }
+          """,
+        spec1 -> spec1.path("gradle/versions.gradle")
+      )
+    );
+  }
 
-              catalog {
-                  versionCatalog {
+  @Test
+  void getVersionResolvesInlineVersion() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree(),
+          catalog.getVersion(new GroupArtifact("com.acme", "acme-core")))))),
+      settingsGradle(
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  libs {
+                      library('acmeCoreLib', 'com.acme', 'acme-core').version('1.0.0')
+                  }
+              }
+          }
+          """,
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  /*~~(1.0.0)~~>*/libs {
+                      library('acmeCoreLib', 'com.acme', 'acme-core').version('1.0.0')
+                  }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void getVersionResolvesThroughVersionRef() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree(),
+          catalog.getVersion(new GroupArtifact("com.acme", "acme-gadget")))))),
+      settingsGradle(
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  libs {
+                      version('acmeGadgetVersion', '1.0')
+                      library('acmeGadgetLib', 'com.acme', 'acme-gadget').versionRef('acmeGadgetVersion')
+                  }
+              }
+          }
+          """,
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  /*~~(1.0)~~>*/libs {
+                      version('acmeGadgetVersion', '1.0')
+                      library('acmeGadgetLib', 'com.acme', 'acme-gadget').versionRef('acmeGadgetVersion')
+                  }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void getVersionReturnsNullForLibraryWithoutVersion() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree(),
+          "version=" + catalog.getVersion(new GroupArtifact("com.acme", "acme-tool")))))),
+      settingsGradle(
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  libs {
+                      library('acmeToolLib', 'com.acme', 'acme-tool').withoutVersion()
+                  }
+              }
+          }
+          """,
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  /*~~(version=null)~~>*/libs {
+                      library('acmeToolLib', 'com.acme', 'acme-tool').withoutVersion()
+                  }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void getVersionReturnsNullWhenLibraryNotFound() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree(),
+          "version=" + catalog.getVersion(new GroupArtifact("com.acme", "does-not-exist")))))),
+      settingsGradle(
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  libs {
+                      library('acmeCoreLib', 'com.acme', 'acme-core').version('1.0.0')
+                  }
+              }
+          }
+          """,
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  /*~~(version=null)~~>*/libs {
+                      library('acmeCoreLib', 'com.acme', 'acme-core').version('1.0.0')
+                  }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void kotlinMatchesInlineInSettingsGradle() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree())))),
+      settingsGradleKts(
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  create("libs") {
                       version("lombokVersion", "1.18.30")
                       library("projectLombok", "org.projectlombok", "lombok").versionRef("lombokVersion")
                   }
               }
-              """,
-            """
-              plugins {
-                  `version-catalog`
-              }
-
-              /*~~>*/catalog {
-                  versionCatalog {
+          }
+          """,
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  /*~~>*/create("libs") {
                       version("lombokVersion", "1.18.30")
                       library("projectLombok", "org.projectlombok", "lombok").versionRef("lombokVersion")
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void matchesVersionCatalogProducerBlock() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree(),
+          catalog.getVersion(new GroupArtifact("org.projectlombok", "lombok")))))),
+      buildGradle(
+        """
+          apply plugin: 'version-catalog'
+
+          catalog {
+              versionCatalog {
+                  version('lombokVersion', '1.18.30')
+                  library('projectLombok', 'org.projectlombok', 'lombok').versionRef('lombokVersion')
+              }
+          }
+          """,
+        """
+          apply plugin: 'version-catalog'
+
+          /*~~(1.18.30)~~>*/catalog {
+              versionCatalog {
+                  version('lombokVersion', '1.18.30')
+                  library('projectLombok', 'org.projectlombok', 'lombok').versionRef('lombokVersion')
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void kotlinMatchesVersionCatalogProducerBlock() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree())))),
+      buildGradleKts(
+        """
+          plugins {
+              `version-catalog`
+          }
+
+          catalog {
+              versionCatalog {
+                  version("lombokVersion", "1.18.30")
+                  library("projectLombok", "org.projectlombok", "lombok").versionRef("lombokVersion")
+              }
+          }
+          """,
+        """
+          plugins {
+              `version-catalog`
+          }
+
+          /*~~>*/catalog {
+              versionCatalog {
+                  version("lombokVersion", "1.18.30")
+                  library("projectLombok", "org.projectlombok", "lombok").versionRef("lombokVersion")
+              }
+          }
+          """
+      )
+    );
+  }
 
 
-    @Test
-    void doesNotMatchCatalogCallWithoutOnlyAClosure() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree())))),
-          buildGradle(
-            """
-              catalog(file('catalog.toml'))
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotMatchCatalogCallWithoutOnlyAClosure() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new SettingsVersionCatalog.Matcher().asVisitor(catalog -> SearchResult.found(catalog.getTree())))),
+      buildGradle(
+        """
+          catalog(file('catalog.toml'))
+          """
+      )
+    );
+  }
 }

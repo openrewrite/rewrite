@@ -31,82 +31,83 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class MethodMatcherTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void matchesTopLevelFunction() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new KotlinIsoVisitor<>() {
-              private static final MethodMatcher methodMatcher = new MethodMatcher("OpenRewriteFile0Kt function(..)");
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext p) {
-                  if (methodMatcher.matches(method.getMethodType())) {
-                      return SearchResult.found(method);
-                  }
-                  return super.visitMethodDeclaration(method, p);
-              }
-          })),
-          kotlin(
-            """
-              fun function() {}
-              fun usesFunction() {
-                  function()
-              }
-              """,
-            """
-              /*~~>*/fun function() {}
-              fun usesFunction() {
-                  function()
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void matchesTopLevelFunction() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new KotlinIsoVisitor<>() {
+        private static final MethodMatcher methodMatcher = new MethodMatcher("OpenRewriteFile0Kt function(..)");
 
-    @Test
-    void libraryTopLevelFunctionPopulatesMethodType() {
-        rewriteRun(
-          spec -> spec
-            .parser(KotlinParser.builder().classpath("jackson-module-kotlin"))
-            .recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
-                @Override
-                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation mi, ExecutionContext ctx) {
-                    if ("jacksonObjectMapper".equals(mi.getSimpleName())) {
-                        assertThat(mi.getMethodType())
-                          .as("Kotlin parser should resolve method type for library top-level function")
-                          .isNotNull();
-                    }
-                    return super.visitMethodInvocation(mi, ctx);
-                }
-            })),
-          kotlin(
-            """
-              import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext p) {
+          if (methodMatcher.matches(method.getMethodType())) {
+            return SearchResult.found(method);
+          }
+          return super.visitMethodDeclaration(method, p);
+        }
+      })),
+      kotlin(
+        """
+          fun function() {}
+          fun usesFunction() {
+              function()
+          }
+          """,
+        """
+          /*~~>*/fun function() {}
+          fun usesFunction() {
+              function()
+          }
+          """
+      )
+    );
+  }
 
-              fun mapper() = jacksonObjectMapper()
-              """
-          )
-        );
-    }
+  @Test
+  void libraryTopLevelFunctionPopulatesMethodType() {
+    rewriteRun(
+      spec -> spec
+        .parser(KotlinParser.builder().classpath("jackson-module-kotlin"))
+        .recipe(toRecipe(() -> new JavaIsoVisitor<ExecutionContext>() {
+          @Override
+          public J.MethodInvocation visitMethodInvocation(J.MethodInvocation mi, ExecutionContext ctx) {
+            if ("jacksonObjectMapper".equals(mi.getSimpleName())) {
+              assertThat(mi.getMethodType())
+                .as("Kotlin parser should resolve method type for library top-level function")
+                .isNotNull();
+            }
+            return super.visitMethodInvocation(mi, ctx);
+          }
+        })),
+      kotlin(
+        """
+          import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 
-    @Test
-    void usesMethodMatchesLibraryTopLevelFunction() {
-        rewriteRun(
-          spec -> spec
-            .parser(KotlinParser.builder().classpath("jackson-module-kotlin"))
-            .recipe(toRecipe(() -> new UsesMethod<>(
-              "com.fasterxml.jackson.module.kotlin.ExtensionsKt jacksonObjectMapper()", false))),
-          kotlin(
-            """
-              import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+          fun mapper() = jacksonObjectMapper()
+          """
+      )
+    );
+  }
 
-              fun mapper() = jacksonObjectMapper()
-              """,
-            """
-              /*~~>*/import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+  @Test
+  void usesMethodMatchesLibraryTopLevelFunction() {
+    rewriteRun(
+      spec -> spec
+        .parser(KotlinParser.builder().classpath("jackson-module-kotlin"))
+        .recipe(toRecipe(() -> new UsesMethod<>(
+          "com.fasterxml.jackson.module.kotlin.ExtensionsKt jacksonObjectMapper()", false))),
+      kotlin(
+        """
+          import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 
-              fun mapper() = jacksonObjectMapper()
-              """
-          )
-        );
-    }
+          fun mapper() = jacksonObjectMapper()
+          """,
+        """
+          /*~~>*/import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+
+          fun mapper() = jacksonObjectMapper()
+          """
+      )
+    );
+  }
 }

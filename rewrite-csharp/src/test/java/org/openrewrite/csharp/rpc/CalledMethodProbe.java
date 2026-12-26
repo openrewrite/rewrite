@@ -30,24 +30,24 @@ import java.util.StringJoiner;
  * Lists the methods that the {@link CalledMethod} markers of a compilation unit name, once they arrive from C#.
  */
 public class CalledMethodProbe extends CSharpVisitor<ExecutionContext> {
-    private final StringJoiner called = new StringJoiner(", ");
+  private final StringJoiner called = new StringJoiner(", ");
 
-    @Override
-    public @Nullable J preVisit(J tree, ExecutionContext ctx) {
-        for (CalledMethod marker : tree.getMarkers().findAll(CalledMethod.class)) {
-            JavaType.Method method = marker.getMethodType();
-            if (method == null || method.getDeclaringType() == null) {
-                throw new IllegalStateException("A called method arrived without its method type");
-            }
-            called.add(method.getDeclaringType().getFullyQualifiedName() + "." + method.getName() +
-                       "(" + method.getParameterTypes().size() + ")");
-        }
-        return tree;
+  @Override
+  public @Nullable J preVisit(J tree, ExecutionContext ctx) {
+    for (CalledMethod marker : tree.getMarkers().findAll(CalledMethod.class)) {
+      JavaType.Method method = marker.getMethodType();
+      if (method == null || method.getDeclaringType() == null) {
+        throw new IllegalStateException("A called method arrived without its method type");
+      }
+      called.add(method.getDeclaringType().getFullyQualifiedName() + "." + method.getName() +
+        "(" + method.getParameterTypes().size() + ")");
     }
+    return tree;
+  }
 
-    @Override
-    public J visitCompilationUnit(Cs.CompilationUnit cu, ExecutionContext ctx) {
-        cu = (Cs.CompilationUnit) super.visitCompilationUnit(cu, ctx);
-        return SearchResult.found(cu, "Called: " + called);
-    }
+  @Override
+  public J visitCompilationUnit(Cs.CompilationUnit cu, ExecutionContext ctx) {
+    cu = (Cs.CompilationUnit) super.visitCompilationUnit(cu, ctx);
+    return SearchResult.found(cu, "Called: " + called);
+  }
 }

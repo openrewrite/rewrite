@@ -29,39 +29,39 @@ import java.util.regex.Pattern;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class YamlApplicationConfigReference extends YamlReference {
-    Cursor cursor;
-    Kind kind;
+  Cursor cursor;
+  Kind kind;
 
-    public static class Provider extends YamlProvider {
-        private static final Predicate<String> applicationPropertiesMatcher = Pattern.compile("^application(-[\\p{L}\\p{Nd}_.+@-]+)?\\.(yaml|yml)$").asPredicate();
-        private static final SimpleTraitMatcher<YamlReference> matcher = new SimpleTraitMatcher<YamlReference>() {
-            private final Predicate<String> javaFullyQualifiedTypePattern = Pattern.compile(
-                            "^\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*" +
-                                    "\\.\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*" +
-                                    "(?:\\.\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*)*$").asPredicate();
+  public static class Provider extends YamlProvider {
+    private static final Predicate<String> applicationPropertiesMatcher = Pattern.compile("^application(-[\\p{L}\\p{Nd}_.+@-]+)?\\.(yaml|yml)$").asPredicate();
+    private static final SimpleTraitMatcher<YamlReference> matcher = new SimpleTraitMatcher<YamlReference>() {
+      private final Predicate<String> javaFullyQualifiedTypePattern = Pattern.compile(
+        "^\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*" +
+          "\\.\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*" +
+          "(?:\\.\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*)*$").asPredicate();
 
-            @Override
-            protected @Nullable YamlReference test(Cursor cursor) {
-                Object value = cursor.getValue();
-                if (value instanceof Yaml.Scalar && javaFullyQualifiedTypePattern.test(((Yaml.Scalar) value).getValue())) {
-                    return new YamlApplicationConfigReference(cursor, determineKind(((Yaml.Scalar) value).getValue()));
-                }
-                return null;
-            }
-
-            private Kind determineKind(String value) {
-                return Character.isUpperCase(value.charAt(value.lastIndexOf('.') + 1)) ? Kind.TYPE : Kind.PACKAGE;
-            }
-        };
-
-        @Override
-        public boolean isAcceptable(SourceFile sourceFile) {
-            return super.isAcceptable(sourceFile) && applicationPropertiesMatcher.test(sourceFile.getSourcePath().getFileName().toString());
+      @Override
+      protected @Nullable YamlReference test(Cursor cursor) {
+        Object value = cursor.getValue();
+        if (value instanceof Yaml.Scalar && javaFullyQualifiedTypePattern.test(((Yaml.Scalar) value).getValue())) {
+          return new YamlApplicationConfigReference(cursor, determineKind(((Yaml.Scalar) value).getValue()));
         }
+        return null;
+      }
 
-        @Override
-        public SimpleTraitMatcher<YamlReference> getMatcher() {
-            return matcher;
-        }
+      private Kind determineKind(String value) {
+        return Character.isUpperCase(value.charAt(value.lastIndexOf('.') + 1)) ? Kind.TYPE : Kind.PACKAGE;
+      }
+    };
+
+    @Override
+    public boolean isAcceptable(SourceFile sourceFile) {
+      return super.isAcceptable(sourceFile) && applicationPropertiesMatcher.test(sourceFile.getSourcePath().getFileName().toString());
     }
+
+    @Override
+    public SimpleTraitMatcher<YamlReference> getMatcher() {
+      return matcher;
+    }
+  }
 }

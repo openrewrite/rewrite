@@ -33,53 +33,53 @@ import static org.openrewrite.PathUtils.separatorsToUnix;
 @EqualsAndHashCode(callSuper = false)
 public class EffectiveGradleRepositories extends Recipe {
 
-    String displayName = "List effective Gradle project repositories";
+  String displayName = "List effective Gradle project repositories";
 
-    String description = "Lists the Gradle project repositories that would be used for dependency resolution, in order of precedence. " +
-               "This includes Maven repositories defined in the Gradle build files and settings as determined when the LST was produced.";
+  String description = "Lists the Gradle project repositories that would be used for dependency resolution, in order of precedence. " +
+    "This includes Maven repositories defined in the Gradle build files and settings as determined when the LST was produced.";
 
-    @Option(displayName = "Use markers",
-            description = "Whether to add markers for each effective Gradle repository to the build file. Default `false`.",
-            required = false)
-    @Nullable
-    Boolean useMarkers;
+  @Option(displayName = "Use markers",
+    description = "Whether to add markers for each effective Gradle repository to the build file. Default `false`.",
+    required = false)
+  @Nullable
+  Boolean useMarkers;
 
-    transient EffectiveMavenRepositoriesTable table = new EffectiveMavenRepositoriesTable(this);
+  transient EffectiveMavenRepositoriesTable table = new EffectiveMavenRepositoriesTable(this);
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(
-                new IsBuildGradle<>(),
-                new TreeVisitor<Tree, ExecutionContext>() {
-                    @Override
-                    public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                        stopAfterPreVisit();
-                        if (!(tree instanceof SourceFile)) {
-                            return tree;
-                        }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(
+      new IsBuildGradle<>(),
+      new TreeVisitor<Tree, ExecutionContext>() {
+        @Override
+        public Tree preVisit(Tree tree, ExecutionContext ctx) {
+          stopAfterPreVisit();
+          if (!(tree instanceof SourceFile)) {
+            return tree;
+          }
 
-                        SourceFile sourceFile = (SourceFile) tree;
-                        StringJoiner repositories = new StringJoiner("\n");
-                        String path = separatorsToUnix(sourceFile.getSourcePath().toString());
+          SourceFile sourceFile = (SourceFile) tree;
+          StringJoiner repositories = new StringJoiner("\n");
+          String path = separatorsToUnix(sourceFile.getSourcePath().toString());
 
-                        // Check if this is a build.gradle file
-                        GradleProject gradleProject = sourceFile.getMarkers().findFirst(GradleProject.class).orElse(null);
-                        if (gradleProject != null) {
-                            for (MavenRepository repository : gradleProject.getMavenRepositories()) {
-                                repositories.add(repository.getUri());
-                                table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
-                                        path,
-                                        repository.getUri()));
-                            }
-                        }
+          // Check if this is a build.gradle file
+          GradleProject gradleProject = sourceFile.getMarkers().findFirst(GradleProject.class).orElse(null);
+          if (gradleProject != null) {
+            for (MavenRepository repository : gradleProject.getMavenRepositories()) {
+              repositories.add(repository.getUri());
+              table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
+                path,
+                repository.getUri()));
+            }
+          }
 
-                        if (Boolean.TRUE.equals(useMarkers) && repositories.length() > 0) {
-                            return SearchResult.found(sourceFile, repositories.toString());
-                        }
+          if (Boolean.TRUE.equals(useMarkers) && repositories.length() > 0) {
+            return SearchResult.found(sourceFile, repositories.toString());
+          }
 
-                        return sourceFile;
-                    }
-                }
-        );
-    }
+          return sourceFile;
+        }
+      }
+    );
+  }
 }

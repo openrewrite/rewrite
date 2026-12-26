@@ -35,35 +35,35 @@ import org.openrewrite.python.rpc.PythonRewriteRpc;
  * </pre>
  */
 public class PythonRpcResetExtension implements BeforeEachCallback, AfterEachCallback {
-    private static boolean factoryConfigured = false;
+  private static boolean factoryConfigured = false;
 
-    @Override
-    public void beforeEach(ExtensionContext context) {
-        // Configure the factory on first use.
-        // The python version can be overridden via system property (e.g., by the py2CompatibilityTest suite),
-        // and the build names the log and traces every RPC message to it only under -PverboseTests.
-        if (!factoryConfigured) {
-            String pythonVersion = System.getProperty("rewrite.python.version", "3");
-            PythonRewriteRpc.setFactory(
-              PythonRewriteRpc.builder()
-                .pythonVersion(pythonVersion)
-                .traceRpcMessages(Boolean.getBoolean("rewrite.python.traceRpcMessages"))
-                .log(java.nio.file.Paths.get(System.getProperty("rewrite.python.rpcLog", "build/python-rpc.log")))
-            );
-            factoryConfigured = true;
-        }
+  @Override
+  public void beforeEach(ExtensionContext context) {
+    // Configure the factory on first use.
+    // The python version can be overridden via system property (e.g., by the py2CompatibilityTest suite),
+    // and the build names the log and traces every RPC message to it only under -PverboseTests.
+    if (!factoryConfigured) {
+      String pythonVersion = System.getProperty("rewrite.python.version", "3");
+      PythonRewriteRpc.setFactory(
+        PythonRewriteRpc.builder()
+          .pythonVersion(pythonVersion)
+          .traceRpcMessages(Boolean.getBoolean("rewrite.python.traceRpcMessages"))
+          .log(java.nio.file.Paths.get(System.getProperty("rewrite.python.rpcLog", "build/python-rpc.log")))
+      );
+      factoryConfigured = true;
     }
+  }
 
-    @Override
-    public void afterEach(ExtensionContext context) {
-        if (context.getExecutionException().isPresent()) {
-            PythonRewriteRpc.shutdownCurrent();
-            return;
-        }
-        try {
-            PythonRewriteRpc.resetCurrent();
-        } catch (RuntimeException e) {
-            PythonRewriteRpc.shutdownCurrent();
-        }
+  @Override
+  public void afterEach(ExtensionContext context) {
+    if (context.getExecutionException().isPresent()) {
+      PythonRewriteRpc.shutdownCurrent();
+      return;
     }
+    try {
+      PythonRewriteRpc.resetCurrent();
+    } catch (RuntimeException e) {
+      PythonRewriteRpc.shutdownCurrent();
+    }
+  }
 }

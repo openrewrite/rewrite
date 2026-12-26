@@ -31,15 +31,15 @@ import java.util.UUID;
 @Value
 @With
 public class TagBeforeAnchor implements Marker, RpcCodec<TagBeforeAnchor> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(TagBeforeAnchor after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(TagBeforeAnchor after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public TagBeforeAnchor rpcReceive(TagBeforeAnchor before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public TagBeforeAnchor rpcReceive(TagBeforeAnchor before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

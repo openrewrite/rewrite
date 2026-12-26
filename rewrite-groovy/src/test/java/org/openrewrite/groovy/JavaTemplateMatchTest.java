@@ -32,65 +32,65 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class JavaTemplateMatchTest implements RewriteTest {
 
-    /**
-     * Adding an annotation via JavaTemplate to a method inside an anonymous class within a Groovy script
-     * (no top-level class declarations) crashes in AnnotationTemplateGenerator.template with IndexOutOfBoundsException
-     */
-    @Test
-    void addAnnotationToMethodInAnonymousClassInsideGroovyScript() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  if ("a".equals(method.getSimpleName()) &&
-                    method.getLeadingAnnotations().stream().noneMatch(a -> "Ann".equals(a.getSimpleName()))) {
-                      return JavaTemplate.builder("@Ann")
-                        .build()
-                        .apply(getCursor(), method.getCoordinates().addAnnotation(Comparator.comparing(J.Annotation::getSimpleName)));
-                  }
-                  return super.visitMethodDeclaration(method, ctx);
+  /**
+   * Adding an annotation via JavaTemplate to a method inside an anonymous class within a Groovy script
+   * (no top-level class declarations) crashes in AnnotationTemplateGenerator.template with IndexOutOfBoundsException
+   */
+  @Test
+  void addAnnotationToMethodInAnonymousClassInsideGroovyScript() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          if ("a".equals(method.getSimpleName()) &&
+            method.getLeadingAnnotations().stream().noneMatch(a -> "Ann".equals(a.getSimpleName()))) {
+            return JavaTemplate.builder("@Ann")
+              .build()
+              .apply(getCursor(), method.getCoordinates().addAnnotation(Comparator.comparing(J.Annotation::getSimpleName)));
+          }
+          return super.visitMethodDeclaration(method, ctx);
+        }
+      })),
+      groovy(
+        """
+          foo(new A() {
+              void a() {
               }
-          })),
-          groovy(
-            """
-              foo(new A() {
-                  void a() {
-                  }
-              })
-              """,
-            """
-              foo(new A() {
-                  @Ann
-                  void a() {
-                  }
-              })
-              """
-          )
-        );
-    }
+          })
+          """,
+        """
+          foo(new A() {
+              @Ann
+              void a() {
+              }
+          })
+          """
+      )
+    );
+  }
 
-    @Test
-    void nonJavaCode() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
-              private final JavaTemplate template = JavaTemplate.builder(
-                "\"a\" + \"b\""
-              ).build();
+  @Test
+  void nonJavaCode() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
+        private final JavaTemplate template = JavaTemplate.builder(
+          "\"a\" + \"b\""
+        ).build();
 
-              @Override
-              public J visitExpression(Expression expression, ExecutionContext ctx) {
-                  return expression.getMarkers().findFirst(SearchResult.class).isEmpty() && template.matches(getCursor()) ?
-                    SearchResult.found(expression) : super.visitExpression(expression, ctx);
-              }
-          })),
-          groovy(
-            //language=groovy
-            """
-              class T {
-                  def foo = "${1}"
-              }
-              """
-          )
-        );
-    }
+        @Override
+        public J visitExpression(Expression expression, ExecutionContext ctx) {
+          return expression.getMarkers().findFirst(SearchResult.class).isEmpty() && template.matches(getCursor()) ?
+            SearchResult.found(expression) : super.visitExpression(expression, ctx);
+        }
+      })),
+      groovy(
+        //language=groovy
+        """
+          class T {
+              def foo = "${1}"
+          }
+          """
+      )
+    );
+  }
 }

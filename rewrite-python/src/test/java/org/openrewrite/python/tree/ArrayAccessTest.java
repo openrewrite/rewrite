@@ -24,10 +24,10 @@ import static org.openrewrite.python.Assertions.python;
 
 class ArrayAccessTest implements RewriteTest {
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {"x[0]", "x [0]", "x[ 0]", "x[0 ]"})
-    void arrayAccess(@Language("py") String access) {
-        rewriteRun(python(access));
-    }
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {"x[0]", "x [0]", "x[ 0]", "x[0 ]"})
+  void arrayAccess(@Language("py") String access) {
+    rewriteRun(python(access));
+  }
 }

@@ -27,14 +27,14 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class TabsAndIndentsStyle implements JavaStyle {
-    Boolean useTabCharacter;
-    Integer tabSize;
-    Integer indentSize;
-    Integer continuationIndent;
-    Boolean indentsRelativeToExpressionStart;
+  Boolean useTabCharacter;
+  Integer tabSize;
+  Integer indentSize;
+  Integer continuationIndent;
+  Boolean indentsRelativeToExpressionStart;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.tabsAndIndents(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.tabsAndIndents(), this);
+  }
 }

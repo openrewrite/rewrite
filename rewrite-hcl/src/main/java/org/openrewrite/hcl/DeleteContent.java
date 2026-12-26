@@ -27,31 +27,31 @@ import org.openrewrite.hcl.tree.BodyContent;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class DeleteContent extends Recipe {
-    @Option(
-            displayName = "Content path",
-            description = "A JSONPath expression specifying the block to delete.",
-            example = "$.provider"
-    )
-    String contentPath;
+  @Option(
+    displayName = "Content path",
+    description = "A JSONPath expression specifying the block to delete.",
+    example = "$.provider"
+  )
+  String contentPath;
 
-    String displayName = "Delete content";
+  String displayName = "Delete content";
 
-    String description = "Delete HCL content by path.";
+  String description = "Delete HCL content by path.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        JsonPathMatcher pathMatcher = new JsonPathMatcher(contentPath);
-        return new HclIsoVisitor<ExecutionContext>() {
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    JsonPathMatcher pathMatcher = new JsonPathMatcher(contentPath);
+    return new HclIsoVisitor<ExecutionContext>() {
 
-            @Override
-            public @Nullable BodyContent visitBodyContent(BodyContent bodyContent, ExecutionContext ctx) {
-                BodyContent b = super.visitBodyContent(bodyContent, ctx);
-                if (pathMatcher.matches(getCursor())) {
-                    //noinspection ConstantConditions
-                    return null;
-                }
-                return b;
-            }
-        };
-    }
+      @Override
+      public @Nullable BodyContent visitBodyContent(BodyContent bodyContent, ExecutionContext ctx) {
+        BodyContent b = super.visitBodyContent(bodyContent, ctx);
+        if (pathMatcher.matches(getCursor())) {
+          //noinspection ConstantConditions
+          return null;
+        }
+        return b;
+      }
+    };
+  }
 }

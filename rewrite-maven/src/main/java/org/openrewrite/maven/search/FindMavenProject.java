@@ -26,22 +26,22 @@ import org.openrewrite.xml.tree.Xml;
 
 public class FindMavenProject extends Recipe {
 
-    @Getter
-    final String displayName = "Find Maven projects";
+  @Getter
+  final String displayName = "Find Maven projects";
 
-    @Getter
-    final String description = "Maven projects are `pom.xml` files with a `MavenResolutionResult` marker.";
+  @Getter
+  final String description = "Maven projects are `pom.xml` files with a `MavenResolutionResult` marker.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new XmlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                if (document.getMarkers().findFirst(MavenResolutionResult.class).isPresent()) {
-                    return SearchResult.found(document);
-                }
-                return super.visitDocument(document, ctx);
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new XmlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        if (document.getMarkers().findFirst(MavenResolutionResult.class).isPresent()) {
+          return SearchResult.found(document);
+        }
+        return super.visitDocument(document, ctx);
+      }
+    };
+  }
 }

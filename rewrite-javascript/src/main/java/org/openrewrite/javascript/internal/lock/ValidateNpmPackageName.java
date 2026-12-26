@@ -29,65 +29,65 @@ import java.util.regex.Pattern;
  */
 public final class ValidateNpmPackageName {
 
-    public enum Release {
-        V4_0_0,
-        V5_0_0,
-        V6_0_0,
-        V6_0_1,
-        V6_0_2,
-        V7_0_2
-    }
+  public enum Release {
+    V4_0_0,
+    V5_0_0,
+    V6_0_0,
+    V6_0_1,
+    V6_0_2,
+    V7_0_2
+  }
 
-    private static final Pattern SCOPED_PACKAGE_PATTERN = V8RegExp.of("^(?:@([^/]+?)[/])?([^/]+?)$");
+  private static final Pattern SCOPED_PACKAGE_PATTERN = V8RegExp.of("^(?:@([^/]+?)[/])?([^/]+?)$");
 
-    private ValidateNpmPackageName() {
-    }
+  private ValidateNpmPackageName() {
+  }
 
-    public static boolean validForOldPackages(String name, Release release) {
-        return errors(name, release).isEmpty();
-    }
+  public static boolean validForOldPackages(String name, Release release) {
+    return errors(name, release).isEmpty();
+  }
 
-    public static List<String> errors(String name, Release release) {
-        // 7.0.1 refuses a leading hyphen, 6.0.2 rewords the excluded names, 6.0.1 looks at a scoped name's own start
-        boolean v7 = release == Release.V7_0_2;
-        boolean excludes = v7 || release == Release.V6_0_2;
-        boolean scopedPeriod = excludes || release == Release.V6_0_1;
-        List<String> errors = new ArrayList<>();
-        if (name.isEmpty()) {
-            errors.add("name length must be greater than zero");
-        }
-        if (name.startsWith(".")) {
-            errors.add("name cannot start with a period");
-        }
-        if (v7 && name.startsWith("-")) {
-            errors.add("name cannot start with a hyphen");
-        }
-        if (name.startsWith("_")) {
-            errors.add("name cannot start with an underscore");
-        }
-        if (!EcmaScript.trim(name).equals(name)) {
-            errors.add("name cannot contain leading or trailing spaces");
-        }
-        for (String excludedName : new String[]{"node_modules", "favicon.ico"}) {
-            if (name.toLowerCase(Locale.ROOT).equals(excludedName)) {
-                errors.add(excludedName + (excludes ? " is not a valid package name" : " is a blacklisted name"));
-            }
-        }
-        if (!UriComponent.encodeURIComponent(name).equals(name)) {
-            Matcher nameMatch = SCOPED_PACKAGE_PATTERN.matcher(name);
-            if (nameMatch.find()) {
-                String user = nameMatch.group(1);
-                String pkg = nameMatch.group(2);
-                if (scopedPeriod && pkg.startsWith(".")) {
-                    errors.add("name cannot start with a period");
-                }
-                if (user != null && UriComponent.encodeURIComponent(user).equals(user) &&
-                    UriComponent.encodeURIComponent(pkg).equals(pkg)) {
-                    return errors;
-                }
-            }
-            errors.add("name can only contain URL-friendly characters");
-        }
-        return errors;
+  public static List<String> errors(String name, Release release) {
+    // 7.0.1 refuses a leading hyphen, 6.0.2 rewords the excluded names, 6.0.1 looks at a scoped name's own start
+    boolean v7 = release == Release.V7_0_2;
+    boolean excludes = v7 || release == Release.V6_0_2;
+    boolean scopedPeriod = excludes || release == Release.V6_0_1;
+    List<String> errors = new ArrayList<>();
+    if (name.isEmpty()) {
+      errors.add("name length must be greater than zero");
     }
+    if (name.startsWith(".")) {
+      errors.add("name cannot start with a period");
+    }
+    if (v7 && name.startsWith("-")) {
+      errors.add("name cannot start with a hyphen");
+    }
+    if (name.startsWith("_")) {
+      errors.add("name cannot start with an underscore");
+    }
+    if (!EcmaScript.trim(name).equals(name)) {
+      errors.add("name cannot contain leading or trailing spaces");
+    }
+    for (String excludedName : new String[]{"node_modules", "favicon.ico"}) {
+      if (name.toLowerCase(Locale.ROOT).equals(excludedName)) {
+        errors.add(excludedName + (excludes ? " is not a valid package name" : " is a blacklisted name"));
+      }
+    }
+    if (!UriComponent.encodeURIComponent(name).equals(name)) {
+      Matcher nameMatch = SCOPED_PACKAGE_PATTERN.matcher(name);
+      if (nameMatch.find()) {
+        String user = nameMatch.group(1);
+        String pkg = nameMatch.group(2);
+        if (scopedPeriod && pkg.startsWith(".")) {
+          errors.add("name cannot start with a period");
+        }
+        if (user != null && UriComponent.encodeURIComponent(user).equals(user) &&
+          UriComponent.encodeURIComponent(pkg).equals(pkg)) {
+          return errors;
+        }
+      }
+      errors.add("name can only contain URL-friendly characters");
+    }
+    return errors;
+  }
 }

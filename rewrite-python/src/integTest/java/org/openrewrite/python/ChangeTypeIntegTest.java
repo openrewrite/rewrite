@@ -33,34 +33,34 @@ import static org.openrewrite.python.Assertions.python;
 @SuppressWarnings("PyUnresolvedReferences")
 class ChangeTypeIntegTest implements RewriteTest {
 
-    @AfterEach
-    void after() {
-        PythonRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    PythonRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void changeBuiltinType() {
-        // a str value has the String primitive for its type, so the class is left as the owner of its methods
-        rewriteRun(
-          spec -> spec
-            .recipe(new ChangeType("str", "text.Text", false)),
-          python(
-            """
-              result = "hello".upper()
-              """,
-            """
-              result = "hello".upper()
-              """,
-            // No visible change - type attribution is internal
-            spec -> spec.afterRecipe(cu -> assertThat(cu.getTypesInUse().getUsedMethods())
-              .extracting(method -> method.getDeclaringType().getFullyQualifiedName())
-              .containsExactly("text.Text"))
-          )
-        );
-    }
+  @Test
+  void changeBuiltinType() {
+    // a str value has the String primitive for its type, so the class is left as the owner of its methods
+    rewriteRun(
+      spec -> spec
+        .recipe(new ChangeType("str", "text.Text", false)),
+      python(
+        """
+          result = "hello".upper()
+          """,
+        """
+          result = "hello".upper()
+          """,
+        // No visible change - type attribution is internal
+        spec -> spec.afterRecipe(cu -> assertThat(cu.getTypesInUse().getUsedMethods())
+          .extracting(method -> method.getDeclaringType().getFullyQualifiedName())
+          .containsExactly("text.Text"))
+      )
+    );
+  }
 
-    // Note: ChangeType on module references (like os.path -> pathlib) requires
-    // additional work to handle Python's module import structure properly.
-    // Currently ChangeType works on type attribution but may not work on
-    // all Python module patterns.
+  // Note: ChangeType on module references (like os.path -> pathlib) requires
+  // additional work to handle Python's module import structure properly.
+  // Currently ChangeType works on type attribution but may not work on
+  // all Python module patterns.
 }

@@ -24,214 +24,214 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 class ExplicitDependencyVersionTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ExplicitDependencyVersion());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ExplicitDependencyVersion());
+  }
 
-    @DocumentExample
-    @Test
-    void shouldReplaceLatestWithExplicitVersion() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
-                  <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                    <version>LATEST</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            spec -> spec.after(actual ->
-              assertThat(actual)
-                .doesNotContain("LATEST")
-                .containsPattern("<version>\\d+\\.\\d+[^<]*</version>")
-                .actual())
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void shouldReplaceLatestWithExplicitVersion() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>LATEST</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        spec -> spec.after(actual ->
+          assertThat(actual)
+            .doesNotContain("LATEST")
+            .containsPattern("<version>\\d+\\.\\d+[^<]*</version>")
+            .actual())
+      )
+    );
+  }
 
-    @Test
-    void shouldReplaceReleaseWithExplicitVersion() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
-                  <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                    <version>RELEASE</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            spec -> spec.after(actual ->
-              assertThat(actual)
-                .doesNotContain("RELEASE")
-                .containsPattern("<version>\\d+\\.\\d+[^<]*</version>")
-                .actual())
-          )
-        );
-    }
+  @Test
+  void shouldReplaceReleaseWithExplicitVersion() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>RELEASE</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        spec -> spec.after(actual ->
+          assertThat(actual)
+            .doesNotContain("RELEASE")
+            .containsPattern("<version>\\d+\\.\\d+[^<]*</version>")
+            .actual())
+      )
+    );
+  }
 
-    @Test
-    void shouldNotChangeExplicitVersion() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
-                  <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                    <version>31.1-jre</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void shouldNotChangeExplicitVersion() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>31.1-jre</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void shouldReplaceLatestInDependencyManagement() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencyManagement>
-                  <dependencies>
-                    <dependency>
-                      <groupId>com.google.guava</groupId>
-                      <artifactId>guava</artifactId>
-                      <version>LATEST</version>
-                    </dependency>
-                  </dependencies>
-                </dependencyManagement>
-              </project>
-              """,
-            spec -> spec.after(actual ->
-              assertThat(actual)
-                .doesNotContain("LATEST")
-                .containsPattern("<version>\\d+\\.\\d+[^<]*</version>")
-                .actual())
-          )
-        );
-    }
+  @Test
+  void shouldReplaceLatestInDependencyManagement() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>com.google.guava</groupId>
+                  <artifactId>guava</artifactId>
+                  <version>LATEST</version>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+          </project>
+          """,
+        spec -> spec.after(actual ->
+          assertThat(actual)
+            .doesNotContain("LATEST")
+            .containsPattern("<version>\\d+\\.\\d+[^<]*</version>")
+            .actual())
+      )
+    );
+  }
 
-    @Test
-    void shouldReplaceMultipleDependenciesWithLatestOrRelease() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
-                  <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                    <version>LATEST</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>org.projectlombok</groupId>
-                    <artifactId>lombok</artifactId>
-                    <version>RELEASE</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>org.junit.jupiter</groupId>
-                    <artifactId>junit-jupiter-api</artifactId>
-                    <version>5.9.0</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            spec -> spec.after(actual ->
-              assertThat(actual)
-                .doesNotContain("LATEST")
-                .doesNotContain("RELEASE")
-                .contains("<version>5.9.0</version>")
-                .actual())
-          )
-        );
-    }
+  @Test
+  void shouldReplaceMultipleDependenciesWithLatestOrRelease() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>LATEST</version>
+              </dependency>
+              <dependency>
+                <groupId>org.projectlombok</groupId>
+                <artifactId>lombok</artifactId>
+                <version>RELEASE</version>
+              </dependency>
+              <dependency>
+                <groupId>org.junit.jupiter</groupId>
+                <artifactId>junit-jupiter-api</artifactId>
+                <version>5.9.0</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        spec -> spec.after(actual ->
+          assertThat(actual)
+            .doesNotContain("LATEST")
+            .doesNotContain("RELEASE")
+            .contains("<version>5.9.0</version>")
+            .actual())
+      )
+    );
+  }
 
-    @Test
-    void shouldReplaceLatestWhenArtifactIdUsesProperty() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <guava.artifactId>guava</guava.artifactId>
-                </properties>
-                <dependencies>
-                  <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>${guava.artifactId}</artifactId>
-                    <version>LATEST</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            spec -> spec.after(actual ->
-              assertThat(actual)
-                .doesNotContain("LATEST")
-                .contains("${guava.artifactId}")
-                .containsPattern("<version>\\d+\\.\\d+[^<]*</version>")
-                .actual())
-          )
-        );
-    }
+  @Test
+  void shouldReplaceLatestWhenArtifactIdUsesProperty() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <guava.artifactId>guava</guava.artifactId>
+            </properties>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>${guava.artifactId}</artifactId>
+                <version>LATEST</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        spec -> spec.after(actual ->
+          assertThat(actual)
+            .doesNotContain("LATEST")
+            .contains("${guava.artifactId}")
+            .containsPattern("<version>\\d+\\.\\d+[^<]*</version>")
+            .actual())
+      )
+    );
+  }
 
-    @Test
-    void shouldReplaceLatestWhenVersionUsesProperty() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <guava.version>LATEST</guava.version>
-                </properties>
-                <dependencies>
-                  <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                    <version>${guava.version}</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            spec -> spec.after(actual ->
-              assertThat(actual)
-                .doesNotContain("LATEST")
-                .contains("${guava.version}")
-                .containsPattern("<guava.version>\\d+\\.\\d+[^<]*</guava.version>")
-                .actual())
-          )
-        );
-    }
+  @Test
+  void shouldReplaceLatestWhenVersionUsesProperty() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <guava.version>LATEST</guava.version>
+            </properties>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>${guava.version}</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        spec -> spec.after(actual ->
+          assertThat(actual)
+            .doesNotContain("LATEST")
+            .contains("${guava.version}")
+            .containsPattern("<guava.version>\\d+\\.\\d+[^<]*</guava.version>")
+            .actual())
+      )
+    );
+  }
 }

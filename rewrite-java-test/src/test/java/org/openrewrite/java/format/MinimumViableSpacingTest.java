@@ -30,431 +30,431 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @SuppressWarnings("StatementWithEmptyBody")
 class MinimumViableSpacingTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipes(
-          toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
-                  if (ctx.getCycle() == 1) {
-                      return space.withWhitespace("");
-                  }
-                  return space;
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipes(
+      toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
+          if (ctx.getCycle() == 1) {
+            return space.withWhitespace("");
+          }
+          return space;
+        }
+      }),
+      toRecipe(() -> new MinimumViableSpacingVisitor<>(null))
+    );
+  }
+
+  @DocumentExample
+  @Test
+  void method() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              public <T> void foo() {
               }
-          }),
-          toRecipe(() -> new MinimumViableSpacingVisitor<>(null))
-        );
-    }
+          }
+          """,
+        """
+          class A{public <T> void foo(){}}
+          """
+      )
+    );
+  }
 
-    @DocumentExample
-    @Test
-    void method() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  public <T> void foo() {
-                  }
+  @Test
+  void methodWithThrows() {
+    rewriteRun(
+      java(
+        """
+          import java.lang.Exception;
+
+          class A {
+              void foo() throws Exception {
               }
-              """,
-            """
-              class A{public <T> void foo(){}}
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          import java.lang.Exception;class A{void foo() throws Exception{}}
+          """
+      )
+    );
+  }
 
-    @Test
-    void methodWithThrows() {
-        rewriteRun(
-          java(
-            """
-              import java.lang.Exception;
-
-              class A {
-                  void foo() throws Exception {
-                  }
+  @Test
+  void returnExpression() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              public String foo() {
+                  return"foo";
               }
-              """,
-            """
-              import java.lang.Exception;class A{void foo() throws Exception{}}
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class A{public String foo(){return "foo";}}
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnExpression() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  public String foo() {
-                      return"foo";
-                  }
-              }
-              """,
-            """
-              class A{public String foo(){return "foo";}}
-              """
-          )
-        );
-    }
+  @Test
+  void variableDeclarationsInClass() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              int unassigned;
+              int zero = 0;
+              final int one = 1;
+              public static final int ONE = 1;
+              public static final int TWO = 1, THREE = 3;
+          }
+          """,
+        """
+          class A{int unassigned;int zero=0;final int one=1;public static final int ONE=1;public static final int TWO=1,THREE=3;}
+          """
+      )
+    );
+  }
 
-    @Test
-    void variableDeclarationsInClass() {
-        rewriteRun(
-          java(
-            """
-              class A {
+  @Test
+  void variableDeclarationsInMethod() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              public void foo(int paramA, final int paramB) {
                   int unassigned;
-                  int zero = 0;
-                  final int one = 1;
-                  public static final int ONE = 1;
-                  public static final int TWO = 1, THREE = 3;
+                  int a = 1;
+                  int b, c = 5;
+                  final int d = 10;
+                  final int e, f = 20;
               }
-              """,
-            """
-              class A{int unassigned;int zero=0;final int one=1;public static final int ONE=1;public static final int TWO=1,THREE=3;}
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class A{public void foo(int paramA,final int paramB){int unassigned;int a=1;int b,c=5;final int d=10;final int e,f=20;}}
+          """
+      )
+    );
+  }
 
-    @Test
-    void variableDeclarationsInMethod() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  public void foo(int paramA, final int paramB) {
-                      int unassigned;
-                      int a = 1;
-                      int b, c = 5;
-                      final int d = 10;
-                      final int e, f = 20;
-                  }
-              }
-              """,
-            """
-              class A{public void foo(int paramA,final int paramB){int unassigned;int a=1;int b,c=5;final int d=10;final int e,f=20;}}
-              """
-          )
-        );
-    }
-
-    @Test
-    void variableDeclarationsInForLoops() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void foo(final int[] arr) {
-                      for (int n = 0, x = 0; n < 100; n++, x++) {
-                      }
-
-                      for (int i: arr) {
-                      }
-
-                      for (final int i: arr) {
-                      }
-                  }
-              }
-              """,
-            """
-              class Test{void foo(final int[] arr){for(int n=0,x=0;n<100;n++,x++){}for(int i:arr){}for(final int i:arr){}}}
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/758")
-    @Test
-    void spacesBetweenModifiers() {
-        rewriteRun(
-          java(
-            """
-              public final class A {
-                  public static String foo() {
-                      return "foo";
-                  }
-              }
-              """,
-            """
-              public final class A{public static String foo(){return "foo";}}
-              """
-          )
-        );
-    }
-
-    @Test
-    void multiAnnotatedOnClass() {
-        rewriteRun(
-          java(
-            """
-              import java.lang.Deprecated;
-
-              @Deprecated
-              @SuppressWarnings("unchecked")
-              class Clazz {
-              }
-              """,
-            """
-              import java.lang.Deprecated;@Deprecated@SuppressWarnings("unchecked") class Clazz{}
-              """
-          )
-        );
-    }
-
-    // This test can not be reproduced by running MinimumViableSpacingVisitor only, so using `AutoFormat` recipe here.
-    @Issue("https://github.com/openrewrite/rewrite/issues/3346")
-    @Test
-    void annotatedReturnTypeExpression() {
-        rewriteRun(
-          spec -> spec.recipe(new AutoFormat(null)),
-          java(
-            """
-              class A {
-                  public @Deprecated String method() {
-                      return "name";
+  @Test
+  void variableDeclarationsInForLoops() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void foo(final int[] arr) {
+                  for (int n = 0, x = 0; n < 100; n++, x++) {
                   }
 
-                  public    @Deprecated String method2() {
-                      return "name";
-                  }
-              }
-              """,
-            """
-              class A {
-                  public @Deprecated String method() {
-                      return "name";
+                  for (int i: arr) {
                   }
 
-                  public @Deprecated String method2() {
-                      return "name";
+                  for (final int i: arr) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class Test{void foo(final int[] arr){for(int n=0,x=0;n<100;n++,x++){}for(int i:arr){}for(final int i:arr){}}}
+          """
+      )
+    );
+  }
 
-    @Test
-    void annotatedFinalParameter() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new MinimumViableSpacingVisitor<>(null))
-          ),
-          java(
-            """
-              class A {
-                  public String method(final @Deprecated int a) {
-                      return "name";
-                  }
+  @Issue("https://github.com/openrewrite/rewrite/issues/758")
+  @Test
+  void spacesBetweenModifiers() {
+    rewriteRun(
+      java(
+        """
+          public final class A {
+              public static String foo() {
+                  return "foo";
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          public final class A{public static String foo(){return "foo";}}
+          """
+      )
+    );
+  }
 
-    @Test
-    void yieldReformatted() {
-        rewriteRun(
-          spec -> spec.recipe(new AutoFormat(null)),
-          java(
-            """
-              class Test {
-                  String yielded(int i) {
-                      return switch (i) {
-                          default: yield"value";
-                      };
-                  }
+  @Test
+  void multiAnnotatedOnClass() {
+    rewriteRun(
+      java(
+        """
+          import java.lang.Deprecated;
+
+          @Deprecated
+          @SuppressWarnings("unchecked")
+          class Clazz {
+          }
+          """,
+        """
+          import java.lang.Deprecated;@Deprecated@SuppressWarnings("unchecked") class Clazz{}
+          """
+      )
+    );
+  }
+
+  // This test can not be reproduced by running MinimumViableSpacingVisitor only, so using `AutoFormat` recipe here.
+  @Issue("https://github.com/openrewrite/rewrite/issues/3346")
+  @Test
+  void annotatedReturnTypeExpression() {
+    rewriteRun(
+      spec -> spec.recipe(new AutoFormat(null)),
+      java(
+        """
+          class A {
+              public @Deprecated String method() {
+                  return "name";
               }
-              """,
-            """
-              class Test {
-                  String yielded(int i) {
-                      return switch (i) {
-                          default:
-                              yield "value";
-                      };
-                  }
+
+              public    @Deprecated String method2() {
+                  return "name";
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void importStatement() {
-        rewriteRun(
-          java(
-            """
-              import java.io.Serial;
-
-              class Clazz {}
-              """,
-            """
-              import java.io.Serial;class Clazz{}
-              """
-          )
-        );
-    }
-
-    @Test
-    void fieldWithModifier() {
-        rewriteRun(
-          java(
-            """
-              class Clazz {
-                  static long serialVersionUID = 1L;
+          }
+          """,
+        """
+          class A {
+              public @Deprecated String method() {
+                  return "name";
               }
-              """,
-            """
-              class Clazz{static long serialVersionUID=1L;}
-              """
-          )
-        );
-    }
 
-    @Test
-    void fieldWithModifiers() {
-        rewriteRun(
-          java(
-            """
-              class Clazz {
-                  static final long serialVersionUID = 1L;
+              public @Deprecated String method2() {
+                  return "name";
               }
-              """,
-            """
-              class Clazz{static final long serialVersionUID=1L;}
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiAnnotatedFieldWithModifier() {
-        rewriteRun(
-          java(
-            """
-              import java.io.Serial;
-              import org.jspecify.annotations.NonNull;
-
-              class Clazz {
-                  @NonNull @Serial static long serialVersionUID = 1L;
+  @Test
+  void annotatedFinalParameter() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new MinimumViableSpacingVisitor<>(null))
+      ),
+      java(
+        """
+          class A {
+              public String method(final @Deprecated int a) {
+                  return "name";
               }
-              """,
-            """
-              import java.io.Serial;import org.jspecify.annotations.NonNull;class Clazz{@NonNull@Serial static long serialVersionUID=1L;}
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void annotatedFieldWithModifier() {
-        rewriteRun(
-          java(
-            """
-              import java.io.Serial;
-
-              class Clazz {
-                  @Serial static long serialVersionUID = 1L;
+  @Test
+  void yieldReformatted() {
+    rewriteRun(
+      spec -> spec.recipe(new AutoFormat(null)),
+      java(
+        """
+          class Test {
+              String yielded(int i) {
+                  return switch (i) {
+                      default: yield"value";
+                  };
               }
-              """,
-            """
-              import java.io.Serial;class Clazz{@Serial static long serialVersionUID=1L;}
-              """
-          )
-        );
-    }
-
-    @Test
-    void annotatedFieldWithModifiers() {
-        rewriteRun(
-          java(
-            """
-              import java.io.Serial;
-
-              class Clazz {
-                  @Serial private static final long serialVersionUID = 1L;
+          }
+          """,
+        """
+          class Test {
+              String yielded(int i) {
+                  return switch (i) {
+                      default:
+                          yield "value";
+                  };
               }
-              """,
-            """
-              import java.io.Serial;class Clazz{@Serial private static final long serialVersionUID=1L;}
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void classExtends() {
-        rewriteRun(
-          java(
-            """
-              import java.lang.Exception;
+  @Test
+  void importStatement() {
+    rewriteRun(
+      java(
+        """
+          import java.io.Serial;
 
-              class MyException extends Exception {
-              }
-              """,
-            """
-              import java.lang.Exception;class MyException extends Exception{}
-              """
-          )
-        );
-    }
+          class Clazz {}
+          """,
+        """
+          import java.io.Serial;class Clazz{}
+          """
+      )
+    );
+  }
 
-    @Test
-    void classImplements() {
-        rewriteRun(
-          java(
-            """
-              import java.io.Serializable;
+  @Test
+  void fieldWithModifier() {
+    rewriteRun(
+      java(
+        """
+          class Clazz {
+              static long serialVersionUID = 1L;
+          }
+          """,
+        """
+          class Clazz{static long serialVersionUID=1L;}
+          """
+      )
+    );
+  }
 
-              class Clazz implements Serializable {
-              }
-              """,
-            """
-              import java.io.Serializable;class Clazz implements Serializable{}
-              """
-          )
-        );
-    }
+  @Test
+  void fieldWithModifiers() {
+    rewriteRun(
+      java(
+        """
+          class Clazz {
+              static final long serialVersionUID = 1L;
+          }
+          """,
+        """
+          class Clazz{static final long serialVersionUID=1L;}
+          """
+      )
+    );
+  }
 
-    @Test
-    void classImplementsSeveral() {
-        rewriteRun(
-          java(
-            """
-              import java.io.Serializable;
-              import java.lang.Cloneable;
+  @Test
+  void multiAnnotatedFieldWithModifier() {
+    rewriteRun(
+      java(
+        """
+          import java.io.Serial;
+          import org.jspecify.annotations.NonNull;
 
-              class Clazz implements Serializable, Cloneable {
-              }
-              """,
-            """
-              import java.io.Serializable;import java.lang.Cloneable;class Clazz implements Serializable,Cloneable{}
-              """
-          )
-        );
-    }
+          class Clazz {
+              @NonNull @Serial static long serialVersionUID = 1L;
+          }
+          """,
+        """
+          import java.io.Serial;import org.jspecify.annotations.NonNull;class Clazz{@NonNull@Serial static long serialVersionUID=1L;}
+          """
+      )
+    );
+  }
 
-    @Test
-    void classExtendsAndImplementsSeveral() {
-        rewriteRun(
-          java(
-            """
-              import java.io.Serializable;
-              import java.lang.Cloneable;
-              import java.lang.Exception;
+  @Test
+  void annotatedFieldWithModifier() {
+    rewriteRun(
+      java(
+        """
+          import java.io.Serial;
 
-              class MyException extends Exception implements Serializable, Cloneable {
-              }
-              """,
-            """
-              import java.io.Serializable;import java.lang.Cloneable;import java.lang.Exception;class MyException extends Exception implements Serializable,Cloneable{}
-              """
-          )
-        );
-    }
+          class Clazz {
+              @Serial static long serialVersionUID = 1L;
+          }
+          """,
+        """
+          import java.io.Serial;class Clazz{@Serial static long serialVersionUID=1L;}
+          """
+      )
+    );
+  }
+
+  @Test
+  void annotatedFieldWithModifiers() {
+    rewriteRun(
+      java(
+        """
+          import java.io.Serial;
+
+          class Clazz {
+              @Serial private static final long serialVersionUID = 1L;
+          }
+          """,
+        """
+          import java.io.Serial;class Clazz{@Serial private static final long serialVersionUID=1L;}
+          """
+      )
+    );
+  }
+
+  @Test
+  void classExtends() {
+    rewriteRun(
+      java(
+        """
+          import java.lang.Exception;
+
+          class MyException extends Exception {
+          }
+          """,
+        """
+          import java.lang.Exception;class MyException extends Exception{}
+          """
+      )
+    );
+  }
+
+  @Test
+  void classImplements() {
+    rewriteRun(
+      java(
+        """
+          import java.io.Serializable;
+
+          class Clazz implements Serializable {
+          }
+          """,
+        """
+          import java.io.Serializable;class Clazz implements Serializable{}
+          """
+      )
+    );
+  }
+
+  @Test
+  void classImplementsSeveral() {
+    rewriteRun(
+      java(
+        """
+          import java.io.Serializable;
+          import java.lang.Cloneable;
+
+          class Clazz implements Serializable, Cloneable {
+          }
+          """,
+        """
+          import java.io.Serializable;import java.lang.Cloneable;class Clazz implements Serializable,Cloneable{}
+          """
+      )
+    );
+  }
+
+  @Test
+  void classExtendsAndImplementsSeveral() {
+    rewriteRun(
+      java(
+        """
+          import java.io.Serializable;
+          import java.lang.Cloneable;
+          import java.lang.Exception;
+
+          class MyException extends Exception implements Serializable, Cloneable {
+          }
+          """,
+        """
+          import java.io.Serializable;import java.lang.Cloneable;import java.lang.Exception;class MyException extends Exception implements Serializable,Cloneable{}
+          """
+      )
+    );
+  }
 }

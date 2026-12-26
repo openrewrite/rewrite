@@ -74,516 +74,518 @@ import static java.util.stream.Collectors.toList;
  */
 @NullMarked
 public class ReloadableJava25Parser implements JavaParser {
-    private final JavaTypeCache typeCache;
-    private final JavaTypeFactory typeFactory;
+  private final JavaTypeCache typeCache;
+  private final JavaTypeFactory typeFactory;
 
-    @Nullable
-    private Collection<Path> classpath;
+  @Nullable
+  private Collection<Path> classpath;
 
-    @Nullable
-    private final Collection<Input> dependsOn;
+  @Nullable
+  private final Collection<Input> dependsOn;
 
-    private static final Map<Path, List<Path>> LEGACY_PLATFORMS = new ConcurrentHashMap<>();
-    private final ByteArrayCapableJavacFileManager pfm;
-    private final Context context;
-    private final JavaCompiler compiler;
-    private final ResettableLog compilerLog;
-    private final Collection<NamedStyles> styles;
-    private final List<Processor> annotationProcessors;
-    private final boolean typeAttribution;
+  private static final Map<Path, List<Path>> LEGACY_PLATFORMS = new ConcurrentHashMap<>();
+  private final ByteArrayCapableJavacFileManager pfm;
+  private final Context context;
+  private final JavaCompiler compiler;
+  private final ResettableLog compilerLog;
+  private final Collection<NamedStyles> styles;
+  private final List<Processor> annotationProcessors;
+  private final boolean typeAttribution;
 
-    private ReloadableJava25Parser(
-            boolean logCompilationWarningsAndErrors,
-            boolean typeAttribution,
-            @Nullable Collection<Path> classpath,
-            Collection<byte[]> classBytesClasspath,
-            @Nullable Collection<Input> dependsOn,
-            Charset charset,
-            Collection<NamedStyles> styles,
-            JavaTypeCache typeCache,
-            @Nullable JavaTypeFactory typeFactory,
-            @Nullable Path javaPlatform,
-            @Nullable Integer sourceCompatibility) {
-        this.classpath = classpath;
-        this.dependsOn = dependsOn;
-        this.styles = styles;
-        this.typeAttribution = typeAttribution;
-        this.typeCache = typeCache;
-        this.typeFactory = typeFactory != null ? typeFactory : new DefaultJavaTypeFactory(typeCache);
+  private ReloadableJava25Parser(
+    boolean logCompilationWarningsAndErrors,
+    boolean typeAttribution,
+    @Nullable Collection<Path> classpath,
+    Collection<byte[]> classBytesClasspath,
+    @Nullable Collection<Input> dependsOn,
+    Charset charset,
+    Collection<NamedStyles> styles,
+    JavaTypeCache typeCache,
+    @Nullable JavaTypeFactory typeFactory,
+    @Nullable Path javaPlatform,
+    @Nullable Integer sourceCompatibility) {
+    this.classpath = classpath;
+    this.dependsOn = dependsOn;
+    this.styles = styles;
+    this.typeAttribution = typeAttribution;
+    this.typeCache = typeCache;
+    this.typeFactory = typeFactory != null ? typeFactory : new DefaultJavaTypeFactory(typeCache);
 
-        this.context = new Context();
-        this.compilerLog = new ResettableLog(context);
-        Path runtimeJar = javaPlatform == null ? null : java8RuntimeJar(javaPlatform);
-        if (runtimeJar != null && sourceCompatibility != null && sourceCompatibility > 8) {
-            throw new IllegalArgumentException("A Java 8 platform requires source compatibility 8");
+    this.context = new Context();
+    this.compilerLog = new ResettableLog(context);
+    Path runtimeJar = javaPlatform == null ? null : java8RuntimeJar(javaPlatform);
+    if (runtimeJar != null && sourceCompatibility != null && sourceCompatibility > 8) {
+      throw new IllegalArgumentException("A Java 8 platform requires source compatibility 8");
+    }
+    Integer source = sourceCompatibility != null ? sourceCompatibility : runtimeJar != null ? 8 : null;
+    if (source != null) {
+      Options.instance(context).put(Option.SOURCE, source.toString());
+      Options.instance(context).put(Option.TARGET, source.toString());
+    }
+    compilerLog.enforcedSource = source;
+    this.pfm = new ByteArrayCapableJavacFileManager(context, true, charset, classBytesClasspath);
+    try {
+      // Dependency jars supply bytecode; source dependencies arrive through dependsOn.
+      pfm.setLocationFromPaths(StandardLocation.SOURCE_PATH, emptyList());
+      if (javaPlatform != null) {
+        if (source != null && source <= 8) {
+          pfm.setLocationFromPaths(StandardLocation.PLATFORM_CLASS_PATH, platformClasspath(javaPlatform));
+        } else {
+          pfm.setLocationFromPaths(StandardLocation.SYSTEM_MODULES, List.of(javaPlatform));
         }
-        Integer source = sourceCompatibility != null ? sourceCompatibility : runtimeJar != null ? 8 : null;
-        if (source != null) {
-            Options.instance(context).put(Option.SOURCE, source.toString());
-            Options.instance(context).put(Option.TARGET, source.toString());
-        }
-        compilerLog.enforcedSource = source;
-        this.pfm = new ByteArrayCapableJavacFileManager(context, true, charset, classBytesClasspath);
-        try {
-            // Dependency jars supply bytecode; source dependencies arrive through dependsOn.
-            pfm.setLocationFromPaths(StandardLocation.SOURCE_PATH, emptyList());
-            if (javaPlatform != null) {
-                if (source != null && source <= 8) {
-                    pfm.setLocationFromPaths(StandardLocation.PLATFORM_CLASS_PATH, platformClasspath(javaPlatform));
-                } else {
-                    pfm.setLocationFromPaths(StandardLocation.SYSTEM_MODULES, List.of(javaPlatform));
-                }
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-
-        // otherwise, consecutive string literals in binary expressions are concatenated by the parser, losing the original
-        // structure of the expression!
-        Options.instance(context).put("allowStringFolding", "false");
-        Options.instance(context).put("compilePolicy", "attr");
-
-        // JavaCompiler line 452 (call to ImplicitSourcePolicy.decode(..))
-        Options.instance(context).put("-implicit", "none");
-
-        // https://docs.oracle.com/en/java/javacard/3.1/guide/setting-java-compiler-options.html
-        Options.instance(context).put("-g", "-g");
-        Options.instance(context).put("-proc", "none");
-        Options.instance(context).put("-parameters", "true");
-
-        // Ensure type attribution continues despite errors in individual files or nodes.
-        // If an error occurs in a single file or node, type attribution should still proceed
-        // for all other source files and unaffected nodes within the same file.
-        Options.instance(context).put("should-stop.ifError", "GENERATE");
-
-        annotationProcessors = new ArrayList<>(1);
-        if (classpath != null && classpath.stream().anyMatch(it -> it.toString().contains("lombok"))) {
-            try {
-                Processor lombokProcessor = LombokSupport.createLombokProcessor(getClass().getClassLoader());
-                if (lombokProcessor != null) {
-                    Options.instance(context).put(Option.PROCESSOR, "lombok.launch.AnnotationProcessorHider$AnnotationProcessor");
-                    annotationProcessors.add(lombokProcessor);
-                }
-            } catch (ReflectiveOperationException ignore) {
-                // Lombok was not found or could not be initialized
-            }
-        }
-
-        // MUST be created (registered with the context) after pfm and compilerLog
-        compiler = new JavaCompiler(context);
-
-        // otherwise, the JavacParser will use EmptyEndPosTable, effectively setting -1 as the end position
-        // for every tree element
-        compiler.genEndPos = true;
-
-        compiler.keepComments = true;
-
-        // we don't need this, so as a minor performance improvement, omit these compiler features
-        compiler.lineDebugInfo = false;
-
-        compilerLog.setWriters(new PrintWriter(new Writer() {
-            @Override
-            public void write(char[] cbuf, int off, int len) {
-                if (logCompilationWarningsAndErrors) {
-                    String log = new String(Arrays.copyOfRange(cbuf, off, len));
-                    if (!log.isBlank()) {
-                        LoggerFactory.getLogger(ReloadableJava25Parser.class).warn(log);
-                    }
-                }
-            }
-
-            @Override
-            public void flush() {
-            }
-
-            @Override
-            public void close() {
-            }
-        }));
-
-        compileDependencies();
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
 
-    private static @Nullable Path java8RuntimeJar(Path home) {
-        for (Path rt : List.of(home.resolve("lib/rt.jar"), home.resolve("jre/lib/rt.jar"))) {
-            if (Files.isRegularFile(rt)) {
-                return rt;
-            }
+    // otherwise, consecutive string literals in binary expressions are concatenated by the parser, losing the original
+    // structure of the expression!
+    Options.instance(context).put("allowStringFolding", "false");
+    Options.instance(context).put("compilePolicy", "attr");
+
+    // JavaCompiler line 452 (call to ImplicitSourcePolicy.decode(..))
+    Options.instance(context).put("-implicit", "none");
+
+    // https://docs.oracle.com/en/java/javacard/3.1/guide/setting-java-compiler-options.html
+    Options.instance(context).put("-g", "-g");
+    Options.instance(context).put("-proc", "none");
+    Options.instance(context).put("-parameters", "true");
+
+    // Ensure type attribution continues despite errors in individual files or nodes.
+    // If an error occurs in a single file or node, type attribution should still proceed
+    // for all other source files and unaffected nodes within the same file.
+    Options.instance(context).put("should-stop.ifError", "GENERATE");
+
+    annotationProcessors = new ArrayList<>(1);
+    if (classpath != null && classpath.stream().anyMatch(it -> it.toString().contains("lombok"))) {
+      try {
+        Processor lombokProcessor = LombokSupport.createLombokProcessor(getClass().getClassLoader());
+        if (lombokProcessor != null) {
+          Options.instance(context).put(Option.PROCESSOR, "lombok.launch.AnnotationProcessorHider$AnnotationProcessor");
+          annotationProcessors.add(lombokProcessor);
         }
-        return null;
+      } catch (ReflectiveOperationException ignore) {
+        // Lombok was not found or could not be initialized
+      }
     }
 
-    private static List<Path> platformClasspath(Path javaHome) {
-        // Keep runtime images open while their paths are used by parser file managers.
-        return LEGACY_PLATFORMS.computeIfAbsent(javaHome.toAbsolutePath().normalize(), home -> {
-            try {
-                Path runtimeJar = java8RuntimeJar(home);
-                if (runtimeJar != null) {
-                    return java8PlatformClasspath(runtimeJar);
-                }
-                FileSystem image = FileSystems.newFileSystem(URI.create("jrt:/"), Map.of("java.home", home.toString()));
-                try (Stream<Path> modules = Files.list(image.getPath("/modules"))) {
-                    return modules.sorted().toList();
-                }
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
+    // MUST be created (registered with the context) after pfm and compilerLog
+    compiler = new JavaCompiler(context);
+
+    // otherwise, the JavacParser will use EmptyEndPosTable, effectively setting -1 as the end position
+    // for every tree element
+    compiler.genEndPos = true;
+
+    compiler.keepComments = true;
+
+    // we don't need this, so as a minor performance improvement, omit these compiler features
+    compiler.lineDebugInfo = false;
+
+    compilerLog.setWriters(new PrintWriter(new Writer() {
+      @Override
+      public void write(char[] cbuf, int off, int len) {
+        if (logCompilationWarningsAndErrors) {
+          String log = new String(Arrays.copyOfRange(cbuf, off, len));
+          if (!log.isBlank()) {
+            LoggerFactory.getLogger(ReloadableJava25Parser.class).warn(log);
+          }
+        }
+      }
+
+      @Override
+      public void flush() {
+      }
+
+      @Override
+      public void close() {
+      }
+    }));
+
+    compileDependencies();
+  }
+
+  private static @Nullable Path java8RuntimeJar(Path home) {
+    for (Path rt : List.of(home.resolve("lib/rt.jar"), home.resolve("jre/lib/rt.jar"))) {
+      if (Files.isRegularFile(rt)) {
+        return rt;
+      }
+    }
+    return null;
+  }
+
+  private static List<Path> platformClasspath(Path javaHome) {
+    // Keep runtime images open while their paths are used by parser file managers.
+    return LEGACY_PLATFORMS.computeIfAbsent(javaHome.toAbsolutePath().normalize(), home -> {
+      try {
+        Path runtimeJar = java8RuntimeJar(home);
+        if (runtimeJar != null) {
+          return java8PlatformClasspath(runtimeJar);
+        }
+        FileSystem image = FileSystems.newFileSystem(URI.create("jrt:/"), Map.of("java.home", home.toString()));
+        try (Stream<Path> modules = Files.list(image.getPath("/modules"))) {
+          return modules.sorted().toList();
+        }
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    });
+  }
+
+  private static List<Path> java8PlatformClasspath(Path rtJar) throws IOException {
+    List<Path> platform = new ArrayList<>();
+    platform.add(rtJar);
+    for (String name : List.of("resources.jar", "sunrsasign.jar", "jsse.jar", "jce.jar", "charsets.jar", "jfr.jar")) {
+      Path jar = rtJar.resolveSibling(name);
+      if (Files.isRegularFile(jar)) {
+        platform.add(jar);
+      }
+    }
+    Path extensions = rtJar.resolveSibling("ext");
+    if (Files.isDirectory(extensions)) {
+      try (Stream<Path> jars = Files.list(extensions)) {
+        jars.filter(path -> path.getFileName().toString().endsWith(".jar"))
+          .sorted().forEach(platform::add);
+      }
+    }
+    return platform;
+  }
+
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
+    ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
+    compilerLog.incompatibleSources.clear();
+    compilerLog.compilationErrors = ctx.getMessage(JavaParser.COMPILATION_ERRORS);
+    LinkedHashMap<Input, JCTree.JCCompilationUnit> cus;
+    try {
+      cus = parseInputsToCompilerAst(sourceFiles, ctx);
+    } finally {
+      compilerLog.compilationErrors = null;
+    }
+    return cus.entrySet().stream().map(cuByPath -> {
+      Input input = cuByPath.getKey();
+      parsingListener.startedParsing(input);
+      try {
+        List<String> incompatible = compilerLog.incompatibleSources.get(cuByPath.getValue().sourcefile.toUri());
+        if (incompatible != null) {
+          throw new IllegalArgumentException("Source is incompatible with Java " + compilerLog.enforcedSource +
+            ": " + String.join("; ", incompatible));
+        }
+        ReloadableJava25ParserVisitor parser = new ReloadableJava25ParserVisitor(
+          input.getRelativePath(relativeTo),
+          input.getFileAttributes(),
+          input.getSource(ctx),
+          styles,
+          typeFactory,
+          ctx,
+          context
+        );
+
+        J.CompilationUnit cu = (J.CompilationUnit) parser.scan(cuByPath.getValue(), Space.EMPTY);
+        //noinspection DataFlowIssue
+        cuByPath.setValue(null); // allow memory used by this JCCompilationUnit to be released
+        parsingListener.parsed(input, cu);
+        return requirePrintEqualsInput(cu, input, relativeTo, ctx);
+      } catch (Throwable t) {
+        ctx.getOnError().accept(t);
+        return ParseError.build(this, input, relativeTo, ctx, t);
+      }
+    });
+  }
+
+  LinkedHashMap<Input, JCTree.JCCompilationUnit> parseInputsToCompilerAst(Iterable<Input> sourceFiles, ExecutionContext ctx) {
+    if (classpath != null) { // override classpath
+      // Lombok is expected to replace the file manager with its own, so we need to check for that
+      if (context.get(JavaFileManager.class) != pfm && (annotationProcessors.isEmpty() || !(context.get(JavaFileManager.class) instanceof ForwardingJavaFileManager))) {
+        throw new IllegalStateException("JavaFileManager has been forked unexpectedly");
+      }
+
+      try {
+        pfm.setClasspath(new ArrayList<>(classpath),
+          Boolean.TRUE.equals(ctx.getMessage(JavaParser.SHARE_CLASSPATH_JAR_INDEX)));
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
     }
 
-    private static List<Path> java8PlatformClasspath(Path rtJar) throws IOException {
-        List<Path> platform = new ArrayList<>();
-        platform.add(rtJar);
-        for (String name : List.of("resources.jar", "sunrsasign.jar", "jsse.jar", "jce.jar", "charsets.jar", "jfr.jar")) {
-            Path jar = rtJar.resolveSibling(name);
-            if (Files.isRegularFile(jar)) {
-                platform.add(jar);
-            }
-        }
-        Path extensions = rtJar.resolveSibling("ext");
-        if (Files.isDirectory(extensions)) {
-            try (Stream<Path> jars = Files.list(extensions)) {
-                jars.filter(path -> path.getFileName().toString().endsWith(".jar"))
-                        .sorted().forEach(platform::add);
-            }
-        }
-        return platform;
+    LinkedHashMap<Input, JCTree.JCCompilationUnit> cus = new LinkedHashMap<>();
+    List<ReloadableJava25ParserInputFileObject> inputFileObjects = acceptedInputs(sourceFiles)
+      .map(input -> new ReloadableJava25ParserInputFileObject(input, ctx))
+      .toList();
+    if (!annotationProcessors.isEmpty()) {
+      compiler.initProcessAnnotations(annotationProcessors, inputFileObjects, emptyList());
     }
+    try {
+      //noinspection unchecked
+      com.sun.tools.javac.util.List<JCTree.JCCompilationUnit> jcCompilationUnits = compiler.parseFiles((List<JavaFileObject>) (List<?>) inputFileObjects, true);
+      for (int i = 0; i < inputFileObjects.size(); i++) {
+        cus.put(inputFileObjects.get(i).getInput(), jcCompilationUnits.get(i));
+      }
+      try {
+        initModules(cus.values());
+        enterAll(cus.values());
 
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
-        ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
-        compilerLog.incompatibleSources.clear();
-        compilerLog.compilationErrors = ctx.getMessage(JavaParser.COMPILATION_ERRORS);
-        LinkedHashMap<Input, JCTree.JCCompilationUnit> cus;
-        try {
-            cus = parseInputsToCompilerAst(sourceFiles, ctx);
-        } finally {
-            compilerLog.compilationErrors = null;
+        // For some reason this is necessary in JDK 9+, where the internal block counter that
+        // annotationsBlocked() tests against remains >0 after attribution.
+        Annotate annotate = Annotate.instance(context);
+        while (annotate.annotationsBlocked()) {
+          annotate.unblockAnnotations(); // also flushes once unblocked
         }
-        return cus.entrySet().stream().map(cuByPath -> {
-            Input input = cuByPath.getKey();
-            parsingListener.startedParsing(input);
-            try {
-                List<String> incompatible = compilerLog.incompatibleSources.get(cuByPath.getValue().sourcefile.toUri());
-                if (incompatible != null) {
-                    throw new IllegalArgumentException("Source is incompatible with Java " + compilerLog.enforcedSource +
-                            ": " + String.join("; ", incompatible));
-                }
-                ReloadableJava25ParserVisitor parser = new ReloadableJava25ParserVisitor(
-                        input.getRelativePath(relativeTo),
-                        input.getFileAttributes(),
-                        input.getSource(ctx),
-                        styles,
-                        typeFactory,
-                        ctx,
-                        context
-                );
-
-                J.CompilationUnit cu = (J.CompilationUnit) parser.scan(cuByPath.getValue(), Space.EMPTY);
-                //noinspection DataFlowIssue
-                cuByPath.setValue(null); // allow memory used by this JCCompilationUnit to be released
-                parsingListener.parsed(input, cu);
-                return requirePrintEqualsInput(cu, input, relativeTo, ctx);
-            } catch (Throwable t) {
-                ctx.getOnError().accept(t);
-                return ParseError.build(this, input, relativeTo, ctx, t);
-            }
-        });
-    }
-
-    LinkedHashMap<Input, JCTree.JCCompilationUnit> parseInputsToCompilerAst(Iterable<Input> sourceFiles, ExecutionContext ctx) {
-        if (classpath != null) { // override classpath
-            // Lombok is expected to replace the file manager with its own, so we need to check for that
-            if (context.get(JavaFileManager.class) != pfm && (annotationProcessors.isEmpty() || !(context.get(JavaFileManager.class) instanceof ForwardingJavaFileManager))) {
-                throw new IllegalStateException("JavaFileManager has been forked unexpectedly");
-            }
-
-            try {
-                pfm.setClasspath(new ArrayList<>(classpath),
-                        Boolean.TRUE.equals(ctx.getMessage(JavaParser.SHARE_CLASSPATH_JAR_INDEX)));
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
-
-        LinkedHashMap<Input, JCTree.JCCompilationUnit> cus = new LinkedHashMap<>();
-        List<ReloadableJava25ParserInputFileObject> inputFileObjects = acceptedInputs(sourceFiles)
-                .map(input -> new ReloadableJava25ParserInputFileObject(input, ctx))
-                .toList();
         if (!annotationProcessors.isEmpty()) {
-            compiler.initProcessAnnotations(annotationProcessors, inputFileObjects, emptyList());
+          compiler.processAnnotations(jcCompilationUnits, emptyList());
         }
+      } catch (Throwable t) {
+        handleParsingException(ctx, t);
+      }
+
+      if (!typeAttribution) {
+        compiler.todo.clear();
+      }
+      while (!compiler.todo.isEmpty()) {
         try {
-            //noinspection unchecked
-            com.sun.tools.javac.util.List<JCTree.JCCompilationUnit> jcCompilationUnits = compiler.parseFiles((List<JavaFileObject>) (List<?>) inputFileObjects, true);
-            for (int i = 0; i < inputFileObjects.size(); i++) {
-                cus.put(inputFileObjects.get(i).getInput(), jcCompilationUnits.get(i));
-            }
-            try {
-                initModules(cus.values());
-                enterAll(cus.values());
-
-                // For some reason this is necessary in JDK 9+, where the internal block counter that
-                // annotationsBlocked() tests against remains >0 after attribution.
-                Annotate annotate = Annotate.instance(context);
-                while (annotate.annotationsBlocked()) {
-                    annotate.unblockAnnotations(); // also flushes once unblocked
-                }
-                if (!annotationProcessors.isEmpty()) {
-                    compiler.processAnnotations(jcCompilationUnits, emptyList());
-                }
-            } catch (Throwable t) {
-                handleParsingException(ctx, t);
-            }
-
-            if (!typeAttribution) {
-                compiler.todo.clear();
-            }
-            while (!compiler.todo.isEmpty()) {
-                try {
-                    if (compilerLog.compilationErrors == null) {
-                        compiler.attribute(compiler.todo);
-                    } else {
-                        // javac reports some errors, such as an unreported exception, as it analyzes the flow
-                        compiler.flow(compiler.attribute(compiler.todo));
-                    }
-                } catch (Throwable t) {
-                    handleParsingException(ctx, t);
-                }
-            }
-        } catch (IllegalStateException e) {
-            if ("endPosTable already set".equals(e.getMessage())) {
-                throw new IllegalStateException(
-                        "Call reset() on JavaParser before parsing another set of source files that " +
-                        "have some of the same fully qualified names.", e);
-            }
-            throw e;
+          if (compilerLog.compilationErrors == null) {
+            compiler.attribute(compiler.todo);
+          } else {
+            // javac reports some errors, such as an unreported exception, as it analyzes the flow
+            compiler.flow(compiler.attribute(compiler.todo));
+          }
+        } catch (Throwable t) {
+          handleParsingException(ctx, t);
         }
-
-        return cus;
+      }
+    } catch (IllegalStateException e) {
+      if ("endPosTable already set".equals(e.getMessage())) {
+        throw new IllegalStateException(
+          "Call reset() on JavaParser before parsing another set of source files that " +
+            "have some of the same fully qualified names.", e);
+      }
+      throw e;
     }
 
-    private void handleParsingException(ExecutionContext ctx, Throwable t) {
-        // when symbol entering fails on problems like missing types, attribution can often times proceed
-        // unhindered, but it sometimes cannot (so attribution is always best-effort in the presence of errors)
-        ctx.getOnError().accept(new JavaParsingException("Failed symbol entering or attribution", t));
+    return cus;
+  }
+
+  private void handleParsingException(ExecutionContext ctx, Throwable t) {
+    // when symbol entering fails on problems like missing types, attribution can often times proceed
+    // unhindered, but it sometimes cannot (so attribution is always best-effort in the presence of errors)
+    ctx.getOnError().accept(new JavaParsingException("Failed symbol entering or attribution", t));
+  }
+
+  @Override
+  public ReloadableJava25Parser reset() {
+    typeCache.clear();
+    compilerLog.reset();
+    pfm.flush();
+    Check.instance(context).newRound();
+    Annotate.instance(context).newRound();
+    Enter.instance(context).newRound();
+    Modules.instance(context).newRound();
+    compileDependencies();
+    return this;
+  }
+
+  @Override
+  public JavaParser reset(Collection<URI> uris) {
+    if (!uris.isEmpty()) {
+      compilerLog.reset(uris);
+    }
+    pfm.flush();
+    Check.instance(context).newRound();
+    Annotate.instance(context).newRound();
+    Enter.instance(context).newRound();
+    Modules.instance(context).newRound();
+    return this;
+  }
+
+  @Override
+  public void setClasspath(Collection<Path> classpath) {
+    this.classpath = classpath;
+  }
+
+  private void compileDependencies() {
+    if (dependsOn != null) {
+      InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+      ctx.putMessage("org.openrewrite.java.skipSourceSetMarker", true);
+      parseInputs(dependsOn, null, ctx);
+    }
+    Modules.instance(context).newRound();
+  }
+
+  /**
+   * Initialize modules
+   */
+  private void initModules(Collection<JCTree.JCCompilationUnit> cus) {
+    Modules modules = Modules.instance(context);
+    // Creating a new round is necessary for multiple pass parsing, where we want to keep the symbol table from a
+    // previous parse intact
+    modules.newRound();
+    modules.initModules(com.sun.tools.javac.util.List.from(cus));
+  }
+
+  /**
+   * Enter symbol definitions into each compilation unit's scope
+   */
+  private void enterAll(Collection<JCTree.JCCompilationUnit> cus) {
+    Enter enter = Enter.instance(context);
+    com.sun.tools.javac.util.List<JCTree.JCCompilationUnit> compilationUnits = com.sun.tools.javac.util.List.from(
+      cus.toArray(JCTree.JCCompilationUnit[]::new));
+    enter.main(compilationUnits);
+  }
+
+  private static class ResettableLog extends Log {
+    @Nullable
+    Collection<Diagnostic<? extends JavaFileObject>> compilationErrors;
+    @Nullable
+    Integer enforcedSource;
+    final Map<URI, List<String>> incompatibleSources = new HashMap<>();
+
+    protected ResettableLog(Context context) {
+      super(context);
+      // Installed first, it stays below the handlers that javac installs and removes, which pass on the
+      // errors of code that javac keeps and discard those of an attribution it only tries.
+      new DiagnosticHandler() {
+        @Override
+        public void report(JCDiagnostic diagnostic) {
+          if (enforcedSource != null && diagnostic.getKind() == Diagnostic.Kind.ERROR && diagnostic.getSource() != null &&
+            (diagnostic.getCode().startsWith("compiler.err.feature.not.supported.in.source") ||
+              diagnostic.getCode().startsWith("compiler.err.cant.resolve") &&
+                Arrays.stream(diagnostic.getArgs()).anyMatch(arg -> "var".equals(String.valueOf(arg))))) {
+            incompatibleSources.computeIfAbsent(diagnostic.getSource().toUri(), key -> new ArrayList<>())
+              .add(diagnostic.getMessage(Locale.ROOT));
+          }
+          if (compilationErrors != null && diagnostic.getKind() == Diagnostic.Kind.ERROR) {
+            compilationErrors.add(diagnostic);
+          }
+          prev.report(diagnostic);
+        }
+      };
+    }
+
+    public void reset() {
+      sourceMap.clear();
+    }
+
+    public void reset(Collection<URI> uris) {
+      sourceMap.keySet().removeIf(f -> uris.contains(f.toUri()));
+    }
+  }
+
+  public static class Builder extends JavaParser.Builder<ReloadableJava25Parser, Builder> {
+    @Override
+    protected boolean supportsCompilerConfiguration(@Nullable Integer sourceVersion) {
+      return sourceVersion == null || sourceVersion >= 8 && sourceVersion <= 25;
     }
 
     @Override
-    public ReloadableJava25Parser reset() {
-        typeCache.clear();
-        compilerLog.reset();
-        pfm.flush();
-        Check.instance(context).newRound();
-        Annotate.instance(context).newRound();
-        Enter.instance(context).newRound();
-        Modules.instance(context).newRound();
-        compileDependencies();
-        return this;
+    public ReloadableJava25Parser build() {
+      return new ReloadableJava25Parser(logCompilationWarningsAndErrors, typeAttribution, resolvedClasspath(), classBytesClasspath, dependsOn, charset, styles, resolvedTypeCache(), javaTypeFactory, javaPlatform, sourceCompatibility);
+    }
+  }
+
+  private static class ByteArrayCapableJavacFileManager extends JavacFileManager {
+    private final List<PackageAwareJavaFileObject> classByteClasspath;
+    private List<ClasspathJarIndex> indexedJars = emptyList();
+
+    public ByteArrayCapableJavacFileManager(Context context,
+      boolean register,
+      Charset charset,
+      Collection<byte[]> classByteClasspath) {
+      super(context, register, charset);
+      this.classByteClasspath = classByteClasspath.stream()
+        .map(PackageAwareJavaFileObject::new)
+        .collect(toList());
+    }
+
+    void setClasspath(List<Path> classpath, boolean shareJarIndex) throws IOException {
+      indexedJars = shareJarIndex ? ClasspathJarIndex.indexTrailingJars(classpath) : emptyList();
+      List<Path> searchedByJavac = classpath.subList(0, classpath.size() - indexedJars.size());
+      setLocationFromPaths(StandardLocation.CLASS_PATH, searchedByJavac);
     }
 
     @Override
-    public JavaParser reset(Collection<URI> uris) {
-        if (!uris.isEmpty()) {
-            compilerLog.reset(uris);
-        }
-        pfm.flush();
-        Check.instance(context).newRound();
-        Annotate.instance(context).newRound();
-        Enter.instance(context).newRound();
-        Modules.instance(context).newRound();
-        return this;
+    public Iterable<? extends File> getLocation(Location location) {
+      Iterable<? extends File> files = super.getLocation(location);
+      return StandardLocation.CLASS_PATH == location ? ClasspathJarIndex.location(files, indexedJars) : files;
     }
 
     @Override
-    public void setClasspath(Collection<Path> classpath) {
-        this.classpath = classpath;
+    public String inferBinaryName(Location location, JavaFileObject file) {
+      if (file instanceof PackageAwareJavaFileObject) {
+        return ((PackageAwareJavaFileObject) file).getClassName();
+      }
+      String indexed = ClasspathJarIndex.binaryName(file);
+      if (indexed != null) {
+        return indexed;
+      }
+      return super.inferBinaryName(location, file);
     }
 
-    private void compileDependencies() {
-        if (dependsOn != null) {
-            InMemoryExecutionContext ctx = new InMemoryExecutionContext();
-            ctx.putMessage("org.openrewrite.java.skipSourceSetMarker", true);
-            parseInputs(dependsOn, null, ctx);
-        }
-        Modules.instance(context).newRound();
+    @Override
+    public @Nullable JavaFileObject getJavaFileForInput(Location location, String className,
+      JavaFileObject.Kind kind) throws IOException {
+      JavaFileObject file = super.getJavaFileForInput(location, className, kind);
+      return file == null && StandardLocation.CLASS_PATH == location ?
+        ClasspathJarIndex.find(indexedJars, className, kind, Charset.forName(getEncodingName())) : file;
     }
 
-    /**
-     * Initialize modules
-     */
-    private void initModules(Collection<JCTree.JCCompilationUnit> cus) {
-        Modules modules = Modules.instance(context);
-        // Creating a new round is necessary for multiple pass parsing, where we want to keep the symbol table from a
-        // previous parse intact
-        modules.newRound();
-        modules.initModules(com.sun.tools.javac.util.List.from(cus));
+    @Override
+    public Iterable<JavaFileObject> list(Location location, String packageName, Set<JavaFileObject.Kind> kinds, boolean recurse) throws IOException {
+      if (StandardLocation.CLASS_PATH == location) {
+        Iterable<JavaFileObject> listed = ClasspathJarIndex.list(
+          super.list(location, packageName, kinds, recurse), indexedJars, packageName, kinds, recurse,
+          Charset.forName(getEncodingName()));
+        return classByteClasspath.isEmpty() ? listed :
+          Stream.concat(classByteClasspath.stream()
+              .filter(jfo -> jfo.getPackage().equals(packageName)),
+            StreamSupport.stream(listed.spliterator(), false)
+          ).collect(toList());
+      }
+      return super.list(location, packageName, kinds, recurse);
     }
+  }
 
-    /**
-     * Enter symbol definitions into each compilation unit's scope
-     */
-    private void enterAll(Collection<JCTree.JCCompilationUnit> cus) {
-        Enter enter = Enter.instance(context);
-        com.sun.tools.javac.util.List<JCTree.JCCompilationUnit> compilationUnits = com.sun.tools.javac.util.List.from(
-                cus.toArray(JCTree.JCCompilationUnit[]::new));
-        enter.main(compilationUnits);
-    }
+  private static class PackageAwareJavaFileObject extends SimpleJavaFileObject {
+    private final String pkg;
+    @Getter
+    private final String className;
+    private final byte[] classBytes;
 
-    private static class ResettableLog extends Log {
-        @Nullable Collection<Diagnostic<? extends JavaFileObject>> compilationErrors;
-        @Nullable Integer enforcedSource;
-        final Map<URI, List<String>> incompatibleSources = new HashMap<>();
+    private PackageAwareJavaFileObject(byte[] classBytes) {
+      super(URI.create("file:///.byteArray"), Kind.CLASS);
 
-        protected ResettableLog(Context context) {
-            super(context);
-            // Installed first, it stays below the handlers that javac installs and removes, which pass on the
-            // errors of code that javac keeps and discard those of an attribution it only tries.
-            new DiagnosticHandler() {
-                @Override
-                public void report(JCDiagnostic diagnostic) {
-                    if (enforcedSource != null && diagnostic.getKind() == Diagnostic.Kind.ERROR && diagnostic.getSource() != null &&
-                            (diagnostic.getCode().startsWith("compiler.err.feature.not.supported.in.source") ||
-                                    diagnostic.getCode().startsWith("compiler.err.cant.resolve") &&
-                                            Arrays.stream(diagnostic.getArgs()).anyMatch(arg -> "var".equals(String.valueOf(arg))))) {
-                        incompatibleSources.computeIfAbsent(diagnostic.getSource().toUri(), key -> new ArrayList<>())
-                                .add(diagnostic.getMessage(Locale.ROOT));
-                    }
-                    if (compilationErrors != null && diagnostic.getKind() == Diagnostic.Kind.ERROR) {
-                        compilationErrors.add(diagnostic);
-                    }
-                    prev.report(diagnostic);
-                }
-            };
-        }
+      AtomicReference<String> pkgRef = new AtomicReference<>();
+      AtomicReference<String> nameRef = new AtomicReference<>();
 
-        public void reset() {
-            sourceMap.clear();
-        }
-
-        public void reset(Collection<URI> uris) {
-            sourceMap.keySet().removeIf(f -> uris.contains(f.toUri()));
-        }
-    }
-
-    public static class Builder extends JavaParser.Builder<ReloadableJava25Parser, Builder> {
+      ClassReader classReader = new ClassReader(classBytes);
+      classReader.accept(new ClassVisitor(Opcodes.ASM9) {
         @Override
-        protected boolean supportsCompilerConfiguration(@Nullable Integer sourceVersion) {
-            return sourceVersion == null || sourceVersion >= 8 && sourceVersion <= 25;
+        public void visit(int version, int access, String name, String signature, String superName, String[] interfaces) {
+          if (name.contains("/")) {
+            pkgRef.set(name.substring(0, name.lastIndexOf('/'))
+              .replace('/', '.'));
+            nameRef.set(name.substring(name.lastIndexOf('/') + 1));
+          } else {
+            pkgRef.set("");
+            nameRef.set(name);
+          }
         }
+      }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES);
 
-        @Override
-        public ReloadableJava25Parser build() {
-            return new ReloadableJava25Parser(logCompilationWarningsAndErrors, typeAttribution, resolvedClasspath(), classBytesClasspath, dependsOn, charset, styles, resolvedTypeCache(), javaTypeFactory, javaPlatform, sourceCompatibility);
-        }
+      this.pkg = pkgRef.get();
+      this.className = nameRef.get();
+      this.classBytes = classBytes;
     }
 
-    private static class ByteArrayCapableJavacFileManager extends JavacFileManager {
-        private final List<PackageAwareJavaFileObject> classByteClasspath;
-        private List<ClasspathJarIndex> indexedJars = emptyList();
-
-        public ByteArrayCapableJavacFileManager(Context context,
-                                                boolean register,
-                                                Charset charset,
-                                                Collection<byte[]> classByteClasspath) {
-            super(context, register, charset);
-            this.classByteClasspath = classByteClasspath.stream()
-                    .map(PackageAwareJavaFileObject::new)
-                    .collect(toList());
-        }
-
-        void setClasspath(List<Path> classpath, boolean shareJarIndex) throws IOException {
-            indexedJars = shareJarIndex ? ClasspathJarIndex.indexTrailingJars(classpath) : emptyList();
-            List<Path> searchedByJavac = classpath.subList(0, classpath.size() - indexedJars.size());
-            setLocationFromPaths(StandardLocation.CLASS_PATH, searchedByJavac);
-        }
-
-        @Override
-        public Iterable<? extends File> getLocation(Location location) {
-            Iterable<? extends File> files = super.getLocation(location);
-            return StandardLocation.CLASS_PATH == location ? ClasspathJarIndex.location(files, indexedJars) : files;
-        }
-
-        @Override
-        public String inferBinaryName(Location location, JavaFileObject file) {
-            if (file instanceof PackageAwareJavaFileObject) {
-                return ((PackageAwareJavaFileObject) file).getClassName();
-            }
-            String indexed = ClasspathJarIndex.binaryName(file);
-            if (indexed != null) {
-                return indexed;
-            }
-            return super.inferBinaryName(location, file);
-        }
-
-        @Override
-        public @Nullable JavaFileObject getJavaFileForInput(Location location, String className,
-                                                            JavaFileObject.Kind kind) throws IOException {
-            JavaFileObject file = super.getJavaFileForInput(location, className, kind);
-            return file == null && StandardLocation.CLASS_PATH == location ?
-                    ClasspathJarIndex.find(indexedJars, className, kind, Charset.forName(getEncodingName())) : file;
-        }
-
-        @Override
-        public Iterable<JavaFileObject> list(Location location, String packageName, Set<JavaFileObject.Kind> kinds, boolean recurse) throws IOException {
-            if (StandardLocation.CLASS_PATH == location) {
-                Iterable<JavaFileObject> listed = ClasspathJarIndex.list(
-                        super.list(location, packageName, kinds, recurse), indexedJars, packageName, kinds, recurse,
-                        Charset.forName(getEncodingName()));
-                return classByteClasspath.isEmpty() ? listed :
-                        Stream.concat(classByteClasspath.stream()
-                                        .filter(jfo -> jfo.getPackage().equals(packageName)),
-                                StreamSupport.stream(listed.spliterator(), false)
-                        ).collect(toList());
-            }
-            return super.list(location, packageName, kinds, recurse);
-        }
+    public String getPackage() {
+      return pkg;
     }
 
-    private static class PackageAwareJavaFileObject extends SimpleJavaFileObject {
-        private final String pkg;
-        @Getter
-        private final String className;
-        private final byte[] classBytes;
-
-        private PackageAwareJavaFileObject(byte[] classBytes) {
-            super(URI.create("file:///.byteArray"), Kind.CLASS);
-
-            AtomicReference<String> pkgRef = new AtomicReference<>();
-            AtomicReference<String> nameRef = new AtomicReference<>();
-
-            ClassReader classReader = new ClassReader(classBytes);
-            classReader.accept(new ClassVisitor(Opcodes.ASM9) {
-                @Override
-                public void visit(int version, int access, String name, String signature, String superName, String[] interfaces) {
-                    if (name.contains("/")) {
-                        pkgRef.set(name.substring(0, name.lastIndexOf('/'))
-                                .replace('/', '.'));
-                        nameRef.set(name.substring(name.lastIndexOf('/') + 1));
-                    } else {
-                        pkgRef.set("");
-                        nameRef.set(name);
-                    }
-                }
-            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES);
-
-            this.pkg = pkgRef.get();
-            this.className = nameRef.get();
-            this.classBytes = classBytes;
-        }
-
-        public String getPackage() {
-            return pkg;
-        }
-
-        @Override
-        public InputStream openInputStream() {
-            return new ByteArrayInputStream(classBytes);
-        }
+    @Override
+    public InputStream openInputStream() {
+      return new ByteArrayInputStream(classBytes);
     }
+  }
 }

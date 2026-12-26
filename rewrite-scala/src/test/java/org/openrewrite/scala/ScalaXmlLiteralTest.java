@@ -22,81 +22,81 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class ScalaXmlLiteralTest implements RewriteTest {
 
-    @Test
-    void simpleElement() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val x = <message>Hello World!</message>
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void simpleElement() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = <message>Hello World!</message>
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void selfClosingElement() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val x = <br/>
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void selfClosingElement() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = <br/>
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nestedElements() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val x = <a><b>text</b></a>
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void nestedElements() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = <a><b>text</b></a>
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void elementWithAttributes() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val x = <a href="x">y</a>
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void elementWithAttributes() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = <a href="x">y</a>
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void adjacentElements() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val x = <a/><b/>
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void adjacentElements() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = <a/><b/>
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void xmlAsMethodBody() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  def greet: scala.xml.Elem = <hello/>
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void xmlAsMethodBody() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def greet: scala.xml.Elem = <hello/>
+          }
+          """
+      )
+    );
+  }
 }

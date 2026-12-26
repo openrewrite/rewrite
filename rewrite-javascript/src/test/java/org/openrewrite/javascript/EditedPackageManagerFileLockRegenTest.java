@@ -67,176 +67,177 @@ import static org.openrewrite.yaml.Assertions.yaml;
  */
 class EditedPackageManagerFileLockRegenTest implements RewriteTest {
 
-    private static final String SCENARIO = "lock/pnpm/small-overrides-ws-direct/";
-    private static final Path WORKSPACE_MANIFEST = Paths.get("pnpm-workspace.yaml");
+  private static final String SCENARIO = "lock/pnpm/small-overrides-ws-direct/";
+  private static final Path WORKSPACE_MANIFEST = Paths.get("pnpm-workspace.yaml");
 
-    private ExecutionContext ctx;
-    private final List<String> requested = new ArrayList<>();
+  private ExecutionContext ctx;
+  private final List<String> requested = new ArrayList<>();
 
-    @BeforeEach
-    void setUp() {
-        requested.clear();
-        HttpSender http = request -> {
-            String url = request.getUrl().toString();
-            requested.add(url);
-            String body = "https://registry.npmjs.org/wrappy".equals(url) ? resource(SCENARIO + "http/wrappy") : null;
-            return new HttpSender.Response(body == null ? 404 : 200,
-                    new ByteArrayInputStream((body == null ? "" : body).getBytes(StandardCharsets.UTF_8)), () -> {
-            });
-        };
-        ctx = new InMemoryExecutionContext(t -> {
-            throw new RuntimeException(t);
+  @BeforeEach
+  void setUp() {
+    requested.clear();
+    HttpSender http = request -> {
+      String url = request.getUrl().toString();
+      requested.add(url);
+      String body = "https://registry.npmjs.org/wrappy".equals(url) ? resource(SCENARIO + "http/wrappy") : null;
+      return new HttpSender.Response(body == null ? 404 : 200,
+        new ByteArrayInputStream((body == null ? "" : body).getBytes(StandardCharsets.UTF_8)), () -> {
         });
-        HttpSenderExecutionContextView.view(ctx).setHttpSender(http);
-        NodeExecutionContextView.view(ctx).setRegistries(singletonList(
-                new NodeRegistry(null, "https://registry.npmjs.org/", null, null, null, null, false, null, true,
-                        false)));
+    };
+    ctx = new InMemoryExecutionContext(t -> {
+      throw new RuntimeException(t);
+    });
+    HttpSenderExecutionContextView.view(ctx).setHttpSender(http);
+    NodeExecutionContextView.view(ctx).setRegistries(singletonList(
+      new NodeRegistry(null, "https://registry.npmjs.org/", null, null, null, null, false, null, true,
+        false)));
+  }
+
+  @Test
+  void anEditedWorkspaceManifestReachesThePnpmPortAndIsEmitted() {
+    rewriteRun(
+      spec -> spec.recipe(new EditFile(WORKSPACE_MANIFEST.toString(), resource(SCENARIO + "workspace")))
+        .executionContext(ctx),
+      packageJson(resource(SCENARIO + "pkg"), null,
+        nodeResolutionResult(PackageManager.Pnpm, dependency("wrappy", "^1.0.2"))),
+      yaml(resource(SCENARIO + "workspace-before"),
+        resource(SCENARIO + "workspace"), s -> s.path(WORKSPACE_MANIFEST).noTrim()),
+      pnpmLock(resource(SCENARIO + "before"), resource(SCENARIO + "after"),
+        s -> s.noTrim().afterRecipe(doc -> assertThat(doc.getMarkers().findFirst(Markup.Warn.class))
+          .as("regeneration must not warn; requested " + requested).isEmpty()))
+    );
+  }
+
+  @Test
+  void anEditOfOnlyThePackageManagerFileLeavesThePackageJsonAsItIs() {
+    SourceFile packageJson = JsonParser.builder().build().parse(resource(SCENARIO + "pkg")).findFirst()
+      .orElseThrow(IllegalStateException::new)
+      .withSourcePath(Paths.get("package.json"))
+      .withMarkers(Markers.build(singletonList(
+        nodeResolutionResult(PackageManager.Pnpm, dependency("wrappy", "^1.0.2")))));
+    NodeDependencyScan.ProjectFiles files = new NodeDependencyScan.ProjectFiles(Collections.emptyMap(),
+      Collections.singletonMap(WORKSPACE_MANIFEST, resource(SCENARIO + "workspace-before")), null, null);
+
+    EditAndRegenerateResult result = PackageJsonHelper.editAndRegenerate(packageJson, Function.identity(),
+      Collections.singletonMap(WORKSPACE_MANIFEST, resource(SCENARIO + "workspace")),
+      resource(SCENARIO + "before"), files, ctx);
+
+    assertThat(result.isChanged()).isTrue();
+    assertThat(result.getModifiedPackageJson()).isNull();
+    assertThat(result.getEditedFiles()).containsOnlyKeys(WORKSPACE_MANIFEST);
+    assertThat(requireNonNull(result.getRegenResult()).getLockFileContent())
+      .isEqualTo(resource(SCENARIO + "after"));
+  }
+
+  /**
+   * Replaces one package-manager file's text and regenerates the lock of the package.json beside it.
+   */
+  @Value
+  @EqualsAndHashCode(callSuper = false)
+  static class EditFile extends ScanningRecipe<EditFile.Accumulator> {
+    String path;
+    String content;
+
+    static class Accumulator {
+      final NodeDependencyScan.Accumulator scan = new NodeDependencyScan.Accumulator();
+      @Nullable
+      EditAndRegenerateResult result;
     }
 
-    @Test
-    void anEditedWorkspaceManifestReachesThePnpmPortAndIsEmitted() {
-        rewriteRun(
-                spec -> spec.recipe(new EditFile(WORKSPACE_MANIFEST.toString(), resource(SCENARIO + "workspace")))
-                        .executionContext(ctx),
-                packageJson(resource(SCENARIO + "pkg"), null,
-                        nodeResolutionResult(PackageManager.Pnpm, dependency("wrappy", "^1.0.2"))),
-                yaml(resource(SCENARIO + "workspace-before"),
-                        resource(SCENARIO + "workspace"), s -> s.path(WORKSPACE_MANIFEST).noTrim()),
-                pnpmLock(resource(SCENARIO + "before"), resource(SCENARIO + "after"),
-                        s -> s.noTrim().afterRecipe(doc -> assertThat(doc.getMarkers().findFirst(Markup.Warn.class))
-                                .as("regeneration must not warn; requested " + requested).isEmpty()))
-        );
+    @Override
+    public String getDisplayName() {
+      return "Edit a package-manager file";
     }
 
-    @Test
-    void anEditOfOnlyThePackageManagerFileLeavesThePackageJsonAsItIs() {
-        SourceFile packageJson = JsonParser.builder().build().parse(resource(SCENARIO + "pkg")).findFirst()
-                .orElseThrow(IllegalStateException::new)
-                .withSourcePath(Paths.get("package.json"))
-                .withMarkers(Markers.build(singletonList(
-                        nodeResolutionResult(PackageManager.Pnpm, dependency("wrappy", "^1.0.2")))));
-        NodeDependencyScan.ProjectFiles files = new NodeDependencyScan.ProjectFiles(Collections.emptyMap(),
-                Collections.singletonMap(WORKSPACE_MANIFEST, resource(SCENARIO + "workspace-before")), null, null);
-
-        EditAndRegenerateResult result = PackageJsonHelper.editAndRegenerate(packageJson, Function.identity(),
-                Collections.singletonMap(WORKSPACE_MANIFEST, resource(SCENARIO + "workspace")),
-                resource(SCENARIO + "before"), files, ctx);
-
-        assertThat(result.isChanged()).isTrue();
-        assertThat(result.getModifiedPackageJson()).isNull();
-        assertThat(result.getEditedFiles()).containsOnlyKeys(WORKSPACE_MANIFEST);
-        assertThat(requireNonNull(result.getRegenResult()).getLockFileContent())
-                .isEqualTo(resource(SCENARIO + "after"));
+    @Override
+    public String getDescription() {
+      return "Replaces one package-manager file's text and regenerates the lock.";
     }
 
-    /**
-     * Replaces one package-manager file's text and regenerates the lock of the package.json beside it.
-     */
-    @Value
-    @EqualsAndHashCode(callSuper = false)
-    static class EditFile extends ScanningRecipe<EditFile.Accumulator> {
-        String path;
-        String content;
-
-        static class Accumulator {
-            final NodeDependencyScan.Accumulator scan = new NodeDependencyScan.Accumulator();
-            @Nullable EditAndRegenerateResult result;
-        }
-
-        @Override
-        public String getDisplayName() {
-            return "Edit a package-manager file";
-        }
-
-        @Override
-        public String getDescription() {
-            return "Replaces one package-manager file's text and regenerates the lock.";
-        }
-
-        @Override
-        public Accumulator getInitialValue(ExecutionContext ctx) {
-            return new Accumulator();
-        }
-
-        @Override
-        public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-            return new TreeVisitor<Tree, ExecutionContext>() {
-                @Override
-                public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                    stopAfterPreVisit();
-                    SourceFile sf = (SourceFile) tree;
-                    String name = String.valueOf(sf.getSourcePath().getFileName());
-                    if (NodeDependencyScan.capturePackageManagerFile(acc.scan, sf)) {
-                        return tree;
-                    }
-                    if (PackageJsonHelper.isLockFile(name)) {
-                        NodeDependencyScan.captureLock(acc.scan, sf);
-                    } else if (sf instanceof Json.Document && "package.json".equals(name) &&
-                               sf.getMarkers().findFirst(NodeResolutionResult.class).isPresent()) {
-                        acc.scan.projects.computeIfAbsent(sf.getSourcePath(), k ->
-                                new NodeDependencyScan.ProjectState()).capturedPackageJson =
-                                NodeDependencyScan.Manifest.of(sf);
-                    }
-                    return tree;
-                }
-            };
-        }
-
-        @Override
-        public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-            NodeDependencyScan.linkWorkspaceMembers(acc.scan);
-            NodeDependencyScan.ProjectState root = acc.scan.projects.get(Paths.get("package.json"));
-            if (root == null || root.capturedPackageJson == null) {
-                // without the package.json there is no lock to regenerate
-                return TreeVisitor.noop();
-            }
-            return new TreeVisitor<Tree, ExecutionContext>() {
-                @Override
-                public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                    stopAfterPreVisit();
-                    SourceFile sf = (SourceFile) tree;
-                    EditAndRegenerateResult result = result(acc, ctx);
-                    SourceFile edited = result.editedFile(sf);
-                    if (edited != null) {
-                        return edited;
-                    }
-                    if (PackageJsonHelper.isLockFile(String.valueOf(sf.getSourcePath().getFileName())) &&
-                        result.getRegenResult() != null) {
-                        return result.getRegenResult().isSuccess() ?
-                                PackageJsonHelper.reparseLock(sf, result.getRegenResult().getLockFileContent()) :
-                                Markup.warn(sf, new RuntimeException(result.getRegenResult().getErrorMessage()));
-                    }
-                    return tree;
-                }
-            };
-        }
-
-        private EditAndRegenerateResult result(Accumulator acc, ExecutionContext ctx) {
-            if (acc.result == null) {
-                Path manifest = Paths.get("package.json");
-                NodeDependencyScan.ProjectState ps = acc.scan.projects.get(manifest);
-                acc.result = PackageJsonHelper.editAndRegenerate(requireNonNull(ps.capturedPackageJson).document(),
-                        Function.identity(), Collections.singletonMap(Paths.get(path), content),
-                        ps.capturedLockContent, NodeDependencyScan.projectFiles(acc.scan, p -> null, manifest), ctx);
-            }
-            return acc.result;
-        }
+    @Override
+    public Accumulator getInitialValue(ExecutionContext ctx) {
+      return new Accumulator();
     }
 
-    private static String resource(String path) {
-        try (InputStream in = EditedPackageManagerFileLockRegenTest.class.getClassLoader().getResourceAsStream(path)) {
-            if (in == null) {
-                throw new IllegalArgumentException(path);
-            }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                out.write(buf, 0, n);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+      return new TreeVisitor<Tree, ExecutionContext>() {
+        @Override
+        public Tree preVisit(Tree tree, ExecutionContext ctx) {
+          stopAfterPreVisit();
+          SourceFile sf = (SourceFile) tree;
+          String name = String.valueOf(sf.getSourcePath().getFileName());
+          if (NodeDependencyScan.capturePackageManagerFile(acc.scan, sf)) {
+            return tree;
+          }
+          if (PackageJsonHelper.isLockFile(name)) {
+            NodeDependencyScan.captureLock(acc.scan, sf);
+          } else if (sf instanceof Json.Document && "package.json".equals(name) &&
+            sf.getMarkers().findFirst(NodeResolutionResult.class).isPresent()) {
+            acc.scan.projects.computeIfAbsent(sf.getSourcePath(), k ->
+              new NodeDependencyScan.ProjectState()).capturedPackageJson =
+              NodeDependencyScan.Manifest.of(sf);
+          }
+          return tree;
         }
+      };
     }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+      NodeDependencyScan.linkWorkspaceMembers(acc.scan);
+      NodeDependencyScan.ProjectState root = acc.scan.projects.get(Paths.get("package.json"));
+      if (root == null || root.capturedPackageJson == null) {
+        // without the package.json there is no lock to regenerate
+        return TreeVisitor.noop();
+      }
+      return new TreeVisitor<Tree, ExecutionContext>() {
+        @Override
+        public Tree preVisit(Tree tree, ExecutionContext ctx) {
+          stopAfterPreVisit();
+          SourceFile sf = (SourceFile) tree;
+          EditAndRegenerateResult result = result(acc, ctx);
+          SourceFile edited = result.editedFile(sf);
+          if (edited != null) {
+            return edited;
+          }
+          if (PackageJsonHelper.isLockFile(String.valueOf(sf.getSourcePath().getFileName())) &&
+            result.getRegenResult() != null) {
+            return result.getRegenResult().isSuccess() ?
+              PackageJsonHelper.reparseLock(sf, result.getRegenResult().getLockFileContent()) :
+              Markup.warn(sf, new RuntimeException(result.getRegenResult().getErrorMessage()));
+          }
+          return tree;
+        }
+      };
+    }
+
+    private EditAndRegenerateResult result(Accumulator acc, ExecutionContext ctx) {
+      if (acc.result == null) {
+        Path manifest = Paths.get("package.json");
+        NodeDependencyScan.ProjectState ps = acc.scan.projects.get(manifest);
+        acc.result = PackageJsonHelper.editAndRegenerate(requireNonNull(ps.capturedPackageJson).document(),
+          Function.identity(), Collections.singletonMap(Paths.get(path), content),
+          ps.capturedLockContent, NodeDependencyScan.projectFiles(acc.scan, p -> null, manifest), ctx);
+      }
+      return acc.result;
+    }
+  }
+
+  private static String resource(String path) {
+    try (InputStream in = EditedPackageManagerFileLockRegenTest.class.getClassLoader().getResourceAsStream(path)) {
+      if (in == null) {
+        throw new IllegalArgumentException(path);
+      }
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int n;
+      while ((n = in.read(buf)) >= 0) {
+        out.write(buf, 0, n);
+      }
+      return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
 }

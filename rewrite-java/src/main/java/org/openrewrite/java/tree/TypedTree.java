@@ -24,8 +24,8 @@ import org.jspecify.annotations.Nullable;
  * not a {@link TypeTree}.
  */
 public interface TypedTree extends J {
-    @Nullable
-    JavaType getType();
+  @Nullable
+  JavaType getType();
 
-    <T extends J> T withType(@Nullable JavaType type);
+  <T extends J> T withType(@Nullable JavaType type);
 }

@@ -23,30 +23,30 @@ import static org.openrewrite.java.Assertions.java;
 
 class RemoveMethodInvocationsTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void removeStandaloneInvocation() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveMethodInvocations("java.lang.StringBuilder reverse()")),
-          java(
-            """
-              class Test {
-                  void test() {
-                      StringBuilder sb = new StringBuilder("abc");
-                      sb.reverse();
-                      sb.append("d");
-                  }
+  @DocumentExample
+  @Test
+  void removeStandaloneInvocation() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveMethodInvocations("java.lang.StringBuilder reverse()")),
+      java(
+        """
+          class Test {
+              void test() {
+                  StringBuilder sb = new StringBuilder("abc");
+                  sb.reverse();
+                  sb.append("d");
               }
-              """,
-            """
-              class Test {
-                  void test() {
-                      StringBuilder sb = new StringBuilder("abc");
-                      sb.append("d");
-                  }
+          }
+          """,
+        """
+          class Test {
+              void test() {
+                  StringBuilder sb = new StringBuilder("abc");
+                  sb.append("d");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

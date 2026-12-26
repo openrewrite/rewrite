@@ -41,109 +41,109 @@ import static org.openrewrite.python.Assertions.*;
 @SuppressWarnings("PyUnresolvedReferences")
 class DependencyWorkspaceIntegTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @AfterEach
-    void after() {
-        PythonRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    PythonRewriteRpc.shutdownCurrent();
+  }
 
-    @BeforeEach
-    void before() {
-        DependencyWorkspace.clearCache();
-    }
+  @BeforeEach
+  void before() {
+    DependencyWorkspace.clearCache();
+  }
 
-    @Test
-    void findMethodFromExternalPackage() {
-        // Test that we can find methods from an external package (requests)
-        // This requires:
-        // 1. Creating a workspace with the requests package installed
-        // 2. ty using that workspace for type resolution
-        // 3. MethodMatcher matching requests.get() by the module defining it, which `requests` re-exports
-        rewriteRun(
-          spec -> spec
-            .recipe(new FindMethods("requests.api get(..)", false)),
-          uv(
-            tempDir,
-            python(
-              """
-                import requests
-                response = requests.get("https://example.com")
-                """,
-              """
-                import requests
-                response = /*~~>*/requests.get("https://example.com")
-                """
-            ),
-            pyproject(
-              """
-                [project]
-                name = "test-project"
-                version = "0.1.0"
-                dependencies = ["requests>=2.28.0"]
-                """
-            )
-          )
-        );
-    }
+  @Test
+  void findMethodFromExternalPackage() {
+    // Test that we can find methods from an external package (requests)
+    // This requires:
+    // 1. Creating a workspace with the requests package installed
+    // 2. ty using that workspace for type resolution
+    // 3. MethodMatcher matching requests.get() by the module defining it, which `requests` re-exports
+    rewriteRun(
+      spec -> spec
+        .recipe(new FindMethods("requests.api get(..)", false)),
+      uv(
+        tempDir,
+        python(
+          """
+            import requests
+            response = requests.get("https://example.com")
+            """,
+          """
+            import requests
+            response = /*~~>*/requests.get("https://example.com")
+            """
+        ),
+        pyproject(
+          """
+            [project]
+            name = "test-project"
+            version = "0.1.0"
+            dependencies = ["requests>=2.28.0"]
+            """
+        )
+      )
+    );
+  }
 
-    @Test
-    void pyprojectHasResolvedDependenciesFromUvLock() {
-        rewriteRun(
-          spec -> spec.recipe(Recipe.noop()),
-          uv(
-            tempDir,
-            pyproject(
-              """
-                [project]
-                name = "test-project"
-                version = "0.1.0"
-                requires-python = ">=3.10"
-                dependencies = ["requests>=2.28.0"]
-                """,
-              spec2 -> spec2.afterRecipe(doc -> {
-                  PythonResolutionResult marker = doc.getMarkers()
-                          .findFirst(PythonResolutionResult.class)
-                          .orElse(null);
-                  assertThat(marker).isNotNull();
-                  assertThat(marker.getName()).isEqualTo("test-project");
-                  assertThat(marker.getPackageManager())
-                          .isEqualTo(PythonResolutionResult.PackageManager.Uv);
-                  assertThat(marker.getResolvedDependencies()).isNotEmpty();
-                  assertThat(marker.getResolvedDependency("requests")).isNotNull();
-                  assertThat(marker.getResolvedDependency("requests").getVersion()).isNotEmpty();
+  @Test
+  void pyprojectHasResolvedDependenciesFromUvLock() {
+    rewriteRun(
+      spec -> spec.recipe(Recipe.noop()),
+      uv(
+        tempDir,
+        pyproject(
+          """
+            [project]
+            name = "test-project"
+            version = "0.1.0"
+            requires-python = ">=3.10"
+            dependencies = ["requests>=2.28.0"]
+            """,
+          spec2 -> spec2.afterRecipe(doc -> {
+            PythonResolutionResult marker = doc.getMarkers()
+              .findFirst(PythonResolutionResult.class)
+              .orElse(null);
+            assertThat(marker).isNotNull();
+            assertThat(marker.getName()).isEqualTo("test-project");
+            assertThat(marker.getPackageManager())
+              .isEqualTo(PythonResolutionResult.PackageManager.Uv);
+            assertThat(marker.getResolvedDependencies()).isNotEmpty();
+            assertThat(marker.getResolvedDependency("requests")).isNotNull();
+            assertThat(marker.getResolvedDependency("requests").getVersion()).isNotEmpty();
 
-                  // The declared dependency should be linked to its resolved version
-                  assertThat(marker.getDependencies()).hasSize(1);
-                  assertThat(marker.getDependencies().get(0).getResolved()).isNotNull();
-                  assertThat(marker.getDependencies().get(0).getResolved().getVersion()).isNotEmpty();
-              })
-            )
-          )
-        );
-    }
+            // The declared dependency should be linked to its resolved version
+            assertThat(marker.getDependencies()).hasSize(1);
+            assertThat(marker.getDependencies().get(0).getResolved()).isNotNull();
+            assertThat(marker.getDependencies().get(0).getResolved().getVersion()).isNotEmpty();
+          })
+        )
+      )
+    );
+  }
 
-    @Test
-    void pythonSourcesAreRootedLikeThePyproject() {
-        rewriteRun(
-          spec -> spec.recipe(Recipe.noop()),
-          uv(
-            tempDir,
-            pyproject(
-              """
-                [project]
-                name = "test-project"
-                version = "0.1.0"
-                """,
-              spec -> spec.afterRecipe(doc -> assertThat(doc.getSourcePath()).isEqualTo(tempDir.resolve("pyproject.toml")))
-            ),
-            python(
-              "x = 1",
-              spec -> spec.path("demo/http.py")
-                .afterRecipe(cu -> assertThat(cu.getSourcePath()).isEqualTo(tempDir.resolve("demo/http.py")))
-            )
-          )
-        );
-    }
+  @Test
+  void pythonSourcesAreRootedLikeThePyproject() {
+    rewriteRun(
+      spec -> spec.recipe(Recipe.noop()),
+      uv(
+        tempDir,
+        pyproject(
+          """
+            [project]
+            name = "test-project"
+            version = "0.1.0"
+            """,
+          spec -> spec.afterRecipe(doc -> assertThat(doc.getSourcePath()).isEqualTo(tempDir.resolve("pyproject.toml")))
+        ),
+        python(
+          "x = 1",
+          spec -> spec.path("demo/http.py")
+            .afterRecipe(cu -> assertThat(cu.getSourcePath()).isEqualTo(tempDir.resolve("demo/http.py")))
+        )
+      )
+    );
+  }
 }

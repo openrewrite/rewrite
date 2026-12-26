@@ -25,363 +25,363 @@ import static org.openrewrite.xml.Assertions.html;
 import static org.openrewrite.xml.Assertions.xml;
 
 class AutoFormatTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AutoFormat());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AutoFormat());
+  }
 
-    @DocumentExample
-    @Test
-    void autoFormatTag() {
-        rewriteRun(
-          xml(
-            """
-              <project>
-                <dependencies>
-                  <dependency>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-test</artifactId>
-                    <scope>test</scope>
-                    <exclusions>
-                      <exclusion>
-                <groupId>org.junit.vintage</groupId>
-                <artifactId>junit-vintage-engine</artifactId>
-              </exclusion>
-                    </exclusions>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <dependencies>
-                  <dependency>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-test</artifactId>
-                    <scope>test</scope>
-                    <exclusions>
-                      <exclusion>
-                        <groupId>org.junit.vintage</groupId>
-                        <artifactId>junit-vintage-engine</artifactId>
-                      </exclusion>
-                    </exclusions>
-                  </dependency>
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void autoFormatTag() {
+    rewriteRun(
+      xml(
+        """
+          <project>
+            <dependencies>
+              <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-starter-test</artifactId>
+                <scope>test</scope>
+                <exclusions>
+                  <exclusion>
+            <groupId>org.junit.vintage</groupId>
+            <artifactId>junit-vintage-engine</artifactId>
+          </exclusion>
+                </exclusions>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <dependencies>
+              <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-starter-test</artifactId>
+                <scope>test</scope>
+                <exclusions>
+                  <exclusion>
+                    <groupId>org.junit.vintage</groupId>
+                    <artifactId>junit-vintage-engine</artifactId>
+                  </exclusion>
+                </exclusions>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/707")
-    @Test
-    void autoFormatAttributes() {
-        rewriteRun(
-          xml(
-            """
-              <databaseChangeLog
-                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
-                xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog">
-              </databaseChangeLog>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/707")
+  @Test
+  void autoFormatAttributes() {
+    rewriteRun(
+      xml(
+        """
+          <databaseChangeLog
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+            xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog">
+          </databaseChangeLog>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3648")
-    @Test
-    void preserveAttributeContinuationIndent() {
-        rewriteRun(
-          xml(
-            """
-              <a b="c"
-                 d="e"/>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/3648")
+  @Test
+  void preserveAttributeContinuationIndent() {
+    rewriteRun(
+      xml(
+        """
+          <a b="c"
+             d="e"/>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3648")
-    @Test
-    void preserveNestedAttributeContinuationIndent() {
-        rewriteRun(
-          xml(
-            """
-              <root>
-                <parent>
-                  <child first="1"
-                         second="2"/>
-                  <other first="1"
-                         second="2"/>
-                </parent>
-              </root>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/3648")
+  @Test
+  void preserveNestedAttributeContinuationIndent() {
+    rewriteRun(
+      xml(
+        """
+          <root>
+            <parent>
+              <child first="1"
+                     second="2"/>
+              <other first="1"
+                     second="2"/>
+            </parent>
+          </root>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1503")
-    @Test
-    void autoFormatXmlDecl() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <tag>required tag</tag>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1503")
+  @Test
+  void autoFormatXmlDecl() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <tag>required tag</tag>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1189")
-    @Test
-    void tagContentIndentation() {
-        rewriteRun(
-          xml(
-            """
-              <foo>
-                bar
-              </foo>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1189")
+  @Test
+  void tagContentIndentation() {
+    rewriteRun(
+      xml(
+        """
+          <foo>
+            bar
+          </foo>
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingCommentStaysOnSameLine() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <project>
-                <excludes>
-                  <exclude>com.example.profit.ProfitFactory.processProfit.1</exclude> <!--tmp logic, tested elsewhere-->
-                  <exclude>com.example.profit.io.ProfitUtils</exclude><!--tmp logic, tested elsewhere-->
-                </excludes>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void trailingCommentStaysOnSameLine() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project>
+            <excludes>
+              <exclude>com.example.profit.ProfitFactory.processProfit.1</exclude> <!--tmp logic, tested elsewhere-->
+              <exclude>com.example.profit.io.ProfitUtils</exclude><!--tmp logic, tested elsewhere-->
+            </excludes>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingCommentAfterTagContentStaysOnSameLine() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <project>
-                <excludes>
-                  <exclude>a</exclude> <!--why a-->
-                </excludes> <!--why excludes-->
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void trailingCommentAfterTagContentStaysOnSameLine() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project>
+            <excludes>
+              <exclude>a</exclude> <!--why a-->
+            </excludes> <!--why excludes-->
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void misindentedTrailingCommentIsStillIndented() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <project>
-                <excludes>
-                  <exclude>a</exclude>
+  @Test
+  void misindentedTrailingCommentIsStillIndented() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project>
+            <excludes>
+              <exclude>a</exclude>
+          <!--why a-->
+            </excludes>
+          </project>
+          """,
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project>
+            <excludes>
+              <exclude>a</exclude>
               <!--why a-->
-                </excludes>
-              </project>
-              """,
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <project>
-                <excludes>
-                  <exclude>a</exclude>
-                  <!--why a-->
-                </excludes>
-              </project>
-              """
-          )
-        );
-    }
+            </excludes>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void commentAfterRootElementIsRetained() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <project>
-                <excludes/>
-              </project>
-              <!--why project-->
-              """
-          )
-        );
-    }
+  @Test
+  void commentAfterRootElementIsRetained() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project>
+            <excludes/>
+          </project>
+          <!--why project-->
+          """
+      )
+    );
+  }
 
-    @Test
-    void commentTrailingRootElementIsRetained() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <project>
-                <excludes/>
-              </project> <!--why project-->
-              """
-          )
-        );
-    }
+  @Test
+  void commentTrailingRootElementIsRetained() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project>
+            <excludes/>
+          </project> <!--why project-->
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingWhitespaceAfterRootElementIsRemoved() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <project>
-                <excludes/>
-              </project>   \s
-              """,
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <project>
-                <excludes/>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void trailingWhitespaceAfterRootElementIsRemoved() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project>
+            <excludes/>
+          </project>   \s
+          """,
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project>
+            <excludes/>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void htmlKeepsWhitespaceOfPreformattedContent() {
-        rewriteRun(
-          html(
-            """
-              <html>
-              <body>
+  @Test
+  void htmlKeepsWhitespaceOfPreformattedContent() {
+    rewriteRun(
+      html(
+        """
+          <html>
+          <body>
+          <div>
+          <pre>
+            line one
+          \tline two
+          </pre>
+          <textarea name=t>
+            keep
+          </textarea>
+          <script>
+          if (a < b) {
+          \tgo();
+          }
+          </script>
+          <p>one<p>two
+          <ul>
+          <li>a
+          <li>b
+          </ul>
+          <input disabled>
+          </div>
+          </body>
+          </html>
+          """,
+        """
+          <html>
+            <body>
               <div>
-              <pre>
-                line one
-              \tline two
-              </pre>
-              <textarea name=t>
-                keep
-              </textarea>
-              <script>
-              if (a < b) {
-              \tgo();
-              }
-              </script>
-              <p>one<p>two
-              <ul>
-              <li>a
-              <li>b
-              </ul>
-              <input disabled>
+                <pre>
+            line one
+          \tline two
+          </pre>
+                <textarea name=t>
+            keep
+          </textarea>
+                <script>
+          if (a < b) {
+          \tgo();
+          }
+          </script>
+                <p>one
+                <p>two
+                <ul>
+                  <li>a
+                  <li>b
+                </ul>
+                <input disabled>
               </div>
-              </body>
-              </html>
-              """,
-            """
-              <html>
-                <body>
-                  <div>
-                    <pre>
-                line one
-              \tline two
-              </pre>
-                    <textarea name=t>
-                keep
-              </textarea>
-                    <script>
-              if (a < b) {
-              \tgo();
-              }
-              </script>
-                    <p>one
-                    <p>two
-                    <ul>
-                      <li>a
-                      <li>b
-                    </ul>
-                    <input disabled>
-                  </div>
-                </body>
-              </html>
-              """
-          )
-        );
-    }
+            </body>
+          </html>
+          """
+      )
+    );
+  }
 
-    @Test
-    void htmlKeepsWhitespaceBeforeEndOfPreformattedElementWithChildren() {
-        rewriteRun(
-          html(
-            """
-              <div>
-                <pre><b>x</b></pre>
-              </div>
-              """
-          )
-        );
-    }
+  @Test
+  void htmlKeepsWhitespaceBeforeEndOfPreformattedElementWithChildren() {
+    rewriteRun(
+      html(
+        """
+          <div>
+            <pre><b>x</b></pre>
+          </div>
+          """
+      )
+    );
+  }
 
-    @Test
-    void xmlElementsSharingHtmlNamesAreFormatted() {
-        rewriteRun(
-          xml(
-            """
-              <resources>
-              <style name="AppTheme">
+  @Test
+  void xmlElementsSharingHtmlNamesAreFormatted() {
+    rewriteRun(
+      xml(
+        """
+          <resources>
+          <style name="AppTheme">
+          <item name="a">b</item>
+          </style>
+          </resources>
+          """,
+        """
+          <resources>
+            <style name="AppTheme">
               <item name="a">b</item>
-              </style>
-              </resources>
-              """,
-            """
-              <resources>
-                <style name="AppTheme">
-                  <item name="a">b</item>
-                </style>
-              </resources>
-              """
-          )
-        );
-    }
+            </style>
+          </resources>
+          """
+      )
+    );
+  }
 
-    @Test
-    void touchingTopLevelElementsStayTouching() {
-        rewriteRun(
-          html(
-            "<span>a</span><span>b</span>"
-          )
-        );
-    }
+  @Test
+  void touchingTopLevelElementsStayTouching() {
+    rewriteRun(
+      html(
+        "<span>a</span><span>b</span>"
+      )
+    );
+  }
 
-    @Test
-    void topLevelElementsAreIndentedLikeARoot() {
-        rewriteRun(
-          html(
-            """
-              <div>
-              <p>a</p>
-              </div>
-                <div>
-                <p>b</p>
-                </div>
-              """,
-            """
-              <div>
-                <p>a</p>
-              </div>
-              <div>
-                <p>b</p>
-              </div>
-              """
-          )
-        );
-    }
+  @Test
+  void topLevelElementsAreIndentedLikeARoot() {
+    rewriteRun(
+      html(
+        """
+          <div>
+          <p>a</p>
+          </div>
+            <div>
+            <p>b</p>
+            </div>
+          """,
+        """
+          <div>
+            <p>a</p>
+          </div>
+          <div>
+            <p>b</p>
+          </div>
+          """
+      )
+    );
+  }
 }

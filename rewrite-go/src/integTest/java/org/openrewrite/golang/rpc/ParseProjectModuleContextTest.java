@@ -52,173 +52,173 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class ParseProjectModuleContextTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @TempDir
-    Path projectDir;
+  @TempDir
+  Path projectDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(binaryPath)
-                .log(tempDir.resolve("go-rpc.log"))
-                .traceRpcMessages());
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log"))
+      .traceRpcMessages());
+  }
+
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
+
+  @Test
+  void singleModuleAttachesProjectMarkerToCompilationUnits() throws Exception {
+    // Single root go.mod + two .go files in different packages.
+    write(projectDir.resolve("go.mod"), """
+      module example.com/foo
+
+      go 1.22
+
+      require github.com/google/uuid v1.6.0
+      """);
+    write(projectDir.resolve("main.go"), """
+      package main
+
+      func main() {}
+      """);
+    write(projectDir.resolve("sub/sub.go"), """
+      package sub
+
+      func Hello() string { return "hi" }
+      """);
+
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    List<SourceFile> sources = rpc.parseProject(projectDir, new InMemoryExecutionContext()).collect(toList());
+
+    // Both .go files carry the lightweight GoProject marker (module path);
+    // the heavy GoResolutionResult stays on the sibling go.mod, mirroring
+    // MavenResolutionResult on pom.xml / NodeResolutionResult on package.json.
+    List<Go.CompilationUnit> cus = sources.stream()
+      .filter(s -> s instanceof Go.CompilationUnit)
+      .map(s -> (Go.CompilationUnit) s)
+      .collect(toList());
+    assertThat(cus).as("expected 2 .go compilation units").hasSize(2);
+
+    for (Go.CompilationUnit cu : cus) {
+      GoProject project = cu.getMarkers().findFirst(GoProject.class).orElseThrow(
+        () -> new AssertionError("missing GoProject on " + cu.getSourcePath()));
+      assertThat(project.getModulePath()).isEqualTo("example.com/foo");
+      assertThat(cu.getMarkers().findFirst(GoResolutionResult.class))
+        .as("GoResolutionResult must not ride on each compilation unit")
+        .isEmpty();
     }
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @Test
+  void goModParsedAsGoModNotPlainText() throws Exception {
+    // The project's go.mod must be emitted as a rich GoMod LST, not
+    // plain text, carrying the module's GoResolutionResult marker.
+    write(projectDir.resolve("go.mod"), """
+      module example.com/foo
 
-    @Test
-    void singleModuleAttachesProjectMarkerToCompilationUnits() throws Exception {
-        // Single root go.mod + two .go files in different packages.
-        write(projectDir.resolve("go.mod"), """
-                module example.com/foo
+      go 1.22
 
-                go 1.22
+      require github.com/google/uuid v1.6.0
+      """);
+    write(projectDir.resolve("main.go"), """
+      package main
 
-                require github.com/google/uuid v1.6.0
-                """);
-        write(projectDir.resolve("main.go"), """
-                package main
+      func main() {}
+      """);
 
-                func main() {}
-                """);
-        write(projectDir.resolve("sub/sub.go"), """
-                package sub
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    List<SourceFile> sources = rpc.parseProject(projectDir, new InMemoryExecutionContext()).collect(toList());
 
-                func Hello() string { return "hi" }
-                """);
+    List<GoMod> goMods = sources.stream()
+      .filter(s -> s instanceof GoMod)
+      .map(s -> (GoMod) s)
+      .collect(toList());
+    assertThat(goMods).as("expected the go.mod to be parsed as a GoMod").hasSize(1);
+    assertThat(sources).noneMatch(s -> s instanceof PlainText);
 
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        List<SourceFile> sources = rpc.parseProject(projectDir, new InMemoryExecutionContext()).collect(toList());
+    GoMod goMod = goMods.get(0);
+    assertThat(goMod.getSourcePath().toString().replace('\\', '/')).endsWith("go.mod");
+    GoResolutionResult mrr = goMod.getMarkers().findFirst(GoResolutionResult.class).orElseThrow(
+      () -> new AssertionError("missing GoResolutionResult on go.mod"));
+    assertThat(mrr.getModulePath()).isEqualTo("example.com/foo");
+    assertThat(mrr.getRequires())
+      .extracting(GoResolutionResult.Require::getModulePath)
+      .contains("github.com/google/uuid");
+  }
 
-        // Both .go files carry the lightweight GoProject marker (module path);
-        // the heavy GoResolutionResult stays on the sibling go.mod, mirroring
-        // MavenResolutionResult on pom.xml / NodeResolutionResult on package.json.
-        List<Go.CompilationUnit> cus = sources.stream()
-                .filter(s -> s instanceof Go.CompilationUnit)
-                .map(s -> (Go.CompilationUnit) s)
-                .collect(toList());
-        assertThat(cus).as("expected 2 .go compilation units").hasSize(2);
+  @Test
+  void nestedSubmoduleResolvesAgainstClosestAncestor() throws Exception {
+    // Root go.mod + nested submodule with its own go.mod. Each .go file
+    // must resolve against its closest-ancestor go.mod, not the root.
+    write(projectDir.resolve("go.mod"), """
+      module example.com/root
 
-        for (Go.CompilationUnit cu : cus) {
-            GoProject project = cu.getMarkers().findFirst(GoProject.class).orElseThrow(
-                    () -> new AssertionError("missing GoProject on " + cu.getSourcePath()));
-            assertThat(project.getModulePath()).isEqualTo("example.com/foo");
-            assertThat(cu.getMarkers().findFirst(GoResolutionResult.class))
-                    .as("GoResolutionResult must not ride on each compilation unit")
-                    .isEmpty();
-        }
-    }
+      go 1.22
+      """);
+    write(projectDir.resolve("main.go"), """
+      package main
 
-    @Test
-    void goModParsedAsGoModNotPlainText() throws Exception {
-        // The project's go.mod must be emitted as a rich GoMod LST, not
-        // plain text, carrying the module's GoResolutionResult marker.
-        write(projectDir.resolve("go.mod"), """
-                module example.com/foo
+      func main() {}
+      """);
+    write(projectDir.resolve("nested/go.mod"), """
+      module example.com/nested
 
-                go 1.22
+      go 1.22
+      """);
+    write(projectDir.resolve("nested/lib.go"), """
+      package nested
 
-                require github.com/google/uuid v1.6.0
-                """);
-        write(projectDir.resolve("main.go"), """
-                package main
+      func Lib() string { return "nested" }
+      """);
 
-                func main() {}
-                """);
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    List<SourceFile> sources = rpc.parseProject(projectDir, new InMemoryExecutionContext()).collect(toList());
 
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        List<SourceFile> sources = rpc.parseProject(projectDir, new InMemoryExecutionContext()).collect(toList());
+    Go.CompilationUnit rootCu = findBySuffix(sources, "main.go");
+    Go.CompilationUnit nestedCu = findBySuffix(sources, "nested/lib.go");
 
-        List<GoMod> goMods = sources.stream()
-                .filter(s -> s instanceof GoMod)
-                .map(s -> (GoMod) s)
-                .collect(toList());
-        assertThat(goMods).as("expected the go.mod to be parsed as a GoMod").hasSize(1);
-        assertThat(sources).noneMatch(s -> s instanceof PlainText);
+    assertThat(rootCu.getMarkers().findFirst(GoProject.class).orElseThrow().getModulePath())
+      .isEqualTo("example.com/root");
+    assertThat(nestedCu.getMarkers().findFirst(GoProject.class).orElseThrow().getModulePath())
+      .isEqualTo("example.com/nested");
+  }
 
-        GoMod goMod = goMods.get(0);
-        assertThat(goMod.getSourcePath().toString().replace('\\', '/')).endsWith("go.mod");
-        GoResolutionResult mrr = goMod.getMarkers().findFirst(GoResolutionResult.class).orElseThrow(
-                () -> new AssertionError("missing GoResolutionResult on go.mod"));
-        assertThat(mrr.getModulePath()).isEqualTo("example.com/foo");
-        assertThat(mrr.getRequires())
-                .extracting(GoResolutionResult.Require::getModulePath)
-                .contains("github.com/google/uuid");
-    }
+  @Test
+  void noGoModLeavesCompilationUnitsUnattributed() throws Exception {
+    // Without any go.mod the project still parses, but no module
+    // resolution marker is attached.
+    write(projectDir.resolve("main.go"), """
+      package main
 
-    @Test
-    void nestedSubmoduleResolvesAgainstClosestAncestor() throws Exception {
-        // Root go.mod + nested submodule with its own go.mod. Each .go file
-        // must resolve against its closest-ancestor go.mod, not the root.
-        write(projectDir.resolve("go.mod"), """
-                module example.com/root
+      func main() {}
+      """);
 
-                go 1.22
-                """);
-        write(projectDir.resolve("main.go"), """
-                package main
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    List<SourceFile> sources = rpc.parseProject(projectDir, new InMemoryExecutionContext()).collect(toList());
 
-                func main() {}
-                """);
-        write(projectDir.resolve("nested/go.mod"), """
-                module example.com/nested
+    Go.CompilationUnit cu = findBySuffix(sources, "main.go");
+    assertThat(cu.getMarkers().findFirst(GoResolutionResult.class)).isEmpty();
+    assertThat(cu.getMarkers().findFirst(GoProject.class)).isEmpty();
+  }
 
-                go 1.22
-                """);
-        write(projectDir.resolve("nested/lib.go"), """
-                package nested
+  private static Go.CompilationUnit findBySuffix(List<SourceFile> sources, String suffix) {
+    return sources.stream()
+      .filter(s -> s instanceof Go.CompilationUnit)
+      .map(s -> (Go.CompilationUnit) s)
+      .filter(cu -> cu.getSourcePath().toString().replace('\\', '/').endsWith(suffix))
+      .findFirst()
+      .orElseThrow(() -> new AssertionError("no source ending with " + suffix +
+        "; got " + sources.stream().map(SourceFile::getSourcePath).collect(toList())));
+  }
 
-                func Lib() string { return "nested" }
-                """);
-
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        List<SourceFile> sources = rpc.parseProject(projectDir, new InMemoryExecutionContext()).collect(toList());
-
-        Go.CompilationUnit rootCu = findBySuffix(sources, "main.go");
-        Go.CompilationUnit nestedCu = findBySuffix(sources, "nested/lib.go");
-
-        assertThat(rootCu.getMarkers().findFirst(GoProject.class).orElseThrow().getModulePath())
-                .isEqualTo("example.com/root");
-        assertThat(nestedCu.getMarkers().findFirst(GoProject.class).orElseThrow().getModulePath())
-                .isEqualTo("example.com/nested");
-    }
-
-    @Test
-    void noGoModLeavesCompilationUnitsUnattributed() throws Exception {
-        // Without any go.mod the project still parses, but no module
-        // resolution marker is attached.
-        write(projectDir.resolve("main.go"), """
-                package main
-
-                func main() {}
-                """);
-
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        List<SourceFile> sources = rpc.parseProject(projectDir, new InMemoryExecutionContext()).collect(toList());
-
-        Go.CompilationUnit cu = findBySuffix(sources, "main.go");
-        assertThat(cu.getMarkers().findFirst(GoResolutionResult.class)).isEmpty();
-        assertThat(cu.getMarkers().findFirst(GoProject.class)).isEmpty();
-    }
-
-    private static Go.CompilationUnit findBySuffix(List<SourceFile> sources, String suffix) {
-        return sources.stream()
-                .filter(s -> s instanceof Go.CompilationUnit)
-                .map(s -> (Go.CompilationUnit) s)
-                .filter(cu -> cu.getSourcePath().toString().replace('\\', '/').endsWith(suffix))
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("no source ending with " + suffix +
-                        "; got " + sources.stream().map(SourceFile::getSourcePath).collect(toList())));
-    }
-
-    private static void write(Path path, String content) throws java.io.IOException {
-        Files.createDirectories(path.getParent());
-        Files.write(path, content.getBytes(StandardCharsets.UTF_8));
-    }
+  private static void write(Path path, String content) throws java.io.IOException {
+    Files.createDirectories(path.getParent());
+    Files.write(path, content.getBytes(StandardCharsets.UTF_8));
+  }
 }

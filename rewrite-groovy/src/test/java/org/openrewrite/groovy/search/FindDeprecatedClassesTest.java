@@ -23,22 +23,22 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class FindDeprecatedClassesTest implements RewriteTest {
 
-    @Test
-    void deprecatedJavaClass() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
-          groovy(
-            """
-              class A {
-                  Observable o = new Observable()
-              }
-              """,
-            """
-              class A {
-                  /*~~>*/Observable o = new /*~~>*/Observable()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void deprecatedJavaClass() {
+    rewriteRun(
+      spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
+      groovy(
+        """
+          class A {
+              Observable o = new Observable()
+          }
+          """,
+        """
+          class A {
+              /*~~>*/Observable o = new /*~~>*/Observable()
+          }
+          """
+      )
+    );
+  }
 }

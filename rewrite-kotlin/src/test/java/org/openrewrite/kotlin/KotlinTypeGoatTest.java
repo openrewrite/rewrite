@@ -26,16 +26,16 @@ import static org.openrewrite.ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT;
 import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class KotlinTypeGoatTest implements RewriteTest {
-    @Language("kotlin")
-    private static final String goat = StringUtils.readFully(KotlinTypeMappingTest.class.getResourceAsStream("/KotlinTypeGoat.kt"));
+  @Language("kotlin")
+  private static final String goat = StringUtils.readFully(KotlinTypeMappingTest.class.getResourceAsStream("/KotlinTypeGoat.kt"));
 
-    @Test
-    void printEqualsInput() {
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        ctx.putMessage(REQUIRE_PRINT_EQUALS_INPUT, false);
-        rewriteRun(
-          spec -> spec.executionContext(ctx),
-          kotlin(goat)
-        );
-    }
+  @Test
+  void printEqualsInput() {
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    ctx.putMessage(REQUIRE_PRINT_EQUALS_INPUT, false);
+    rewriteRun(
+      spec -> spec.executionContext(ctx),
+      kotlin(goat)
+    );
+  }
 }

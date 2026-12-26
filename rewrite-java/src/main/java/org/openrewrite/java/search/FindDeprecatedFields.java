@@ -33,79 +33,79 @@ import static java.util.Objects.requireNonNull;
 @EqualsAndHashCode(callSuper = false)
 public class FindDeprecatedFields extends Recipe {
 
-    @Option(displayName = "Type pattern",
-            description = "A type pattern that is used to find matching field uses.",
-            example = "org.springframework..*",
-            required = false)
-    @Nullable
-    String typePattern;
+  @Option(displayName = "Type pattern",
+    description = "A type pattern that is used to find matching field uses.",
+    example = "org.springframework..*",
+    required = false)
+  @Nullable
+  String typePattern;
 
-    @Option(displayName = "Match inherited",
-            description = "When enabled, find types that inherit from a deprecated type.",
-            required = false)
-    @Nullable
-    Boolean matchInherited;
+  @Option(displayName = "Match inherited",
+    description = "When enabled, find types that inherit from a deprecated type.",
+    required = false)
+  @Nullable
+  Boolean matchInherited;
 
-    @Option(displayName = "Ignore deprecated scopes",
-            description = "When enabled, ignore deprecated fields used inside a deprecated class, method, " +
-                          "field or enum constant.",
-            required = false)
-    @Nullable
-    Boolean ignoreDeprecatedScopes;
+  @Option(displayName = "Ignore deprecated scopes",
+    description = "When enabled, ignore deprecated fields used inside a deprecated class, method, " +
+      "field or enum constant.",
+    required = false)
+  @Nullable
+  Boolean ignoreDeprecatedScopes;
 
-    String displayName = "Find uses of deprecated fields";
+  String displayName = "Find uses of deprecated fields";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        if (typePattern != null) {
-            return "matching `" + typePattern + "`";
+  @Override
+  public String getInstanceNameSuffix() {
+    if (typePattern != null) {
+      return "matching `" + typePattern + "`";
+    }
+    return super.getInstanceNameSuffix();
+  }
+
+  String description = "Find uses of deprecated fields in any API.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    TypeMatcher typeMatcher = typePattern == null ? null : new TypeMatcher(typePattern,
+      Boolean.TRUE.equals(matchInherited));
+
+    return Preconditions.check(new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof JavaSourceFile) {
+          JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+          for (JavaType.Variable variable : cu.getTypesInUse().getVariables()) {
+            if ((typeMatcher == null || typeMatcher.matches(variable.getOwner())) &&
+              Deprecations.isDeprecated(variable.getAnnotations())) {
+              return SearchResult.found(cu);
+            }
+          }
         }
-        return super.getInstanceNameSuffix();
-    }
+        return (J) tree;
+      }
+    }, new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.Identifier visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
+        J.Identifier i = super.visitIdentifier(identifier, ctx);
+        JavaType.Variable varType = identifier.getFieldType();
+        if (varType != null && !Deprecations.isLocalVariableOrParameter(varType) &&
+          !isDeclaredName(identifier) &&
+          (typeMatcher == null || typeMatcher.matches(varType.getOwner())) &&
+          Deprecations.isDeprecated(varType.getAnnotations()) &&
+          !(Boolean.TRUE.equals(ignoreDeprecatedScopes) &&
+            Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class)))) {
+          return SearchResult.found(i);
+        }
+        return i;
+      }
 
-    String description = "Find uses of deprecated fields in any API.";
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        TypeMatcher typeMatcher = typePattern == null ? null : new TypeMatcher(typePattern,
-                Boolean.TRUE.equals(matchInherited));
-
-        return Preconditions.check(new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof JavaSourceFile) {
-                    JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                    for (JavaType.Variable variable : cu.getTypesInUse().getVariables()) {
-                        if ((typeMatcher == null || typeMatcher.matches(variable.getOwner())) &&
-                            Deprecations.isDeprecated(variable.getAnnotations())) {
-                            return SearchResult.found(cu);
-                        }
-                    }
-                }
-                return (J) tree;
-            }
-        }, new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.Identifier visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
-                J.Identifier i = super.visitIdentifier(identifier, ctx);
-                JavaType.Variable varType = identifier.getFieldType();
-                if (varType != null && !Deprecations.isLocalVariableOrParameter(varType) &&
-                    !isDeclaredName(identifier) &&
-                    (typeMatcher == null || typeMatcher.matches(varType.getOwner())) &&
-                    Deprecations.isDeprecated(varType.getAnnotations()) &&
-                    !(Boolean.TRUE.equals(ignoreDeprecatedScopes) &&
-                      Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class)))) {
-                    return SearchResult.found(i);
-                }
-                return i;
-            }
-
-            private boolean isDeclaredName(J.Identifier identifier) {
-                Object parent = getCursor().getParentTreeCursor().getValue();
-                return parent instanceof J.VariableDeclarations.NamedVariable &&
-                       ((J.VariableDeclarations.NamedVariable) parent).getName() == identifier ||
-                       parent instanceof J.EnumValue && ((J.EnumValue) parent).getName() == identifier;
-            }
-        });
-    }
+      private boolean isDeclaredName(J.Identifier identifier) {
+        Object parent = getCursor().getParentTreeCursor().getValue();
+        return parent instanceof J.VariableDeclarations.NamedVariable &&
+          ((J.VariableDeclarations.NamedVariable) parent).getName() == identifier ||
+          parent instanceof J.EnumValue && ((J.EnumValue) parent).getName() == identifier;
+      }
+    });
+  }
 }

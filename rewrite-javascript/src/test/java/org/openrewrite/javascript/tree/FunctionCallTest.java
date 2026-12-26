@@ -26,46 +26,46 @@ import static org.openrewrite.Tree.randomId;
 
 class FunctionCallTest {
 
-    @Test
-    void withTypeParametersReturnsSameInstanceForUnchangedList() {
-        // given
-        JS.FunctionCall fc = functionCall(identifier("T"));
+  @Test
+  void withTypeParametersReturnsSameInstanceForUnchangedList() {
+    // given
+    JS.FunctionCall fc = functionCall(identifier("T"));
 
-        // when
-        JS.FunctionCall result = fc.withTypeParameters(fc.getTypeParameters());
+    // when
+    JS.FunctionCall result = fc.withTypeParameters(fc.getTypeParameters());
 
-        // then
-        assertThat(result).isSameAs(fc);
-    }
+    // then
+    assertThat(result).isSameAs(fc);
+  }
 
-    @Test
-    void withTypeParametersReturnsNewInstanceForDifferentList() {
-        // given
-        JS.FunctionCall fc = functionCall(identifier("T"));
-        J.Identifier u = identifier("U");
+  @Test
+  void withTypeParametersReturnsNewInstanceForDifferentList() {
+    // given
+    JS.FunctionCall fc = functionCall(identifier("T"));
+    J.Identifier u = identifier("U");
 
-        // when
-        JS.FunctionCall result = fc.withTypeParameters(singletonList(u));
+    // when
+    JS.FunctionCall result = fc.withTypeParameters(singletonList(u));
 
-        // then
-        assertThat(result).isNotSameAs(fc);
-        assertThat(result.getTypeParameters()).containsExactly(u);
-        assertThat(fc.getTypeParameters()).extracting(e -> ((J.Identifier) e).getSimpleName()).containsExactly("T");
-    }
+    // then
+    assertThat(result).isNotSameAs(fc);
+    assertThat(result.getTypeParameters()).containsExactly(u);
+    assertThat(fc.getTypeParameters()).extracting(e -> ((J.Identifier) e).getSimpleName()).containsExactly("T");
+  }
 
-    private static JS.FunctionCall functionCall(Expression typeParameter) {
-        return new JS.FunctionCall(
-                randomId(),
-                Space.EMPTY,
-                Markers.EMPTY,
-                JRightPadded.build(identifier("f")),
-                JContainer.build(singletonList(JRightPadded.build(typeParameter))),
-                JContainer.build(emptyList()),
-                null
-        );
-    }
+  private static JS.FunctionCall functionCall(Expression typeParameter) {
+    return new JS.FunctionCall(
+      randomId(),
+      Space.EMPTY,
+      Markers.EMPTY,
+      JRightPadded.build(identifier("f")),
+      JContainer.build(singletonList(JRightPadded.build(typeParameter))),
+      JContainer.build(emptyList()),
+      null
+    );
+  }
 
-    private static J.Identifier identifier(String name) {
-        return new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), name, null, null);
-    }
+  private static J.Identifier identifier(String name) {
+    return new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), name, null, null);
+  }
 }

@@ -23,253 +23,253 @@ import static org.openrewrite.yaml.Assertions.yaml;
 
 class SequenceTest implements RewriteTest {
 
-    @Test
-    void blockSequence() {
-        rewriteRun(
-          yaml(
-            """
-              - apples
-              - oranges
-              """,
-            spec -> spec.afterRecipe(y ->
-                assertThat(((Yaml.Sequence) (y.getDocuments().getFirst().getBlock())).getEntries().stream()
-                  .map(Yaml.Sequence.Entry::getBlock)
-                  .map(block -> ((Yaml.Scalar) block).getValue()))
-                  .containsExactly("apples", "oranges"))
-          )
-        );
-    }
+  @Test
+  void blockSequence() {
+    rewriteRun(
+      yaml(
+        """
+          - apples
+          - oranges
+          """,
+        spec -> spec.afterRecipe(y ->
+          assertThat(((Yaml.Sequence) (y.getDocuments().getFirst().getBlock())).getEntries().stream()
+            .map(Yaml.Sequence.Entry::getBlock)
+            .map(block -> ((Yaml.Scalar) block).getValue()))
+            .containsExactly("apples", "oranges"))
+      )
+    );
+  }
 
-    @Test
-    void blockSequenceOfMappings() {
-        rewriteRun(
-          yaml(
-            """
-                      - name: Fred
-                        age: 45
-                      - name: Barney
-                        age: 25
-              """
-          )
-        );
-    }
+  @Test
+  void blockSequenceOfMappings() {
+    rewriteRun(
+      yaml(
+        """
+                  - name: Fred
+                    age: 45
+                  - name: Barney
+                    age: 25
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiLineInlineSequenceWithFunnyIndentation() {
-        rewriteRun(
-          yaml(
-            """
-              [
-                  a,
-              b,
-                      c,
-              ]
-              """
-          )
-        );
-    }
+  @Test
+  void multiLineInlineSequenceWithFunnyIndentation() {
+    rewriteRun(
+      yaml(
+        """
+          [
+              a,
+          b,
+                  c,
+          ]
+          """
+      )
+    );
+  }
 
-    @Test
-    void sequenceOfEmptyInlineSequence() {
-        rewriteRun(yaml("- []"));
-    }
+  @Test
+  void sequenceOfEmptyInlineSequence() {
+    rewriteRun(yaml("- []"));
+  }
 
-    @Test
-    void sequenceOfMapOfEmptyInlineSequence() {
-        rewriteRun(yaml("- foo: []"));
-    }
+  @Test
+  void sequenceOfMapOfEmptyInlineSequence() {
+    rewriteRun(yaml("- foo: []"));
+  }
 
-    @Test
-    void sequenceOfInlineSequence() {
-        rewriteRun(yaml("- [a, b]"));
-    }
+  @Test
+  void sequenceOfInlineSequence() {
+    rewriteRun(yaml("- [a, b]"));
+  }
 
-    @Test
-    void sequenceOfMapOfInlineSequence() {
-        rewriteRun(yaml("- foo: [a, b]"));
-    }
+  @Test
+  void sequenceOfMapOfInlineSequence() {
+    rewriteRun(yaml("- foo: [a, b]"));
+  }
 
-    @Test
-    void sequencesOfSequencesOfSequences() {
-        rewriteRun(
-          yaml(
-            """
-              [[],
-              [1, 2, 3, []],
-              [ [ ] ],]
-              """
-          )
-        );
-    }
+  @Test
+  void sequencesOfSequencesOfSequences() {
+    rewriteRun(
+      yaml(
+        """
+          [[],
+          [1, 2, 3, []],
+          [ [ ] ],]
+          """
+      )
+    );
+  }
 
-    @Test
-    void sequenceOfMixedSequences() {
-        rewriteRun(
-          yaml(
-            """
-                  - []
-                  - [ 1 ]
-                  - foo: []
-                  - bar:
-                  - baz: [
-                      a]
-              """
-          )
-        );
-    }
+  @Test
+  void sequenceOfMixedSequences() {
+    rewriteRun(
+      yaml(
+        """
+              - []
+              - [ 1 ]
+              - foo: []
+              - bar:
+              - baz: [
+                  a]
+          """
+      )
+    );
+  }
 
-    @Test
-    void sequenceWithAnchors() {
-        rewriteRun(
-          yaml(
-            """
+  @Test
+  void sequenceWithAnchors() {
+    rewriteRun(
+      yaml(
+        """
+          - &first
+            A: 1
+            B: 2
+          - <<: *first
+            A: 23
+            C: 99
+            D: 123
+          """
+      )
+    );
+  }
+
+  @Test
+  void anchoredInlineSequenceAsBlockSequenceEntry() {
+    rewriteRun(
+      yaml(
+        """
+          pairs:
+            - &first [ 'alpha', 'beta' ]
+            - &second [ 'gamma', 'delta' ]
+          """
+      )
+    );
+  }
+
+  @Test
+  void anchoredBlockSequenceAsBlockSequenceEntry() {
+    rewriteRun(
+      yaml(
+        """
+          groups:
             - &first
-              A: 1
-              B: 2
-            - <<: *first
-              A: 23
-              C: 99
-              D: 123
-            """
-          )
-        );
-    }
+              - alpha
+              - beta
+            - &second
+              - gamma
+          """
+      )
+    );
+  }
 
-    @Test
-    void anchoredInlineSequenceAsBlockSequenceEntry() {
-        rewriteRun(
-          yaml(
-            """
-              pairs:
-                - &first [ 'alpha', 'beta' ]
-                - &second [ 'gamma', 'delta' ]
-              """
-          )
-        );
-    }
+  @Test
+  void inlineSequenceWithWhitespaceBeforeCommas() {
+    rewriteRun(
+      yaml(
+        "[1 ,2  ,0]",
+        spec -> spec.afterRecipe(y -> {
+          var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
+          assertThat(seq.getEntries().getFirst().getTrailingCommaPrefix()).isEqualTo(" ");
+          assertThat(seq.getEntries().get(1).getTrailingCommaPrefix()).isEqualTo("  ");
+          assertThat(seq.getEntries().get(2).getTrailingCommaPrefix()).isNull();
+        })
+      )
+    );
+  }
 
-    @Test
-    void anchoredBlockSequenceAsBlockSequenceEntry() {
-        rewriteRun(
-          yaml(
-            """
-              groups:
-                - &first
-                  - alpha
-                  - beta
-                - &second
-                  - gamma
-              """
-          )
-        );
-    }
+  @Test
+  void commaAfterNestedSequence() {
+    rewriteRun(
+      yaml(
+        "[[1] , 2]",
+        spec -> spec.afterRecipe(y -> {
+          var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
+          assertThat(seq.getEntries().getFirst().getTrailingCommaPrefix()).isEqualTo(" ");
+          assertThat(seq.getEntries().get(1).getBlock().getPrefix()).isEqualTo(" ");
+        })
+      )
+    );
+  }
 
-    @Test
-    void inlineSequenceWithWhitespaceBeforeCommas() {
-        rewriteRun(
-          yaml(
-            "[1 ,2  ,0]",
-            spec -> spec.afterRecipe(y -> {
-                var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
-                assertThat(seq.getEntries().getFirst().getTrailingCommaPrefix()).isEqualTo(" ");
-                assertThat(seq.getEntries().get(1).getTrailingCommaPrefix()).isEqualTo("  ");
-                assertThat(seq.getEntries().get(2).getTrailingCommaPrefix()).isNull();
-            })
-          )
-        );
-    }
+  @Test
+  void commaAfterAlias() {
+    rewriteRun(
+      yaml(
+        "[&x 1, *x , 2]",
+        spec -> spec.afterRecipe(y -> {
+          var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
+          assertThat(seq.getEntries().get(1).getTrailingCommaPrefix()).isEqualTo(" ");
+          assertThat(seq.getEntries().get(2).getBlock().getPrefix()).isEqualTo(" ");
+        })
+      )
+    );
+  }
 
-    @Test
-    void commaAfterNestedSequence() {
-        rewriteRun(
-          yaml(
-            "[[1] , 2]",
-            spec -> spec.afterRecipe(y -> {
-                var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
-                assertThat(seq.getEntries().getFirst().getTrailingCommaPrefix()).isEqualTo(" ");
-                assertThat(seq.getEntries().get(1).getBlock().getPrefix()).isEqualTo(" ");
-            })
-          )
-        );
-    }
+  @Test
+  void commaAfterPair() {
+    rewriteRun(
+      yaml(
+        "[a: 1, b: 2]",
+        spec -> spec.afterRecipe(y -> {
+          var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
+          assertThat(seq.getEntries().getFirst().getTrailingCommaPrefix()).isEmpty();
+          var pair = (Yaml.Mapping) seq.getEntries().get(1).getBlock();
+          assertThat(pair.getEntries().getFirst().getPrefix()).isEqualTo(" ");
+        })
+      )
+    );
+  }
 
-    @Test
-    void commaAfterAlias() {
-        rewriteRun(
-          yaml(
-            "[&x 1, *x , 2]",
-            spec -> spec.afterRecipe(y -> {
-                var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
-                assertThat(seq.getEntries().get(1).getTrailingCommaPrefix()).isEqualTo(" ");
-                assertThat(seq.getEntries().get(2).getBlock().getPrefix()).isEqualTo(" ");
-            })
-          )
-        );
-    }
+  @Test
+  void trailingCommaAfterNestedSequences() {
+    rewriteRun(
+      yaml(
+        "[[1], [2], ]",
+        spec -> spec.afterRecipe(y -> {
+          var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
+          assertThat(seq.getEntries().getFirst().getTrailingCommaPrefix()).isEmpty();
+          assertThat(seq.getEntries().get(1).getTrailingCommaPrefix()).isEmpty();
+          assertThat(((Yaml.Sequence) seq.getEntries().get(1).getBlock()).getOpeningBracketPrefix()).isEqualTo(" ");
+          assertThat(seq.getClosingBracketPrefix()).isEqualTo(" ");
+        })
+      )
+    );
+  }
 
-    @Test
-    void commaAfterPair() {
-        rewriteRun(
-          yaml(
-            "[a: 1, b: 2]",
-            spec -> spec.afterRecipe(y -> {
-                var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
-                assertThat(seq.getEntries().getFirst().getTrailingCommaPrefix()).isEmpty();
-                var pair = (Yaml.Mapping) seq.getEntries().get(1).getBlock();
-                assertThat(pair.getEntries().getFirst().getPrefix()).isEqualTo(" ");
-            })
-          )
-        );
-    }
+  @Test
+  void commaInCommentAfterNestedSequence() {
+    rewriteRun(
+      yaml(
+        """
+          [
+            [1] # a, b
+            , 2
+          ]
+          """,
+        spec -> spec.afterRecipe(y -> {
+          var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
+          assertThat(seq.getEntries().getFirst().getTrailingCommaPrefix()).isEqualTo(" # a, b\n  ");
+          assertThat(seq.getEntries().get(1).getBlock().getPrefix()).isEqualTo(" ");
+        })
+      )
+    );
+  }
 
-    @Test
-    void trailingCommaAfterNestedSequences() {
-        rewriteRun(
-          yaml(
-            "[[1], [2], ]",
-            spec -> spec.afterRecipe(y -> {
-                var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
-                assertThat(seq.getEntries().getFirst().getTrailingCommaPrefix()).isEmpty();
-                assertThat(seq.getEntries().get(1).getTrailingCommaPrefix()).isEmpty();
-                assertThat(((Yaml.Sequence) seq.getEntries().get(1).getBlock()).getOpeningBracketPrefix()).isEqualTo(" ");
-                assertThat(seq.getClosingBracketPrefix()).isEqualTo(" ");
-            })
-          )
-        );
-    }
-
-    @Test
-    void commaInCommentAfterNestedSequence() {
-        rewriteRun(
-          yaml(
-            """
-              [
-                [1] # a, b
-                , 2
-              ]
-              """,
-            spec -> spec.afterRecipe(y -> {
-                var seq = (Yaml.Sequence) y.getDocuments().getFirst().getBlock();
-                assertThat(seq.getEntries().getFirst().getTrailingCommaPrefix()).isEqualTo(" # a, b\n  ");
-                assertThat(seq.getEntries().get(1).getBlock().getPrefix()).isEqualTo(" ");
-            })
-          )
-        );
-    }
-
-    @Test
-    void commaAfterSupplementaryCharacterInComment() {
-        rewriteRun(
-          yaml(
-            """
-              [
-                1 # \uD83D\uDE00
-                , [2] # \uD83D\uDE00
-                , a: 3 # \uD83D\uDE00
-                , 4
-              ]
-              """
-          )
-        );
-    }
+  @Test
+  void commaAfterSupplementaryCharacterInComment() {
+    rewriteRun(
+      yaml(
+        """
+          [
+            1 # 
+       \uD83D\uDE00     , [2] # 
+           \uD83D\uDE00 , a: 3 # 
+            , 4\uD83D\uDE00
+          ]
+          """
+      )
+    );
+  }
 }

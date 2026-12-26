@@ -18,13 +18,13 @@ package org.openrewrite.text;
 import org.openrewrite.style.Style;
 
 public class TextStyle implements Style {
-    private String charset;
+  private String charset;
 
-    public String getCharset() {
-        return charset;
-    }
+  public String getCharset() {
+    return charset;
+  }
 
-    public void setCharset(String charset) {
-        this.charset = charset;
-    }
+  public void setCharset(String charset) {
+    this.charset = charset;
+  }
 }

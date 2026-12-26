@@ -31,69 +31,69 @@ import java.util.function.Consumer;
 
 @CheckReturnValue
 public class Assertions {
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    public static SourceSpecs docker(@Language("dockerfile") @Nullable String before) {
-        return docker(before, s -> {
-        });
-    }
+  public static SourceSpecs docker(@Language("dockerfile") @Nullable String before) {
+    return docker(before, s -> {
+    });
+  }
 
-    public static SourceSpecs docker(@Language("dockerfile") @Nullable String before,
-                                     Consumer<SourceSpec<Docker.File>> spec) {
-        SourceSpec<Docker.File> dockerfile = new SourceSpec<>(
-                Docker.File.class,
-                null,
-                DockerParser.builder(),
-                before,
-                Assertions::validate,
-                ctx -> {
-                }
-        );
-        spec.accept(dockerfile);
-        return dockerfile;
-    }
+  public static SourceSpecs docker(@Language("dockerfile") @Nullable String before,
+    Consumer<SourceSpec<Docker.File>> spec) {
+    SourceSpec<Docker.File> dockerfile = new SourceSpec<>(
+      Docker.File.class,
+      null,
+      DockerParser.builder(),
+      before,
+      Assertions::validate,
+      ctx -> {
+      }
+    );
+    spec.accept(dockerfile);
+    return dockerfile;
+  }
 
-    public static SourceSpecs docker(@Language("dockerfile") @Nullable String before,
-                                     @Language("dockerfile") @Nullable String after) {
-        return docker(before, after, s -> {
-        });
-    }
+  public static SourceSpecs docker(@Language("dockerfile") @Nullable String before,
+    @Language("dockerfile") @Nullable String after) {
+    return docker(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs docker(@Language("dockerfile") @Nullable String before,
-                                     @Language("dockerfile") @Nullable String after,
-                                     Consumer<SourceSpec<Docker.File>> spec) {
-        SourceSpec<Docker.File> dockerfile = new SourceSpec<>(
-                Docker.File.class,
-                null,
-                DockerParser.builder(),
-                before,
-                Assertions::validate,
-                ctx -> {
-                }
-        ).after(s -> after);
-        spec.accept(dockerfile);
-        return dockerfile;
-    }
+  public static SourceSpecs docker(@Language("dockerfile") @Nullable String before,
+    @Language("dockerfile") @Nullable String after,
+    Consumer<SourceSpec<Docker.File>> spec) {
+    SourceSpec<Docker.File> dockerfile = new SourceSpec<>(
+      Docker.File.class,
+      null,
+      DockerParser.builder(),
+      before,
+      Assertions::validate,
+      ctx -> {
+      }
+    ).after(s -> after);
+    spec.accept(dockerfile);
+    return dockerfile;
+  }
 
-    private static SourceFile validate(SourceFile sf, TypeValidation tv) {
-        if (!tv.allowNonWhitespaceInWhitespace()) {
-            List<Docker> elementsWithNonBlankWhitespace = new DockerIsoVisitor<List<Docker>>() {
-                @Override
-                public Space visitSpace(Space space, List<Docker> elements) {
-                    // Strip line continuation characters (\ or ` followed by optional whitespace and newline)
-                    // before checking, since they are valid in Dockerfile whitespace
-                    String ws = space.getWhitespace().replaceAll("[\\\\`][ \\t]*(?=\\r?\\n)", "");
-                    if (!ws.trim().isEmpty()) {
-                        elements.add(getCursor().firstEnclosingOrThrow(Docker.class));
-                    }
-                    return super.visitSpace(space, elements);
-                }
-            }.reduce(sf, new ArrayList<>());
-            if (!elementsWithNonBlankWhitespace.isEmpty()) {
-                throw new AssertionError("Expected no non-whitespace in whitespace, but found: " + elementsWithNonBlankWhitespace);
-            }
+  private static SourceFile validate(SourceFile sf, TypeValidation tv) {
+    if (!tv.allowNonWhitespaceInWhitespace()) {
+      List<Docker> elementsWithNonBlankWhitespace = new DockerIsoVisitor<List<Docker>>() {
+        @Override
+        public Space visitSpace(Space space, List<Docker> elements) {
+          // Strip line continuation characters (\ or ` followed by optional whitespace and newline)
+          // before checking, since they are valid in Dockerfile whitespace
+          String ws = space.getWhitespace().replaceAll("[\\\\`][ \\t]*(?=\\r?\\n)", "");
+          if (!ws.trim().isEmpty()) {
+            elements.add(getCursor().firstEnclosingOrThrow(Docker.class));
+          }
+          return super.visitSpace(space, elements);
         }
-        return sf;
+      }.reduce(sf, new ArrayList<>());
+      if (!elementsWithNonBlankWhitespace.isEmpty()) {
+        throw new AssertionError("Expected no non-whitespace in whitespace, but found: " + elementsWithNonBlankWhitespace);
+      }
     }
+    return sf;
+  }
 }

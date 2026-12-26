@@ -27,27 +27,27 @@ import java.net.URI;
 
 @Value
 public class DistributionInfos {
-    String downloadUrl;
+  String downloadUrl;
 
-    @Nullable
-    Checksum checksum;
+  @Nullable
+  Checksum checksum;
 
-    @Nullable
-    Checksum wrapperJarChecksum;
+  @Nullable
+  Checksum wrapperJarChecksum;
 
-    public static DistributionInfos fetch(GradleWrapper.GradleVersion gradleVersion, ExecutionContext ctx) throws IOException {
-        HttpSender httpSender = HttpSenderExecutionContextView.view(ctx).getHttpSender();
-        Checksum checksum = gradleVersion.getChecksumUrl() == null ?
-                null :
-                fetchChecksum(httpSender, gradleVersion.getChecksumUrl());
-        Checksum jarChecksum = gradleVersion.getWrapperChecksumUrl() == null ?
-                null :
-                fetchChecksum(httpSender, gradleVersion.getWrapperChecksumUrl());
+  public static DistributionInfos fetch(GradleWrapper.GradleVersion gradleVersion, ExecutionContext ctx) throws IOException {
+    HttpSender httpSender = HttpSenderExecutionContextView.view(ctx).getHttpSender();
+    Checksum checksum = gradleVersion.getChecksumUrl() == null ?
+      null :
+      fetchChecksum(httpSender, gradleVersion.getChecksumUrl());
+    Checksum jarChecksum = gradleVersion.getWrapperChecksumUrl() == null ?
+      null :
+      fetchChecksum(httpSender, gradleVersion.getWrapperChecksumUrl());
 
-        return new DistributionInfos(gradleVersion.getDownloadUrl(), checksum, jarChecksum);
-    }
+    return new DistributionInfos(gradleVersion.getDownloadUrl(), checksum, jarChecksum);
+  }
 
-    private static Checksum fetchChecksum(HttpSender httpSender, String checksumUrl) {
-        return Checksum.fromUri(httpSender, URI.create(checksumUrl));
-    }
+  private static Checksum fetchChecksum(HttpSender httpSender, String checksumUrl) {
+    return Checksum.fromUri(httpSender, URI.create(checksumUrl));
+  }
 }

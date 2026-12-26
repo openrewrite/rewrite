@@ -40,51 +40,51 @@ import java.util.UUID;
 @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
 @With
 public class RemoteFile implements Remote {
-    @EqualsAndHashCode.Include
-    UUID id;
+  @EqualsAndHashCode.Include
+  UUID id;
 
-    Path sourcePath;
-    Markers markers;
-    URI uri;
+  Path sourcePath;
+  Markers markers;
+  URI uri;
 
-    @Nullable
-    Charset charset;
+  @Nullable
+  Charset charset;
 
-    boolean charsetBomMarked;
+  boolean charsetBomMarked;
 
-    @Nullable
-    FileAttributes fileAttributes;
+  @Nullable
+  FileAttributes fileAttributes;
 
-    @Language("markdown")
-    @Nullable
-    String description;
+  @Language("markdown")
+  @Nullable
+  String description;
 
-    @Nullable
-    Checksum checksum;
+  @Nullable
+  Checksum checksum;
 
-    @Override
-    public InputStream getInputStream(ExecutionContext ctx) {
-        HttpSender httpSender = HttpSenderExecutionContextView.view(ctx).getLargeFileHttpSender();
-        RemoteArtifactCache cache = RemoteExecutionContextView.view(ctx).getArtifactCache();
-        try {
-            Path localFile = cache.compute(uri, () -> {
-                //noinspection resource
-                HttpSender.Response response = RemoteDownload.get(httpSender, uri, ctx);
-                if (response.isSuccessful()) {
-                    return response.getBody();
-                } else {
-                    response.close();
-                    throw new IllegalStateException("Failed to download " + uri + " to artifact cache got an " + response.getCode());
-                }
-            }, ctx.getOnError());
-
-            if (localFile == null) {
-                throw new IllegalStateException("Failed to download " + uri + " to artifact cache");
-            }
-
-            return Files.newInputStream(localFile);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Unable to download " + uri + " to temporary file", e);
+  @Override
+  public InputStream getInputStream(ExecutionContext ctx) {
+    HttpSender httpSender = HttpSenderExecutionContextView.view(ctx).getLargeFileHttpSender();
+    RemoteArtifactCache cache = RemoteExecutionContextView.view(ctx).getArtifactCache();
+    try {
+      Path localFile = cache.compute(uri, () -> {
+        //noinspection resource
+        HttpSender.Response response = RemoteDownload.get(httpSender, uri, ctx);
+        if (response.isSuccessful()) {
+          return response.getBody();
+        } else {
+          response.close();
+          throw new IllegalStateException("Failed to download " + uri + " to artifact cache got an " + response.getCode());
         }
+      }, ctx.getOnError());
+
+      if (localFile == null) {
+        throw new IllegalStateException("Failed to download " + uri + " to artifact cache");
+      }
+
+      return Files.newInputStream(localFile);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Unable to download " + uri + " to temporary file", e);
     }
+  }
 }

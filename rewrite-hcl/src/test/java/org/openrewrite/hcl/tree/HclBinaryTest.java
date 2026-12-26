@@ -22,20 +22,20 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclBinaryTest implements RewriteTest {
 
-    @Test
-    void binary() {
-        rewriteRun(
-          hcl(
-            """
-              foo {
-                  a = 1 + 2
-                  b = 1 <= 2
-                  c = true && false
-                  d = !true && !false || !true
-                  e = !true && (!false || !true)
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void binary() {
+    rewriteRun(
+      hcl(
+        """
+          foo {
+              a = 1 + 2
+              b = 1 <= 2
+              c = true && false
+              d = !true && !false || !true
+              e = !true && (!false || !true)
+          }
+          """
+      )
+    );
+  }
 }

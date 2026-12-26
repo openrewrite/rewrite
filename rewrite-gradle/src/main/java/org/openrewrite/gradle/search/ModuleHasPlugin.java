@@ -30,73 +30,73 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 public class ModuleHasPlugin extends ScanningRecipe<ModuleHasPlugin.Accumulator> {
 
-    String displayName = "Module has plugin";
+  String displayName = "Module has plugin";
 
-    String description = "Searches for Gradle Projects (modules) that have a plugin matching the specified id or implementing class. " +
-               "Places a `SearchResult` marker on all sources within a project with a matching plugin. " +
-               "This recipe is intended to be used as a precondition for other recipes. " +
-               "For example this could be used to limit the application of a spring boot migration to only projects " +
-               "that apply the spring dependency management plugin, limiting unnecessary upgrading. " +
-               "If the search result you want is instead just the build.gradle(.kts) file applying the plugin, use the `FindPlugins` recipe instead.";
+  String description = "Searches for Gradle Projects (modules) that have a plugin matching the specified id or implementing class. " +
+    "Places a `SearchResult` marker on all sources within a project with a matching plugin. " +
+    "This recipe is intended to be used as a precondition for other recipes. " +
+    "For example this could be used to limit the application of a spring boot migration to only projects " +
+    "that apply the spring dependency management plugin, limiting unnecessary upgrading. " +
+    "If the search result you want is instead just the build.gradle(.kts) file applying the plugin, use the `FindPlugins` recipe instead.";
 
-    @Option(displayName = "Plugin id",
-            description = "The unique identifier used to apply a plugin in the `plugins` block. " +
-                          "Note that this alone is insufficient to search for plugins applied by fully qualified class name and the `buildscript` block.",
-            example = "`com.jfrog.bintray`")
-    String pluginId;
+  @Option(displayName = "Plugin id",
+    description = "The unique identifier used to apply a plugin in the `plugins` block. " +
+      "Note that this alone is insufficient to search for plugins applied by fully qualified class name and the `buildscript` block.",
+    example = "`com.jfrog.bintray`")
+  String pluginId;
 
-    @Option(displayName = "Plugin class",
-            description = "The fully qualified name of a class implementing a Gradle plugin. ",
-            required = false,
-            example = "com.jfrog.bintray.gradle.BintrayPlugin")
-    @Nullable
-    String pluginClass;
+  @Option(displayName = "Plugin class",
+    description = "The fully qualified name of a class implementing a Gradle plugin. ",
+    required = false,
+    example = "com.jfrog.bintray.gradle.BintrayPlugin")
+  @Nullable
+  String pluginClass;
 
-    @Value
-    public static class Accumulator {
-        Set<JavaProject> projectsWithDependency;
-    }
+  @Value
+  public static class Accumulator {
+    Set<JavaProject> projectsWithDependency;
+  }
 
-    @Override
-    public Accumulator getInitialValue(ExecutionContext ctx) {
-        return new Accumulator(new HashSet<>());
-    }
+  @Override
+  public Accumulator getInitialValue(ExecutionContext ctx) {
+    return new Accumulator(new HashSet<>());
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                assert tree != null;
-                tree.getMarkers()
-                        .findFirst(JavaProject.class)
-                        .ifPresent(jp -> {
-                            Tree t = new FindPlugins(pluginId, pluginClass).getVisitor().visit(tree, ctx);
-                            if (t != tree) {
-                                acc.projectsWithDependency.add(jp);
-                            }
-                        });
-                return tree;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        assert tree != null;
+        tree.getMarkers()
+          .findFirst(JavaProject.class)
+          .ifPresent(jp -> {
+            Tree t = new FindPlugins(pluginId, pluginClass).getVisitor().visit(tree, ctx);
+            if (t != tree) {
+              acc.projectsWithDependency.add(jp);
             }
-        };
-    }
+          });
+        return tree;
+      }
+    };
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                assert tree != null;
-                Optional<JavaProject> maybeJp = tree.getMarkers().findFirst(JavaProject.class);
-                if (!maybeJp.isPresent()) {
-                    return tree;
-                }
-                JavaProject jp = maybeJp.get();
-                if (acc.projectsWithDependency.contains(jp)) {
-                    return SearchResult.found(tree, "Module has plugin: " + pluginId);
-                }
-                return tree;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        assert tree != null;
+        Optional<JavaProject> maybeJp = tree.getMarkers().findFirst(JavaProject.class);
+        if (!maybeJp.isPresent()) {
+          return tree;
+        }
+        JavaProject jp = maybeJp.get();
+        if (acc.projectsWithDependency.contains(jp)) {
+          return SearchResult.found(tree, "Module has plugin: " + pluginId);
+        }
+        return tree;
+      }
+    };
+  }
 }

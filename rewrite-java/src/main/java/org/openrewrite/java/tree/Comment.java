@@ -21,20 +21,22 @@ import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.marker.Markers;
 
 @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS, property = "@c")
-    public interface Comment {
-    Markers getMarkers();
-    <C extends Comment> C withMarkers(Markers markers);
+public interface Comment {
+  Markers getMarkers();
 
-    String getSuffix();
-    <C extends Comment> C withSuffix(String margin);
+  <C extends Comment> C withMarkers(Markers markers);
 
-    boolean isMultiline();
+  String getSuffix();
 
-    default String printComment(Cursor cursor) {
-        PrintOutputCapture<Integer> p = new PrintOutputCapture<>(0);
-        printComment(cursor, p);
-        return p.getOut();
-    }
+  <C extends Comment> C withSuffix(String margin);
 
-    <P> void printComment(Cursor cursor, PrintOutputCapture<P> p);
+  boolean isMultiline();
+
+  default String printComment(Cursor cursor) {
+    PrintOutputCapture<Integer> p = new PrintOutputCapture<>(0);
+    printComment(cursor, p);
+    return p.getOut();
+  }
+
+  <P> void printComment(Cursor cursor, PrintOutputCapture<P> p);
 }

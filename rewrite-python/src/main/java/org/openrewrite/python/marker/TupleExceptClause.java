@@ -36,15 +36,15 @@ import java.util.UUID;
 @Value
 @With
 public class TupleExceptClause implements Marker, RpcCodec<TupleExceptClause> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(TupleExceptClause after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(TupleExceptClause after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public TupleExceptClause rpcReceive(TupleExceptClause before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public TupleExceptClause rpcReceive(TupleExceptClause before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

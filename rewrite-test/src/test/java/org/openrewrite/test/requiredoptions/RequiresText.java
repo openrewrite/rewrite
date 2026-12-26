@@ -25,17 +25,17 @@ import org.openrewrite.TreeVisitor;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class RequiresText extends Recipe {
-    @Option(displayName = "Text",
-            description = "Text that must be supplied.",
-            example = "Hello")
-    String text;
+  @Option(displayName = "Text",
+    description = "Text that must be supplied.",
+    example = "Hello")
+  String text;
 
-    String displayName = "Requires text";
+  String displayName = "Requires text";
 
-    String description = "Has a required option, so it can only run when configured.";
+  String description = "Has a required option, so it can only run when configured.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return TreeVisitor.noop();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return TreeVisitor.noop();
+  }
 }

@@ -48,65 +48,65 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class ParseProjectIfElseTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @TempDir
-    Path projectDir;
+  @TempDir
+  Path projectDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(binaryPath)
-                .log(tempDir.resolve("go-rpc.log"))
-                .traceRpcMessages());
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log"))
+      .traceRpcMessages());
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void ifElseInProjectFile() throws Exception {
-        write(projectDir.resolve("go.mod"), """
-                module example.com/foo
+  @Test
+  void ifElseInProjectFile() throws Exception {
+    write(projectDir.resolve("go.mod"), """
+      module example.com/foo
 
-                go 1.22
-                """);
-        write(projectDir.resolve("main.go"), """
-                package main
+      go 1.22
+      """);
+    write(projectDir.resolve("main.go"), """
+      package main
 
-                func abs(x int) int {
-                \tif x < 0 {
-                \t\treturn -x
-                \t} else {
-                \t\treturn x
-                \t}
-                }
-                """);
+      func abs(x int) int {
+      \tif x < 0 {
+      \t\treturn -x
+      \t} else {
+      \t\treturn x
+      \t}
+      }
+      """);
 
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        List<SourceFile> sources = rpc.parseProject(projectDir, new InMemoryExecutionContext())
-                .collect(toList());
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    List<SourceFile> sources = rpc.parseProject(projectDir, new InMemoryExecutionContext())
+      .collect(toList());
 
-        List<ParseError> parseErrors = sources.stream()
-                .filter(s -> s instanceof ParseError)
-                .map(s -> (ParseError) s)
-                .collect(toList());
+    List<ParseError> parseErrors = sources.stream()
+      .filter(s -> s instanceof ParseError)
+      .map(s -> (ParseError) s)
+      .collect(toList());
 
-        assertThat(parseErrors)
-                .as("expected zero parse errors; got: %s",
-                        parseErrors.stream()
-                                .map(pe -> pe.getSourcePath() + ": " + pe.getMarkers().findFirst(ParseExceptionResult.class)
-                                        .map(ParseExceptionResult::getMessage).orElse("(no message)"))
-                                .collect(joining("\n")))
-                .isEmpty();
-    }
+    assertThat(parseErrors)
+      .as("expected zero parse errors; got: %s",
+        parseErrors.stream()
+          .map(pe -> pe.getSourcePath() + ": " + pe.getMarkers().findFirst(ParseExceptionResult.class)
+            .map(ParseExceptionResult::getMessage).orElse("(no message)"))
+          .collect(joining("\n")))
+      .isEmpty();
+  }
 
-    private static void write(Path path, String content) throws java.io.IOException {
-        Files.createDirectories(path.getParent());
-        Files.write(path, content.getBytes(StandardCharsets.UTF_8));
-    }
+  private static void write(Path path, String content) throws java.io.IOException {
+    Files.createDirectories(path.getParent());
+    Files.write(path, content.getBytes(StandardCharsets.UTF_8));
+  }
 }

@@ -25,32 +25,32 @@ import lombok.javac.handlers.HandleConstructor;
 import lombok.javac.handlers.JavacHandlerUtil;
 
 public class RequiredArgsConstructorHandler extends JavacAnnotationHandler<RequiredArgsConstructor> {
-    @Override
-    public void handle(AnnotationValues<RequiredArgsConstructor> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
-        // "staticName" and "access" should be retained, but onConstructor is not supported
-        // Omit onConstructor to simplify AST -> LST translation
-        if (jcAnnotation.getArguments().isEmpty()) {
-            new HandleConstructor.HandleRequiredArgsConstructor().handle(annotationValues, jcAnnotation, javacNode);
-        } else {
-            List<JCTree.JCExpression> originalArgs = jcAnnotation.getArguments();
-            List<JCTree.JCExpression> filteredArgs = List.nil();
-            for (JCTree.JCExpression originalArg : originalArgs) {
-                if (originalArg instanceof JCTree.JCAssign && ((JCTree.JCAssign) originalArg).getVariable() instanceof JCTree.JCIdent) {
-                    JCTree.JCAssign assign = (JCTree.JCAssign) originalArg;
-                    JCTree.JCIdent ident = (JCTree.JCIdent) assign.getVariable();
-                    String name = ident.getName().toString();
-                    if ("onConstructor".equals(name) || "onConstructor_".equals(name)) {
-                        continue;
-                    }
-                }
-                filteredArgs = filteredArgs.append(originalArg);
-            }
-
-            jcAnnotation.args = filteredArgs;
-
-            AnnotationValues<RequiredArgsConstructor> annotation = JavacHandlerUtil.createAnnotation(RequiredArgsConstructor.class, jcAnnotation, javacNode);
-            new HandleConstructor.HandleRequiredArgsConstructor().handle(annotation, jcAnnotation, javacNode);
-            jcAnnotation.args = originalArgs;
+  @Override
+  public void handle(AnnotationValues<RequiredArgsConstructor> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
+    // "staticName" and "access" should be retained, but onConstructor is not supported
+    // Omit onConstructor to simplify AST -> LST translation
+    if (jcAnnotation.getArguments().isEmpty()) {
+      new HandleConstructor.HandleRequiredArgsConstructor().handle(annotationValues, jcAnnotation, javacNode);
+    } else {
+      List<JCTree.JCExpression> originalArgs = jcAnnotation.getArguments();
+      List<JCTree.JCExpression> filteredArgs = List.nil();
+      for (JCTree.JCExpression originalArg : originalArgs) {
+        if (originalArg instanceof JCTree.JCAssign && ((JCTree.JCAssign) originalArg).getVariable() instanceof JCTree.JCIdent) {
+          JCTree.JCAssign assign = (JCTree.JCAssign) originalArg;
+          JCTree.JCIdent ident = (JCTree.JCIdent) assign.getVariable();
+          String name = ident.getName().toString();
+          if ("onConstructor".equals(name) || "onConstructor_".equals(name)) {
+            continue;
+          }
         }
+        filteredArgs = filteredArgs.append(originalArg);
+      }
+
+      jcAnnotation.args = filteredArgs;
+
+      AnnotationValues<RequiredArgsConstructor> annotation = JavacHandlerUtil.createAnnotation(RequiredArgsConstructor.class, jcAnnotation, javacNode);
+      new HandleConstructor.HandleRequiredArgsConstructor().handle(annotation, jcAnnotation, javacNode);
+      jcAnnotation.args = originalArgs;
     }
+  }
 }

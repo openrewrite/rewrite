@@ -33,28 +33,28 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Value
 @With
 public class ImportBlock implements Marker, RpcCodec<ImportBlock> {
-    UUID id;
-    boolean closePrevious;
-    Space before;
-    boolean grouped;
-    Space groupedBefore;
+  UUID id;
+  boolean closePrevious;
+  Space before;
+  boolean grouped;
+  Space groupedBefore;
 
-    @Override
-    public void rpcSend(ImportBlock after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, ImportBlock::isClosePrevious);
-        q.getAndSend(after, x -> spaceRef(x.getBefore()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
-        q.getAndSend(after, ImportBlock::isGrouped);
-        q.getAndSend(after, x -> spaceRef(x.getGroupedBefore()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(ImportBlock after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, ImportBlock::isClosePrevious);
+    q.getAndSend(after, x -> spaceRef(x.getBefore()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
+    q.getAndSend(after, ImportBlock::isGrouped);
+    q.getAndSend(after, x -> spaceRef(x.getGroupedBefore()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public ImportBlock rpcReceive(ImportBlock before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withClosePrevious(q.receive(before.isClosePrevious()))
-                .withBefore(q.receive(before.getBefore(), space -> new JavaReceiver().visitSpace(space, q)))
-                .withGrouped(q.receive(before.isGrouped()))
-                .withGroupedBefore(q.receive(before.getGroupedBefore(), space -> new JavaReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public ImportBlock rpcReceive(ImportBlock before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withClosePrevious(q.receive(before.isClosePrevious()))
+      .withBefore(q.receive(before.getBefore(), space -> new JavaReceiver().visitSpace(space, q)))
+      .withGrouped(q.receive(before.isGrouped()))
+      .withGroupedBefore(q.receive(before.getGroupedBefore(), space -> new JavaReceiver().visitSpace(space, q)));
+  }
 }

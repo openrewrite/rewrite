@@ -45,63 +45,63 @@ import static org.openrewrite.python.Assertions.pyproject;
  */
 class UpgradeDependencyVersionPdmLockTest implements RewriteTest {
 
-    ExecutionContext ctx;
-    final Map<String, String> routes = new HashMap<>();
+  ExecutionContext ctx;
+  final Map<String, String> routes = new HashMap<>();
 
-    @BeforeEach
-    void setUp() {
-        routes.clear();
-        routes.put("https://pypi.org/simple/six/", resource("http/six-simple-json"));
-        routes.put("https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl.metadata",
-          resource("http/six-1.17.0-py2.py3-none-any.whl.metadata"));
-        HttpSender http = request -> {
-            String body = routes.get(request.getUrl().toString());
-            return new HttpSender.Response(body == null ? 404 : 200,
-              new ByteArrayInputStream((body == null ? "" : body).getBytes(StandardCharsets.UTF_8)), () -> {
-            });
-        };
-        ctx = new InMemoryExecutionContext(t -> {
-            throw new RuntimeException(t);
+  @BeforeEach
+  void setUp() {
+    routes.clear();
+    routes.put("https://pypi.org/simple/six/", resource("http/six-simple-json"));
+    routes.put("https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl.metadata",
+      resource("http/six-1.17.0-py2.py3-none-any.whl.metadata"));
+    HttpSender http = request -> {
+      String body = routes.get(request.getUrl().toString());
+      return new HttpSender.Response(body == null ? 404 : 200,
+        new ByteArrayInputStream((body == null ? "" : body).getBytes(StandardCharsets.UTF_8)), () -> {
         });
-        HttpSenderExecutionContextView.view(ctx).setHttpSender(http);
-        PythonExecutionContextView.view(ctx).setPackageIndexes(List.of(
-          new PythonPackageIndex("pypi", "https://pypi.org/simple", true, null, null, false)));
-    }
+    };
+    ctx = new InMemoryExecutionContext(t -> {
+      throw new RuntimeException(t);
+    });
+    HttpSenderExecutionContextView.view(ctx).setHttpSender(http);
+    PythonExecutionContextView.view(ctx).setPackageIndexes(List.of(
+      new PythonPackageIndex("pypi", "https://pypi.org/simple", true, null, null, false)));
+  }
 
-    @Test
-    @Timeout(120)
-    void pinBumpRegeneratesPdmLockByteForByte() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("six", "==1.17.0", null, null))
-            .executionContext(ctx),
-          pyproject(
-            resource("g-upgrade/pyproject.toml.before"),
-            resource("g-upgrade/pyproject.toml.after"),
-            s -> s.afterRecipe(doc -> {
-                PythonResolutionResult marker = doc.getMarkers()
-                        .findFirst(PythonResolutionResult.class).orElseThrow();
-                assertThat(marker.getPackageManager())
-                        .isEqualTo(PythonResolutionResult.PackageManager.Pdm);
-                assertThat(marker.getResolvedDependencies())
-                        .anySatisfy(d -> {
-                            assertThat(PythonResolutionResult.normalizeName(d.getName())).isEqualTo("six");
-                            assertThat(d.getVersion()).isEqualTo("1.17.0");
-                        });
-            })
-          ),
-          pdmLock(
-            resource("g-upgrade/pdm.lock.before"),
-            s -> s.noTrim().after(actual -> resource("g-upgrade/pdm.lock.after"))
-          )
-        );
-    }
+  @Test
+  @Timeout(120)
+  void pinBumpRegeneratesPdmLockByteForByte() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("six", "==1.17.0", null, null))
+        .executionContext(ctx),
+      pyproject(
+        resource("g-upgrade/pyproject.toml.before"),
+        resource("g-upgrade/pyproject.toml.after"),
+        s -> s.afterRecipe(doc -> {
+          PythonResolutionResult marker = doc.getMarkers()
+            .findFirst(PythonResolutionResult.class).orElseThrow();
+          assertThat(marker.getPackageManager())
+            .isEqualTo(PythonResolutionResult.PackageManager.Pdm);
+          assertThat(marker.getResolvedDependencies())
+            .anySatisfy(d -> {
+              assertThat(PythonResolutionResult.normalizeName(d.getName())).isEqualTo("six");
+              assertThat(d.getVersion()).isEqualTo("1.17.0");
+            });
+        })
+      ),
+      pdmLock(
+        resource("g-upgrade/pdm.lock.before"),
+        s -> s.noTrim().after(actual -> resource("g-upgrade/pdm.lock.after"))
+      )
+    );
+  }
 
-    private static String resource(String name) {
-        try (InputStream is = UpgradeDependencyVersionPdmLockTest.class.getResourceAsStream("/lock/pdm/" + name)) {
-            assertThat(is).as(name).isNotNull();
-            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  private static String resource(String name) {
+    try (InputStream is = UpgradeDependencyVersionPdmLockTest.class.getResourceAsStream("/lock/pdm/" + name)) {
+      assertThat(is).as(name).isNotNull();
+      return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 }

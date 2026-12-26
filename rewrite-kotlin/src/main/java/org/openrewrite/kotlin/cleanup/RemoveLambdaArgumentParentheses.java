@@ -32,33 +32,33 @@ import java.time.Duration;
 
 public class RemoveLambdaArgumentParentheses extends Recipe {
 
-    @Getter
-    final String displayName = "Remove method invocation parentheses around single lambda argument";
+  @Getter
+  final String displayName = "Remove method invocation parentheses around single lambda argument";
 
-    @Getter
-    final String description = "For example, convert `1.let({ it + 1 })` to `1.let { it + 1 }`.";
+  @Getter
+  final String description = "For example, convert `1.let({ it + 1 })` to `1.let { it + 1 }`.";
 
-    @Getter
-    final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(1);
+  @Getter
+  final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(1);
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new KotlinVisitor<ExecutionContext>() {
-            @Override
-            public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                if (method.getArguments().size() == 1 && method.getArguments().get(0) instanceof J.Lambda) {
-                    J.MethodInvocation.Padding padding = method.getPadding();
-                    JContainer<Expression> arguments = padding.getArguments();
-                    Markers argumentsMarkers = arguments.getMarkers();
-                    if (!argumentsMarkers.findFirst(OmitParentheses.class).isPresent()) {
-                        return padding.withArguments(arguments
-                                .withMarkers(argumentsMarkers.add(new OmitParentheses(Tree.randomId())))
-                                .withBefore(Space.SINGLE_SPACE));
-                    }
-                }
-                return method;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new KotlinVisitor<ExecutionContext>() {
+      @Override
+      public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        if (method.getArguments().size() == 1 && method.getArguments().get(0) instanceof J.Lambda) {
+          J.MethodInvocation.Padding padding = method.getPadding();
+          JContainer<Expression> arguments = padding.getArguments();
+          Markers argumentsMarkers = arguments.getMarkers();
+          if (!argumentsMarkers.findFirst(OmitParentheses.class).isPresent()) {
+            return padding.withArguments(arguments
+              .withMarkers(argumentsMarkers.add(new OmitParentheses(Tree.randomId())))
+              .withBefore(Space.SINGLE_SPACE));
+          }
+        }
+        return method;
+      }
+    };
+  }
 
 }

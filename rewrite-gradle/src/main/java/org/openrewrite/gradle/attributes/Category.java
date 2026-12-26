@@ -22,61 +22,61 @@ import org.openrewrite.maven.attributes.Attribute;
  * See <a href="https://docs.gradle.org/current/javadoc/org/gradle/api/attributes/Category.html">category javadoc</a>
  */
 public enum Category implements Attribute {
-    /**
-     * The documentation category
-     */
-    DOCUMENTATION,
+  /**
+   * The documentation category
+   */
+  DOCUMENTATION,
 
-    /**
-     * The enforced platform, usually a synthetic variant derived from the platform
-     */
-    ENFORCED_PLATFORM,
+  /**
+   * The enforced platform, usually a synthetic variant derived from the platform
+   */
+  ENFORCED_PLATFORM,
 
-    /**
-     * The library category
-     */
-    LIBRARY,
+  /**
+   * The library category
+   */
+  LIBRARY,
 
-    /**
-     * Typically marks a dependency as <a href="https://docs.gradle.org/current/userguide/platforms.html">platform</a>.
-     * "platform" has very similar semantics to a Maven bill of materials (BOM) added to the "import" scope via dependencyManagement.
-     */
-    REGULAR_PLATFORM,
+  /**
+   * Typically marks a dependency as <a href="https://docs.gradle.org/current/userguide/platforms.html">platform</a>.
+   * "platform" has very similar semantics to a Maven bill of materials (BOM) added to the "import" scope via dependencyManagement.
+   */
+  REGULAR_PLATFORM,
 
-    /**
-     * The verification category, for variants which contain the results of running verification tasks (e.g. Test, Jacoco).
-     */
-    VERIFICATION;
+  /**
+   * The verification category, for variants which contain the results of running verification tasks (e.g. Test, Jacoco).
+   */
+  VERIFICATION;
 
-    /**
-     * A regular platform or enforced platform dependency is being used as a bill-of-materials to provide version numbers,
-     * not actually as a dependency on its own.
-     */
-    public boolean isBom() {
-        return this == REGULAR_PLATFORM || this == ENFORCED_PLATFORM;
+  /**
+   * A regular platform or enforced platform dependency is being used as a bill-of-materials to provide version numbers,
+   * not actually as a dependency on its own.
+   */
+  public boolean isBom() {
+    return this == REGULAR_PLATFORM || this == ENFORCED_PLATFORM;
+  }
+
+  public static String key() {
+    return "org.gradle.category";
+  }
+
+  public static @Nullable Category from(@Nullable String category) {
+    if (category == null) {
+      return null;
     }
-
-    public static String key() {
-        return "org.gradle.category";
+    switch(category) {
+      case "documentation":
+        return Category.DOCUMENTATION;
+      case "enforced-platform":
+        return Category.ENFORCED_PLATFORM;
+      case "library":
+        return Category.LIBRARY;
+      case "platform":
+        return Category.REGULAR_PLATFORM;
+      case "verification":
+        return Category.VERIFICATION;
+      default:
+        return null;
     }
-
-    public static @Nullable Category from(@Nullable String category) {
-        if (category == null) {
-            return null;
-        }
-        switch (category) {
-            case "documentation":
-                return Category.DOCUMENTATION;
-            case "enforced-platform":
-                return Category.ENFORCED_PLATFORM;
-            case "library":
-                return Category.LIBRARY;
-            case "platform":
-                return Category.REGULAR_PLATFORM;
-            case "verification":
-                return Category.VERIFICATION;
-            default:
-                return null;
-        }
-    }
+  }
 }

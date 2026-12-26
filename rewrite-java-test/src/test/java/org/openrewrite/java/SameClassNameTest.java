@@ -22,21 +22,21 @@ import static org.openrewrite.java.Assertions.java;
 
 class SameClassNameTest implements RewriteTest {
 
-    @Test
-    void canParseTheSameJavaClass() {
-        rewriteRun(
-          java(
-            """
-              package a.b.c;
-              class Bar {}
-              """
-          ),
-          java(
-            """
-              package d.e.f;
-              class Bar {}
-              """
-          )
-        );
-    }
+  @Test
+  void canParseTheSameJavaClass() {
+    rewriteRun(
+      java(
+        """
+          package a.b.c;
+          class Bar {}
+          """
+      ),
+      java(
+        """
+          package d.e.f;
+          class Bar {}
+          """
+      )
+    );
+  }
 }

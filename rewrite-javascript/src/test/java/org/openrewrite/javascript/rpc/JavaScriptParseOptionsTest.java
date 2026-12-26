@@ -27,40 +27,40 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class JavaScriptParseOptionsTest {
 
-    @Test
-    void printIdempotencyIsRequestedByDefault() {
-        assertThat(JavaScriptRewriteRpc.parseOptions(new InMemoryExecutionContext()))
-                .containsEntry(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, "true");
-    }
+  @Test
+  void printIdempotencyIsRequestedByDefault() {
+    assertThat(JavaScriptRewriteRpc.parseOptions(new InMemoryExecutionContext()))
+      .containsEntry(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, "true");
+  }
 
-    @Test
-    void printIdempotencyFollowsTheExecutionContext() {
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        ctx.putMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, false);
+  @Test
+  void printIdempotencyFollowsTheExecutionContext() {
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    ctx.putMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, false);
 
-        assertThat(JavaScriptRewriteRpc.parseOptions(ctx))
-                .containsEntry(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, "false");
-    }
+    assertThat(JavaScriptRewriteRpc.parseOptions(ctx))
+      .containsEntry(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, "false");
+  }
 
-    @Test
-    void namesAreNotResolvedUnlessAskedFor() {
-        assertThat(JavaScriptRewriteRpc.parseOptions(new InMemoryExecutionContext()))
-                .doesNotContainKey("resolveNames");
-    }
+  @Test
+  void namesAreNotResolvedUnlessAskedFor() {
+    assertThat(JavaScriptRewriteRpc.parseOptions(new InMemoryExecutionContext()))
+      .doesNotContainKey("resolveNames");
+  }
 
-    @Test
-    void resolvingNamesFollowsTheExecutionContext() {
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        ctx.putMessage(JavaScriptRewriteRpc.RESOLVE_NAMES, true);
+  @Test
+  void resolvingNamesFollowsTheExecutionContext() {
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    ctx.putMessage(JavaScriptRewriteRpc.RESOLVE_NAMES, true);
 
-        assertThat(JavaScriptRewriteRpc.parseOptions(ctx)).containsEntry("resolveNames", "true");
-    }
+    assertThat(JavaScriptRewriteRpc.parseOptions(ctx)).containsEntry("resolveNames", "true");
+  }
 
-    @Test
-    void optionsSerializeUnderTheKeyTheNodeServerReads() throws Exception {
-        // A rename on either side falls back to the default rather than failing.
-        assertThat(new ObjectMapper().writeValueAsString(new ParseProject(Paths.get("."), null, null,
-                Collections.singletonMap(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, "false"))))
-                .contains("\"options\":{\"org.openrewrite.requirePrintEqualsInput\":\"false\"}");
-    }
+  @Test
+  void optionsSerializeUnderTheKeyTheNodeServerReads() throws Exception {
+    // A rename on either side falls back to the default rather than failing.
+    assertThat(new ObjectMapper().writeValueAsString(new ParseProject(Paths.get("."), null, null,
+      Collections.singletonMap(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, "false"))))
+      .contains("\"options\":{\"org.openrewrite.requirePrintEqualsInput\":\"false\"}");
+  }
 }

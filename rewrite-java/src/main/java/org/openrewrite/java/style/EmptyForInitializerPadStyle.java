@@ -23,15 +23,15 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class EmptyForInitializerPadStyle implements Style {
-    /**
-     * Track whether empty for loop initializers should have a space or not.
-     * When true: for ( ; i < 10; i++)
-     * When false: for(; i < 10; i++)
-     */
-    Boolean space;
+  /**
+   * Track whether empty for loop initializers should have a space or not.
+   * When true: for ( ; i < 10; i++)
+   * When false: for(; i < 10; i++)
+   */
+  Boolean space;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.emptyForInitializerPadStyle(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.emptyForInitializerPadStyle(), this);
+  }
 }

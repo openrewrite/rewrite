@@ -35,55 +35,55 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class BunLockRoundTripTest {
 
-    private static final ManifestSource NO_REQUEST = (registry, name, extended) -> {
-        throw new AssertionError("bun resolves nothing on an install that changes nothing: " + name);
-    };
+  private static final ManifestSource NO_REQUEST = (registry, name, extended) -> {
+    throw new AssertionError("bun resolves nothing on an install that changes nothing: " + name);
+  };
 
-    static Stream<Arguments> locks() {
-        List<Arguments> out = new ArrayList<>();
-        for (BunScenarios.Scenario scenario : BunScenarios.discover()) {
-            for (BunScenarios.Lock lock : scenario.locks()) {
-                out.add(Arguments.of(lock.toString(), lock));
-            }
-        }
-        return out.stream();
+  static Stream<Arguments> locks() {
+    List<Arguments> out = new ArrayList<>();
+    for (BunScenarios.Scenario scenario : BunScenarios.discover()) {
+      for (BunScenarios.Lock lock : scenario.locks()) {
+        out.add(Arguments.of(lock.toString(), lock));
+      }
     }
+    return out.stream();
+  }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("locks")
-    void writesBackWhatBunWrites(String name, BunScenarios.Lock lock) {
-        BunScenarios.Scenario scenario = lock.getScenario();
-        BunLockRegenerator.Inputs inputs = lock.inputs()
-          .files(scenario.recordedRelease() != null && BunRelease.of(scenario.recordedRelease()).atLeast(1, 4, 4) ?
-                  scenario.tree(lock.getPhase()) : patches(scenario.tree(lock.getPhase())))
-          .files(patches(scenario.filesAbove(lock.getPhase())))
-          .build();
-        String loadError = lock.loadError();
-        boolean resolves = loadError == null && lock.resolvesAgain();
-        Result result = new BunLockRegenerator(inputs, resolves ?
-          new BunScenarioTest.ScenarioRegistry(scenario) : NO_REQUEST).regenerate();
-        if (loadError != null) {
-            assertThat(result.getFailure()).as("bun ignores the lock: " + loadError).isNotNull();
-            assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
-            assertThat(result.getFailure().getDetail()).endsWith(": " + loadError);
-        } else if (lock.deletedAgain()) {
-            assertThat(result.getFailure()).as("bun deletes the lock").isNotNull();
-            assertThat(result.getFailure().getDetail()).startsWith("bun deletes the lock");
-        } else {
-            String rewritten = lock.rewritten();
-            assertThat(result.getErrorMessage()).isNull();
-            assertThat(result.getLockFileContent()).isEqualTo(rewritten != null ? rewritten : lock.getText());
-        }
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("locks")
+  void writesBackWhatBunWrites(String name, BunScenarios.Lock lock) {
+    BunScenarios.Scenario scenario = lock.getScenario();
+    BunLockRegenerator.Inputs inputs = lock.inputs()
+      .files(scenario.recordedRelease() != null && BunRelease.of(scenario.recordedRelease()).atLeast(1, 4, 4) ?
+        scenario.tree(lock.getPhase()) : patches(scenario.tree(lock.getPhase())))
+      .files(patches(scenario.filesAbove(lock.getPhase())))
+      .build();
+    String loadError = lock.loadError();
+    boolean resolves = loadError == null && lock.resolvesAgain();
+    Result result = new BunLockRegenerator(inputs, resolves ?
+      new BunScenarioTest.ScenarioRegistry(scenario) : NO_REQUEST).regenerate();
+    if (loadError != null) {
+      assertThat(result.getFailure()).as("bun ignores the lock: " + loadError).isNotNull();
+      assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
+      assertThat(result.getFailure().getDetail()).endsWith(": " + loadError);
+    } else if (lock.deletedAgain()) {
+      assertThat(result.getFailure()).as("bun deletes the lock").isNotNull();
+      assertThat(result.getFailure().getDetail()).startsWith("bun deletes the lock");
+    } else {
+      String rewritten = lock.rewritten();
+      assertThat(result.getErrorMessage()).isNull();
+      assertThat(result.getLockFileContent()).isEqualTo(rewritten != null ? rewritten : lock.getText());
     }
+  }
 
-    // the lock's patch files, which an install reads; the phase's .env files are the scenario test's
-    private static Map<String, String> patches(Map<String, String> tree) {
-        Map<String, String> patches = new TreeMap<>();
-        for (Map.Entry<String, String> file : tree.entrySet()) {
-            if (file.getKey().endsWith(".patch")) {
-                patches.put(file.getKey(), file.getValue());
-            }
-        }
-        return patches;
+  // the lock's patch files, which an install reads; the phase's .env files are the scenario test's
+  private static Map<String, String> patches(Map<String, String> tree) {
+    Map<String, String> patches = new TreeMap<>();
+    for (Map.Entry<String, String> file : tree.entrySet()) {
+      if (file.getKey().endsWith(".patch")) {
+        patches.put(file.getKey(), file.getValue());
+      }
     }
+    return patches;
+  }
 }

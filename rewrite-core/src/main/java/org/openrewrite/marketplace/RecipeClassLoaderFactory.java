@@ -25,15 +25,15 @@ import java.util.List;
  */
 @FunctionalInterface
 public interface RecipeClassLoaderFactory {
-    /**
-     * Create a new recipe classloader for the given recipe JAR and classpath.
-     *
-     * @param recipeJar Recipe JAR to load. If nullable, there is no primary recipe JAR and
+  /**
+   * Create a new recipe classloader for the given recipe JAR and classpath.
+   *
+   * @param recipeJar Recipe JAR to load. If nullable, there is no primary recipe JAR and
      *                  the resultant classloader is being used to load sub-recipes, such as
      *                  in a non-Java recipe which re-uses Java-written recipes in its
      *                  implementation.
-     * @param classpath Runtime dependencies of the recipe JAR
-     * @return A new recipe classloader instance.
-     */
-    RecipeClassLoader create(@Nullable Path recipeJar, List<Path> classpath);
+   * @param classpath Runtime dependencies of the recipe JAR
+   * @return A new recipe classloader instance.
+   */
+  RecipeClassLoader create(@Nullable Path recipeJar, List<Path> classpath);
 }

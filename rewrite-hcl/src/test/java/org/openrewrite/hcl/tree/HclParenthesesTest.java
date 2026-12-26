@@ -22,10 +22,10 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclParenthesesTest implements RewriteTest {
 
-    @Test
-    void parentheses() {
-        rewriteRun(
-          hcl("a = ( 1 )")
-        );
-    }
+  @Test
+  void parentheses() {
+    rewriteRun(
+      hcl("a = ( 1 )")
+    );
+  }
 }

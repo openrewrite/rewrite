@@ -26,132 +26,132 @@ import static java.util.Collections.emptySet;
 import static org.openrewrite.Tree.randomId;
 
 public class Checkstyle extends NamedStyles {
-    private static final Checkstyle INSTANCE = new Checkstyle();
-    private static final String NAME = "org.openrewrite.java.Checkstyle";
-    private static final String DISPLAY_NAME = "Checkstyle";
-    private static final String DESCRIPTION = "Checkstyle defaults for styles";
+  private static final Checkstyle INSTANCE = new Checkstyle();
+  private static final String NAME = "org.openrewrite.java.Checkstyle";
+  private static final String DISPLAY_NAME = "Checkstyle";
+  private static final String DESCRIPTION = "Checkstyle defaults for styles";
 
-    private Checkstyle() {
-        super(randomId(),
-                NAME,
-                DISPLAY_NAME,
-                DESCRIPTION,
-                emptySet(),
-                Arrays.asList(
-                        defaultComesLast(),
-                        emptyBlock(),
-                        emptyForInitializerPadStyle(),
-                        emptyForIteratorPadStyle(),
-                        equalsAvoidsNull(),
-                        explicitInitialization(),
-                        fallThrough(),
-                        hiddenFieldStyle(),
-                        hideUtilityClassConstructorStyle(),
-                        methodParamPadStyle(),
-                        needBracesStyle(),
-                        noWhitespaceAfterStyle(),
-                        noWhitespaceBeforeStyle(),
-                        operatorWrapStyle(),
-                        typecastParenPadStyle(),
-                        unnecessaryParentheses(),
-                        unusedImportsStyle()
-                ));
-    }
+  private Checkstyle() {
+    super(randomId(),
+      NAME,
+      DISPLAY_NAME,
+      DESCRIPTION,
+      emptySet(),
+      Arrays.asList(
+        defaultComesLast(),
+        emptyBlock(),
+        emptyForInitializerPadStyle(),
+        emptyForIteratorPadStyle(),
+        equalsAvoidsNull(),
+        explicitInitialization(),
+        fallThrough(),
+        hiddenFieldStyle(),
+        hideUtilityClassConstructorStyle(),
+        methodParamPadStyle(),
+        needBracesStyle(),
+        noWhitespaceAfterStyle(),
+        noWhitespaceBeforeStyle(),
+        operatorWrapStyle(),
+        typecastParenPadStyle(),
+        unnecessaryParentheses(),
+        unusedImportsStyle()
+      ));
+  }
 
-    Checkstyle(Collection<Style> styles) {
-        super(randomId(), NAME, DISPLAY_NAME, DESCRIPTION, emptySet(), styles);
-    }
+  Checkstyle(Collection<Style> styles) {
+    super(randomId(), NAME, DISPLAY_NAME, DESCRIPTION, emptySet(), styles);
+  }
 
-    @JsonCreator
-    public static Checkstyle defaults() {
-        return INSTANCE;
-    }
+  @JsonCreator
+  public static Checkstyle defaults() {
+    return INSTANCE;
+  }
 
-    public static DefaultComesLastStyle defaultComesLast() {
-        return new DefaultComesLastStyle(false);
-    }
+  public static DefaultComesLastStyle defaultComesLast() {
+    return new DefaultComesLastStyle(false);
+  }
 
-    // https://checkstyle.sourceforge.io/checks/blocks/emptyblock.html
-    public static final EmptyBlockStyle.BlockPolicy defaultBlockPolicy = EmptyBlockStyle.BlockPolicy.STATEMENT;
+  // https://checkstyle.sourceforge.io/checks/blocks/emptyblock.html
+  public static final EmptyBlockStyle.BlockPolicy defaultBlockPolicy = EmptyBlockStyle.BlockPolicy.STATEMENT;
 
-    public static EmptyBlockStyle emptyBlock() {
-        return new EmptyBlockStyle(EmptyBlockStyle.BlockPolicy.STATEMENT, true, true, true, true,
-                true, true, true, true, true, true, true, true);
-    }
+  public static EmptyBlockStyle emptyBlock() {
+    return new EmptyBlockStyle(EmptyBlockStyle.BlockPolicy.STATEMENT, true, true, true, true,
+      true, true, true, true, true, true, true, true);
+  }
 
-    public static EqualsAvoidsNullStyle equalsAvoidsNull() {
-        return new EqualsAvoidsNullStyle(false);
-    }
+  public static EqualsAvoidsNullStyle equalsAvoidsNull() {
+    return new EqualsAvoidsNullStyle(false);
+  }
 
-    public static ExplicitInitializationStyle explicitInitialization() {
-        return new ExplicitInitializationStyle(false);
-    }
+  public static ExplicitInitializationStyle explicitInitialization() {
+    return new ExplicitInitializationStyle(false);
+  }
 
-    public static FallThroughStyle fallThrough() {
-        return new FallThroughStyle(false);
-    }
+  public static FallThroughStyle fallThrough() {
+    return new FallThroughStyle(false);
+  }
 
-    public static HiddenFieldStyle hiddenFieldStyle() {
-        return new HiddenFieldStyle(true, true, true, false);
-    }
+  public static HiddenFieldStyle hiddenFieldStyle() {
+    return new HiddenFieldStyle(true, true, true, false);
+  }
 
-    public static HideUtilityClassConstructorStyle hideUtilityClassConstructorStyle() {
-        return new HideUtilityClassConstructorStyle(Arrays.asList(
-                "@lombok.experimental.UtilityClass",
-                "@lombok.NoArgsConstructor",
-                "@lombok.Data"
-        ));
-    }
+  public static HideUtilityClassConstructorStyle hideUtilityClassConstructorStyle() {
+    return new HideUtilityClassConstructorStyle(Arrays.asList(
+      "@lombok.experimental.UtilityClass",
+      "@lombok.NoArgsConstructor",
+      "@lombok.Data"
+    ));
+  }
 
-    public static NeedBracesStyle needBracesStyle() {
-        return new NeedBracesStyle(false, false);
-    }
+  public static NeedBracesStyle needBracesStyle() {
+    return new NeedBracesStyle(false, false);
+  }
 
-    // https://checkstyle.sourceforge.io/checks/whitespace/nowhitespaceafter.html
-    public static NoWhitespaceAfterStyle noWhitespaceAfterStyle() {
-        return new NoWhitespaceAfterStyle(true, false, false, true, true, true,
-                true, true, true, true, true, true, true, true);
-    }
+  // https://checkstyle.sourceforge.io/checks/whitespace/nowhitespaceafter.html
+  public static NoWhitespaceAfterStyle noWhitespaceAfterStyle() {
+    return new NoWhitespaceAfterStyle(true, false, false, true, true, true,
+      true, true, true, true, true, true, true, true);
+  }
 
-    public static NoWhitespaceBeforeStyle noWhitespaceBeforeStyle() {
-        return new NoWhitespaceBeforeStyle(false, false, true, true, false, false,
-                false, true, true);
-    }
+  public static NoWhitespaceBeforeStyle noWhitespaceBeforeStyle() {
+    return new NoWhitespaceBeforeStyle(false, false, true, true, false, false,
+      false, true, true);
+  }
 
-    public static final OperatorWrapStyle.WrapOption defaultOperatorWrapStyleOption = OperatorWrapStyle.WrapOption.NL;
+  public static final OperatorWrapStyle.WrapOption defaultOperatorWrapStyleOption = OperatorWrapStyle.WrapOption.NL;
 
-    public static OperatorWrapStyle operatorWrapStyle() {
-        return new OperatorWrapStyle(OperatorWrapStyle.WrapOption.NL, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true,
-                false, false, false, false, false, false,
-                false, false, false, false, false, false, false);
-    }
+  public static OperatorWrapStyle operatorWrapStyle() {
+    return new OperatorWrapStyle(OperatorWrapStyle.WrapOption.NL, true, true, true, true, true,
+      true, true, true, true, true, true, true, true, true, true,
+      true, true, true, true, true, true, true, true,
+      false, false, false, false, false, false,
+      false, false, false, false, false, false, false);
+  }
 
-    public static TypecastParenPadStyle typecastParenPadStyle() {
-        return new TypecastParenPadStyle(false);
-    }
+  public static TypecastParenPadStyle typecastParenPadStyle() {
+    return new TypecastParenPadStyle(false);
+  }
 
-    public static UnnecessaryParenthesesStyle unnecessaryParentheses() {
-        return new UnnecessaryParenthesesStyle(true, true, true, true, true,
-                true, true, true, true, true, true, true,
-                true, true, true, true, true, true,
-                true, true, true, true, true);
-    }
+  public static UnnecessaryParenthesesStyle unnecessaryParentheses() {
+    return new UnnecessaryParenthesesStyle(true, true, true, true, true,
+      true, true, true, true, true, true, true,
+      true, true, true, true, true, true,
+      true, true, true, true, true);
+  }
 
-    public static EmptyForInitializerPadStyle emptyForInitializerPadStyle() {
-        return new EmptyForInitializerPadStyle(false);
-    }
+  public static EmptyForInitializerPadStyle emptyForInitializerPadStyle() {
+    return new EmptyForInitializerPadStyle(false);
+  }
 
-    public static EmptyForIteratorPadStyle emptyForIteratorPadStyle() {
-        return new EmptyForIteratorPadStyle(false);
-    }
+  public static EmptyForIteratorPadStyle emptyForIteratorPadStyle() {
+    return new EmptyForIteratorPadStyle(false);
+  }
 
-    public static MethodParamPadStyle methodParamPadStyle() {
-        return new MethodParamPadStyle(false, false);
-    }
+  public static MethodParamPadStyle methodParamPadStyle() {
+    return new MethodParamPadStyle(false, false);
+  }
 
-    private static UnusedImportsStyle unusedImportsStyle() {
-        return new UnusedImportsStyle(false);
-    }
+  private static UnusedImportsStyle unusedImportsStyle() {
+    return new UnusedImportsStyle(false);
+  }
 }

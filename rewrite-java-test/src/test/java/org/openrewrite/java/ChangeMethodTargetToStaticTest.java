@@ -26,655 +26,655 @@ import static org.openrewrite.java.Assertions.java;
 
 class ChangeMethodTargetToStaticTest implements RewriteTest {
 
-    @Test
-    void preserveCommentBeforeImportFollowingNewTarget() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new ChangeMethodTargetToStatic("java.nio.file.Paths get(..)", "java.nio.file.Path", null, null),
-            new ChangeMethodName("java.nio.file.Path get(..)", "of", null, null)
-          ),
-          java(
-            """
-              package example;
+  @Test
+  void preserveCommentBeforeImportFollowingNewTarget() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new ChangeMethodTargetToStatic("java.nio.file.Paths get(..)", "java.nio.file.Path", null, null),
+        new ChangeMethodName("java.nio.file.Path get(..)", "of", null, null)
+      ),
+      java(
+        """
+          package example;
 
-              import java.nio.file.Files;
-              import java.nio.file.Paths;
+          import java.nio.file.Files;
+          import java.nio.file.Paths;
 
-               //           import java.io.PrintStream;  //Never used?
-                            import java.util.List;
+           //           import java.io.PrintStream;  //Never used?
+                        import java.util.List;
 
-              class T {
-                  boolean exists(List<String> paths) {
-                      return Files.exists(Paths.get(paths.get(0)));
-                  }
+          class T {
+              boolean exists(List<String> paths) {
+                  return Files.exists(Paths.get(paths.get(0)));
               }
-              """,
-            """
-              package example;
+          }
+          """,
+        """
+          package example;
 
-              import java.nio.file.Files;
-              import java.nio.file.Path;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
 
-               //           import java.io.PrintStream;  //Never used?
-                            import java.util.List;
+           //           import java.io.PrintStream;  //Never used?
+                        import java.util.List;
 
-              class T {
-                  boolean exists(List<String> paths) {
-                      return Files.exists(Path.of(paths.get(0)));
-                  }
+          class T {
+              boolean exists(List<String> paths) {
+                  return Files.exists(Path.of(paths.get(0)));
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void targetToStatic() {
-        rewriteRun(
-          spec -> spec.recipes(
-              new ChangeMethodTargetToStatic("a.A nonStatic()", "b.B", null, null, false),
-            new ChangeMethodName("b.B nonStatic()", "foo", null, null)
-          ),
-          java(
-            """
-              package a;
-              public class A {
-                 public void nonStatic() {}
-              }
-              """
-          ),
-          java(
-            """
-              package b;
-              public class B {
-                 public static void foo() {}
-              }
-              """
-          ),
-          java(
-            """
-              import a.*;
-              class C {
-                 public void test() {
-                     new A().nonStatic();
+  @Test
+  void targetToStatic() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new ChangeMethodTargetToStatic("a.A nonStatic()", "b.B", null, null, false),
+        new ChangeMethodName("b.B nonStatic()", "foo", null, null)
+      ),
+      java(
+        """
+          package a;
+          public class A {
+             public void nonStatic() {}
+          }
+          """
+      ),
+      java(
+        """
+          package b;
+          public class B {
+             public static void foo() {}
+          }
+          """
+      ),
+      java(
+        """
+          import a.*;
+          class C {
+             public void test() {
+                 new A().nonStatic();
+             }
+          }
+          """,
+        """
+          import b.B;
+
+          class C {
+             public void test() {
+                 B.foo();
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/2302")
+  @Test
+  void staticTargetToStatic() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A foo()", "b.B", null, null, false)),
+      java(
+        """
+          package b;
+          public class B {
+             public static void foo() {}
+          }
+          """
+      ),
+      java(
+        """
+          package a;
+          public class A {
+             public static void foo() {}
+          }
+          """
+      ),
+      java(
+        """
+          import static a.A.foo;
+
+          class C {
+             public void test() {
+                 foo();
+             }
+          }
+          """,
+        """
+          import static b.B.foo;
+
+          class C {
+             public void test() {
+                 foo();
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void qualifyCallWhenInheritedMethodShadowsStaticImport() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new ChangeMethodName("a.A equal(Object, Object)", "equals", null, true),
+        new ChangeMethodTargetToStatic("a.A equals(Object, Object)", "java.util.Objects", null, null)
+      ),
+      java(
+        """
+          package a;
+          public class A {
+             public static boolean equal(Object a, Object b) { return a == b; }
+          }
+          """
+      ),
+      java(
+        """
+          import static a.A.equal;
+
+          class C {
+             boolean test(Object x, Object y) {
+                 return equal(equal(x, y), y);
+             }
+          }
+          """,
+        """
+          import java.util.Objects;
+
+          class C {
+             boolean test(Object x, Object y) {
+                 return Objects.equals(Objects.equals(x, y), y);
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void qualifyCallToMethodInheritedByAnonymousClass() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodTargetToStatic("a.Logging log(String)", "b.B", null, null)),
+      java(
+        """
+          package a;
+          public interface Logging {
+             default void log(String s) {}
+          }
+          """
+      ),
+      java(
+        """
+          package b;
+          public class B {
+             public static void log(String s) {}
+          }
+          """
+      ),
+      java(
+        """
+          import a.Logging;
+
+          class C {
+             Logging logging = new Logging() {
+                 void test() {
+                     log("x");
                  }
-              }
-              """,
-            """
-              import b.B;
+             };
+          }
+          """,
+        """
+          import a.Logging;
+          import b.B;
 
-              class C {
-                 public void test() {
-                     B.foo();
+          class C {
+             Logging logging = new Logging() {
+                 void test() {
+                     B.log("x");
                  }
-              }
-              """
-          )
-        );
-    }
+             };
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2302")
-    @Test
-    void staticTargetToStatic() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A foo()", "b.B", null, null, false)),
-          java(
+  @Test
+  void targetToStaticWhenMethodHasSameName() {
+    rewriteRun(
+      // the recipe models a library whose method becomes static, so its output needs the newer version
+      spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A method()", "a.A", null, null, false))
+        .parser(JavaParser.fromJavaVersion().dependsOn(
+          """
+            package a;
+            public class A {
+               public void method() {}
+            }
             """
-              package b;
-              public class B {
-                 public static void foo() {}
-              }
-              """
-          ),
-          java(
+        ))
+        .afterParser(JavaParser.fromJavaVersion().dependsOn(
+          """
+            package a;
+            public class A {
+               public static void method() {}
+            }
             """
-              package a;
-              public class A {
-                 public static void foo() {}
-              }
-              """
-          ),
-          java(
-            """
-              import static a.A.foo;
+        )),
+      java(
+        """
+          import a.A;
+          class Test {
+             public void test() {
+                 new A().method();
+             }
+          }
+          """,
+        """
+          import a.A;
+          class Test {
+             public void test() {
+                 A.method();
+             }
+          }
+          """
+      )
+    );
+  }
 
-              class C {
-                 public void test() {
-                     foo();
-                 }
-              }
-              """,
-            """
-              import static b.B.foo;
+  @Test
+  void staticMethodCalledOnInstanceToCallOnClass() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A method()", "a.A", null, null, false)),
+      java(
+        """
+          package a;
+          public class A {
+             public static void method() {}
+          }
+          """
+      ),
+      java(
+        """
+          import a.A;
+          class Test {
+             public void test() {
+                 A.method();
+                 new A().method();
+                 A a = new A();
+                 a.method();
+             }
+          }
+          """,
+        """
+          import a.A;
+          class Test {
+             public void test() {
+                 A.method();
+                 A.method();
+                 A a = new A();
+                 A.method();
+             }
+          }
+          """
+      )
+    );
+  }
 
-              class C {
-                 public void test() {
-                     foo();
-                 }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void memberReferenceTargetToStatic() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A of(..)", "b.B", null, null, false)),
+      java(
+        """
+          package a;
+          public class A {
+             public static String of(String s) { return s; }
+          }
+          """
+      ),
+      java(
+        """
+          package b;
+          public class B {
+             public static String of(String s) { return s; }
+          }
+          """
+      ),
+      java(
+        """
+          import a.A;
+          import java.util.stream.Stream;
 
-    @Test
-    void qualifyCallWhenInheritedMethodShadowsStaticImport() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new ChangeMethodName("a.A equal(Object, Object)", "equals", null, true),
-            new ChangeMethodTargetToStatic("a.A equals(Object, Object)", "java.util.Objects", null, null)
-          ),
-          java(
-            """
-              package a;
-              public class A {
-                 public static boolean equal(Object a, Object b) { return a == b; }
-              }
-              """
-          ),
-          java(
-            """
-              import static a.A.equal;
+          class Test {
+             public void test() {
+                 Stream.of("a", "b").map(A::of);
+             }
+          }
+          """,
+        """
+          import b.B;
 
-              class C {
-                 boolean test(Object x, Object y) {
-                     return equal(equal(x, y), y);
-                 }
-              }
-              """,
-            """
-              import java.util.Objects;
+          import java.util.stream.Stream;
 
-              class C {
-                 boolean test(Object x, Object y) {
-                     return Objects.equals(Objects.equals(x, y), y);
-                 }
-              }
-              """
-          )
-        );
-    }
+          class Test {
+             public void test() {
+                 Stream.of("a", "b").map(B::of);
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void qualifyCallToMethodInheritedByAnonymousClass() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.Logging log(String)", "b.B", null, null)),
-          java(
-            """
-              package a;
-              public interface Logging {
-                 default void log(String s) {}
-              }
-              """
-          ),
-          java(
-            """
-              package b;
-              public class B {
-                 public static void log(String s) {}
-              }
-              """
-          ),
-          java(
-            """
-              import a.Logging;
+  @Test
+  void memberReferenceAlreadyOnTargetType() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A of(..)", "a.A", null, null, false)),
+      java(
+        """
+          package a;
+          public class A {
+             public static String of(String s) { return s; }
+          }
+          """
+      ),
+      java(
+        """
+          import a.A;
+          import java.util.stream.Stream;
 
-              class C {
-                 Logging logging = new Logging() {
-                     void test() {
-                         log("x");
-                     }
+          class Test {
+             public void test() {
+                 Stream.of("a", "b").map(A::of);
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void memberReferenceWithReturnTypeChange() {
+    rewriteRun(
+      // the recipe doesn't re-infer the generic call that the member reference is passed to
+      spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
+        .recipe(new ChangeMethodTargetToStatic("a.A of(..)", "b.B", "java.lang.CharSequence", null, false)),
+      java(
+        """
+          package a;
+          public class A {
+             public static String of(String s) { return s; }
+          }
+          """
+      ),
+      java(
+        """
+          package b;
+          public class B {
+             public static CharSequence of(String s) { return s; }
+          }
+          """
+      ),
+      java(
+        """
+          import a.A;
+          import java.util.stream.Stream;
+
+          class Test {
+             public void test() {
+                 Stream.of("a", "b").map(A::of);
+             }
+          }
+          """,
+        """
+          import b.B;
+
+          import java.util.stream.Stream;
+
+          class Test {
+             public void test() {
+                 Stream.of("a", "b").map(B::of);
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1804")
+  @Test
+  void constructorToStaticMethod() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new ChangeMethodTargetToStatic("a.A <constructor>(String)", "b.B", "b.B", null, false),
+        new ChangeMethodName("b.B A(String)", "foo", null, null)
+      ),
+      java(
+        """
+          package a;
+          public class A {
+             public A(String s) {}
+          }
+          """
+      ),
+      java(
+        """
+          package b;
+          public class B {
+             public static B foo(String s) { return null; }
+          }
+          """
+      ),
+      java(
+        """
+          import a.A;
+          class C {
+             public void test() {
+                 new A("hello");
+             }
+          }
+          """,
+        """
+          import b.B;
+
+          class C {
+             public void test() {
+                 B.foo("hello");
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1804")
+  @Test
+  void constructorToStaticMethodWithReturnType() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new ChangeMethodTargetToStatic("a.A <constructor>(String)", "b.B", "b.B", null, false)
+      ),
+      java(
+        """
+          package a;
+          public class A {
+             public A(String s) {}
+          }
+          """
+      ),
+      java(
+        """
+          package b;
+          public class B {
+             public static B A(String s) { return null; }
+          }
+          """
+      ),
+      java(
+        """
+          import a.A;
+          class C {
+             public void test() {
+                 new A("hello");
+             }
+          }
+          """,
+        """
+          import b.B;
+
+          class C {
+             public void test() {
+                 B.A("hello");
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1804")
+  @Test
+  void constructorWithAnonymousBodyNotChanged() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new ChangeMethodTargetToStatic("a.A <constructor>(String)", "b.B", "b.B", null, false)
+      ),
+      java(
+        """
+          package a;
+          public class A {
+             public A(String s) {}
+             public void doSomething() {}
+          }
+          """
+      ),
+      java(
+        """
+          import a.A;
+          class C {
+             public void test() {
+                 new A("hello") {
+                     @Override
+                     public void doSomething() {}
                  };
-              }
-              """,
-            """
-              import a.Logging;
-              import b.B;
+             }
+          }
+          """
+      )
+    );
+  }
 
-              class C {
-                 Logging logging = new Logging() {
-                     void test() {
-                         B.log("x");
-                     }
-                 };
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void constructorNotChangedWhenMethodPatternIsWildcard() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new ChangeMethodTargetToStatic("a.A *(..)", "b.B", null, null, false)
+      ),
+      java(
+        """
+          package a;
+          public class A {
+             public A() {}
+             public void doSomething() {}
+          }
+          """
+      ),
+      java(
+        """
+          package b;
+          public class B {
+             public static void doSomething() {}
+          }
+          """
+      ),
+      java(
+        """
+          import a.A;
+          class C {
+             public void test() {
+                 A a = new A();
+                 a.doSomething();
+             }
+          }
+          """,
+        """
+          import a.A;
+          import b.B;
 
-    @Test
-    void targetToStaticWhenMethodHasSameName() {
-        rewriteRun(
-          // the recipe models a library whose method becomes static, so its output needs the newer version
-          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A method()", "a.A", null, null, false))
-            .parser(JavaParser.fromJavaVersion().dependsOn(
-              """
-                package a;
-                public class A {
-                   public void method() {}
-                }
-                """
-            ))
-            .afterParser(JavaParser.fromJavaVersion().dependsOn(
-              """
-                package a;
-                public class A {
-                   public static void method() {}
-                }
-                """
-            )),
-          java(
-            """
-              import a.A;
-              class Test {
-                 public void test() {
-                     new A().method();
-                 }
-              }
-              """,
-            """
-              import a.A;
-              class Test {
-                 public void test() {
-                     A.method();
-                 }
-              }
-              """
-          )
-        );
-    }
+          class C {
+             public void test() {
+                 A a = new A();
+                 B.doSomething();
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void staticMethodCalledOnInstanceToCallOnClass() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A method()", "a.A", null, null, false)),
-          java(
-            """
-              package a;
-              public class A {
-                 public static void method() {}
-              }
-              """
-          ),
-          java(
-            """
-              import a.A;
-              class Test {
-                 public void test() {
-                     A.method();
-                     new A().method();
-                     A a = new A();
-                     a.method();
-                 }
-              }
-              """,
-            """
-              import a.A;
-              class Test {
-                 public void test() {
-                     A.method();
-                     A.method();
-                     A a = new A();
-                     A.method();
-                 }
-              }
-              """
-          )
-        );
-    }
+  @Disabled
+  @Issue("https://github.com/openrewrite/rewrite/issues/3085")
+  @SuppressWarnings("ResultOfMethodCallIgnored")
+  @Test
+  void keepImportComments() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodTargetToStatic("org.codehaus.plexus.util.StringUtils isBlank(String)", "org.openrewrite.internal.StringUtils", null, null, false)),
+      java(
+        """
+          package org.codehaus.plexus.util;
 
-    @Test
-    void memberReferenceTargetToStatic() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A of(..)", "b.B", null, null, false)),
-          java(
-            """
-              package a;
-              public class A {
-                 public static String of(String s) { return s; }
-              }
-              """
-          ),
-          java(
-            """
-              package b;
-              public class B {
-                 public static String of(String s) { return s; }
-              }
-              """
-          ),
-          java(
-            """
-              import a.A;
-              import java.util.stream.Stream;
+          public class StringUtils {
+             public boolean isBlank(String s) {
+                 s.isBlank();
+             }
+          }
+          """
+      ),
+      java(
+        """
+          package a;
 
-              class Test {
-                 public void test() {
-                     Stream.of("a", "b").map(A::of);
-                 }
-              }
-              """,
-            """
-              import b.B;
+          /*
+           * This is a comment
+           */
 
-              import java.util.stream.Stream;
+          import org.codehaus.plexus.util.StringUtils;
+          import java.util.UUID;
 
-              class Test {
-                 public void test() {
-                     Stream.of("a", "b").map(B::of);
-                 }
-              }
-              """
-          )
-        );
-    }
+          class Test {
+             public void test() {
+                 StringUtils.isBlank("x");
+             }
+          }
+          """,
+        """
+          package a;
 
-    @Test
-    void memberReferenceAlreadyOnTargetType() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A of(..)", "a.A", null, null, false)),
-          java(
-            """
-              package a;
-              public class A {
-                 public static String of(String s) { return s; }
-              }
-              """
-          ),
-          java(
-            """
-              import a.A;
-              import java.util.stream.Stream;
+          /*
+           * This is a comment
+           */
 
-              class Test {
-                 public void test() {
-                     Stream.of("a", "b").map(A::of);
-                 }
-              }
-              """
-          )
-        );
-    }
+          import org.openrewrite.internal.StringUtils;
+          import java.util.UUID;
 
-    @Test
-    void memberReferenceWithReturnTypeChange() {
-        rewriteRun(
-          // the recipe doesn't re-infer the generic call that the member reference is passed to
-          spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
-            .recipe(new ChangeMethodTargetToStatic("a.A of(..)", "b.B", "java.lang.CharSequence", null, false)),
-          java(
-            """
-              package a;
-              public class A {
-                 public static String of(String s) { return s; }
-              }
-              """
-          ),
-          java(
-            """
-              package b;
-              public class B {
-                 public static CharSequence of(String s) { return s; }
-              }
-              """
-          ),
-          java(
-            """
-              import a.A;
-              import java.util.stream.Stream;
+          class Test {
+             public void test() {
+                 StringUtils.isBlank("x");
+             }
+          }
+          """
+      )
+    );
+  }
 
-              class Test {
-                 public void test() {
-                     Stream.of("a", "b").map(A::of);
-                 }
-              }
-              """,
-            """
-              import b.B;
-
-              import java.util.stream.Stream;
-
-              class Test {
-                 public void test() {
-                     Stream.of("a", "b").map(B::of);
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1804")
-    @Test
-    void constructorToStaticMethod() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new ChangeMethodTargetToStatic("a.A <constructor>(String)", "b.B", "b.B", null, false),
-            new ChangeMethodName("b.B A(String)", "foo", null, null)
-          ),
-          java(
-            """
-              package a;
-              public class A {
-                 public A(String s) {}
-              }
-              """
-          ),
-          java(
-            """
-              package b;
-              public class B {
-                 public static B foo(String s) { return null; }
-              }
-              """
-          ),
-          java(
-            """
-              import a.A;
-              class C {
-                 public void test() {
-                     new A("hello");
-                 }
-              }
-              """,
-            """
-              import b.B;
-
-              class C {
-                 public void test() {
-                     B.foo("hello");
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1804")
-    @Test
-    void constructorToStaticMethodWithReturnType() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new ChangeMethodTargetToStatic("a.A <constructor>(String)", "b.B", "b.B", null, false)
-          ),
-          java(
-            """
-              package a;
-              public class A {
-                 public A(String s) {}
-              }
-              """
-          ),
-          java(
-            """
-              package b;
-              public class B {
-                 public static B A(String s) { return null; }
-              }
-              """
-          ),
-          java(
-            """
-              import a.A;
-              class C {
-                 public void test() {
-                     new A("hello");
-                 }
-              }
-              """,
-            """
-              import b.B;
-
-              class C {
-                 public void test() {
-                     B.A("hello");
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1804")
-    @Test
-    void constructorWithAnonymousBodyNotChanged() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new ChangeMethodTargetToStatic("a.A <constructor>(String)", "b.B", "b.B", null, false)
-          ),
-          java(
-            """
-              package a;
-              public class A {
-                 public A(String s) {}
-                 public void doSomething() {}
-              }
-              """
-          ),
-          java(
-            """
-              import a.A;
-              class C {
-                 public void test() {
-                     new A("hello") {
-                         @Override
-                         public void doSomething() {}
-                     };
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void constructorNotChangedWhenMethodPatternIsWildcard() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new ChangeMethodTargetToStatic("a.A *(..)", "b.B", null, null, false)
-          ),
-          java(
-            """
-              package a;
-              public class A {
-                 public A() {}
-                 public void doSomething() {}
-              }
-              """
-          ),
-          java(
-            """
-              package b;
-              public class B {
-                 public static void doSomething() {}
-              }
-              """
-          ),
-          java(
-            """
-              import a.A;
-              class C {
-                 public void test() {
-                     A a = new A();
-                     a.doSomething();
-                 }
-              }
-              """,
-            """
-              import a.A;
-              import b.B;
-
-              class C {
-                 public void test() {
-                     A a = new A();
-                     B.doSomething();
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Disabled
-    @Issue("https://github.com/openrewrite/rewrite/issues/3085")
-    @SuppressWarnings("ResultOfMethodCallIgnored")
-    @Test
-    void keepImportComments() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodTargetToStatic("org.codehaus.plexus.util.StringUtils isBlank(String)", "org.openrewrite.internal.StringUtils", null, null, false)),
-          java(
-            """
-              package org.codehaus.plexus.util;
-
-              public class StringUtils {
-                 public boolean isBlank(String s) {
-                     s.isBlank();
-                 }
-              }
-              """
-          ),
-          java(
-            """
-              package a;
-
-              /*
-               * This is a comment
-               */
-
-              import org.codehaus.plexus.util.StringUtils;
-              import java.util.UUID;
-
-              class Test {
-                 public void test() {
-                     StringUtils.isBlank("x");
-                 }
-              }
-              """,
-            """
-              package a;
-
-              /*
-               * This is a comment
-               */
-
-              import org.openrewrite.internal.StringUtils;
-              import java.util.UUID;
-
-              class Test {
-                 public void test() {
-                     StringUtils.isBlank("x");
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void instanceName() {
-        assertThat(new ChangeMethodTargetToStatic(
-          "org.easymock.IMocksControl createMock(..)", "org.mockito.Mockito", null, null).getInstanceName())
-          .isEqualTo("Change method target to static `org.easymock.IMocksControl createMock(..)` to `Mockito`");
-    }
+  @Test
+  void instanceName() {
+    assertThat(new ChangeMethodTargetToStatic(
+      "org.easymock.IMocksControl createMock(..)", "org.mockito.Mockito", null, null).getInstanceName())
+      .isEqualTo("Change method target to static `org.easymock.IMocksControl createMock(..)` to `Mockito`");
+  }
 }

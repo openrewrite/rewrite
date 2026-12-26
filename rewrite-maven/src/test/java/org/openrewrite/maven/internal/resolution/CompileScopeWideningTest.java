@@ -38,17 +38,17 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class CompileScopeWideningTest {
 
-    @Test
-    void wideningToCompileMatchesMaven() {
-        ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
-        MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
-        SourceFile sf = MavenParser.builder().build().parse(ctx,
-                "<project><groupId>org.probe</groupId><artifactId>app</artifactId><version>1</version>" +
-                        "<dependencies><dependency><groupId>io.grpc</groupId><artifactId>grpc-core</artifactId>" +
-                        "<version>1.60.1</version></dependency></dependencies></project>").findFirst().orElseThrow();
-        MavenResolutionResult resolution = sf.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
-        assertThat(resolution.getDependencies().get(Scope.Compile))
-                .extracting(ResolvedDependency::getArtifactId)
-                .contains("error_prone_annotations");
-    }
+  @Test
+  void wideningToCompileMatchesMaven() {
+    ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+    MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
+    SourceFile sf = MavenParser.builder().build().parse(ctx,
+      "<project><groupId>org.probe</groupId><artifactId>app</artifactId><version>1</version>" +
+        "<dependencies><dependency><groupId>io.grpc</groupId><artifactId>grpc-core</artifactId>" +
+        "<version>1.60.1</version></dependency></dependencies></project>").findFirst().orElseThrow();
+    MavenResolutionResult resolution = sf.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+    assertThat(resolution.getDependencies().get(Scope.Compile))
+      .extracting(ResolvedDependency::getArtifactId)
+      .contains("error_prone_annotations");
+  }
 }

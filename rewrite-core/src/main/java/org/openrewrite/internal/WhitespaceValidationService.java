@@ -23,5 +23,5 @@ import org.openrewrite.TreeVisitor;
  */
 public interface WhitespaceValidationService {
 
-    TreeVisitor<?, ExecutionContext> getVisitor();
+  TreeVisitor<?, ExecutionContext> getVisitor();
 }

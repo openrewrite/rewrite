@@ -26,35 +26,35 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class NodeLockRegenerationFailures extends DataTable<NodeLockRegenerationFailures.@NonNull Row> {
 
-    public NodeLockRegenerationFailures(Recipe recipe) {
-        super(recipe, "Node.js lock regeneration failures",
-                "Lock files that could not be regenerated after a dependency edit, and why.");
-    }
+  public NodeLockRegenerationFailures(Recipe recipe) {
+    super(recipe, "Node.js lock regeneration failures",
+      "Lock files that could not be regenerated after a dependency edit, and why.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path",
-                description = "The path of the package.json whose lock could not be regenerated.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path",
+      description = "The path of the package.json whose lock could not be regenerated.")
+    String sourcePath;
 
-        @Column(displayName = "Package name",
-                description = "The package that caused the failure, when attributable to one.")
-        @Nullable
-        String packageName;
+    @Column(displayName = "Package name",
+      description = "The package that caused the failure, when attributable to one.")
+    @Nullable
+    String packageName;
 
-        @Column(displayName = "Kind",
-                description = "CANNOT_KNOW when the outcome depends on what the engine is not given, PM_REJECTS or " +
-                        "PM_FAILS when the package manager itself rejects or fails on the edit, SECOND_INSTALL when " +
-                        "its next install would reject or rewrite the lock.")
-        String kind;
+    @Column(displayName = "Kind",
+      description = "CANNOT_KNOW when the outcome depends on what the engine is not given, PM_REJECTS or " +
+        "PM_FAILS when the package manager itself rejects or fails on the edit, SECOND_INSTALL when " +
+        "its next install would reject or rewrite the lock.")
+    String kind;
 
-        @Column(displayName = "Reason",
-                description = "The structured failure reason, e.g. REGISTRY_UNREACHABLE, RESOLUTION_REQUIRED or " +
-                        "PEER_CONFLICT.")
-        String reason;
+    @Column(displayName = "Reason",
+      description = "The structured failure reason, e.g. REGISTRY_UNREACHABLE, RESOLUTION_REQUIRED or " +
+        "PEER_CONFLICT.")
+    String reason;
 
-        @Column(displayName = "Detail",
-                description = "A human-readable description of the failure.")
-        String detail;
-    }
+    @Column(displayName = "Detail",
+      description = "A human-readable description of the failure.")
+    String detail;
+  }
 }

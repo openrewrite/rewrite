@@ -26,25 +26,25 @@ import java.util.UUID;
 @Value
 @With
 public class LstProvenance implements Marker {
-    @EqualsAndHashCode.Exclude
-    UUID id;
+  @EqualsAndHashCode.Exclude
+  UUID id;
 
-    Type buildToolType;
-    String buildToolVersion;
-    String lstSerializerVersion;
+  Type buildToolType;
+  String buildToolVersion;
+  String lstSerializerVersion;
 
-    /**
-     * Nullable for backwards compatibility with older LSTs.
-     */
-    @Nullable
-    Instant timestampUtc;
+  /**
+   * Nullable for backwards compatibility with older LSTs.
+   */
+  @Nullable
+  Instant timestampUtc;
 
-    public enum Type {
-        Gradle,
-        Maven,
-        Bazel,
-        Cli,
-        CobolCli,
-        DotNet
-    }
+  public enum Type {
+    Gradle,
+    Maven,
+    Bazel,
+    Cli,
+    CobolCli,
+    DotNet
+  }
 }

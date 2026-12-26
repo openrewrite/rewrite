@@ -25,28 +25,28 @@ import java.time.LocalDate;
 
 public class DistinctCommitters extends DataTable<DistinctCommitters.Row> {
 
-    public DistinctCommitters(Recipe recipe) {
-        super(recipe, "Repository committers", "The distinct set of committers per repository.");
-    }
+  public DistinctCommitters(Recipe recipe) {
+    super(recipe, "Repository committers", "The distinct set of committers per repository.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Name",
-                description = "The name of the committer.")
-        String name;
+  @Value
+  public static class Row {
+    @Column(displayName = "Name",
+      description = "The name of the committer.")
+    String name;
 
-        @Column(displayName = "Email",
-                description = "The email of the committer.")
-        String email;
+    @Column(displayName = "Email",
+      description = "The email of the committer.")
+    String email;
 
-        @Column(displayName = "Last commit",
-                description = "The date of this committer's last commit. " +
-                              "Null when only committer identities were collected, without per-day commit detail.")
-        @Nullable
-        LocalDate lastCommit;
+    @Column(displayName = "Last commit",
+      description = "The date of this committer's last commit. " +
+        "Null when only committer identities were collected, without per-day commit detail.")
+    @Nullable
+    LocalDate lastCommit;
 
-        @Column(displayName = "Number of commits",
-                description = "The number of commits made by this committer.")
-        int commits;
-    }
+    @Column(displayName = "Number of commits",
+      description = "The number of commits made by this committer.")
+    int commits;
+  }
 }

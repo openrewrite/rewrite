@@ -30,30 +30,30 @@ import static org.openrewrite.Tree.randomId;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class BitbucketBuildEnvironment implements BuildEnvironment {
-    @With
-    UUID id;
+  @With
+  UUID id;
 
-    String httpOrigin;
-    String branch;
-    String sha;
+  String httpOrigin;
+  String branch;
+  String sha;
 
-    public static BitbucketBuildEnvironment build(UnaryOperator<String> environment) {
-        return new BitbucketBuildEnvironment(
-                randomId(),
-                environment.apply("BITBUCKET_GIT_HTTP_ORIGIN"),
-                environment.apply("BITBUCKET_BRANCH"),
-                environment.apply("BITBUCKET_COMMIT"));
+  public static BitbucketBuildEnvironment build(UnaryOperator<String> environment) {
+    return new BitbucketBuildEnvironment(
+      randomId(),
+      environment.apply("BITBUCKET_GIT_HTTP_ORIGIN"),
+      environment.apply("BITBUCKET_BRANCH"),
+      environment.apply("BITBUCKET_COMMIT"));
+  }
+
+  @Override
+  public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
+    if (StringUtils.isBlank(httpOrigin) ||
+      StringUtils.isBlank(branch) ||
+      StringUtils.isBlank(sha)) {
+      throw new IncompleteGitConfigException();
+    } else {
+      return new GitProvenance(UUID.randomUUID(), httpOrigin, branch, sha,
+        null, null, emptyList());
     }
-
-    @Override
-    public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
-        if (StringUtils.isBlank(httpOrigin) ||
-            StringUtils.isBlank(branch) ||
-            StringUtils.isBlank(sha)) {
-            throw new IncompleteGitConfigException();
-        } else {
-            return new GitProvenance(UUID.randomUUID(), httpOrigin, branch, sha,
-                    null, null, emptyList());
-        }
-    }
+  }
 }

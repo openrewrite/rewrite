@@ -24,86 +24,86 @@ import static org.openrewrite.json.Assertions.json;
 
 class FindKeyTest implements RewriteTest {
 
-    @DocumentExample
-    @SuppressWarnings("JsonStandardCompliance")
-    @Test
-    void findKey() {
-        rewriteRun(
-          spec -> spec.recipe(new FindKey("$.metadata.name")),
-          json(
-                """
-              {
-                "apiVersion": "v1",
-                "metadata": {
-                  "name": "monitoring-tools",
-                  "namespace": "monitoring-tools"
-                }
-              }
-              """,
-            """
-              {
-                "apiVersion": "v1",
-                "metadata": {
-                  /*~~>*/"name": "monitoring-tools",
-                  "namespace": "monitoring-tools"
-                }
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @SuppressWarnings("JsonStandardCompliance")
+  @Test
+  void findKey() {
+    rewriteRun(
+      spec -> spec.recipe(new FindKey("$.metadata.name")),
+      json(
+        """
+          {
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "monitoring-tools",
+              "namespace": "monitoring-tools"
+            }
+          }
+          """,
+        """
+          {
+            "apiVersion": "v1",
+            "metadata": {
+              /*~~>*/"name": "monitoring-tools",
+              "namespace": "monitoring-tools"
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3401")
-    @Test
-    void findKeyWithMultipleBinaryExpressions() {
-        rewriteRun(
-          spec -> spec.recipe(new FindKey("$.foo.bar[?(@.types == 'something' && @.group == 'group' && @.category == 'match' && @.type == 'type')].pattern")),
-          json(
-                """
-              {
-                "foo": {
-                  "bar": [
-                    {
-                      "type": "type",
-                      "group": "group",
-                      "category": "other",
-                      "types": "something",
-                      "pattern": "p1"
-                    },
-                    {
-                      "type": "type",
-                      "group": "group",
-                      "category": "match",
-                      "types": "something",
-                      "pattern": "p2"
-                    }
-                  ]
+  @Issue("https://github.com/openrewrite/rewrite/issues/3401")
+  @Test
+  void findKeyWithMultipleBinaryExpressions() {
+    rewriteRun(
+      spec -> spec.recipe(new FindKey("$.foo.bar[?(@.types == 'something' && @.group == 'group' && @.category == 'match' && @.type == 'type')].pattern")),
+      json(
+        """
+          {
+            "foo": {
+              "bar": [
+                {
+                  "type": "type",
+                  "group": "group",
+                  "category": "other",
+                  "types": "something",
+                  "pattern": "p1"
+                },
+                {
+                  "type": "type",
+                  "group": "group",
+                  "category": "match",
+                  "types": "something",
+                  "pattern": "p2"
                 }
-              }
-              """,
-            """
-              {
-                "foo": {
-                  "bar": [
-                    {
-                      "type": "type",
-                      "group": "group",
-                      "category": "other",
-                      "types": "something",
-                      "pattern": "p1"
-                    },
-                    {
-                      "type": "type",
-                      "group": "group",
-                      "category": "match",
-                      "types": "something",
-                      /*~~>*/"pattern": "p2"
-                    }
-                  ]
+              ]
+            }
+          }
+          """,
+        """
+          {
+            "foo": {
+              "bar": [
+                {
+                  "type": "type",
+                  "group": "group",
+                  "category": "other",
+                  "types": "something",
+                  "pattern": "p1"
+                },
+                {
+                  "type": "type",
+                  "group": "group",
+                  "category": "match",
+                  "types": "something",
+                  /*~~>*/"pattern": "p2"
                 }
-              }
-              """
-          )
-        );
-    }
+              ]
+            }
+          }
+          """
+      )
+    );
+  }
 }

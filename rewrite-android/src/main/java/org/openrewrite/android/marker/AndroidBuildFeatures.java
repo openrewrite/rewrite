@@ -32,17 +32,17 @@ import java.io.Serializable;
 @AllArgsConstructor(onConstructor_ = {@JsonCreator})
 public class AndroidBuildFeatures implements Serializable {
 
-    boolean viewBinding;
+  boolean viewBinding;
 
-    boolean dataBinding;
+  boolean dataBinding;
 
-    boolean compose;
+  boolean compose;
 
-    boolean buildConfig;
+  boolean buildConfig;
 
-    boolean aidl;
+  boolean aidl;
 
-    boolean renderScript;
+  boolean renderScript;
 
-    boolean mlModelBinding;
+  boolean mlModelBinding;
 }

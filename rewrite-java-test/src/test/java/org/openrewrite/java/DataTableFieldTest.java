@@ -27,83 +27,83 @@ import static org.openrewrite.java.Assertions.java;
 
 class DataTableFieldTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void extractField() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
-                  boolean isLocalVariable = getCursor().dropParentUntil(J.Block.class::isInstance).getParentTreeCursor().getValue() instanceof J.MethodDeclaration;
-                  if (isLocalVariable) {
-                      doAfterVisit(new ExtractField<>(multiVariable));
-                  }
-                  return multiVariable;
+  @DocumentExample
+  @Test
+  void extractField() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
+          boolean isLocalVariable = getCursor().dropParentUntil(J.Block.class::isInstance).getParentTreeCursor().getValue() instanceof J.MethodDeclaration;
+          if (isLocalVariable) {
+            doAfterVisit(new ExtractField<>(multiVariable));
+          }
+          return multiVariable;
+        }
+      })),
+      java(
+        """
+          import java.util.Date;
+          class Test {
+              public Test() {
+                 Date today = new Date();
               }
-          })),
-          java(
-            """
-              import java.util.Date;
-              class Test {
-                  public Test() {
-                     Date today = new Date();
-                  }
-              }
-              """,
-            """
-              import java.util.Date;
-              class Test {
-                  private Date today;
+          }
+          """,
+        """
+          import java.util.Date;
+          class Test {
+              private Date today;
 
-                  public Test() {
-                     this.today = new Date();
-                  }
+              public Test() {
+                 this.today = new Date();
               }
-              """,
-            spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<>() {
-                @Override
-                public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, Object o) {
-                    assertThat(requireNonNull(variable.getVariableType()).toString()).isEqualTo(
-                      "Test{name=today,type=java.util.Date}");
-                    return variable;
-                }
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<>() {
+          @Override
+          public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, Object o) {
+            assertThat(requireNonNull(variable.getVariableType()).toString()).isEqualTo(
+              "Test{name=today,type=java.util.Date}");
+            return variable;
+          }
 
-                @Override
-                public J.Assignment visitAssignment(J.Assignment assignment, Object o) {
-                    assertThat(requireNonNull(assignment.getType()).toString()).isEqualTo(
-                      "java.util.Date");
-                    return super.visitAssignment(assignment, o);
-                }
-            }.visit(cu, 0))
-          )
-        );
-    }
+          @Override
+          public J.Assignment visitAssignment(J.Assignment assignment, Object o) {
+            assertThat(requireNonNull(assignment.getType()).toString()).isEqualTo(
+              "java.util.Date");
+            return super.visitAssignment(assignment, o);
+          }
+        }.visit(cu, 0))
+      )
+    );
+  }
 
-    @Test
-    void keepLocalWhereTheClassHasAFieldOfItsName() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
-                  boolean isLocalVariable = getCursor().dropParentUntil(J.Block.class::isInstance).getParentTreeCursor().getValue() instanceof J.MethodDeclaration;
-                  if (isLocalVariable) {
-                      doAfterVisit(new ExtractField<>(multiVariable));
-                  }
-                  return multiVariable;
+  @Test
+  void keepLocalWhereTheClassHasAFieldOfItsName() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
+          boolean isLocalVariable = getCursor().dropParentUntil(J.Block.class::isInstance).getParentTreeCursor().getValue() instanceof J.MethodDeclaration;
+          if (isLocalVariable) {
+            doAfterVisit(new ExtractField<>(multiVariable));
+          }
+          return multiVariable;
+        }
+      })),
+      java(
+        """
+          import java.util.Date;
+          class Test {
+              private String today;
+
+              public Test() {
+                 Date today = new Date();
               }
-          })),
-          java(
-            """
-              import java.util.Date;
-              class Test {
-                  private String today;
-
-                  public Test() {
-                     Date today = new Date();
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

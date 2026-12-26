@@ -26,6 +26,6 @@ import java.util.UUID;
 @Value
 @With
 public class FileListing implements Marker, Heavyweight {
-    UUID id;
-    List<Path> files;
+  UUID id;
+  List<Path> files;
 }

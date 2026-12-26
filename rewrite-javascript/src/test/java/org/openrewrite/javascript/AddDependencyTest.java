@@ -24,25 +24,25 @@ import org.openrewrite.test.RewriteTest;
  */
 class AddDependencyTest implements RewriteTest {
 
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', textBlock = """
-      npm          | add-npm-sorts-every-field
-      npm          | add-npm-beside-empty-field
-      pnpm         | add-pnpm-sorts-every-field
-      pnpm         | add-pnpm-beside-empty-field
-      yarn-classic | add-yarn-classic-sorts-every-field
-      yarn-classic | add-yarn-classic-beside-empty-field
-      yarn-berry   | add-yarn-berry-sorts-every-field
-      yarn-berry   | add-yarn-berry-beside-empty-field
-      bun          | add-bun-sorts-every-field
-      bun          | add-bun-beside-empty-field
-      """)
-    void savedAsThePackageManagersAddSavesIt(String family, String scenario) {
-        CatalogRecording recording = new CatalogRecording(family, scenario);
-        rewriteRun(
-          spec -> spec.recipe(new AddDependency("is-number", "^7.0.0", null)).executionContext(recording.ctx()),
-          recording.sources()
-        );
-        recording.assertEveryVisitOrder(new AddDependency("is-number", "^7.0.0", null));
-    }
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', textBlock = """
+    npm          | add-npm-sorts-every-field
+    npm          | add-npm-beside-empty-field
+    pnpm         | add-pnpm-sorts-every-field
+    pnpm         | add-pnpm-beside-empty-field
+    yarn-classic | add-yarn-classic-sorts-every-field
+    yarn-classic | add-yarn-classic-beside-empty-field
+    yarn-berry   | add-yarn-berry-sorts-every-field
+    yarn-berry   | add-yarn-berry-beside-empty-field
+    bun          | add-bun-sorts-every-field
+    bun          | add-bun-beside-empty-field
+    """)
+  void savedAsThePackageManagersAddSavesIt(String family, String scenario) {
+    CatalogRecording recording = new CatalogRecording(family, scenario);
+    rewriteRun(
+      spec -> spec.recipe(new AddDependency("is-number", "^7.0.0", null)).executionContext(recording.ctx()),
+      recording.sources()
+    );
+    recording.assertEveryVisitOrder(new AddDependency("is-number", "^7.0.0", null));
+  }
 }

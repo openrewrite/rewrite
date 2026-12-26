@@ -28,44 +28,44 @@ import java.util.regex.Pattern;
 @EqualsAndHashCode(callSuper = false)
 public class ChangeTypeInStringLiteral extends Recipe {
 
-    @Option(displayName = "Old fully-qualified type name",
-            description = "Fully-qualified class name of the original type.",
-            example = "org.junit.Assume")
-    String oldFullyQualifiedTypeName;
+  @Option(displayName = "Old fully-qualified type name",
+    description = "Fully-qualified class name of the original type.",
+    example = "org.junit.Assume")
+  String oldFullyQualifiedTypeName;
 
-    @Option(displayName = "New fully-qualified type name",
-            description = "Fully-qualified class name of the replacement type, or the name of a primitive such as \"int\". The `OuterClassName$NestedClassName` naming convention should be used for nested classes.",
-            example = "org.junit.jupiter.api.Assumptions")
-    String newFullyQualifiedTypeName;
+  @Option(displayName = "New fully-qualified type name",
+    description = "Fully-qualified class name of the replacement type, or the name of a primitive such as \"int\". The `OuterClassName$NestedClassName` naming convention should be used for nested classes.",
+    example = "org.junit.jupiter.api.Assumptions")
+  String newFullyQualifiedTypeName;
 
-    String displayName = "Change type in String literals";
+  String displayName = "Change type in String literals";
 
 
-    @Override
-    public Validated<Object> validate() {
-        return Validated.none()
-                .and(Validated.notBlank("oldPackageName", oldFullyQualifiedTypeName))
-                .and(Validated.required("newPackageName", newFullyQualifiedTypeName));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return Validated.none()
+      .and(Validated.notBlank("oldPackageName", oldFullyQualifiedTypeName))
+      .and(Validated.required("newPackageName", newFullyQualifiedTypeName));
+  }
 
-    String description = "Change a given type to another when used in a String literal.";
+  String description = "Change a given type to another when used in a String literal.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        final Pattern stringLiteralPattern = Pattern.compile("\\b" + oldFullyQualifiedTypeName + "\\b");
-        return new JavaVisitor<ExecutionContext>() {
-            @Override
-            public J visitLiteral(J.Literal literal, ExecutionContext ctx) {
-                J.Literal lit = literal;
-                if (literal.getType() == JavaType.Primitive.String && lit.getValue() != null) {
-                    Matcher matcher = stringLiteralPattern.matcher((String) lit.getValue());
-                    if (matcher.find()) {
-                        lit = lit.withValue(matcher.replaceAll(newFullyQualifiedTypeName))
-                                .withValueSource(stringLiteralPattern.matcher(lit.getValueSource()).replaceAll(newFullyQualifiedTypeName));
-                    }
-                }
-                return super.visitLiteral(lit, ctx);
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    final Pattern stringLiteralPattern = Pattern.compile("\\b" + oldFullyQualifiedTypeName + "\\b");
+    return new JavaVisitor<ExecutionContext>() {
+      @Override
+      public J visitLiteral(J.Literal literal, ExecutionContext ctx) {
+        J.Literal lit = literal;
+        if (literal.getType() == JavaType.Primitive.String && lit.getValue() != null) {
+          Matcher matcher = stringLiteralPattern.matcher((String) lit.getValue());
+          if (matcher.find()) {
+            lit = lit.withValue(matcher.replaceAll(newFullyQualifiedTypeName))
+              .withValueSource(stringLiteralPattern.matcher(lit.getValueSource()).replaceAll(newFullyQualifiedTypeName));
+          }
+        }
+        return super.visitLiteral(lit, ctx);
+      }
+    };
+  }
 }

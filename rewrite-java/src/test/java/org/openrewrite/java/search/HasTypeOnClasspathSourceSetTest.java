@@ -30,30 +30,30 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class HasTypeOnClasspathSourceSetTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new HasTypeOnClasspathSourceSet<>("org.example.Lib")));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new HasTypeOnClasspathSourceSet<>("org.example.Lib")));
+  }
 
-    @Test
-    void matchesOnlyWhenSourceSetClasspathHasType() {
-        rewriteRun(
-          java(
-            "class WithType {}",
-            "/*~~>*/class WithType {}",
-            spec -> spec.markers(sourceSet(JavaType.ShallowClass.build("org.example.Lib")))
-          ),
-          java(
-            "class WithoutType {}",
-            spec -> spec.markers(sourceSet(JavaType.ShallowClass.build("org.example.Other")))
-          ),
-          java(
-            "class WithoutSourceSet {}"
-          )
-        );
-    }
+  @Test
+  void matchesOnlyWhenSourceSetClasspathHasType() {
+    rewriteRun(
+      java(
+        "class WithType {}",
+        "/*~~>*/class WithType {}",
+        spec -> spec.markers(sourceSet(JavaType.ShallowClass.build("org.example.Lib")))
+      ),
+      java(
+        "class WithoutType {}",
+        spec -> spec.markers(sourceSet(JavaType.ShallowClass.build("org.example.Other")))
+      ),
+      java(
+        "class WithoutSourceSet {}"
+      )
+    );
+  }
 
-    private static JavaSourceSet sourceSet(JavaType.FullyQualified onClasspath) {
-        return new JavaSourceSet(randomId(), "main", List.of(onClasspath), emptyMap());
-    }
+  private static JavaSourceSet sourceSet(JavaType.FullyQualified onClasspath) {
+    return new JavaSourceSet(randomId(), "main", List.of(onClasspath), emptyMap());
+  }
 }

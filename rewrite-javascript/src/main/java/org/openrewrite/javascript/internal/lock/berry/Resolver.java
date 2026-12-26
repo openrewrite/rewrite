@@ -29,50 +29,50 @@ import java.util.Map;
  */
 interface Resolver {
 
-    /**
-     * {@code ResolveOptions}: the project, the resolver chain at the top, and the registry the npm resolvers ask.
-     */
-    @Value
-    @AllArgsConstructor
-    class ResolveOptions {
-        Project project;
-        Resolver resolver;
-        RegistrySource registry;
-
-        /**
-         * The resolution step's chain of resolution dependencies, checked as each one is taken.
-         */
-        @Nullable
-        ResolutionChain chain;
-
-        ResolveOptions(Project project, Resolver resolver, RegistrySource registry) {
-            this(project, resolver, registry, null);
-        }
-    }
+  /**
+   * {@code ResolveOptions}: the project, the resolver chain at the top, and the registry the npm resolvers ask.
+   */
+  @Value
+  @AllArgsConstructor
+  class ResolveOptions {
+    Project project;
+    Resolver resolver;
+    RegistrySource registry;
 
     /**
-     * {@code getSatisfying}'s answer: the locators, and whether they are in preference order.
+     * The resolution step's chain of resolution dependencies, checked as each one is taken.
      */
-    @Value
-    class Satisfying {
-        List<Locator> locators;
-        boolean sorted;
+    @Nullable
+    ResolutionChain chain;
+
+    ResolveOptions(Project project, Resolver resolver, RegistrySource registry) {
+      this(project, resolver, registry, null);
     }
+  }
 
-    boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts);
+  /**
+   * {@code getSatisfying}'s answer: the locators, and whether they are in preference order.
+   */
+  @Value
+  class Satisfying {
+    List<Locator> locators;
+    boolean sorted;
+  }
 
-    boolean supportsLocator(Locator locator, ResolveOptions opts);
+  boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts);
 
-    boolean shouldPersistResolution(Locator locator, ResolveOptions opts);
+  boolean supportsLocator(Locator locator, ResolveOptions opts);
 
-    Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts);
+  boolean shouldPersistResolution(Locator locator, ResolveOptions opts);
 
-    Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts);
+  Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts);
 
-    List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies, ResolveOptions opts);
+  Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts);
 
-    Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies, List<Locator> locators,
-                             ResolveOptions opts);
+  List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies, ResolveOptions opts);
 
-    Package resolve(Locator locator, ResolveOptions opts);
+  Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies, List<Locator> locators,
+    ResolveOptions opts);
+
+  Package resolve(Locator locator, ResolveOptions opts);
 }

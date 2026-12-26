@@ -31,34 +31,34 @@ import static java.util.stream.Collectors.joining;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindClassHierarchy extends Recipe {
-    transient ClassHierarchy classHierarchy = new ClassHierarchy(this);
+  transient ClassHierarchy classHierarchy = new ClassHierarchy(this);
 
-    String displayName = "Find class hierarchy";
+  String displayName = "Find class hierarchy";
 
-    String description = "Discovers all class declarations within a project, recording which files they appear in, their superclasses, and interfaces. " +
-               "That information is then recorded in a data table.";
+  String description = "Discovers all class declarations within a project, recording which files they appear in, their superclasses, and interfaces. " +
+    "That information is then recorded in a data table.";
 
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                J.ClassDeclaration cd = super.visitClassDeclaration(classDecl, ctx);
-                JavaType.FullyQualified type = cd.getType();
-                if(type == null) {
-                    return cd;
-                }
-                classHierarchy.insertRow(ctx, new ClassHierarchy.Row(
-                        getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath().toString(),
-                        type.getFullyQualifiedName(),
-                        type.getSupertype() == null ? null : type.getSupertype().getFullyQualifiedName(),
-                        type.getInterfaces().isEmpty() ? null : type.getInterfaces().stream()
-                                .map(JavaType.FullyQualified::getFullyQualifiedName)
-                                .collect(joining(",")))
-                );
-                return cd;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+        J.ClassDeclaration cd = super.visitClassDeclaration(classDecl, ctx);
+        JavaType.FullyQualified type = cd.getType();
+        if (type == null) {
+          return cd;
+        }
+        classHierarchy.insertRow(ctx, new ClassHierarchy.Row(
+          getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath().toString(),
+          type.getFullyQualifiedName(),
+          type.getSupertype() == null ? null : type.getSupertype().getFullyQualifiedName(),
+          type.getInterfaces().isEmpty() ? null : type.getInterfaces().stream()
+            .map(JavaType.FullyQualified::getFullyQualifiedName)
+            .collect(joining(",")))
+        );
+        return cd;
+      }
+    };
+  }
 }

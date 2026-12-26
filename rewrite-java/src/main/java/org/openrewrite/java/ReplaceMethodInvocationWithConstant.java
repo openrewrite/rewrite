@@ -26,27 +26,27 @@ import org.openrewrite.java.tree.Expression;
 @EqualsAndHashCode(callSuper = false)
 public class ReplaceMethodInvocationWithConstant extends Recipe {
 
-    @Option(displayName = "Method pattern",
-            description = "A pattern to match method invocations to replace. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
-            example = "java.lang.StringBuilder append(java.lang.String)")
-    String methodPattern;
+  @Option(displayName = "Method pattern",
+    description = "A pattern to match method invocations to replace. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
+    example = "java.lang.StringBuilder append(java.lang.String)")
+  String methodPattern;
 
-    @Option(displayName = "Replacement",
-            description = "The constant to replace the method invocation with.",
-            example = "null")
-    String replacement;
+  @Option(displayName = "Replacement",
+    description = "The constant to replace the method invocation with.",
+    example = "null")
+  String replacement;
 
-    String displayName = "Replace method invocation with constant";
+  String displayName = "Replace method invocation with constant";
 
-    String description = "Replace all method invocations matching the method pattern with the specified constant.";
+  String description = "Replace all method invocations matching the method pattern with the specified constant.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(
-                new UsesMethod<>(methodPattern),
-                new MethodAccess.Matcher(methodPattern)
-                        .asVisitor(ma ->
-                                JavaTemplate.apply(replacement, ma.getCursor(),
-                                        ((Expression) ma.getCursor().getValue()).getCoordinates().replace())));
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(
+      new UsesMethod<>(methodPattern),
+      new MethodAccess.Matcher(methodPattern)
+        .asVisitor(ma ->
+          JavaTemplate.apply(replacement, ma.getCursor(),
+            ((Expression) ma.getCursor().getValue()).getCoordinates().replace())));
+  }
 }

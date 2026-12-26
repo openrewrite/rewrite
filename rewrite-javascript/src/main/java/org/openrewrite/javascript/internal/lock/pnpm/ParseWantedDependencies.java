@@ -24,15 +24,15 @@ import java.util.Map;
  */
 final class ParseWantedDependencies {
 
-    private ParseWantedDependencies() {
-    }
+  private ParseWantedDependencies() {
+  }
 
-    /**
-     * The bare specifier pnpm wants for {@code alias}: {@code catalog:} where the default catalog holds the one given.
-     */
-    static String bareSpecifier(String alias, String bareSpecifier,
-                                @Nullable Map<String, @Nullable Object> defaultCatalog) {
-        Object inDefault = defaultCatalog == null ? null : defaultCatalog.get(alias);
-        return Js.truthy(inDefault) && Js.strictEquals(inDefault, bareSpecifier) ? "catalog:" : bareSpecifier;
-    }
+  /**
+   * The bare specifier pnpm wants for {@code alias}: {@code catalog:} where the default catalog holds the one given.
+   */
+  static String bareSpecifier(String alias, String bareSpecifier,
+    @Nullable Map<String, @Nullable Object> defaultCatalog) {
+    Object inDefault = defaultCatalog == null ? null : defaultCatalog.get(alias);
+    return Js.truthy(inDefault) && Js.strictEquals(inDefault, bareSpecifier) ? "catalog:" : bareSpecifier;
+  }
 }

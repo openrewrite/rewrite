@@ -28,21 +28,21 @@ import java.util.List;
 @Data
 @NoArgsConstructor
 public class RecipeExample {
-    String description = "";
-    List<String> parameters = new ArrayList<>();
-    List<Source> sources = new ArrayList<>();
+  String description = "";
+  List<String> parameters = new ArrayList<>();
+  List<Source> sources = new ArrayList<>();
 
-    @Data
-    @AllArgsConstructor
-    public static class Source {
-        String before;
+  @Data
+  @AllArgsConstructor
+  public static class Source {
+    String before;
 
-        @Nullable
-        String after;
+    @Nullable
+    String after;
 
-        @Nullable
-        String path;
+    @Nullable
+    String path;
 
-        String language;
-    }
+    String language;
+  }
 }

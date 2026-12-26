@@ -27,33 +27,33 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SuppressWarnings({"ConstantConditions"})
 class AutodetectTest implements RewriteTest {
-    @Test
-    void gradleTabsAndIndents() {
-        Stream<SourceFile> parse = GroovyParser.builder().build()
-          .parse(
-            """
-              plugins {
-                id 'groovy-gradle-plugin'
-              }
-              repositories {
-                gradlePluginPortal() // so that external plugins can be resolved in dependencies section
-              }
+  @Test
+  void gradleTabsAndIndents() {
+    Stream<SourceFile> parse = GroovyParser.builder().build()
+      .parse(
+        """
+          plugins {
+            id 'groovy-gradle-plugin'
+          }
+          repositories {
+            gradlePluginPortal() // so that external plugins can be resolved in dependencies section
+          }
 
-              dependencies {
-                implementation 'io.freefair.gradle:lombok-plugin:8.4'
-                implementation 'com.github.spotbugs.snom:spotbugs-gradle-plugin:5.0.13'
-              }
-              """
-          );
-        var detector = Autodetect.detector();
-        parse.forEach(detector::sample);
-        var styles = detector.build();
-        assertThat(styles.getName()).isEqualTo("org.openrewrite.gradle.Autodetect");
+          dependencies {
+            implementation 'io.freefair.gradle:lombok-plugin:8.4'
+            implementation 'com.github.spotbugs.snom:spotbugs-gradle-plugin:5.0.13'
+          }
+          """
+      );
+    var detector = Autodetect.detector();
+    parse.forEach(detector::sample);
+    var styles = detector.build();
+    assertThat(styles.getName()).isEqualTo("org.openrewrite.gradle.Autodetect");
 
-        var tabsAndIndents = styles.getStyle(TabsAndIndentsStyle.class);
-        assertThat(tabsAndIndents.getUseTabCharacter()).isFalse();
-        assertThat(tabsAndIndents.getTabSize()).isEqualTo(2);
-        assertThat(tabsAndIndents.getIndentSize()).isEqualTo(2);
-        assertThat(tabsAndIndents.getContinuationIndent()).isEqualTo(4);
-    }
+    var tabsAndIndents = styles.getStyle(TabsAndIndentsStyle.class);
+    assertThat(tabsAndIndents.getUseTabCharacter()).isFalse();
+    assertThat(tabsAndIndents.getTabSize()).isEqualTo(2);
+    assertThat(tabsAndIndents.getIndentSize()).isEqualTo(2);
+    assertThat(tabsAndIndents.getContinuationIndent()).isEqualTo(4);
+  }
 }

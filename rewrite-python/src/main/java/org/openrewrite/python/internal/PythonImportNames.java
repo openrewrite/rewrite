@@ -24,50 +24,50 @@ import org.openrewrite.java.tree.JavaType;
  */
 public final class PythonImportNames {
 
-    private PythonImportNames() {
-    }
+  private PythonImportNames() {
+  }
 
-    /**
-     * The dotted name a name tree spells, e.g. {@code os.path}. A qualid whose target is
-     * {@link J.Empty} spells just its own name, which is how a single-part import is modelled.
-     */
-    public static String nameString(@Nullable J name) {
-        if (name instanceof J.Identifier) {
-            return ((J.Identifier) name).getSimpleName();
-        }
-        if (name instanceof J.FieldAccess) {
-            J.FieldAccess fieldAccess = (J.FieldAccess) name;
-            String target = nameString(fieldAccess.getTarget());
-            String simpleName = fieldAccess.getName().getSimpleName();
-            return target.isEmpty() ? simpleName : target + "." + simpleName;
-        }
-        return "";
+  /**
+   * The dotted name a name tree spells, e.g. {@code os.path}. A qualid whose target is
+   * {@link J.Empty} spells just its own name, which is how a single-part import is modelled.
+   */
+  public static String nameString(@Nullable J name) {
+    if (name instanceof J.Identifier) {
+      return ((J.Identifier) name).getSimpleName();
     }
-
-    public static @Nullable String aliasName(J.Import imp) {
-        return imp.getAlias() == null ? null : imp.getAlias().getSimpleName();
+    if (name instanceof J.FieldAccess) {
+      J.FieldAccess fieldAccess = (J.FieldAccess) name;
+      String target = nameString(fieldAccess.getTarget());
+      String simpleName = fieldAccess.getName().getSimpleName();
+      return target.isEmpty() ? simpleName : target + "." + simpleName;
     }
+    return "";
+  }
 
-    /**
-     * The fully qualified name of the symbol the import binds, at the module defining it,
-     * read off the qualid's own type.
-     */
-    public static @Nullable String canonicalFqn(J.Import imp) {
-        JavaType type = imp.getQualid().getType();
-        if (type instanceof JavaType.Method) {
-            JavaType.Method method = (JavaType.Method) type;
-            JavaType.FullyQualified declaring = method.getDeclaringType();
-            if (declaring instanceof JavaType.Unknown || method.getName().isEmpty()) {
-                return null;
-            }
-            return declaring.getFullyQualifiedName() + "." + method.getName();
-        }
-        if (type instanceof JavaType.Parameterized) {
-            type = ((JavaType.Parameterized) type).getType();
-        }
-        if (type instanceof JavaType.FullyQualified && !(type instanceof JavaType.Unknown)) {
-            return ((JavaType.FullyQualified) type).getFullyQualifiedName();
-        }
+  public static @Nullable String aliasName(J.Import imp) {
+    return imp.getAlias() == null ? null : imp.getAlias().getSimpleName();
+  }
+
+  /**
+   * The fully qualified name of the symbol the import binds, at the module defining it,
+   * read off the qualid's own type.
+   */
+  public static @Nullable String canonicalFqn(J.Import imp) {
+    JavaType type = imp.getQualid().getType();
+    if (type instanceof JavaType.Method) {
+      JavaType.Method method = (JavaType.Method) type;
+      JavaType.FullyQualified declaring = method.getDeclaringType();
+      if (declaring instanceof JavaType.Unknown || method.getName().isEmpty()) {
         return null;
+      }
+      return declaring.getFullyQualifiedName() + "." + method.getName();
     }
+    if (type instanceof JavaType.Parameterized) {
+      type = ((JavaType.Parameterized) type).getType();
+    }
+    if (type instanceof JavaType.FullyQualified && !(type instanceof JavaType.Unknown)) {
+      return ((JavaType.FullyQualified) type).getFullyQualifiedName();
+    }
+    return null;
+  }
 }

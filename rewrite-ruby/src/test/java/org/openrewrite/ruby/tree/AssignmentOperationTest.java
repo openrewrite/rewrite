@@ -27,111 +27,111 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class AssignmentOperationTest implements RewriteTest {
 
-    @ParameterizedTest
-    @CsvSource({"+=, Addition", "-=, Subtraction", "*=, Multiplication", "/=, Division",
-      "%=, Modulo", "**=, Exponentiation", "&&=, And", "||=, Or"})
-    void assignToConstantPath(String operator, String expectedOperator) {
-        rewriteRun(
-          ruby(
-            """
-              Namespace::VALUE %s other
-              ::VALUE %s other
-              (side_effect; Namespace)::VALUE %s other
-              """.formatted(operator, operator, operator),
-            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).allSatisfy(statement -> {
-                if ("&&=".equals(operator) || "||=".equals(operator)) {
-                    assertThat(statement).isInstanceOfSatisfying(Rb.AssignmentOperation.class, assignment -> {
-                        assertThat(assignment.getOperator().name()).isEqualTo(expectedOperator);
-                        assertThat(assignment.getVariable()).isInstanceOf(J.MemberReference.class);
-                    });
-                } else {
-                    assertThat(statement).isInstanceOfSatisfying(J.AssignmentOperation.class, assignment -> {
-                        assertThat(assignment.getOperator().name()).isEqualTo(expectedOperator);
-                        assertThat(assignment.getVariable()).isInstanceOf(J.MemberReference.class);
-                    });
-                }
-            }))
-          )
-        );
-    }
+  @ParameterizedTest
+  @CsvSource({"+=, Addition", "-=, Subtraction", "*=, Multiplication", "/=, Division",
+    "%=, Modulo", "**=, Exponentiation", "&&=, And", "||=, Or"})
+  void assignToConstantPath(String operator, String expectedOperator) {
+    rewriteRun(
+      ruby(
+        """
+          Namespace::VALUE %s other
+          ::VALUE %s other
+          (side_effect; Namespace)::VALUE %s other
+          """.formatted(operator, operator, operator),
+        spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).allSatisfy(statement -> {
+          if ("&&=".equals(operator) || "||=".equals(operator)) {
+            assertThat(statement).isInstanceOfSatisfying(Rb.AssignmentOperation.class, assignment -> {
+              assertThat(assignment.getOperator().name()).isEqualTo(expectedOperator);
+              assertThat(assignment.getVariable()).isInstanceOf(J.MemberReference.class);
+            });
+          } else {
+            assertThat(statement).isInstanceOfSatisfying(J.AssignmentOperation.class, assignment -> {
+              assertThat(assignment.getOperator().name()).isEqualTo(expectedOperator);
+              assertThat(assignment.getVariable()).isInstanceOf(J.MemberReference.class);
+            });
+          }
+        }))
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"+=", "-=", "*=", "/=", "%=", "**="})
-    void assignmentOperatorsWithJavaEquivalents(String op) {
-        rewriteRun(
-          ruby(
-            """
-              a %s 1
-              """.formatted(op)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"+=", "-=", "*=", "/=", "%=", "**="})
+  void assignmentOperatorsWithJavaEquivalents(String op) {
+    rewriteRun(
+      ruby(
+        """
+          a %s 1
+          """.formatted(op)
+      )
+    );
+  }
 
-    @Test
-    void assignToElement() {
-        rewriteRun(
-          ruby(
-            """
-              recv[index] += value
-              """
-          )
-        );
-    }
+  @Test
+  void assignToElement() {
+    rewriteRun(
+      ruby(
+        """
+          recv[index] += value
+          """
+      )
+    );
+  }
 
-    @Test
-    void assignToAttribute() {
-        rewriteRun(
-          ruby(
-            """
-              recv.x += value
-              """
-          )
-        );
-    }
+  @Test
+  void assignToAttribute() {
+    rewriteRun(
+      ruby(
+        """
+          recv.x += value
+          """
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"&&=", "||="})
-    void andOrAssign(String op) {
-        rewriteRun(
-          ruby(
-            """
-              recv %s value
-              """.formatted(op)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"&&=", "||="})
+  void andOrAssign(String op) {
+    rewriteRun(
+      ruby(
+        """
+          recv %s value
+          """.formatted(op)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"&&=", "||="})
-    void andOrAssignIndexed(String op) {
-        rewriteRun(
-          ruby(
-            """
-              recv[0] %s value
-              """.formatted(op)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"&&=", "||="})
+  void andOrAssignIndexed(String op) {
+    rewriteRun(
+      ruby(
+        """
+          recv[0] %s value
+          """.formatted(op)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"+=", "-=", "*=", "/="})
-    void assignOpsWithJavaEquivalent(String op) {
-        rewriteRun(
-          ruby(
-            """
-              recv[index] %s value
-              """.formatted(op)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"+=", "-=", "*=", "/="})
+  void assignOpsWithJavaEquivalent(String op) {
+    rewriteRun(
+      ruby(
+        """
+          recv[index] %s value
+          """.formatted(op)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"+", "**", "||"})
-    void compoundAssignments(String operator) {
-        for (String selector : new String[]{".", "::", "&."}) {
-            rewriteRun(
-              ruby("box" + selector + "value " + operator + "= 1\n")
-            );
-        }
+  @ParameterizedTest
+  @ValueSource(strings = {"+", "**", "||"})
+  void compoundAssignments(String operator) {
+    for (String selector : new String[]{".", "::", "&."}) {
+      rewriteRun(
+        ruby("box" + selector + "value " + operator + "= 1\n")
+      );
     }
+  }
 }

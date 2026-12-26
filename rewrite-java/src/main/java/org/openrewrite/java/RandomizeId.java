@@ -21,16 +21,16 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 
 public class RandomizeId extends Recipe {
-    @Getter
-    final String displayName = "Randomize tree IDs";
+  @Getter
+  final String displayName = "Randomize tree IDs";
 
-    @Getter
-    final String description = "Scramble the IDs. This was intended as a utility to test _en masse_ " +
-        "different techniques for UUID generation and compare their relative performance " +
-        "outside a microbenchmark.";
+  @Getter
+  final String description = "Scramble the IDs. This was intended as a utility to test _en masse_ " +
+    "different techniques for UUID generation and compare their relative performance " +
+    "outside a microbenchmark.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new RandomizeIdVisitor<>();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new RandomizeIdVisitor<>();
+  }
 }

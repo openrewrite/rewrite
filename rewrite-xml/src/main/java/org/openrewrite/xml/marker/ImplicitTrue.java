@@ -27,5 +27,5 @@ import java.util.UUID;
 @Value
 @With
 public class ImplicitTrue implements Marker {
-    UUID id;
+  UUID id;
 }

@@ -22,47 +22,47 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class SingletonTypeTreeTest implements RewriteTest {
 
-    @Test
-    void objectDotType() {
-        rewriteRun(
-          scala(
-            """
-              object Singleton { val x = 1 }
-              object Test {
-                type ST = Singleton.type
-                val s: ST = Singleton
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void objectDotType() {
+    rewriteRun(
+      scala(
+        """
+          object Singleton { val x = 1 }
+          object Test {
+            type ST = Singleton.type
+            val s: ST = Singleton
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void qualifiedSingletonType() {
-        rewriteRun(
-          scala(
-            """
-              package outer
-              object Inner { val v = 42 }
-              object Test {
-                type T = outer.Inner.type
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void qualifiedSingletonType() {
+    rewriteRun(
+      scala(
+        """
+          package outer
+          object Inner { val v = 42 }
+          object Test {
+            type T = outer.Inner.type
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void literalTypeHasNoTypeSuffix() {
-        rewriteRun(
-          scala(
-            """
-              object O {
-                val s: "a=b" = "a=b"
-                def f(n: -1): -1 = n
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void literalTypeHasNoTypeSuffix() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            val s: "a=b" = "a=b"
+            def f(n: -1): -1 = n
+          }
+          """
+      )
+    );
+  }
 }

@@ -25,58 +25,58 @@ import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
  */
 public interface Port {
 
-    String lockFile();
+  String lockFile();
 
-    /**
-     * Whether a file of its lock's name that holds {@code lock} is one this package manager writes: both Yarns
-     * name theirs yarn.lock.
-     */
-    default boolean writes(String lock) {
-        return true;
-    }
+  /**
+   * Whether a file of its lock's name that holds {@code lock} is one this package manager writes: both Yarns
+   * name theirs yarn.lock.
+   */
+  default boolean writes(String lock) {
+    return true;
+  }
 
-    /**
-     * Whether the package manager reads the contents of a project file of this name.
-     */
-    boolean reads(String fileName);
+  /**
+   * Whether the package manager reads the contents of a project file of this name.
+   */
+  boolean reads(String fileName);
 
-    /**
-     * Whether it reads a file of this name only from its lock's directory.
-     */
-    default boolean readsOnlyBesideLock(String fileName) {
-        return false;
-    }
+  /**
+   * Whether it reads a file of this name only from its lock's directory.
+   */
+  default boolean readsOnlyBesideLock(String fileName) {
+    return false;
+  }
 
-    /**
-     * Whether it reads a project's manifest from a file of this name, as it reads a package.json.
-     */
-    default boolean readsAsManifest(String fileName) {
-        return false;
-    }
+  /**
+   * Whether it reads a project's manifest from a file of this name, as it reads a package.json.
+   */
+  default boolean readsAsManifest(String fileName) {
+    return false;
+  }
 
-    /**
-     * Whether its install also reads the locks of the workspace's other projects.
-     */
-    default boolean readsOtherLocks() {
-        return false;
-    }
+  /**
+   * Whether its install also reads the locks of the workspace's other projects.
+   */
+  default boolean readsOtherLocks() {
+    return false;
+  }
 
-    /**
-     * Whether its install reads and rewrites a file of this name beside its lock, which the regeneration writes too.
-     */
-    default boolean writesBesideLock(String fileName) {
-        return false;
-    }
+  /**
+   * Whether its install reads and rewrites a file of this name beside its lock, which the regeneration writes too.
+   */
+  default boolean writesBesideLock(String fileName) {
+    return false;
+  }
 
-    /**
-     * Where the package manager installs when run in the edited manifest's directory, by its own walk.
-     */
-    InstallRoot installRoot(LockDirectory dir);
+  /**
+   * Where the package manager installs when run in the edited manifest's directory, by its own walk.
+   */
+  InstallRoot installRoot(LockDirectory dir);
 
-    /**
-     * What the package manager reads of the files the dependency recipes edit.
-     */
-    ManifestRules manifestRules();
+  /**
+   * What the package manager reads of the files the dependency recipes edit.
+   */
+  ManifestRules manifestRules();
 
-    Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client);
+  Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client);
 }

@@ -27,329 +27,329 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class SortDependenciesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi())
-          .recipe(new SortDependencies());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi())
+      .recipe(new SortDependencies());
+  }
 
-    @DocumentExample
-    @Test
-    void sortsByConfigurationThenGroupThenArtifact() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @DocumentExample
+  @Test
+  void sortsByConfigurationThenGroupThenArtifact() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
-                  implementation "org.springframework:spring-web:5.3.23"
-                  api "com.google.guava:guava:31.1-jre"
-                  implementation "com.fasterxml.jackson.core:jackson-databind:2.13.4"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
+              implementation "org.springframework:spring-web:5.3.23"
+              api "com.google.guava:guava:31.1-jre"
+              implementation "com.fasterxml.jackson.core:jackson-databind:2.13.4"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api "com.google.guava:guava:31.1-jre"
-                  implementation "com.fasterxml.jackson.core:jackson-databind:2.13.4"
-                  implementation "org.springframework:spring-web:5.3.23"
-                  testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api "com.google.guava:guava:31.1-jre"
+              implementation "com.fasterxml.jackson.core:jackson-databind:2.13.4"
+              implementation "org.springframework:spring-web:5.3.23"
+              testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void sortsKotlinDsl() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
+  @Test
+  void sortsKotlinDsl() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  testImplementation("org.junit.jupiter:junit-jupiter-api:5.9.1")
-                  implementation("org.springframework:spring-web:5.3.23")
-                  api("com.google.guava:guava:31.1-jre")
-                  implementation("com.fasterxml.jackson.core:jackson-databind:2.13.4")
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
+          dependencies {
+              testImplementation("org.junit.jupiter:junit-jupiter-api:5.9.1")
+              implementation("org.springframework:spring-web:5.3.23")
+              api("com.google.guava:guava:31.1-jre")
+              implementation("com.fasterxml.jackson.core:jackson-databind:2.13.4")
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api("com.google.guava:guava:31.1-jre")
-                  implementation("com.fasterxml.jackson.core:jackson-databind:2.13.4")
-                  implementation("org.springframework:spring-web:5.3.23")
-                  testImplementation("org.junit.jupiter:junit-jupiter-api:5.9.1")
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api("com.google.guava:guava:31.1-jre")
+              implementation("com.fasterxml.jackson.core:jackson-databind:2.13.4")
+              implementation("org.springframework:spring-web:5.3.23")
+              testImplementation("org.junit.jupiter:junit-jupiter-api:5.9.1")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void sortsMapNotation() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void sortsMapNotation() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  implementation group: 'org.springframework', name: 'spring-web', version: '5.3.23'
-                  implementation group: 'com.google.guava', name: 'guava', version: '31.1-jre'
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              implementation group: 'org.springframework', name: 'spring-web', version: '5.3.23'
+              implementation group: 'com.google.guava', name: 'guava', version: '31.1-jre'
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  implementation group: 'com.google.guava', name: 'guava', version: '31.1-jre'
-                  implementation group: 'org.springframework', name: 'spring-web', version: '5.3.23'
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              implementation group: 'com.google.guava', name: 'guava', version: '31.1-jre'
+              implementation group: 'org.springframework', name: 'spring-web', version: '5.3.23'
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void sortsKotlinDslMapNotation() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
+  @Test
+  void sortsKotlinDslMapNotation() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  implementation(group = "org.springframework", name = "spring-web", version = "5.3.23")
-                  implementation(group = "com.google.guava", name = "guava", version = "31.1-jre")
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
+          dependencies {
+              implementation(group = "org.springframework", name = "spring-web", version = "5.3.23")
+              implementation(group = "com.google.guava", name = "guava", version = "31.1-jre")
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  implementation(group = "com.google.guava", name = "guava", version = "31.1-jre")
-                  implementation(group = "org.springframework", name = "spring-web", version = "5.3.23")
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              implementation(group = "com.google.guava", name = "guava", version = "31.1-jre")
+              implementation(group = "org.springframework", name = "spring-web", version = "5.3.23")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void configurationGroupingTakesPrecedence() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void configurationGroupingTakesPrecedence() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  implementation "org.springframework:spring-web:5.3.23"
-                  api "org.springframework:spring-core:5.3.23"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              implementation "org.springframework:spring-web:5.3.23"
+              api "org.springframework:spring-core:5.3.23"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api "org.springframework:spring-core:5.3.23"
-                  implementation "org.springframework:spring-web:5.3.23"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              api "org.springframework:spring-core:5.3.23"
+              implementation "org.springframework:spring-web:5.3.23"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void preservesCommentsAttachedToDependencies() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void preservesCommentsAttachedToDependencies() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  // Spring web for the controllers
-                  implementation "org.springframework:spring-web:5.3.23"
-                  // Guava for collection helpers
-                  api "com.google.guava:guava:31.1-jre"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              // Spring web for the controllers
+              implementation "org.springframework:spring-web:5.3.23"
+              // Guava for collection helpers
+              api "com.google.guava:guava:31.1-jre"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  // Guava for collection helpers
-                  api "com.google.guava:guava:31.1-jre"
-                  // Spring web for the controllers
-                  implementation "org.springframework:spring-web:5.3.23"
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              // Guava for collection helpers
+              api "com.google.guava:guava:31.1-jre"
+              // Spring web for the controllers
+              implementation "org.springframework:spring-web:5.3.23"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void preservesCommentsAttachedToDependenciesKotlinDsl() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
+  @Test
+  void preservesCommentsAttachedToDependenciesKotlinDsl() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  // Spring web for the controllers
-                  implementation("org.springframework:spring-web:5.3.23")
+          dependencies {
+              // Spring web for the controllers
+              implementation("org.springframework:spring-web:5.3.23")
 
-                  // Guava for collection helpers
-                  api("com.google.guava:guava:31.1-jre")
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
+              // Guava for collection helpers
+              api("com.google.guava:guava:31.1-jre")
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  // Guava for collection helpers
-                  api("com.google.guava:guava:31.1-jre")
+          dependencies {
+              // Guava for collection helpers
+              api("com.google.guava:guava:31.1-jre")
 
-                  // Spring web for the controllers
-                  implementation("org.springframework:spring-web:5.3.23")
-              }
-              """
-          )
-        );
-    }
+              // Spring web for the controllers
+              implementation("org.springframework:spring-web:5.3.23")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void preservesCommentsBlocksWithBlankLines() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void preservesCommentsBlocksWithBlankLines() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  // Enable the Swing console
-                  implementation "org.springframework:spring-web:5.3.23"
+          dependencies {
+              // Enable the Swing console
+              implementation "org.springframework:spring-web:5.3.23"
 
-                  // Enable Guava
-                  api "com.google.guava:guava:31.1-jre"
+              // Enable Guava
+              api "com.google.guava:guava:31.1-jre"
 
-                  // Enable JUnit
-                  testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+              // Enable JUnit
+              testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  // Enable Guava
-                  api "com.google.guava:guava:31.1-jre"
+          dependencies {
+              // Enable Guava
+              api "com.google.guava:guava:31.1-jre"
 
-                  // Enable the Swing console
-                  implementation "org.springframework:spring-web:5.3.23"
+              // Enable the Swing console
+              implementation "org.springframework:spring-web:5.3.23"
 
-                  // Enable JUnit
-                  testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
-              }
-              """
-          )
-        );
-    }
+              // Enable JUnit
+              testImplementation "org.junit.jupiter:junit-jupiter-api:5.9.1"
+          }
+          """
+      )
+    );
+  }
 }

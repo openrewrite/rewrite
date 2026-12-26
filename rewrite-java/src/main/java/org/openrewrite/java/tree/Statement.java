@@ -16,5 +16,5 @@
 package org.openrewrite.java.tree;
 
 public interface Statement extends J {
-    CoordinateBuilder.Statement getCoordinates();
+  CoordinateBuilder.Statement getCoordinates();
 }

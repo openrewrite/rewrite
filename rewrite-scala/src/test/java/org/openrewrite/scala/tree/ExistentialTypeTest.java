@@ -28,80 +28,80 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class ExistentialTypeTest implements RewriteTest {
 
-    @Test
-    void parameterAfterTheClauseIsKept() {
-        rewriteRun(
-          scala(
-            """
-              class Example {
-                def process(list: List[T] forSome { type T }, n: Int): Unit = ()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void parameterAfterTheClauseIsKept() {
+    rewriteRun(
+      scala(
+        """
+          class Example {
+            def process(list: List[T] forSome { type T }, n: Int): Unit = ()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void valueBinding() {
-        rewriteRun(
-          scala(
-            """
-              class Example {
-                def f(s: x.type forSome { val x: String }): Unit = ()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void valueBinding() {
+    rewriteRun(
+      scala(
+        """
+          class Example {
+            def f(s: x.type forSome { val x: String }): Unit = ()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void clauseDeclaresTheBoundNames() {
-        rewriteRun(
-          scala(
-            """
-              class Example {
-                def f(m: Map[K, V] forSome { type K; type V <: AnyRef }): Unit = ()
-              }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                List<S.ExistentialType> existentials = new ArrayList<>();
-                new ScalaIsoVisitor<Integer>() {
-                    @Override
-                    public J visitExistentialType(S.ExistentialType existentialType, Integer p) {
-                        existentials.add(existentialType);
-                        return super.visitExistentialType(existentialType, p);
-                    }
-                }.visit(cu, 0);
-                assertThat(existentials).singleElement().satisfies(e -> {
-                    assertThat(e.getUnderlying()).isInstanceOf(J.ParameterizedType.class);
-                    assertThat(e.getClause().getStatements()).hasSize(2);
-                });
-            })
-          )
-        );
-    }
+  @Test
+  void clauseDeclaresTheBoundNames() {
+    rewriteRun(
+      scala(
+        """
+          class Example {
+            def f(m: Map[K, V] forSome { type K; type V <: AnyRef }): Unit = ()
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          List<S.ExistentialType> existentials = new ArrayList<>();
+          new ScalaIsoVisitor<Integer>() {
+            @Override
+            public J visitExistentialType(S.ExistentialType existentialType, Integer p) {
+              existentials.add(existentialType);
+              return super.visitExistentialType(existentialType, p);
+            }
+          }.visit(cu, 0);
+          assertThat(existentials).singleElement().satisfies(e -> {
+            assertThat(e.getUnderlying()).isInstanceOf(J.ParameterizedType.class);
+            assertThat(e.getClause().getStatements()).hasSize(2);
+          });
+        })
+      )
+    );
+  }
 
-    @Test
-    void forSomeInAStringLiteralIsNotAKeyword() {
-        rewriteRun(
-          scala(
-            """
-              class Example {
-                val s = "forSome"
-              }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                List<Object> values = new ArrayList<>();
-                new ScalaIsoVisitor<Integer>() {
-                    @Override
-                    public J.Literal visitLiteral(J.Literal literal, Integer p) {
-                        values.add(literal.getValue());
-                        return literal;
-                    }
-                }.visit(cu, 0);
-                assertThat(values).containsExactly("forSome");
-            })
-          )
-        );
-    }
+  @Test
+  void forSomeInAStringLiteralIsNotAKeyword() {
+    rewriteRun(
+      scala(
+        """
+          class Example {
+            val s = "forSome"
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          List<Object> values = new ArrayList<>();
+          new ScalaIsoVisitor<Integer>() {
+            @Override
+            public J.Literal visitLiteral(J.Literal literal, Integer p) {
+              values.add(literal.getValue());
+              return literal;
+            }
+          }.visit(cu, 0);
+          assertThat(values).containsExactly("forSome");
+        })
+      )
+    );
+  }
 }

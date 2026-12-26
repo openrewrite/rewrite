@@ -22,85 +22,85 @@ import static org.openrewrite.java.Assertions.java;
 
 class NewArrayTest implements RewriteTest {
 
-    @Test
-    void newArray() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int[] n = new int[0];
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void newArray() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int[] n = new int[0];
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void initializers() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int[] n = new int[] { 0, 1, 2 };
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void initializers() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int[] n = new int[] { 0, 1, 2 };
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void initializersWithTrailingComma() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int[] n = new int[] { 0, 1, 2, };
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void initializersWithTrailingComma() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int[] n = new int[] { 0, 1, 2, };
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void dimensions() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int[][] n = new int [ 0 ] [ 1 ];
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void dimensions() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int[][] n = new int [ 0 ] [ 1 ];
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyDimension() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int[][] n = new int [ 0 ] [ ];
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void emptyDimension() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int[][] n = new int [ 0 ] [ ];
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void newArrayShortcut() {
-        rewriteRun(
-          java(
-            """
-              import java.lang.annotation.*;
-              @Target({ElementType.TYPE})
-              public @interface Produces {
-                  String[] value() default "*/*";
-              }
+  @Test
+  void newArrayShortcut() {
+    rewriteRun(
+      java(
+        """
+          import java.lang.annotation.*;
+          @Target({ElementType.TYPE})
+          public @interface Produces {
+              String[] value() default "*/*";
+          }
 
-              @Produces({"something"}) class A {}
-              """
-          )
-        );
-    }
+          @Produces({"something"}) class A {}
+          """
+      )
+    );
+  }
 }

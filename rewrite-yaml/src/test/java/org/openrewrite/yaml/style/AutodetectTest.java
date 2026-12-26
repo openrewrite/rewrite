@@ -24,48 +24,48 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class AutodetectTest {
 
-    private static Yaml.Documents parse(String code) {
-        return (Yaml.Documents) YamlParser.builder().build().parse(code).findFirst().orElseThrow();
-    }
+  private static Yaml.Documents parse(String code) {
+    return (Yaml.Documents) YamlParser.builder().build().parse(code).findFirst().orElseThrow();
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/7125")
-    @Test
-    void detectsIndentedSequenceStyle() {
-        IndentsStyle style = Autodetect.tabsAndIndents(parse(
-            """
-            fruit:
-              - name: apple
-                color: red
-            """
-        ), YamlDefaultStyles.indents());
+  @Issue("https://github.com/openrewrite/rewrite/issues/7125")
+  @Test
+  void detectsIndentedSequenceStyle() {
+    IndentsStyle style = Autodetect.tabsAndIndents(parse(
+      """
+        fruit:
+          - name: apple
+            color: red
+        """
+    ), YamlDefaultStyles.indents());
 
-        assertThat(style.isIndentedSequences()).isTrue();
-    }
+    assertThat(style.isIndentedSequences()).isTrue();
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/7125")
-    @Test
-    void detectsSameColumnSequenceStyle() {
-        IndentsStyle style = Autodetect.tabsAndIndents(parse(
-            """
-            fruit:
-            - name: apple
-              color: red
-            """
-        ), YamlDefaultStyles.indents());
+  @Issue("https://github.com/openrewrite/rewrite/issues/7125")
+  @Test
+  void detectsSameColumnSequenceStyle() {
+    IndentsStyle style = Autodetect.tabsAndIndents(parse(
+      """
+        fruit:
+        - name: apple
+          color: red
+        """
+    ), YamlDefaultStyles.indents());
 
-        assertThat(style.isIndentedSequences()).isFalse();
-    }
+    assertThat(style.isIndentedSequences()).isFalse();
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/7125")
-    @Test
-    void defaultsToIndentedWhenNoSequences() {
-        IndentsStyle style = Autodetect.tabsAndIndents(parse(
-            """
-            key:
-              nested: value
-            """
-        ), YamlDefaultStyles.indents());
+  @Issue("https://github.com/openrewrite/rewrite/issues/7125")
+  @Test
+  void defaultsToIndentedWhenNoSequences() {
+    IndentsStyle style = Autodetect.tabsAndIndents(parse(
+      """
+        key:
+          nested: value
+        """
+    ), YamlDefaultStyles.indents());
 
-        assertThat(style.isIndentedSequences()).isTrue();
-    }
+    assertThat(style.isIndentedSequences()).isTrue();
+  }
 }

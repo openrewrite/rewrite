@@ -24,37 +24,37 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings("ConstantConditions")
 class AssertTest implements RewriteTest {
 
-    @Test
-    void assertStatement() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                    assert 1 == 1;
-                  }
+  @Test
+  void assertStatement() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                assert 1 == 1;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/766")
-    @SuppressWarnings("PointlessBooleanExpression")
-    @Test
-    void assertDetail() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  boolean test() {
-                      assert this.test() == false :
-                          "a started primary shard;";
-                      return false;
-                  }
+  @Issue("https://github.com/openrewrite/rewrite/issues/766")
+  @SuppressWarnings("PointlessBooleanExpression")
+  @Test
+  void assertDetail() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              boolean test() {
+                  assert this.test() == false :
+                      "a started primary shard;";
+                  return false;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

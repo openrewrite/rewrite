@@ -20,29 +20,29 @@ import org.openrewrite.DelegatingExecutionContext;
 import org.openrewrite.ExecutionContext;
 
 public class WatchableExecutionContext extends DelegatingExecutionContext {
-    public WatchableExecutionContext(ExecutionContext delegate) {
-        super(delegate);
-    }
+  public WatchableExecutionContext(ExecutionContext delegate) {
+    super(delegate);
+  }
 
-    private boolean hasNewMessages;
+  private boolean hasNewMessages;
 
-    public boolean hasNewMessages() {
-        return hasNewMessages;
-    }
+  public boolean hasNewMessages() {
+    return hasNewMessages;
+  }
 
-    public void resetHasNewMessages() {
-        this.hasNewMessages = false;
-    }
+  public void resetHasNewMessages() {
+    this.hasNewMessages = false;
+  }
 
-    @Override
-    public void putMessage(String key, @Nullable Object value) {
-        if (value != null) {
-            hasNewMessages = true;
-            super.putMessage(key, value);
-        }
+  @Override
+  public void putMessage(String key, @Nullable Object value) {
+    if (value != null) {
+      hasNewMessages = true;
+      super.putMessage(key, value);
     }
+  }
 
-    public void putCycle(RecipeRunCycle<?> cycle) {
-        super.putMessage(CURRENT_CYCLE, cycle);
-    }
+  public void putCycle(RecipeRunCycle<?> cycle) {
+    super.putMessage(CURRENT_CYCLE, cycle);
+  }
 }

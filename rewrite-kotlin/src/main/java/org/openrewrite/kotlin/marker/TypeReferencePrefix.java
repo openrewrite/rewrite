@@ -25,11 +25,11 @@ import java.util.UUID;
 @Value
 @With
 public class TypeReferencePrefix implements Marker {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 
-    public TypeReferencePrefix(UUID id, Space prefix) {
-        this.id = id;
-        this.prefix = prefix;
-    }
+  public TypeReferencePrefix(UUID id, Space prefix) {
+    this.id = id;
+    this.prefix = prefix;
+  }
 }

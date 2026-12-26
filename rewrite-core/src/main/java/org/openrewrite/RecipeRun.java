@@ -28,50 +28,50 @@ import static java.util.stream.Collectors.toList;
 @Value
 public class RecipeRun {
 
-    @With
-    Changeset changeset;
+  @With
+  Changeset changeset;
 
-    DataTableStore dataTableStore;
+  DataTableStore dataTableStore;
 
-    public @Nullable DataTable<?> getDataTable(String name) {
-        return getDataTable(name, null);
+  public @Nullable DataTable<?> getDataTable(String name) {
+    return getDataTable(name, null);
+  }
+
+  public @Nullable DataTable<?> getDataTable(String name, @Nullable String group) {
+    for (DataTable<?> dataTable : dataTableStore.getDataTables()) {
+      if (dataTable.getName().equals(name) && Objects.equals(dataTable.getGroup(), group)) {
+        return dataTable;
+      }
     }
+    return null;
+  }
 
-    public @Nullable DataTable<?> getDataTable(String name, @Nullable String group) {
-        for (DataTable<?> dataTable : dataTableStore.getDataTables()) {
-            if (dataTable.getName().equals(name) && Objects.equals(dataTable.getGroup(), group)) {
-                return dataTable;
-            }
-        }
-        return null;
-    }
+  /**
+   * @deprecated Use {@link #getDataTableRows(Class)} for type-safe deserialization.
+   */
+  @Deprecated
+  public <E> List<E> getDataTableRows(String name) {
+    return getDataTableRows(name, null);
+  }
 
-    /**
-     * @deprecated Use {@link #getDataTableRows(Class)} for type-safe deserialization.
-     */
-    @Deprecated
-    public <E> List<E> getDataTableRows(String name) {
-        return getDataTableRows(name, null);
+  /**
+   * @deprecated Use {@link #getDataTableRows(Class, String)} for type-safe deserialization.
+   */
+  @SuppressWarnings("unchecked")
+  @Deprecated
+  public <E> List<E> getDataTableRows(String name, @Nullable String group) {
+    try (Stream<?> rows = dataTableStore.getRows(name, group)) {
+      return (List<E>) rows.collect(toList());
     }
+  }
 
-    /**
-     * @deprecated Use {@link #getDataTableRows(Class, String)} for type-safe deserialization.
-     */
-    @SuppressWarnings("unchecked")
-    @Deprecated
-    public <E> List<E> getDataTableRows(String name, @Nullable String group) {
-        try (Stream<?> rows = dataTableStore.getRows(name, group)) {
-            return (List<E>) rows.collect(toList());
-        }
-    }
+  public <E> List<E> getDataTableRows(Class<? extends DataTable<E>> dataTableClass) {
+    return getDataTableRows(dataTableClass, null);
+  }
 
-    public <E> List<E> getDataTableRows(Class<? extends DataTable<E>> dataTableClass) {
-        return getDataTableRows(dataTableClass, null);
+  public <E> List<E> getDataTableRows(Class<? extends DataTable<E>> dataTableClass, @Nullable String group) {
+    try (Stream<E> rows = dataTableStore.getRows(dataTableClass, group)) {
+      return rows.collect(toList());
     }
-
-    public <E> List<E> getDataTableRows(Class<? extends DataTable<E>> dataTableClass, @Nullable String group) {
-        try (Stream<E> rows = dataTableStore.getRows(dataTableClass, group)) {
-            return rows.collect(toList());
-        }
-    }
+  }
 }

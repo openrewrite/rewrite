@@ -23,10 +23,10 @@ import org.openrewrite.style.StyleHelper;
 @With
 @Value
 public class EqualsAvoidsNullStyle implements Style {
-    Boolean ignoreEqualsIgnoreCase;
+  Boolean ignoreEqualsIgnoreCase;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.equalsAvoidsNull(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.equalsAvoidsNull(), this);
+  }
 }

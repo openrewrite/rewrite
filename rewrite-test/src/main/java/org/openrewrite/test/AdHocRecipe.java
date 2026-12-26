@@ -35,64 +35,64 @@ import static java.util.Objects.requireNonNull;
 @EqualsAndHashCode(callSuper = false)
 @RequiredArgsConstructor
 public class AdHocRecipe extends Recipe {
-    @With
-    @Nullable
-    @Language("markdown")
-    String displayName;
+  @With
+  @Nullable
+  @Language("markdown")
+  String displayName;
 
-    @With
-    @Nullable
-    String name;
+  @With
+  @Nullable
+  String name;
 
-    @With
-    @Nullable
-    Boolean causesAnotherCycle;
+  @With
+  @Nullable
+  Boolean causesAnotherCycle;
 
-    @With
-    @Nullable
-    transient Supplier<TreeVisitor<?, ExecutionContext>> getVisitor;
+  @With
+  @Nullable
+  transient Supplier<TreeVisitor<?, ExecutionContext>> getVisitor;
 
-    @With
-    @Nullable
-    List<Maintainer> maintainers;
+  @With
+  @Nullable
+  List<Maintainer> maintainers;
 
-    @With
-    @Nullable
-    Integer maxCycles;
+  @With
+  @Nullable
+  Integer maxCycles;
 
-    public AdHocScanningRecipe withGenerator(Supplier<Collection<SourceFile>> generator) {
-        return new AdHocScanningRecipe(displayName, name, causesAnotherCycle, getVisitor, generator, maintainers, maxCycles);
-    }
+  public AdHocScanningRecipe withGenerator(Supplier<Collection<SourceFile>> generator) {
+    return new AdHocScanningRecipe(displayName, name, causesAnotherCycle, getVisitor, generator, maintainers, maxCycles);
+  }
 
-    @Override
-    public String getDisplayName() {
-        return StringUtils.isBlank(displayName) ? "Ad hoc recipe" : displayName;
-    }
+  @Override
+  public String getDisplayName() {
+    return StringUtils.isBlank(displayName) ? "Ad hoc recipe" : displayName;
+  }
 
-    String description = "An ad hoc recipe used in RewriteTest.";
+  String description = "An ad hoc recipe used in RewriteTest.";
 
-    @Override
-    public String getName() {
-        return StringUtils.isBlank(name) ? super.getName() : name;
-    }
+  @Override
+  public String getName() {
+    return StringUtils.isBlank(name) ? super.getName() : name;
+  }
 
-    @Override
-    public boolean causesAnotherCycle() {
-        return causesAnotherCycle == null ? super.causesAnotherCycle() : causesAnotherCycle;
-    }
+  @Override
+  public boolean causesAnotherCycle() {
+    return causesAnotherCycle == null ? super.causesAnotherCycle() : causesAnotherCycle;
+  }
 
-    @Override
-    public int maxCycles() {
-        return maxCycles == null ? super.maxCycles() : maxCycles;
-    }
+  @Override
+  public int maxCycles() {
+    return maxCycles == null ? super.maxCycles() : maxCycles;
+  }
 
-    @Override
-    public List<Maintainer> getMaintainers() {
-        return maintainers == null ? emptyList() : maintainers;
-    }
+  @Override
+  public List<Maintainer> getMaintainers() {
+    return maintainers == null ? emptyList() : maintainers;
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return requireNonNull(getVisitor).get();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return requireNonNull(getVisitor).get();
+  }
 }

@@ -22,55 +22,55 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class TupleTypeTest implements RewriteTest {
 
-    @Test
-    void returnType() {
-        rewriteRun(
-          scala(
-            """
-            object O {
-              def f(): (Int, Int) = (1, 2)
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void returnType() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            def f(): (Int, Int) = (1, 2)
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void valAscription() {
-        rewriteRun(
-          scala(
-            """
-            object O {
-              val pair: (Int, String) = (1, "a")
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void valAscription() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            val pair: (Int, String) = (1, "a")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tripleReturnType() {
-        rewriteRun(
-          scala(
-            """
-            object O {
-              def g(): (Int, String, Boolean) = (1, "a", true)
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void tripleReturnType() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            def g(): (Int, String, Boolean) = (1, "a", true)
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void extraSpacesInsideParens() {
-        rewriteRun(
-          scala(
-            """
-            object O {
-              def f() :  ( Int ,  String ) = (1, "a")
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void extraSpacesInsideParens() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            def f() :  ( Int ,  String ) = (1, "a")
+          }
+          """
+      )
+    );
+  }
 }

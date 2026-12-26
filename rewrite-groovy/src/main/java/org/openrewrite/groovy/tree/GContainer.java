@@ -16,25 +16,25 @@
 package org.openrewrite.groovy.tree;
 
 public class GContainer {
-    public enum Location {
-        LIST_LITERAL_ELEMENTS(GSpace.Location.LIST_LITERAL_ELEMENTS, GRightPadded.Location.LIST_LITERAL_ELEMENT_SUFFIX),
-        MAP_LITERAL_ELEMENTS(GSpace.Location.MAP_LITERAL_ELEMENTS, GRightPadded.Location.MAP_LITERAL_ELEMENT_SUFFIX),
-        TUPLE_ELEMENTS(GSpace.Location.TUPLE_ELEMENTS, GRightPadded.Location.TUPLE_ELEMENT_SUFFIX);
+  public enum Location {
+    LIST_LITERAL_ELEMENTS(GSpace.Location.LIST_LITERAL_ELEMENTS, GRightPadded.Location.LIST_LITERAL_ELEMENT_SUFFIX),
+    MAP_LITERAL_ELEMENTS(GSpace.Location.MAP_LITERAL_ELEMENTS, GRightPadded.Location.MAP_LITERAL_ELEMENT_SUFFIX),
+    TUPLE_ELEMENTS(GSpace.Location.TUPLE_ELEMENTS, GRightPadded.Location.TUPLE_ELEMENT_SUFFIX);
 
-        private final GSpace.Location beforeLocation;
-        private final GRightPadded.Location elementLocation;
+    private final GSpace.Location beforeLocation;
+    private final GRightPadded.Location elementLocation;
 
-        Location(GSpace.Location beforeLocation, GRightPadded.Location elementLocation) {
-            this.beforeLocation = beforeLocation;
-            this.elementLocation = elementLocation;
-        }
-
-        public GSpace.Location getBeforeLocation() {
-            return beforeLocation;
-        }
-
-        public GRightPadded.Location getElementLocation() {
-            return elementLocation;
-        }
+    Location(GSpace.Location beforeLocation, GRightPadded.Location elementLocation) {
+      this.beforeLocation = beforeLocation;
+      this.elementLocation = elementLocation;
     }
+
+    public GSpace.Location getBeforeLocation() {
+      return beforeLocation;
+    }
+
+    public GRightPadded.Location getElementLocation() {
+      return elementLocation;
+    }
+  }
 }

@@ -27,184 +27,184 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class FindJVMTestSuitesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi());
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi());
+  }
+
+  @Nested
+  class NoDependency {
+    @Test
+    void configNull() {
+      rewriteRun(
+        spec -> spec.recipe(new FindJVMTestSuites(null)),
+        buildGradle(
+          withoutDependency,
+          withoutDependencyFound
+        )
+      );
     }
 
-    @Nested
-    class NoDependency {
-        @Test
-        void configNull() {
-            rewriteRun(
-              spec -> spec.recipe(new FindJVMTestSuites(null)),
-              buildGradle(
-                withoutDependency,
-                withoutDependencyFound
-              )
-            );
-        }
+    @Test
+    void configFalse() {
+      rewriteRun(
+        spec -> spec.recipe(new FindJVMTestSuites(null)),
+        buildGradle(
+          withoutDependency,
+          withoutDependencyFound
+        )
+      );
+    }
+  }
 
-        @Test
-        void configFalse() {
-            rewriteRun(
-              spec -> spec.recipe(new FindJVMTestSuites(null)),
-              buildGradle(
-                withoutDependency,
-                withoutDependencyFound
-              )
-            );
-        }
+  @Nested
+  class WithDependency {
+    @Test
+    void configNull() {
+      rewriteRun(
+        spec -> spec.recipe(new FindJVMTestSuites(null)),
+        buildGradle(
+          withDependency,
+          withDependencyFound
+        )
+      );
     }
 
-    @Nested
-    class WithDependency {
-        @Test
-        void configNull() {
-            rewriteRun(
-              spec -> spec.recipe(new FindJVMTestSuites(null)),
-              buildGradle(
-                withDependency,
-                withDependencyFound
-              )
-            );
-        }
-
-        @Test
-        void configFalse() {
-            rewriteRun(
-              spec -> spec.recipe(new FindJVMTestSuites(null)),
-              buildGradle(
-                withDependency,
-                withDependencyFound
-              )
-            );
-        }
-
-        @Test
-        void configTrue() {
-            rewriteRun(
-              spec -> spec.recipe(new FindJVMTestSuites(null)),
-              buildGradle(
-                withDependency,
-                withDependencyFound
-              )
-            );
-        }
+    @Test
+    void configFalse() {
+      rewriteRun(
+        spec -> spec.recipe(new FindJVMTestSuites(null)),
+        buildGradle(
+          withDependency,
+          withDependencyFound
+        )
+      );
     }
 
-    @Nested
-    class NoPlugin {
-        @Test
-        void noSuiteDefined() {
-            rewriteRun(
-              spec -> spec.recipe(new FindJVMTestSuites(null)),
-              buildGradle(noSuiteDefined)
-            );
-            rewriteRun(
-              spec -> spec.recipe(new FindJVMTestSuites(null)),
-              buildGradle(noSuiteDefined)
-            );
-            rewriteRun(
-              spec -> spec.recipe(new FindJVMTestSuites(null)),
-              buildGradle(noSuiteDefined)
-            );
-        }
+    @Test
+    void configTrue() {
+      rewriteRun(
+        spec -> spec.recipe(new FindJVMTestSuites(null)),
+        buildGradle(
+          withDependency,
+          withDependencyFound
+        )
+      );
+    }
+  }
+
+  @Nested
+  class NoPlugin {
+    @Test
+    void noSuiteDefined() {
+      rewriteRun(
+        spec -> spec.recipe(new FindJVMTestSuites(null)),
+        buildGradle(noSuiteDefined)
+      );
+      rewriteRun(
+        spec -> spec.recipe(new FindJVMTestSuites(null)),
+        buildGradle(noSuiteDefined)
+      );
+      rewriteRun(
+        spec -> spec.recipe(new FindJVMTestSuites(null)),
+        buildGradle(noSuiteDefined)
+      );
+    }
+  }
+
+  @Language("groovy")
+  private static final String withDependency = """
+    plugins {
+        id "java-library"
+        id 'jvm-test-suite'
     }
 
-    @Language("groovy")
-    private static final String withDependency = """
-      plugins {
-          id "java-library"
-          id 'jvm-test-suite'
-      }
+    repositories {
+        mavenCentral()
+    }
 
-      repositories {
-          mavenCentral()
-      }
+    testing {
+        suites {
+            integrationTest(JvmTestSuite) {
+                dependencies {}
+            }
+        }
+    }
+    """;
 
-      testing {
-          suites {
-              integrationTest(JvmTestSuite) {
-                  dependencies {}
-              }
-          }
-      }
-      """;
+  @Language("groovy")
+  private static final String withDependencyFound = """
+    plugins {
+        id "java-library"
+        id 'jvm-test-suite'
+    }
 
-    @Language("groovy")
-    private static final String withDependencyFound = """
-      plugins {
-          id "java-library"
-          id 'jvm-test-suite'
-      }
+    repositories {
+        mavenCentral()
+    }
 
-      repositories {
-          mavenCentral()
-      }
+    testing {
+        suites {
+            /*~~>*/integrationTest(JvmTestSuite) {
+                dependencies {}
+            }
+        }
+    }
+    """;
 
-      testing {
-          suites {
-              /*~~>*/integrationTest(JvmTestSuite) {
-                  dependencies {}
-              }
-          }
-      }
-      """;
+  @Language("groovy")
+  private static final String withoutDependency = """
+    plugins {
+        id "java-library"
+        id 'jvm-test-suite'
+    }
 
-    @Language("groovy")
-    private static final String withoutDependency = """
-      plugins {
-          id "java-library"
-          id 'jvm-test-suite'
-      }
+    repositories {
+        mavenCentral()
+    }
 
-      repositories {
-          mavenCentral()
-      }
+    testing {
+        suites {
+            integrationTest(JvmTestSuite) {
+            }
+        }
+    }
+    """;
 
-      testing {
-          suites {
-              integrationTest(JvmTestSuite) {
-              }
-          }
-      }
-      """;
+  @Language("groovy")
+  private static final String withoutDependencyFound = """
+    plugins {
+        id "java-library"
+        id 'jvm-test-suite'
+    }
 
-    @Language("groovy")
-    private static final String withoutDependencyFound = """
-      plugins {
-          id "java-library"
-          id 'jvm-test-suite'
-      }
+    repositories {
+        mavenCentral()
+    }
 
-      repositories {
-          mavenCentral()
-      }
+    testing {
+        suites {
+            /*~~>*/integrationTest(JvmTestSuite) {
+            }
+        }
+    }
+    """;
 
-      testing {
-          suites {
-              /*~~>*/integrationTest(JvmTestSuite) {
-              }
-          }
-      }
-      """;
+  @Language("groovy")
+  private static final String noSuiteDefined = """
+    plugins {
+        id "java-library"
+        id 'jvm-test-suite'
+    }
 
-    @Language("groovy")
-    private static final String noSuiteDefined = """
-      plugins {
-          id "java-library"
-          id 'jvm-test-suite'
-      }
+    repositories {
+        mavenCentral()
+    }
 
-      repositories {
-          mavenCentral()
-      }
-
-      testing {
-          suites {
-          }
-      }
-      """;
+    testing {
+        suites {
+        }
+    }
+    """;
 }

@@ -30,59 +30,59 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class UsesJavaVersionTest implements RewriteTest {
 
-    @CsvSource(textBlock = """
-      8,      8
-      1.8,    8
-      11,     11
-      17,     17
-      """)
-    @Issue("https://github.com/openrewrite/rewrite/issues/2035")
-    @ParameterizedTest
-    void mavenCompilerSources(String version, int major) {
-        assertThat(new JavaVersion(randomId(), "", "", version, version).getMajorVersion())
-          .isEqualTo(major);
-    }
+  @CsvSource(textBlock = """
+    8,      8
+    1.8,    8
+    11,     11
+    17,     17
+    """)
+  @Issue("https://github.com/openrewrite/rewrite/issues/2035")
+  @ParameterizedTest
+  void mavenCompilerSources(String version, int major) {
+    assertThat(new JavaVersion(randomId(), "", "", version, version).getMajorVersion())
+      .isEqualTo(major);
+  }
 
-    @CsvSource(textBlock = """
-      1.8.0.332,  8
-      11.0.15,    11
-      17.0.3,     17
-      """)
-    @Issue("https://github.com/openrewrite/rewrite/issues/2035")
-    @ParameterizedTest
-    void javaRuntimeVersions(String version, int major) {
-        assertThat(new JavaVersion(randomId(), "", "", version, version).getMajorVersion())
-          .isEqualTo(major);
-    }
+  @CsvSource(textBlock = """
+    1.8.0.332,  8
+    11.0.15,    11
+    17.0.3,     17
+    """)
+  @Issue("https://github.com/openrewrite/rewrite/issues/2035")
+  @ParameterizedTest
+  void javaRuntimeVersions(String version, int major) {
+    assertThat(new JavaVersion(randomId(), "", "", version, version).getMajorVersion())
+      .isEqualTo(major);
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/983")
-    @Test
-    void invalidJavaVersion() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new UsesJavaVersion<>(-1, Integer.MAX_VALUE))),
-          java("class Test {}")
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/983")
+  @Test
+  void invalidJavaVersion() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new UsesJavaVersion<>(-1, Integer.MAX_VALUE))),
+      java("class Test {}")
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/983")
-    @Test
-    void findJavaVersion() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new UsesJavaVersion<>(8, Integer.MAX_VALUE))),
-          version(
-            java(
-              "class Test {}",
-              "/*~~>*/class Test {}"
-            ),
-            8
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/983")
+  @Test
+  void findJavaVersion() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new UsesJavaVersion<>(8, Integer.MAX_VALUE))),
+      version(
+        java(
+          "class Test {}",
+          "/*~~>*/class Test {}"
+        ),
+        8
+      )
+    );
+  }
 
-    @Test
-    void usesJavaVersion() {
-        var usesJavaVersion = new UsesJavaVersion<>(8, 11);
-        assertThat(usesJavaVersion.majorVersionMin).isEqualTo(8);
-        assertThat(usesJavaVersion.majorVersionMax).isEqualTo(11);
-    }
+  @Test
+  void usesJavaVersion() {
+    var usesJavaVersion = new UsesJavaVersion<>(8, 11);
+    assertThat(usesJavaVersion.majorVersionMin).isEqualTo(8);
+    assertThat(usesJavaVersion.majorVersionMax).isEqualTo(11);
+  }
 }

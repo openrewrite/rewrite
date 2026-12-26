@@ -24,14 +24,14 @@ import static org.openrewrite.python.Assertions.python;
 
 class FieldAccessTest implements RewriteTest {
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "a.b", "a. b", "a .b",
-      "a.b.c", "a. b.c", "a .b.c"
-    })
-    void simpleFieldAccess(@Language("py") String arg) {
-        rewriteRun(python(arg));
-    }
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "a.b", "a. b", "a .b",
+    "a.b.c", "a. b.c", "a .b.c"
+  })
+  void simpleFieldAccess(@Language("py") String arg) {
+    rewriteRun(python(arg));
+  }
 
 }

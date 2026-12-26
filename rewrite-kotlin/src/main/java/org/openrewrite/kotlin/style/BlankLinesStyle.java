@@ -24,27 +24,27 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class BlankLinesStyle implements KotlinStyle {
-    KeepMaximum keepMaximum;
-    Minimum minimum;
+  KeepMaximum keepMaximum;
+  Minimum minimum;
 
-    @Value
-    @With
-    public static class KeepMaximum {
-        Integer inDeclarations;
-        Integer inCode;
-        Integer beforeEndOfBlock;
-    }
+  @Value
+  @With
+  public static class KeepMaximum {
+    Integer inDeclarations;
+    Integer inCode;
+    Integer beforeEndOfBlock;
+  }
 
-    @Value
-    @With
-    public static class Minimum {
-        Integer afterClassHeader;
-        Integer aroundWhenBranchWithBraces;
-        Integer beforeDeclarationWithCommentOrAnnotation;
-    }
+  @Value
+  @With
+  public static class Minimum {
+    Integer afterClassHeader;
+    Integer aroundWhenBranchWithBraces;
+    Integer beforeDeclarationWithCommentOrAnnotation;
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.blankLines(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.blankLines(), this);
+  }
 }

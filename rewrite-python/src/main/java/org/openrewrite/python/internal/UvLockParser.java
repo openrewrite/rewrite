@@ -42,160 +42,160 @@ import static java.util.stream.Collectors.toList;
  */
 public class UvLockParser {
 
-    /**
-     * Find and parse a uv.lock file, walking up from the given directory.
-     *
-     * @param pyprojectDir the directory containing pyproject.toml
-     * @param boundary     the boundary to stop searching at (typically relativeTo)
-     * @return list of resolved dependencies, or empty list if no uv.lock found
-     */
-    public static List<ResolvedDependency> findAndParse(Path pyprojectDir, @Nullable Path boundary) {
-        Path lockFile = findLockFile(pyprojectDir, boundary);
-        if (lockFile == null) {
-            return emptyList();
-        }
-        try {
-            String content = new String(Files.readAllBytes(lockFile), StandardCharsets.UTF_8);
-            return parse(content);
-        } catch (IOException e) {
-            return emptyList();
-        }
+  /**
+   * Find and parse a uv.lock file, walking up from the given directory.
+   *
+   * @param pyprojectDir the directory containing pyproject.toml
+   * @param boundary     the boundary to stop searching at (typically relativeTo)
+   * @return list of resolved dependencies, or empty list if no uv.lock found
+   */
+  public static List<ResolvedDependency> findAndParse(Path pyprojectDir, @Nullable Path boundary) {
+    Path lockFile = findLockFile(pyprojectDir, boundary);
+    if (lockFile == null) {
+      return emptyList();
+    }
+    try {
+      String content = new String(Files.readAllBytes(lockFile), StandardCharsets.UTF_8);
+      return parse(content);
+    } catch (IOException e) {
+      return emptyList();
+    }
+  }
+
+  static @Nullable Path findLockFile(Path startDir, @Nullable Path boundary) {
+    return findLockFile(startDir, boundary, "uv.lock");
+  }
+
+  static @Nullable Path findLockFile(Path startDir, @Nullable Path boundary, String filename) {
+    Path dir = startDir;
+    while (dir != null) {
+      Path lockFile = dir.resolve(filename);
+      if (Files.isRegularFile(lockFile)) {
+        return lockFile;
+      }
+      if (boundary != null && dir.equals(boundary)) {
+        break;
+      }
+      dir = dir.getParent();
+    }
+    return null;
+  }
+
+  /**
+   * Parse uv.lock content into a list of resolved dependencies.
+   */
+  public static List<ResolvedDependency> parse(String content) {
+    TomlParser parser = new TomlParser();
+    Parser.Input input = Parser.Input.fromString(
+      Paths.get("uv.lock"),
+      content
+    );
+    List<SourceFile> parsed = parser.parseInputs(
+      singletonList(input),
+      null,
+      new InMemoryExecutionContext(Throwable::printStackTrace)
+    ).collect(toList());
+
+    if (parsed.isEmpty() || !(parsed.get(0) instanceof Toml.Document)) {
+      return emptyList();
     }
 
-    static @Nullable Path findLockFile(Path startDir, @Nullable Path boundary) {
-        return findLockFile(startDir, boundary, "uv.lock");
-    }
+    Toml.Document doc = (Toml.Document) parsed.get(0);
+    return extractPackages(doc);
+  }
 
-    static @Nullable Path findLockFile(Path startDir, @Nullable Path boundary, String filename) {
-        Path dir = startDir;
-        while (dir != null) {
-            Path lockFile = dir.resolve(filename);
-            if (Files.isRegularFile(lockFile)) {
-                return lockFile;
-            }
-            if (boundary != null && dir.equals(boundary)) {
-                break;
-            }
-            dir = dir.getParent();
+  private static List<ResolvedDependency> extractPackages(Toml.Document doc) {
+    List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>();
+    for (TomlValue value : doc.getValues()) {
+      if (!(value instanceof Toml.Table)) {
+        continue;
+      }
+      Toml.Table table = (Toml.Table) value;
+      if (table.getName() == null || !"package".equals(table.getName().getName())) {
+        continue;
+      }
+
+      String name = PythonDependencyParser.getStringValue(table, "name");
+      String version = PythonDependencyParser.getStringValue(table, "version");
+      if (name == null || version == null) {
+        continue;
+      }
+
+      packages.add(new PythonResolutionLinker.UnlinkedPackage(
+        name, version, extractSource(table), extractDependencyNames(table)));
+    }
+    return PythonResolutionLinker.buildGraph(packages);
+  }
+
+  /**
+   * Extract the source URL/path from a [[package]] table.
+   * uv.lock uses inline tables for source with various keys:
+   * <ul>
+   *   <li>{@code { registry = "https://pypi.org/simple" }} — PyPI or custom index</li>
+   *   <li>{@code { editable = "." }} — local editable install</li>
+   *   <li>{@code { virtual = "." }} — virtual workspace member</li>
+   *   <li>{@code { path = "packages/foo" }} — local path dependency</li>
+   *   <li>{@code { git = "https://..." }} — git dependency</li>
+   * </ul>
+   */
+  private static @Nullable String extractSource(Toml.Table packageTable) {
+    for (Toml value : packageTable.getValues()) {
+      if (!(value instanceof Toml.KeyValue)) {
+        continue;
+      }
+      Toml.KeyValue kv = (Toml.KeyValue) value;
+      if (!(kv.getKey() instanceof Toml.Identifier) ||
+        !"source".equals(((Toml.Identifier) kv.getKey()).getName())) {
+        continue;
+      }
+      if (kv.getValue() instanceof Toml.Table) {
+        Toml.Table sourceTable = (Toml.Table) kv.getValue();
+        // Try each known source type in order of likelihood
+        String[] sourceKeys = {"registry", "editable", "virtual", "path", "git"};
+        for (String key : sourceKeys) {
+          String val = PythonDependencyParser.getStringValue(sourceTable, key);
+          if (val != null) {
+            return val;
+          }
         }
-        return null;
+      }
     }
+    return null;
+  }
 
-    /**
-     * Parse uv.lock content into a list of resolved dependencies.
-     */
-    public static List<ResolvedDependency> parse(String content) {
-        TomlParser parser = new TomlParser();
-        Parser.Input input = Parser.Input.fromString(
-                Paths.get("uv.lock"),
-                content
-        );
-        List<SourceFile> parsed = parser.parseInputs(
-                singletonList(input),
-                null,
-                new InMemoryExecutionContext(Throwable::printStackTrace)
-        ).collect(toList());
-
-        if (parsed.isEmpty() || !(parsed.get(0) instanceof Toml.Document)) {
-            return emptyList();
+  /**
+   * Extract dependency names from a [[package]] table.
+   * Dependencies in uv.lock look like:
+   * <pre>
+   * dependencies = [
+   *     { name = "certifi", specifier = ">=2017.4.17" },
+   * ]
+   * </pre>
+   * We only need the names for linking to other ResolvedDependency entries.
+   */
+  private static List<String> extractDependencyNames(Toml.Table packageTable) {
+    for (Toml value : packageTable.getValues()) {
+      if (!(value instanceof Toml.KeyValue)) {
+        continue;
+      }
+      Toml.KeyValue kv = (Toml.KeyValue) value;
+      if (!(kv.getKey() instanceof Toml.Identifier) ||
+        !"dependencies".equals(((Toml.Identifier) kv.getKey()).getName())) {
+        continue;
+      }
+      if (kv.getValue() instanceof Toml.Array) {
+        List<String> names = new ArrayList<>();
+        for (Toml item : ((Toml.Array) kv.getValue()).getValues()) {
+          if (item instanceof Toml.Table) {
+            String name = PythonDependencyParser.getStringValue((Toml.Table) item, "name");
+            if (name != null) {
+              names.add(name);
+            }
+          }
         }
-
-        Toml.Document doc = (Toml.Document) parsed.get(0);
-        return extractPackages(doc);
+        return names;
+      }
     }
-
-    private static List<ResolvedDependency> extractPackages(Toml.Document doc) {
-        List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>();
-        for (TomlValue value : doc.getValues()) {
-            if (!(value instanceof Toml.Table)) {
-                continue;
-            }
-            Toml.Table table = (Toml.Table) value;
-            if (table.getName() == null || !"package".equals(table.getName().getName())) {
-                continue;
-            }
-
-            String name = PythonDependencyParser.getStringValue(table, "name");
-            String version = PythonDependencyParser.getStringValue(table, "version");
-            if (name == null || version == null) {
-                continue;
-            }
-
-            packages.add(new PythonResolutionLinker.UnlinkedPackage(
-                    name, version, extractSource(table), extractDependencyNames(table)));
-        }
-        return PythonResolutionLinker.buildGraph(packages);
-    }
-
-    /**
-     * Extract the source URL/path from a [[package]] table.
-     * uv.lock uses inline tables for source with various keys:
-     * <ul>
-     *   <li>{@code { registry = "https://pypi.org/simple" }} — PyPI or custom index</li>
-     *   <li>{@code { editable = "." }} — local editable install</li>
-     *   <li>{@code { virtual = "." }} — virtual workspace member</li>
-     *   <li>{@code { path = "packages/foo" }} — local path dependency</li>
-     *   <li>{@code { git = "https://..." }} — git dependency</li>
-     * </ul>
-     */
-    private static @Nullable String extractSource(Toml.Table packageTable) {
-        for (Toml value : packageTable.getValues()) {
-            if (!(value instanceof Toml.KeyValue)) {
-                continue;
-            }
-            Toml.KeyValue kv = (Toml.KeyValue) value;
-            if (!(kv.getKey() instanceof Toml.Identifier) ||
-                    !"source".equals(((Toml.Identifier) kv.getKey()).getName())) {
-                continue;
-            }
-            if (kv.getValue() instanceof Toml.Table) {
-                Toml.Table sourceTable = (Toml.Table) kv.getValue();
-                // Try each known source type in order of likelihood
-                String[] sourceKeys = {"registry", "editable", "virtual", "path", "git"};
-                for (String key : sourceKeys) {
-                    String val = PythonDependencyParser.getStringValue(sourceTable, key);
-                    if (val != null) {
-                        return val;
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Extract dependency names from a [[package]] table.
-     * Dependencies in uv.lock look like:
-     * <pre>
-     * dependencies = [
-     *     { name = "certifi", specifier = ">=2017.4.17" },
-     * ]
-     * </pre>
-     * We only need the names for linking to other ResolvedDependency entries.
-     */
-    private static List<String> extractDependencyNames(Toml.Table packageTable) {
-        for (Toml value : packageTable.getValues()) {
-            if (!(value instanceof Toml.KeyValue)) {
-                continue;
-            }
-            Toml.KeyValue kv = (Toml.KeyValue) value;
-            if (!(kv.getKey() instanceof Toml.Identifier) ||
-                    !"dependencies".equals(((Toml.Identifier) kv.getKey()).getName())) {
-                continue;
-            }
-            if (kv.getValue() instanceof Toml.Array) {
-                List<String> names = new ArrayList<>();
-                for (Toml item : ((Toml.Array) kv.getValue()).getValues()) {
-                    if (item instanceof Toml.Table) {
-                        String name = PythonDependencyParser.getStringValue((Toml.Table) item, "name");
-                        if (name != null) {
-                            names.add(name);
-                        }
-                    }
-                }
-                return names;
-            }
-        }
-        return emptyList();
-    }
+    return emptyList();
+  }
 }

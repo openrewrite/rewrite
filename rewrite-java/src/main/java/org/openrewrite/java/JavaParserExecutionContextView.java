@@ -23,33 +23,33 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 
 public class JavaParserExecutionContextView extends DelegatingExecutionContext {
-    private static final String PARSER_CLASSPATH_DOWNLOAD_LOCATION = "org.openrewrite.java.parserClasspathDownloadLocation";
+  private static final String PARSER_CLASSPATH_DOWNLOAD_LOCATION = "org.openrewrite.java.parserClasspathDownloadLocation";
 
-    public JavaParserExecutionContextView(ExecutionContext delegate) {
-        super(delegate);
-    }
+  public JavaParserExecutionContextView(ExecutionContext delegate) {
+    super(delegate);
+  }
 
-    public static JavaParserExecutionContextView view(ExecutionContext ctx) {
-        if (ctx instanceof JavaParserExecutionContextView) {
-            return (JavaParserExecutionContextView) ctx;
-        }
-        return new JavaParserExecutionContextView(ctx);
+  public static JavaParserExecutionContextView view(ExecutionContext ctx) {
+    if (ctx instanceof JavaParserExecutionContextView) {
+      return (JavaParserExecutionContextView) ctx;
     }
+    return new JavaParserExecutionContextView(ctx);
+  }
 
-    @SuppressWarnings("UnusedReturnValue")
-    public JavaParserExecutionContextView setParserClasspathDownloadTarget(File folder) {
-        putMessage(PARSER_CLASSPATH_DOWNLOAD_LOCATION, folder);
-        return this;
-    }
+  @SuppressWarnings("UnusedReturnValue")
+  public JavaParserExecutionContextView setParserClasspathDownloadTarget(File folder) {
+    putMessage(PARSER_CLASSPATH_DOWNLOAD_LOCATION, folder);
+    return this;
+  }
 
-    public File getParserClasspathDownloadTarget() {
-        File target = getMessage(PARSER_CLASSPATH_DOWNLOAD_LOCATION);
-        if (target == null) {
-            target = new File(System.getProperty("user.home") + "/.rewrite/classpath");
-        }
-        if (!target.mkdirs() && !target.exists()) {
-            throw new UncheckedIOException(new IOException("Failed to create directory " + target.getAbsolutePath()));
-        }
-        return target;
+  public File getParserClasspathDownloadTarget() {
+    File target = getMessage(PARSER_CLASSPATH_DOWNLOAD_LOCATION);
+    if (target == null) {
+      target = new File(System.getProperty("user.home") + "/.rewrite/classpath");
     }
+    if (!target.mkdirs() && !target.exists()) {
+      throw new UncheckedIOException(new IOException("Failed to create directory " + target.getAbsolutePath()));
+    }
+    return target;
+  }
 }

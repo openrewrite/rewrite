@@ -23,39 +23,39 @@ import java.util.*;
 
 public interface ResourceLoader {
 
-    enum RecipeDetail {
-        @Deprecated(/* No longer populated */)
-        CONTRIBUTORS,
-        @Deprecated(/* No longer populated */)
-        MAINTAINERS,
-        @Deprecated(/* No longer populated */)
-        EXAMPLES;
-
-        boolean includedIn(RecipeDetail... include) {
-            for (RecipeDetail detail : include) {
-                if (detail == this) {
-                    return true;
-                }
-            }
-            return false;
-        }
-    }
-
-    default @Nullable Recipe loadRecipe(String recipeName, RecipeDetail... details) {
-        return listRecipes().stream()
-                .filter(r -> r.getName().equals(recipeName))
-                .findFirst()
-                .orElse(null);
-    }
-
-    Collection<Recipe> listRecipes();
-
-    Collection<RecipeDescriptor> listRecipeDescriptors();
-
-    Collection<NamedStyles> listStyles();
-
-    Collection<CategoryDescriptor> listCategoryDescriptors();
-
+  enum RecipeDetail {
     @Deprecated(/* No longer populated */)
-    Map<String, List<RecipeExample>> listRecipeExamples();
+        CONTRIBUTORS,
+    @Deprecated(/* No longer populated */)
+    MAINTAINERS,
+    @Deprecated(/* No longer populated */)
+    EXAMPLES;
+
+    boolean includedIn(RecipeDetail... include) {
+      for (RecipeDetail detail : include) {
+        if (detail == this) {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+
+  default @Nullable Recipe loadRecipe(String recipeName, RecipeDetail... details) {
+    return listRecipes().stream()
+      .filter(r -> r.getName().equals(recipeName))
+      .findFirst()
+      .orElse(null);
+  }
+
+  Collection<Recipe> listRecipes();
+
+  Collection<RecipeDescriptor> listRecipeDescriptors();
+
+  Collection<NamedStyles> listStyles();
+
+  Collection<CategoryDescriptor> listCategoryDescriptors();
+
+  @Deprecated(/* No longer populated */)
+  Map<String, List<RecipeExample>> listRecipeExamples();
 }

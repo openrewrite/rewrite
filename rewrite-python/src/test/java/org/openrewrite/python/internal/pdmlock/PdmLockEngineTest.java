@@ -42,140 +42,140 @@ import static org.openrewrite.python.internal.pdmlock.PdmLockFixtures.resource;
  */
 class PdmLockEngineTest {
 
-    RoutedHttp http;
-    ExecutionContext ctx;
+  RoutedHttp http;
+  ExecutionContext ctx;
 
-    @BeforeEach
-    void setUp() {
-        http = new RoutedHttp();
-        ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
-        HttpSenderExecutionContextView.view(ctx).setHttpSender(http);
-        PythonExecutionContextView.view(ctx).setPackageIndexes(List.of(
-                new PythonPackageIndex("pypi", "https://pypi.org/simple", true, null, null, false)));
+  @BeforeEach
+  void setUp() {
+    http = new RoutedHttp();
+    ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+    HttpSenderExecutionContextView.view(ctx).setHttpSender(http);
+    PythonExecutionContextView.view(ctx).setPackageIndexes(List.of(
+      new PythonPackageIndex("pypi", "https://pypi.org/simple", true, null, null, false)));
+  }
+
+  private void stubPypiSix() {
+    http.route("https://pypi.org/simple/six/", resource("http/six-simple-json"));
+    http.route("https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl.metadata",
+      resource("http/six-1.17.0-py2.py3-none-any.whl.metadata"));
+  }
+
+  @Test
+  void pinBumpMatchesRealPdmByteForByte() {
+    stubPypiSix();
+    Result result = PdmLockEngine.regenerate(
+      resource("g-upgrade/pyproject.toml.after"),
+      resource("g-upgrade/pdm.lock.before"),
+      ctx);
+    assertThat(result.getErrorMessage()).isNull();
+    assertThat(result.getLockFileContent()).isEqualTo(resource("g-upgrade/pdm.lock.after"));
+  }
+
+  @Test
+  void noOpRelockIsByteIdenticalWithoutNetwork() {
+    Result result = PdmLockEngine.regenerate(
+      resource("g-upgrade/pyproject.toml.after"),
+      resource("g-upgrade/pdm.lock.after"),
+      ctx);
+    assertThat(result.getErrorMessage()).isNull();
+    assertThat(result.getLockFileContent()).isEqualTo(resource("g-upgrade/pdm.lock.after"));
+    assertThat(http.requests).isEmpty();
+  }
+
+  @Test
+  void addingDependencyDefersToResolution() {
+    String pyproject = resource("a-minimal/pyproject.toml")
+      .replace("dependencies = [\"six==1.16.0\"]", "dependencies = [\"six==1.16.0\", \"attrs==25.1.0\"]");
+    Result result = PdmLockEngine.regenerate(pyproject, resource("a-minimal/pdm.lock"), ctx);
+    assertThat(result.isSuccess()).isFalse();
+    assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+    assertThat(http.requests).isEmpty();
+  }
+
+  @Test
+  void movingADeclarationBetweenGroupsDefersToResolution() {
+    // six leaves default for test, so pdm records it under groups = ["test"]; the version alone is unchanged
+    String original = resource("d-groups/pyproject.toml");
+    String edited = original.replace("dependencies = [\"six==1.16.0\"]", "dependencies = []")
+      .replace("test = [\"iniconfig==2.0.0\"]", "test = [\"iniconfig==2.0.0\", \"six==1.16.0\"]");
+    Result result = PdmLockEngine.regenerate(edited, original, resource("d-groups/pdm.lock"), ctx);
+    assertThat(result.isSuccess()).isFalse();
+    assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+    assertThat(result.getFailure().getPackageName()).isEqualTo("six");
+    assertThat(result.getFailure().getDetail()).contains("from [default] to [test]");
+    assertThat(http.requests).isEmpty();
+  }
+
+  @Test
+  void changingADeclarationsMarkerDefersToResolution() {
+    String original = resource("d-groups/pyproject.toml");
+    String edited = original.replace("\"six==1.16.0\"", "\"six==1.16.0; python_version < '3.12'\"");
+    Result result = PdmLockEngine.regenerate(edited, original, resource("d-groups/pdm.lock"), ctx);
+    assertThat(result.isSuccess()).isFalse();
+    assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+    assertThat(result.getFailure().getDetail()).contains("more than the version of six");
+    assertThat(http.requests).isEmpty();
+  }
+
+  @Test
+  void lockOutOfDateBeforeTheEditIsRefused() {
+    stubPypiSix();
+    // attrs is declared but absent from the lock, whose hash records the manifest without it. pdm relocks that
+    // drift too, and refreshing the hash over it would make the stale lock pass `pdm lock --check`.
+    String original = resource("g-upgrade/pyproject.toml.before")
+      .replace("dependencies = [\"six==1.16.0\"]", "dependencies = [\"six==1.16.0\", \"attrs==25.1.0\"]");
+    String edited = resource("g-upgrade/pyproject.toml.after")
+      .replace("dependencies = [\"six==1.17.0\"]", "dependencies = [\"six==1.17.0\", \"attrs==25.1.0\"]");
+    Result result = PdmLockEngine.regenerate(edited, original, resource("g-upgrade/pdm.lock.before"), ctx);
+    assertThat(result.isSuccess()).isFalse();
+    assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+    assertThat(result.getFailure().getDetail()).contains("out of date");
+    assertThat(http.requests).isEmpty();
+  }
+
+  @Test
+  void newlyAddedDependencyStillDefersUnderScoping() {
+    // With the original supplied, adding attrs IS the change, so it still defers to resolution.
+    String original = resource("a-minimal/pyproject.toml");
+    String edited = original.replace("dependencies = [\"six==1.16.0\"]", "dependencies = [\"six==1.16.0\", \"attrs==25.1.0\"]");
+    Result result = PdmLockEngine.regenerate(edited, original, resource("a-minimal/pdm.lock"), ctx);
+    assertThat(result.isSuccess()).isFalse();
+    assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+    assertThat(result.getFailure().getPackageName()).isEqualTo("attrs");
+  }
+
+  @Test
+  void lockInputsFreshnessTrackingIsRefusedByName() {
+    // the fixture's [metadata] holds lock_inputs sub-tables and no content_hash (see README)
+    Result result = PdmLockEngine.regenerate(
+      resource("i-lock-inputs/pyproject.toml"),
+      resource("i-lock-inputs/pdm.lock"),
+      ctx);
+    assertThat(result.isSuccess()).isFalse();
+    assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_LOCK);
+    assertThat(result.getFailure().getDetail()).contains("lock_inputs");
+    assertThat(http.requests).isEmpty();
+  }
+
+  static final class RoutedHttp implements HttpSender {
+    final Map<String, byte[]> routes = new LinkedHashMap<>();
+    final List<String> requests = new ArrayList<>();
+
+    void route(String url, String body) {
+      routes.put(url, body.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void stubPypiSix() {
-        http.route("https://pypi.org/simple/six/", resource("http/six-simple-json"));
-        http.route("https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl.metadata",
-                resource("http/six-1.17.0-py2.py3-none-any.whl.metadata"));
+    @Override
+    public Response send(Request request) {
+      String url = request.getUrl().toString();
+      requests.add(url);
+      byte[] body = routes.get(url);
+      if (body == null) {
+        return new Response(404, new ByteArrayInputStream(new byte[0]), () -> {
+        });
+      }
+      return new Response(200, new ByteArrayInputStream(body), () -> {
+      });
     }
-
-    @Test
-    void pinBumpMatchesRealPdmByteForByte() {
-        stubPypiSix();
-        Result result = PdmLockEngine.regenerate(
-                resource("g-upgrade/pyproject.toml.after"),
-                resource("g-upgrade/pdm.lock.before"),
-                ctx);
-        assertThat(result.getErrorMessage()).isNull();
-        assertThat(result.getLockFileContent()).isEqualTo(resource("g-upgrade/pdm.lock.after"));
-    }
-
-    @Test
-    void noOpRelockIsByteIdenticalWithoutNetwork() {
-        Result result = PdmLockEngine.regenerate(
-                resource("g-upgrade/pyproject.toml.after"),
-                resource("g-upgrade/pdm.lock.after"),
-                ctx);
-        assertThat(result.getErrorMessage()).isNull();
-        assertThat(result.getLockFileContent()).isEqualTo(resource("g-upgrade/pdm.lock.after"));
-        assertThat(http.requests).isEmpty();
-    }
-
-    @Test
-    void addingDependencyDefersToResolution() {
-        String pyproject = resource("a-minimal/pyproject.toml")
-                .replace("dependencies = [\"six==1.16.0\"]", "dependencies = [\"six==1.16.0\", \"attrs==25.1.0\"]");
-        Result result = PdmLockEngine.regenerate(pyproject, resource("a-minimal/pdm.lock"), ctx);
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(http.requests).isEmpty();
-    }
-
-    @Test
-    void movingADeclarationBetweenGroupsDefersToResolution() {
-        // six leaves default for test, so pdm records it under groups = ["test"]; the version alone is unchanged
-        String original = resource("d-groups/pyproject.toml");
-        String edited = original.replace("dependencies = [\"six==1.16.0\"]", "dependencies = []")
-                .replace("test = [\"iniconfig==2.0.0\"]", "test = [\"iniconfig==2.0.0\", \"six==1.16.0\"]");
-        Result result = PdmLockEngine.regenerate(edited, original, resource("d-groups/pdm.lock"), ctx);
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(result.getFailure().getPackageName()).isEqualTo("six");
-        assertThat(result.getFailure().getDetail()).contains("from [default] to [test]");
-        assertThat(http.requests).isEmpty();
-    }
-
-    @Test
-    void changingADeclarationsMarkerDefersToResolution() {
-        String original = resource("d-groups/pyproject.toml");
-        String edited = original.replace("\"six==1.16.0\"", "\"six==1.16.0; python_version < '3.12'\"");
-        Result result = PdmLockEngine.regenerate(edited, original, resource("d-groups/pdm.lock"), ctx);
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(result.getFailure().getDetail()).contains("more than the version of six");
-        assertThat(http.requests).isEmpty();
-    }
-
-    @Test
-    void lockOutOfDateBeforeTheEditIsRefused() {
-        stubPypiSix();
-        // attrs is declared but absent from the lock, whose hash records the manifest without it. pdm relocks that
-        // drift too, and refreshing the hash over it would make the stale lock pass `pdm lock --check`.
-        String original = resource("g-upgrade/pyproject.toml.before")
-                .replace("dependencies = [\"six==1.16.0\"]", "dependencies = [\"six==1.16.0\", \"attrs==25.1.0\"]");
-        String edited = resource("g-upgrade/pyproject.toml.after")
-                .replace("dependencies = [\"six==1.17.0\"]", "dependencies = [\"six==1.17.0\", \"attrs==25.1.0\"]");
-        Result result = PdmLockEngine.regenerate(edited, original, resource("g-upgrade/pdm.lock.before"), ctx);
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(result.getFailure().getDetail()).contains("out of date");
-        assertThat(http.requests).isEmpty();
-    }
-
-    @Test
-    void newlyAddedDependencyStillDefersUnderScoping() {
-        // With the original supplied, adding attrs IS the change, so it still defers to resolution.
-        String original = resource("a-minimal/pyproject.toml");
-        String edited = original.replace("dependencies = [\"six==1.16.0\"]", "dependencies = [\"six==1.16.0\", \"attrs==25.1.0\"]");
-        Result result = PdmLockEngine.regenerate(edited, original, resource("a-minimal/pdm.lock"), ctx);
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(result.getFailure().getPackageName()).isEqualTo("attrs");
-    }
-
-    @Test
-    void lockInputsFreshnessTrackingIsRefusedByName() {
-        // the fixture's [metadata] holds lock_inputs sub-tables and no content_hash (see README)
-        Result result = PdmLockEngine.regenerate(
-                resource("i-lock-inputs/pyproject.toml"),
-                resource("i-lock-inputs/pdm.lock"),
-                ctx);
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_LOCK);
-        assertThat(result.getFailure().getDetail()).contains("lock_inputs");
-        assertThat(http.requests).isEmpty();
-    }
-
-    static final class RoutedHttp implements HttpSender {
-        final Map<String, byte[]> routes = new LinkedHashMap<>();
-        final List<String> requests = new ArrayList<>();
-
-        void route(String url, String body) {
-            routes.put(url, body.getBytes(StandardCharsets.UTF_8));
-        }
-
-        @Override
-        public Response send(Request request) {
-            String url = request.getUrl().toString();
-            requests.add(url);
-            byte[] body = routes.get(url);
-            if (body == null) {
-                return new Response(404, new ByteArrayInputStream(new byte[0]), () -> {
-                });
-            }
-            return new Response(200, new ByteArrayInputStream(body), () -> {
-            });
-        }
-    }
+  }
 }

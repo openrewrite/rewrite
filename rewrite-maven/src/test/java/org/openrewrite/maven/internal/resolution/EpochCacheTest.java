@@ -22,18 +22,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class EpochCacheTest {
 
-    @Test
-    void ignoresAValueBuiltBeforeTheEpochMovedOn() {
-        // given
-        EpochCache<String, String> cache = new EpochCache<>(Caffeine.newBuilder().build());
-        cache.at(1);
-        cache.at(2);
+  @Test
+  void ignoresAValueBuiltBeforeTheEpochMovedOn() {
+    // given
+    EpochCache<String, String> cache = new EpochCache<>(Caffeine.newBuilder().build());
+    cache.at(1);
+    cache.at(2);
 
-        // when
-        cache.put(1, "late", "value");
-        cache.put(2, "current", "value");
+    // when
+    cache.put(1, "late", "value");
+    cache.put(2, "current", "value");
 
-        // then
-        assertThat(cache.current().asMap()).containsOnlyKeys("current");
-    }
+    // then
+    assertThat(cache.current().asMap()).containsOnlyKeys("current");
+  }
 }

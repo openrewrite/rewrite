@@ -25,21 +25,21 @@ import org.jspecify.annotations.Nullable;
  */
 interface Fetcher {
 
-    /**
-     * {@code FetchOptions}: the project, the fetcher chain at the top, and where archives come from.
-     */
-    @Value
-    class FetchOptions {
-        Project project;
-        Fetcher fetcher;
-        RegistrySource registry;
-    }
+  /**
+   * {@code FetchOptions}: the project, the fetcher chain at the top, and where archives come from.
+   */
+  @Value
+  class FetchOptions {
+    Project project;
+    Fetcher fetcher;
+    RegistrySource registry;
+  }
 
-    boolean supports(Locator locator, FetchOptions opts);
+  boolean supports(Locator locator, FetchOptions opts);
 
-    /**
-     * The checksum the fetch reports for the package, null for none.
-     */
-    @Nullable
-    String fetch(Locator locator, FetchOptions opts);
+  /**
+   * The checksum the fetch reports for the package, null for none.
+   */
+  @Nullable
+  String fetch(Locator locator, FetchOptions opts);
 }

@@ -22,35 +22,35 @@ import static org.openrewrite.java.Assertions.java;
 
 class UnaryTest implements RewriteTest {
 
-    @SuppressWarnings({"PointlessBooleanExpression", "ConstantConditions"})
-    @Test
-    void negation() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  boolean b = !(1 == 2);
-              }
-              """
-          )
-        );
-    }
+  @SuppressWarnings({"PointlessBooleanExpression", "ConstantConditions"})
+  @Test
+  void negation() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              boolean b = !(1 == 2);
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings({"ReassignedVariable", "UnusedAssignment"})
-    @Test
-    void format() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      int i = 0;
-                      int j = ++i;
-                      int k = i ++;
-                  }
+  @SuppressWarnings({"ReassignedVariable", "UnusedAssignment"})
+  @Test
+  void format() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  int i = 0;
+                  int j = ++i;
+                  int k = i ++;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

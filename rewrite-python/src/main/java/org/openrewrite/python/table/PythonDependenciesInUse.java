@@ -26,50 +26,50 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class PythonDependenciesInUse extends DataTable<PythonDependenciesInUse.@NonNull Row> {
 
-    public PythonDependenciesInUse(Recipe recipe) {
-        super(recipe, "Python dependencies in use", "Direct and transitive dependencies in use in Python projects.");
-    }
+  public PythonDependenciesInUse(Recipe recipe) {
+    super(recipe, "Python dependencies in use", "Direct and transitive dependencies in use in Python projects.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Project name",
-                description = "The name of the project that contains the dependency (from pyproject.toml).")
-        @Nullable
-        String projectName;
+  @Value
+  public static class Row {
+    @Column(displayName = "Project name",
+      description = "The name of the project that contains the dependency (from pyproject.toml).")
+    @Nullable
+    String projectName;
 
-        @Column(displayName = "Project path",
-                description = "The path to the project.")
-        String projectPath;
+    @Column(displayName = "Project path",
+      description = "The path to the project.")
+    String projectPath;
 
-        @Column(displayName = "Package name",
-                description = "The name of the Python package.")
-        String packageName;
+    @Column(displayName = "Package name",
+      description = "The name of the Python package.")
+    String packageName;
 
-        @Column(displayName = "Version",
-                description = "The resolved version of the package.")
-        @Nullable
-        String version;
+    @Column(displayName = "Version",
+      description = "The resolved version of the package.")
+    @Nullable
+    String version;
 
-        @Column(displayName = "Version constraint",
-                description = "The version constraint as declared in pyproject.toml.")
-        @Nullable
-        String versionConstraint;
+    @Column(displayName = "Version constraint",
+      description = "The version constraint as declared in pyproject.toml.")
+    @Nullable
+    String versionConstraint;
 
-        @Column(displayName = "Scope",
-                description = "Dependency scope: dependencies, buildRequires, optionalDependencies, or dependencyGroups.")
-        String scope;
+    @Column(displayName = "Scope",
+      description = "Dependency scope: dependencies, buildRequires, optionalDependencies, or dependencyGroups.")
+    String scope;
 
-        @Column(displayName = "Direct",
-                description = "Whether this is a direct dependency (true) or transitive dependency (false).")
-        Boolean direct;
+    @Column(displayName = "Direct",
+      description = "Whether this is a direct dependency (true) or transitive dependency (false).")
+    Boolean direct;
 
-        @Column(displayName = "Count",
-                description = "How many times this dependency appears in the dependency tree.")
-        Integer count;
+    @Column(displayName = "Count",
+      description = "How many times this dependency appears in the dependency tree.")
+    Integer count;
 
-        @Column(displayName = "License",
-                description = "The SPDX license identifier of the project, if available.")
-        @Nullable
-        String license;
-    }
+    @Column(displayName = "License",
+      description = "The SPDX license identifier of the project, if available.")
+    @Nullable
+    String license;
+  }
 }

@@ -42,85 +42,85 @@ import static org.openrewrite.javascript.Assertions.packageLock;
 
 class RegistryLockRegenTest implements RewriteTest {
 
-    private ExecutionContext ctx;
-    private final Map<String, String> routes = new HashMap<>();
+  private ExecutionContext ctx;
+  private final Map<String, String> routes = new HashMap<>();
 
-    private Function<HttpSender.Request, HttpSender.Response> responder = request -> null;
+  private Function<HttpSender.Request, HttpSender.Response> responder = request -> null;
 
-    @BeforeEach
-    void setUp() {
-        routes.clear();
-        responder = request -> null;
-        HttpSender http = request -> {
-            HttpSender.Response custom = responder.apply(request);
-            if (custom != null) {
-                return custom;
-            }
-            String body = routes.get(request.getUrl().toString());
-            return new HttpSender.Response(body == null ? 404 : 200,
-                    new ByteArrayInputStream((body == null ? "" : body).getBytes(StandardCharsets.UTF_8)), () -> {
-            });
-        };
-        ctx = new InMemoryExecutionContext(t -> {
-            throw new RuntimeException(t);
+  @BeforeEach
+  void setUp() {
+    routes.clear();
+    responder = request -> null;
+    HttpSender http = request -> {
+      HttpSender.Response custom = responder.apply(request);
+      if (custom != null) {
+        return custom;
+      }
+      String body = routes.get(request.getUrl().toString());
+      return new HttpSender.Response(body == null ? 404 : 200,
+        new ByteArrayInputStream((body == null ? "" : body).getBytes(StandardCharsets.UTF_8)), () -> {
         });
-        HttpSenderExecutionContextView.view(ctx).setHttpSender(http);
-        NodeExecutionContextView.view(ctx).setRegistries(singletonList(
-                new NodeRegistry(null, "https://registry.npmjs.org/", null, null, null, null, false, null, true, false)));
+    };
+    ctx = new InMemoryExecutionContext(t -> {
+      throw new RuntimeException(t);
+    });
+    HttpSenderExecutionContextView.view(ctx).setHttpSender(http);
+    NodeExecutionContextView.view(ctx).setRegistries(singletonList(
+      new NodeRegistry(null, "https://registry.npmjs.org/", null, null, null, null, false, null, true, false)));
+  }
+
+  /**
+   * An Artifactory-style npm proxy that returns {@code HTTP 406} for the abbreviated packument media type still
+   * serves the full packument to a client that also accepts {@code application/json}, so the bump resolves and
+   * the lock regenerates.
+   */
+  @Test
+  void packumentServedOverJsonFallbackRegeneratesLock() {
+    routes.put("https://registry.npmjs.org/is-odd", resource("lock/npm/v3/http/is-odd"));
+    routes.put("https://registry.npmjs.org/is-odd/3.0.0", resource("lock/npm/v3/http/is-odd-3.0.0"));
+    routes.put("https://registry.npmjs.org/is-odd/3.0.1", resource("lock/npm/v3/http/is-odd-3.0.1"));
+
+    responder = request -> {
+      String accept = request.getRequestHeaders().getOrDefault("Accept", "");
+      if (request.getUrl().toString().endsWith("/is-odd") && !accept.contains("application/json")) {
+        return new HttpSender.Response(406,
+          new ByteArrayInputStream("Not Acceptable".getBytes(StandardCharsets.UTF_8)), () -> {
+          });
+      }
+      return null;
+    };
+
+    String pkgBefore = "{\n" +
+      "  \"name\": \"npm-lock-v3\",\n" +
+      "  \"version\": \"1.0.0\",\n" +
+      "  \"dependencies\": {\n" +
+      "    \"is-odd\": \"3.0.0\"\n" +
+      "  }\n" +
+      "}\n";
+    String pkgAfter = pkgBefore.replace("\"is-odd\": \"3.0.0\"", "\"is-odd\": \"3.0.1\"");
+
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("is-odd", null, "3.0.1")).executionContext(ctx),
+      packageJson(pkgBefore, pkgAfter,
+        nodeResolutionResult(PackageManager.Npm, dependency("is-odd", "3.0.0"))),
+      packageLock(resource("lock/npm/v3/before"), resource("lock/npm/v3/after"), s -> s.noTrim())
+    );
+  }
+
+  private static String resource(String path) {
+    try (InputStream in = RegistryLockRegenTest.class.getClassLoader().getResourceAsStream(path)) {
+      if (in == null) {
+        throw new IllegalStateException("missing test resource " + path);
+      }
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int n;
+      while ((n = in.read(buf)) >= 0) {
+        out.write(buf, 0, n);
+      }
+      return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
-
-    /**
-     * An Artifactory-style npm proxy that returns {@code HTTP 406} for the abbreviated packument media type still
-     * serves the full packument to a client that also accepts {@code application/json}, so the bump resolves and
-     * the lock regenerates.
-     */
-    @Test
-    void packumentServedOverJsonFallbackRegeneratesLock() {
-        routes.put("https://registry.npmjs.org/is-odd", resource("lock/npm/v3/http/is-odd"));
-        routes.put("https://registry.npmjs.org/is-odd/3.0.0", resource("lock/npm/v3/http/is-odd-3.0.0"));
-        routes.put("https://registry.npmjs.org/is-odd/3.0.1", resource("lock/npm/v3/http/is-odd-3.0.1"));
-
-        responder = request -> {
-            String accept = request.getRequestHeaders().getOrDefault("Accept", "");
-            if (request.getUrl().toString().endsWith("/is-odd") && !accept.contains("application/json")) {
-                return new HttpSender.Response(406,
-                        new ByteArrayInputStream("Not Acceptable".getBytes(StandardCharsets.UTF_8)), () -> {
-                });
-            }
-            return null;
-        };
-
-        String pkgBefore = "{\n" +
-                "  \"name\": \"npm-lock-v3\",\n" +
-                "  \"version\": \"1.0.0\",\n" +
-                "  \"dependencies\": {\n" +
-                "    \"is-odd\": \"3.0.0\"\n" +
-                "  }\n" +
-                "}\n";
-        String pkgAfter = pkgBefore.replace("\"is-odd\": \"3.0.0\"", "\"is-odd\": \"3.0.1\"");
-
-        rewriteRun(
-                spec -> spec.recipe(new UpgradeDependencyVersion("is-odd", null, "3.0.1")).executionContext(ctx),
-                packageJson(pkgBefore, pkgAfter,
-                        nodeResolutionResult(PackageManager.Npm, dependency("is-odd", "3.0.0"))),
-                packageLock(resource("lock/npm/v3/before"), resource("lock/npm/v3/after"), s -> s.noTrim())
-        );
-    }
-
-    private static String resource(String path) {
-        try (InputStream in = RegistryLockRegenTest.class.getClassLoader().getResourceAsStream(path)) {
-            if (in == null) {
-                throw new IllegalStateException("missing test resource " + path);
-            }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                out.write(buf, 0, n);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
+  }
 }

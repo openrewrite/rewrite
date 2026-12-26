@@ -29,84 +29,84 @@ import java.util.UUID;
  */
 class CsDocCommentReceiver extends CsDocCommentVisitor<RpcReceiveQueue> {
 
-    CsDocCommentReceiver(CSharpVisitor<RpcReceiveQueue> csharpVisitor) {
-        super(csharpVisitor);
-    }
+  CsDocCommentReceiver(CSharpVisitor<RpcReceiveQueue> csharpVisitor) {
+    super(csharpVisitor);
+  }
 
-    @Override
-    public CsDocComment visitDocComment(CsDocComment.DocComment docComment, RpcReceiveQueue q) {
-        return docComment
-                .withId(q.receiveAndGet(docComment.getId(), UUID::fromString))
-                .withMarkers(q.receive(docComment.getMarkers()))
-                .withBody(q.receiveList(docComment.getBody(), b -> visit(b, q)))
-                .withSuffix(q.receive(docComment.getSuffix()));
-    }
+  @Override
+  public CsDocComment visitDocComment(CsDocComment.DocComment docComment, RpcReceiveQueue q) {
+    return docComment
+      .withId(q.receiveAndGet(docComment.getId(), UUID::fromString))
+      .withMarkers(q.receive(docComment.getMarkers()))
+      .withBody(q.receiveList(docComment.getBody(), b -> visit(b, q)))
+      .withSuffix(q.receive(docComment.getSuffix()));
+  }
 
-    @Override
-    public CsDocComment visitXmlElement(CsDocComment.XmlElement element, RpcReceiveQueue q) {
-        return element
-                .withId(q.receiveAndGet(element.getId(), UUID::fromString))
-                .withMarkers(q.receive(element.getMarkers()))
-                .withName(q.receive(element.getName()))
-                .withAttributes(q.receiveList(element.getAttributes(), a -> visit(a, q)))
-                .withSpaceBeforeClose(q.receiveList(element.getSpaceBeforeClose(), s -> visit(s, q)))
-                .withContent(q.receiveList(element.getContent(), c -> visit(c, q)))
-                .withClosingTagSpaceBeforeClose(q.receiveList(element.getClosingTagSpaceBeforeClose(), s -> visit(s, q)));
-    }
+  @Override
+  public CsDocComment visitXmlElement(CsDocComment.XmlElement element, RpcReceiveQueue q) {
+    return element
+      .withId(q.receiveAndGet(element.getId(), UUID::fromString))
+      .withMarkers(q.receive(element.getMarkers()))
+      .withName(q.receive(element.getName()))
+      .withAttributes(q.receiveList(element.getAttributes(), a -> visit(a, q)))
+      .withSpaceBeforeClose(q.receiveList(element.getSpaceBeforeClose(), s -> visit(s, q)))
+      .withContent(q.receiveList(element.getContent(), c -> visit(c, q)))
+      .withClosingTagSpaceBeforeClose(q.receiveList(element.getClosingTagSpaceBeforeClose(), s -> visit(s, q)));
+  }
 
-    @Override
-    public CsDocComment visitXmlEmptyElement(CsDocComment.XmlEmptyElement element, RpcReceiveQueue q) {
-        return element
-                .withId(q.receiveAndGet(element.getId(), UUID::fromString))
-                .withMarkers(q.receive(element.getMarkers()))
-                .withName(q.receive(element.getName()))
-                .withAttributes(q.receiveList(element.getAttributes(), a -> visit(a, q)))
-                .withSpaceBeforeSlashClose(q.receiveList(element.getSpaceBeforeSlashClose(), s -> visit(s, q)));
-    }
+  @Override
+  public CsDocComment visitXmlEmptyElement(CsDocComment.XmlEmptyElement element, RpcReceiveQueue q) {
+    return element
+      .withId(q.receiveAndGet(element.getId(), UUID::fromString))
+      .withMarkers(q.receive(element.getMarkers()))
+      .withName(q.receive(element.getName()))
+      .withAttributes(q.receiveList(element.getAttributes(), a -> visit(a, q)))
+      .withSpaceBeforeSlashClose(q.receiveList(element.getSpaceBeforeSlashClose(), s -> visit(s, q)));
+  }
 
-    @Override
-    public CsDocComment visitXmlText(CsDocComment.XmlText text, RpcReceiveQueue q) {
-        return text
-                .withId(q.receiveAndGet(text.getId(), UUID::fromString))
-                .withMarkers(q.receive(text.getMarkers()))
-                .withText(q.receive(text.getText()));
-    }
+  @Override
+  public CsDocComment visitXmlText(CsDocComment.XmlText text, RpcReceiveQueue q) {
+    return text
+      .withId(q.receiveAndGet(text.getId(), UUID::fromString))
+      .withMarkers(q.receive(text.getMarkers()))
+      .withText(q.receive(text.getText()));
+  }
 
-    @Override
-    public CsDocComment visitXmlAttribute(CsDocComment.XmlAttribute attribute, RpcReceiveQueue q) {
-        return attribute
-                .withId(q.receiveAndGet(attribute.getId(), UUID::fromString))
-                .withMarkers(q.receive(attribute.getMarkers()))
-                .withName(q.receive(attribute.getName()))
-                .withSpaceBeforeEquals(q.receiveList(attribute.getSpaceBeforeEquals(), s -> visit(s, q)))
-                .withValue(q.receiveList(attribute.getValue(), v -> visit(v, q)));
-    }
+  @Override
+  public CsDocComment visitXmlAttribute(CsDocComment.XmlAttribute attribute, RpcReceiveQueue q) {
+    return attribute
+      .withId(q.receiveAndGet(attribute.getId(), UUID::fromString))
+      .withMarkers(q.receive(attribute.getMarkers()))
+      .withName(q.receive(attribute.getName()))
+      .withSpaceBeforeEquals(q.receiveList(attribute.getSpaceBeforeEquals(), s -> visit(s, q)))
+      .withValue(q.receiveList(attribute.getValue(), v -> visit(v, q)));
+  }
 
-    @Override
-    public CsDocComment visitXmlCrefAttribute(CsDocComment.XmlCrefAttribute attribute, RpcReceiveQueue q) {
-        return attribute
-                .withId(q.receiveAndGet(attribute.getId(), UUID::fromString))
-                .withMarkers(q.receive(attribute.getMarkers()))
-                .withSpaceBeforeEquals(q.receiveList(attribute.getSpaceBeforeEquals(), s -> visit(s, q)))
-                .withValue(q.receiveList(attribute.getValue(), v -> visit(v, q)))
-                .withReference((J) q.receive(attribute.getReference(), ref -> csharpVisitorVisit(ref, q)));
-    }
+  @Override
+  public CsDocComment visitXmlCrefAttribute(CsDocComment.XmlCrefAttribute attribute, RpcReceiveQueue q) {
+    return attribute
+      .withId(q.receiveAndGet(attribute.getId(), UUID::fromString))
+      .withMarkers(q.receive(attribute.getMarkers()))
+      .withSpaceBeforeEquals(q.receiveList(attribute.getSpaceBeforeEquals(), s -> visit(s, q)))
+      .withValue(q.receiveList(attribute.getValue(), v -> visit(v, q)))
+      .withReference((J) q.receive(attribute.getReference(), ref -> csharpVisitorVisit(ref, q)));
+  }
 
-    @Override
-    public CsDocComment visitXmlNameAttribute(CsDocComment.XmlNameAttribute attribute, RpcReceiveQueue q) {
-        return attribute
-                .withId(q.receiveAndGet(attribute.getId(), UUID::fromString))
-                .withMarkers(q.receive(attribute.getMarkers()))
-                .withSpaceBeforeEquals(q.receiveList(attribute.getSpaceBeforeEquals(), s -> visit(s, q)))
-                .withValue(q.receiveList(attribute.getValue(), v -> visit(v, q)))
-                .withParamName((J) q.receive(attribute.getParamName(), name -> csharpVisitorVisit(name, q)));
-    }
+  @Override
+  public CsDocComment visitXmlNameAttribute(CsDocComment.XmlNameAttribute attribute, RpcReceiveQueue q) {
+    return attribute
+      .withId(q.receiveAndGet(attribute.getId(), UUID::fromString))
+      .withMarkers(q.receive(attribute.getMarkers()))
+      .withSpaceBeforeEquals(q.receiveList(attribute.getSpaceBeforeEquals(), s -> visit(s, q)))
+      .withValue(q.receiveList(attribute.getValue(), v -> visit(v, q)))
+      .withParamName((J) q.receive(attribute.getParamName(), name -> csharpVisitorVisit(name, q)));
+  }
 
-    @Override
-    public CsDocComment visitLineBreak(CsDocComment.LineBreak lineBreak, RpcReceiveQueue q) {
-        return lineBreak
-                .withId(q.receiveAndGet(lineBreak.getId(), UUID::fromString))
-                .withMargin(q.receive(lineBreak.getMargin()))
-                .withMarkers(q.receive(lineBreak.getMarkers()));
-    }
+  @Override
+  public CsDocComment visitLineBreak(CsDocComment.LineBreak lineBreak, RpcReceiveQueue q) {
+    return lineBreak
+      .withId(q.receiveAndGet(lineBreak.getId(), UUID::fromString))
+      .withMargin(q.receive(lineBreak.getMargin()))
+      .withMarkers(q.receive(lineBreak.getMarkers()));
+  }
 }

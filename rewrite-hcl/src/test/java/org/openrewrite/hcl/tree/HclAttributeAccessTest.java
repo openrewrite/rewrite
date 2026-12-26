@@ -22,10 +22,10 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclAttributeAccessTest implements RewriteTest {
 
-    @Test
-    void attributeAccess() {
-        rewriteRun(
-          hcl("a = b . c")
-        );
-    }
+  @Test
+  void attributeAccess() {
+    rewriteRun(
+      hcl("a = b . c")
+    );
+  }
 }

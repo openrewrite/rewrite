@@ -29,44 +29,44 @@ import static org.openrewrite.javascript.Assertions.*;
 @SuppressWarnings({"TypeScriptCheckImport", "JSUnusedLocalSymbols"})
 class ChangeMethodNameTest implements RewriteTest {
 
-    @AfterEach
-    void after() {
-        JavaScriptRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    JavaScriptRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void changeMethodName(@TempDir Path projectDir) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName(
-            "_.LoDashStatic max(..)", "maximum",
-            false, false)),
-          npm(
-            projectDir,
-            typescript(
-              """
-                import _ from 'lodash';
-                const result = _.max(1, 2);
-                """,
-              """
-                import _ from 'lodash';
-                const result = _.maximum(1, 2);
-                """
-            ),
-            packageJson(
-              """
-                {
-                  "name": "test-project",
-                  "version": "1.0.0",
-                  "dependencies": {
-                    "lodash": "^4.17.21"
-                  },
-                  "devDependencies": {
-                    "@types/lodash": "^4.14.195"
-                  }
-                }
-                """
-            )
-          )
-        );
-    }
+  @Test
+  void changeMethodName(@TempDir Path projectDir) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName(
+        "_.LoDashStatic max(..)", "maximum",
+        false, false)),
+      npm(
+        projectDir,
+        typescript(
+          """
+            import _ from 'lodash';
+            const result = _.max(1, 2);
+            """,
+          """
+            import _ from 'lodash';
+            const result = _.maximum(1, 2);
+            """
+        ),
+        packageJson(
+          """
+            {
+              "name": "test-project",
+              "version": "1.0.0",
+              "dependencies": {
+                "lodash": "^4.17.21"
+              },
+              "devDependencies": {
+                "@types/lodash": "^4.14.195"
+              }
+            }
+            """
+        )
+      )
+    );
+  }
 }

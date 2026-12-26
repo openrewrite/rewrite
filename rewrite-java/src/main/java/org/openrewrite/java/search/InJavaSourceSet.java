@@ -30,17 +30,17 @@ import static java.util.Objects.requireNonNull;
 @Value
 @EqualsAndHashCode(callSuper = true)
 public class InJavaSourceSet<P> extends JavaIsoVisitor<P> {
-    String sourceSet;
+  String sourceSet;
 
-    @Override
-    public J visit(@Nullable Tree tree, P p) {
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-            return cu.getMarkers().findFirst(JavaSourceSet.class)
-                    .filter(sourceSet -> !sourceSet.getName().equals(this.sourceSet))
-                    .map(sourceSet -> cu)
-                    .orElse(SearchResult.found(cu));
-        }
-        return super.visit(tree, p);
+  @Override
+  public J visit(@Nullable Tree tree, P p) {
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+      return cu.getMarkers().findFirst(JavaSourceSet.class)
+        .filter(sourceSet -> !sourceSet.getName().equals(this.sourceSet))
+        .map(sourceSet -> cu)
+        .orElse(SearchResult.found(cu));
     }
+    return super.visit(tree, p);
+  }
 }

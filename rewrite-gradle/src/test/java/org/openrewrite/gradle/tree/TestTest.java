@@ -22,30 +22,30 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
 
 class TestTest implements RewriteTest {
 
-    @Test
-    void dsl() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void dsl() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              test {
-                 useJUnit()
-                 useTestNG()
-                 useJUnitPlatform()
-                 systemProperty 'some.prop', 'value'
-                 include 'org/foo/**'
-                 exclude 'org/boo/**'
-                 testLogging.showStandardStreams = true
-                 minHeapSize = "128m"
-                 maxHeapSize = "512m"
-                 jvmArgs '-XX:MaxPermSize=256m'
-                 failFast = true
-              }
-              """
-          )
-        );
-    }
+          test {
+             useJUnit()
+             useTestNG()
+             useJUnitPlatform()
+             systemProperty 'some.prop', 'value'
+             include 'org/foo/**'
+             exclude 'org/boo/**'
+             testLogging.showStandardStreams = true
+             minHeapSize = "128m"
+             maxHeapSize = "512m"
+             jvmArgs '-XX:MaxPermSize=256m'
+             failFast = true
+          }
+          """
+      )
+    );
+  }
 }

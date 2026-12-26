@@ -30,52 +30,52 @@ import static org.openrewrite.Tree.randomId;
 
 class GoCompilationUnitTest {
 
-    private static J.Import goImport(String path) {
-        J.FieldAccess qualid = new J.FieldAccess(randomId(), Space.EMPTY, Markers.EMPTY,
-                new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY),
-                JLeftPadded.build(new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY,
-                        emptyList(), path, null, null)),
-                null);
-        return new J.Import(randomId(), Space.EMPTY, Markers.EMPTY,
-                JLeftPadded.build(false), qualid, null);
-    }
+  private static J.Import goImport(String path) {
+    J.FieldAccess qualid = new J.FieldAccess(randomId(), Space.EMPTY, Markers.EMPTY,
+      new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY),
+      JLeftPadded.build(new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY,
+        emptyList(), path, null, null)),
+      null);
+    return new J.Import(randomId(), Space.EMPTY, Markers.EMPTY,
+      JLeftPadded.build(false), qualid, null);
+  }
 
-    private static Go.CompilationUnit compilationUnit(JContainer<J.Import> imports) {
-        return new Go.CompilationUnit(randomId(), Space.EMPTY, Markers.EMPTY, Paths.get("main.go"),
-                null, null, false, null, null, imports, emptyList(), Space.EMPTY);
-    }
+  private static Go.CompilationUnit compilationUnit(JContainer<J.Import> imports) {
+    return new Go.CompilationUnit(randomId(), Space.EMPTY, Markers.EMPTY, Paths.get("main.go"),
+      null, null, false, null, null, imports, emptyList(), Space.EMPTY);
+  }
 
-    @Test
-    void withSameImportsReturnsSameInstance() {
-        // given
-        JContainer<J.Import> imports = JContainer.build(Space.SINGLE_SPACE,
-                JRightPadded.withElements(emptyList(), singletonList(goImport("\"fmt\""))), Markers.EMPTY);
-        Go.CompilationUnit cu = compilationUnit(imports);
+  @Test
+  void withSameImportsReturnsSameInstance() {
+    // given
+    JContainer<J.Import> imports = JContainer.build(Space.SINGLE_SPACE,
+      JRightPadded.withElements(emptyList(), singletonList(goImport("\"fmt\""))), Markers.EMPTY);
+    Go.CompilationUnit cu = compilationUnit(imports);
 
-        // when
-        Go.CompilationUnit result = cu.withImports(cu.getImports());
+    // when
+    Go.CompilationUnit result = cu.withImports(cu.getImports());
 
-        // then
-        assertThat(result).isSameAs(cu);
-    }
+    // then
+    assertThat(result).isSameAs(cu);
+  }
 
-    @Test
-    void withDifferentImportsReturnsNewInstancePreservingContainer() {
-        // given
-        Markers containerMarkers = Markers.build(singletonList(new SearchResult(randomId(), null)));
-        JContainer<J.Import> imports = JContainer.build(Space.SINGLE_SPACE,
-                JRightPadded.withElements(emptyList(), singletonList(goImport("\"fmt\""))), containerMarkers);
-        Go.CompilationUnit cu = compilationUnit(imports);
-        List<J.Import> newImports = singletonList(goImport("\"os\""));
+  @Test
+  void withDifferentImportsReturnsNewInstancePreservingContainer() {
+    // given
+    Markers containerMarkers = Markers.build(singletonList(new SearchResult(randomId(), null)));
+    JContainer<J.Import> imports = JContainer.build(Space.SINGLE_SPACE,
+      JRightPadded.withElements(emptyList(), singletonList(goImport("\"fmt\""))), containerMarkers);
+    Go.CompilationUnit cu = compilationUnit(imports);
+    List<J.Import> newImports = singletonList(goImport("\"os\""));
 
-        // when
-        Go.CompilationUnit result = cu.withImports(newImports);
+    // when
+    Go.CompilationUnit result = cu.withImports(newImports);
 
-        // then
-        assertThat(result).isNotSameAs(cu);
-        assertThat(result.getImports()).isEqualTo(newImports);
-        assertThat(result.getImportsContainer()).isNotNull();
-        assertThat(result.getImportsContainer().getBefore()).isSameAs(imports.getBefore());
-        assertThat(result.getImportsContainer().getMarkers()).isSameAs(containerMarkers);
-    }
+    // then
+    assertThat(result).isNotSameAs(cu);
+    assertThat(result.getImports()).isEqualTo(newImports);
+    assertThat(result.getImportsContainer()).isNotNull();
+    assertThat(result.getImportsContainer().getBefore()).isSameAs(imports.getBefore());
+    assertThat(result.getImportsContainer().getMarkers()).isSameAs(containerMarkers);
+  }
 }

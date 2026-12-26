@@ -30,43 +30,43 @@ import org.openrewrite.marker.SearchResult;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindImports extends Recipe {
-    @Option(displayName = "Type pattern",
-            description = "A type pattern that is used to find matching field uses.",
-            example = "org.springframework..*",
-            required = false)
-    @Nullable
-    String typePattern;
+  @Option(displayName = "Type pattern",
+    description = "A type pattern that is used to find matching field uses.",
+    example = "org.springframework..*",
+    required = false)
+  @Nullable
+  String typePattern;
 
-    @Option(displayName = "Match inherited",
-            description = "When enabled, find types that inherit from a deprecated type.",
-            required = false)
-    @Nullable
-    Boolean matchInherited;
+  @Option(displayName = "Match inherited",
+    description = "When enabled, find types that inherit from a deprecated type.",
+    required = false)
+  @Nullable
+  Boolean matchInherited;
 
-    String displayName = "Find source files with imports";
+  String displayName = "Find source files with imports";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        if (typePattern != null) {
-            return "matching `" + typePattern + "`";
+  @Override
+  public String getInstanceNameSuffix() {
+    if (typePattern != null) {
+      return "matching `" + typePattern + "`";
+    }
+    return super.getInstanceNameSuffix();
+  }
+
+  String description = "Locates source files that have imports matching the given type pattern, regardless of whether " +
+    "that import is used in the code.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    TypeMatcher typeMatcher = new TypeMatcher(typePattern, Boolean.TRUE.equals(matchInherited));
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.Import visitImport(J.Import anImport, ExecutionContext ctx) {
+        if (typeMatcher.matchesPackage(anImport.getTypeName())) {
+          return SearchResult.found(anImport);
         }
-        return super.getInstanceNameSuffix();
-    }
-
-    String description = "Locates source files that have imports matching the given type pattern, regardless of whether " +
-               "that import is used in the code.";
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        TypeMatcher typeMatcher = new TypeMatcher(typePattern, Boolean.TRUE.equals(matchInherited));
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.Import visitImport(J.Import anImport, ExecutionContext ctx) {
-                if (typeMatcher.matchesPackage(anImport.getTypeName())) {
-                    return SearchResult.found(anImport);
-                }
-                return super.visitImport(anImport, ctx);
-            }
-        };
-    }
+        return super.visitImport(anImport, ctx);
+      }
+    };
+  }
 }

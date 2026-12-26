@@ -34,73 +34,73 @@ import static java.util.Collections.emptyList;
 @AllArgsConstructor
 public class NodeRegistry {
 
-    /**
-     * The {@code @scope} this registry serves (e.g. {@code @angular}), or null for the default registry.
-     */
-    @Nullable
-    String scope;
+  /**
+   * The {@code @scope} this registry serves (e.g. {@code @angular}), or null for the default registry.
+   */
+  @Nullable
+  String scope;
 
-    /**
-     * Registry base URL. Any userinfo has been stripped and surfaced as {@link #username}/{@link #password}.
-     */
-    String url;
+  /**
+   * Registry base URL. Any userinfo has been stripped and surfaced as {@link #username}/{@link #password}.
+   */
+  String url;
 
-    /**
-     * Bearer token ({@code _authToken}), if any.
-     */
-    @Nullable
-    String authToken;
+  /**
+   * Bearer token ({@code _authToken}), if any.
+   */
+  @Nullable
+  String authToken;
 
-    @Nullable
-    String username;
+  @Nullable
+  String username;
 
-    /**
-     * Password already decoded from npm's base64 {@code _password}, if any.
-     */
-    @Nullable
-    String password;
+  /**
+   * Password already decoded from npm's base64 {@code _password}, if any.
+   */
+  @Nullable
+  String password;
 
-    /**
-     * Pre-encoded basic credential from npm's {@code _auth}, used verbatim as {@code Authorization: Basic <value>}.
-     */
-    @Nullable
-    String authBase64;
+  /**
+   * Pre-encoded basic credential from npm's {@code _auth}, used verbatim as {@code Authorization: Basic <value>}.
+   */
+  @Nullable
+  String authBase64;
 
-    /**
-     * True when {@code always-auth} demands credentials be sent preemptively.
-     */
-    boolean alwaysAuth;
+  /**
+   * True when {@code always-auth} demands credentials be sent preemptively.
+   */
+  boolean alwaysAuth;
 
-    /**
-     * Path to a custom CA bundle ({@code cafile}). Carried for the engine; honoring it requires a
-     * TLS-capable {@code HttpSender}, which the default one is not.
-     */
-    @Nullable
-    String cafile;
+  /**
+   * Path to a custom CA bundle ({@code cafile}). Carried for the engine; honoring it requires a
+   * TLS-capable {@code HttpSender}, which the default one is not.
+   */
+  @Nullable
+  String cafile;
 
-    /**
-     * npm's {@code strict-ssl}; defaults to true.
-     */
-    boolean strictSsl;
+  /**
+   * npm's {@code strict-ssl}; defaults to true.
+   */
+  boolean strictSsl;
 
-    /**
-     * True when the URL still contains {@code ${VAR}} placeholders whose variables were unset; there is
-     * no usable URL to fall back to, so the client refuses to fetch it.
-     */
-    boolean unresolvedPlaceholders;
+  /**
+   * True when the URL still contains {@code ${VAR}} placeholders whose variables were unset; there is
+   * no usable URL to fall back to, so the client refuses to fetch it.
+   */
+  boolean unresolvedPlaceholders;
 
-    /**
-     * Placeholders, verbatim (e.g. {@code ${NPM_TOKEN}}), in {@code .npmrc} credentials for this registry
-     * whose variables were unset. Like npm, those credentials are still sent as written, and the placeholders
-     * are reported if the registry rejects them. Typical of an LST built where the variables were set and run
-     * where they are not.
-     */
-    List<String> unresolvedCredentialPlaceholders;
+  /**
+   * Placeholders, verbatim (e.g. {@code ${NPM_TOKEN}}), in {@code .npmrc} credentials for this registry
+   * whose variables were unset. Like npm, those credentials are still sent as written, and the placeholders
+   * are reported if the registry rejects them. Typical of an LST built where the variables were set and run
+   * where they are not.
+   */
+  List<String> unresolvedCredentialPlaceholders;
 
-    public NodeRegistry(@Nullable String scope, String url, @Nullable String authToken, @Nullable String username,
-                        @Nullable String password, @Nullable String authBase64, boolean alwaysAuth,
-                        @Nullable String cafile, boolean strictSsl, boolean unresolvedPlaceholders) {
-        this(scope, url, authToken, username, password, authBase64, alwaysAuth, cafile, strictSsl,
-                unresolvedPlaceholders, emptyList());
-    }
+  public NodeRegistry(@Nullable String scope, String url, @Nullable String authToken, @Nullable String username,
+    @Nullable String password, @Nullable String authBase64, boolean alwaysAuth,
+    @Nullable String cafile, boolean strictSsl, boolean unresolvedPlaceholders) {
+    this(scope, url, authToken, username, password, authBase64, alwaysAuth, cafile, strictSsl,
+      unresolvedPlaceholders, emptyList());
+  }
 }

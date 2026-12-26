@@ -27,35 +27,35 @@ import java.util.function.Predicate;
  */
 final class GatherDepSet {
 
-    private GatherDepSet() {
+  private GatherDepSet() {
+  }
+
+  static Set<Node> gatherDepSet(Collection<Node> set, Predicate<Edge> edgeFilter) {
+    Set<Node> deps = new LinkedHashSet<>(set);
+
+    // a JavaScript Set iterator also visits the members added while it runs
+    List<Node> order = new ArrayList<>(deps);
+    for (int i = 0; i < order.size(); i++) {
+      for (Edge edge : order.get(i).getEdgesOut().values()) {
+        if (edge.getTo() != null && edgeFilter.test(edge) && deps.add(edge.getTo())) {
+          order.add(edge.getTo());
+        }
+      }
     }
 
-    static Set<Node> gatherDepSet(Collection<Node> set, Predicate<Edge> edgeFilter) {
-        Set<Node> deps = new LinkedHashSet<>(set);
-
-        // a JavaScript Set iterator also visits the members added while it runs
-        List<Node> order = new ArrayList<>(deps);
-        for (int i = 0; i < order.size(); i++) {
-            for (Edge edge : order.get(i).getEdgesOut().values()) {
-                if (edge.getTo() != null && edgeFilter.test(edge) && deps.add(edge.getTo())) {
-                    order.add(edge.getTo());
-                }
-            }
+    boolean changed = true;
+    while (changed && !deps.isEmpty()) {
+      changed = false;
+      for (Node dep : new ArrayList<>(deps)) {
+        for (Edge edge : dep.getEdgesIn()) {
+          if (!deps.contains(edge.getFrom()) && edgeFilter.test(edge)) {
+            changed = true;
+            deps.remove(dep);
+            break;
+          }
         }
-
-        boolean changed = true;
-        while (changed && !deps.isEmpty()) {
-            changed = false;
-            for (Node dep : new ArrayList<>(deps)) {
-                for (Edge edge : dep.getEdgesIn()) {
-                    if (!deps.contains(edge.getFrom()) && edgeFilter.test(edge)) {
-                        changed = true;
-                        deps.remove(dep);
-                        break;
-                    }
-                }
-            }
-        }
-        return deps;
+      }
     }
+    return deps;
+  }
 }

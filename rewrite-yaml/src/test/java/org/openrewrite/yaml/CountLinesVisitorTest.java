@@ -24,24 +24,24 @@ import static org.openrewrite.yaml.Assertions.yaml;
 
 class CountLinesVisitorTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void basic() {
-        rewriteRun(
-          yaml(
-            """
-            name: John Doe
-            age: 30
-            hobbies: !important
-              - reading
-              - hiking
-              - coding
-            """,
-            // As a human I can see that there are 6 lines in the above YAML snippets, but we seem
-            // to count the line breaks only, so the first one doesn't count. Inline with other langauges.
-            spec -> spec.afterRecipe(cu ->
-              assertThat(CountLinesVisitor.countLines(cu)).isEqualTo(5))
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void basic() {
+    rewriteRun(
+      yaml(
+        """
+          name: John Doe
+          age: 30
+          hobbies: !important
+            - reading
+            - hiking
+            - coding
+          """,
+        // As a human I can see that there are 6 lines in the above YAML snippets, but we seem
+        // to count the line breaks only, so the first one doesn't count. Inline with other langauges.
+        spec -> spec.afterRecipe(cu ->
+          assertThat(CountLinesVisitor.countLines(cu)).isEqualTo(5))
+      )
+    );
+  }
 }

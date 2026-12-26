@@ -26,64 +26,64 @@ import java.util.Map;
  */
 final class LinkResolver implements Resolver {
 
-    static final String PROTOCOL = "link:";
+  static final String PROTOCOL = "link:";
 
-    @Override
-    public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
-        return descriptor.range.startsWith(PROTOCOL);
-    }
+  @Override
+  public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
+    return descriptor.range.startsWith(PROTOCOL);
+  }
 
-    @Override
-    public boolean supportsLocator(Locator locator, ResolveOptions opts) {
-        return locator.reference.startsWith(PROTOCOL);
-    }
+  @Override
+  public boolean supportsLocator(Locator locator, ResolveOptions opts) {
+    return locator.reference.startsWith(PROTOCOL);
+  }
 
-    @Override
-    public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
-        return false;
-    }
+  @Override
+  public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
+    return false;
+  }
 
-    @Override
-    public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
-        return StructUtils.bindDescriptor(descriptor,
-                Collections.singletonMap("locator", StructUtils.stringifyLocator(fromLocator)));
-    }
+  @Override
+  public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
+    return StructUtils.bindDescriptor(descriptor,
+      Collections.singletonMap("locator", StructUtils.stringifyLocator(fromLocator)));
+  }
 
-    @Override
-    public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
-        return Collections.emptyMap();
-    }
+  @Override
+  public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
+    return Collections.emptyMap();
+  }
 
-    @Override
-    public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
-                                       ResolveOptions opts) {
-        String path = descriptor.range.substring(PROTOCOL.length());
-        return Collections.singletonList(StructUtils.makeLocator(descriptor, PROTOCOL + path));
-    }
+  @Override
+  public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
+    ResolveOptions opts) {
+    String path = descriptor.range.substring(PROTOCOL.length());
+    return Collections.singletonList(StructUtils.makeLocator(descriptor, PROTOCOL + path));
+  }
 
-    @Override
-    public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
-                                    List<Locator> locators, ResolveOptions opts) {
-        return only(getCandidates(descriptor, dependencies, opts).get(0), locators);
-    }
+  @Override
+  public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
+    List<Locator> locators, ResolveOptions opts) {
+    return only(getCandidates(descriptor, dependencies, opts).get(0), locators);
+  }
 
-    @Override
-    public Package resolve(Locator locator, ResolveOptions opts) {
-        return new Package(locator, "0.0.0", opts.getProject().configuration
-                .getString("defaultLanguageName"), Package.SOFT, null, new LinkedHashMap<>(), new LinkedHashMap<>(),
-                new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
-    }
+  @Override
+  public Package resolve(Locator locator, ResolveOptions opts) {
+    return new Package(locator, "0.0.0", opts.getProject().configuration
+        .getString("defaultLanguageName"), Package.SOFT, null, new LinkedHashMap<>(), new LinkedHashMap<>(),
+      new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
+  }
 
-    /**
-     * {@code getSatisfying} of a resolver whose descriptor has one candidate: the locators that are it.
-     */
-    static Satisfying only(Locator locator, List<Locator> locators) {
-        List<Locator> out = new ArrayList<>();
-        for (Locator candidate : locators) {
-            if (candidate.locatorHash.equals(locator.locatorHash)) {
-                out.add(candidate);
-            }
-        }
-        return new Satisfying(out, false);
+  /**
+   * {@code getSatisfying} of a resolver whose descriptor has one candidate: the locators that are it.
+   */
+  static Satisfying only(Locator locator, List<Locator> locators) {
+    List<Locator> out = new ArrayList<>();
+    for (Locator candidate : locators) {
+      if (candidate.locatorHash.equals(locator.locatorHash)) {
+        out.add(candidate);
+      }
     }
+    return new Satisfying(out, false);
+  }
 }

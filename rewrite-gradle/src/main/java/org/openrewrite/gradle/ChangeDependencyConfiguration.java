@@ -44,295 +44,295 @@ import java.util.Iterator;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarations> {
-    @Option(displayName = "Group",
-            description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
-            example = "com.fasterxml.jackson*")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
+    example = "com.fasterxml.jackson*")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
-            example = "jackson-module*")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
+    example = "jackson-module*")
+  String artifactId;
 
-    @Option(displayName = "New configuration",
-            description = "A dependency configuration container.",
-            example = "api")
-    String newConfiguration;
+  @Option(displayName = "New configuration",
+    description = "A dependency configuration container.",
+    example = "api")
+  String newConfiguration;
 
-    @Option(displayName = "Dependency configuration",
-            description = "The dependency configuration to search for dependencies in.",
-            example = "api",
-            required = false)
-    @Nullable
-    String configuration;
+  @Option(displayName = "Dependency configuration",
+    description = "The dependency configuration to search for dependencies in.",
+    example = "api",
+    required = false)
+  @Nullable
+  String configuration;
 
-    String displayName = "Change a Gradle dependency configuration";
+  String displayName = "Change a Gradle dependency configuration";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s` to `%s`", groupId, artifactId, newConfiguration);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s:%s` to `%s`", groupId, artifactId, newConfiguration);
+  }
 
-    String description = "A common example is the need to change `compile` to `api`/`implementation` as " +
-               "[part of the move](https://docs.gradle.org/current/userguide/upgrading_version_6.html) to Gradle 7.x and later.";
+  String description = "A common example is the need to change `compile` to `api`/`implementation` as " +
+    "[part of the move](https://docs.gradle.org/current/userguide/upgrading_version_6.html) to Gradle 7.x and later.";
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(DependencyMatcher.build(groupId + ":" + artifactId));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(DependencyMatcher.build(groupId + ":" + artifactId));
+  }
 
-    Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
+  Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
 
-    @Override
-    public SharedDeclarations getInitialValue(ExecutionContext ctx) {
-        return new SharedDeclarations();
-    }
+  @Override
+  public SharedDeclarations getInitialValue(ExecutionContext ctx) {
+    return new SharedDeclarations();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(SharedDeclarations acc) {
-        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit) {
-                    JavaSourceFile sourceFile = (JavaSourceFile) tree;
-                    acc.record(sourceFile, (JavaSourceFile) changeDeclarations().visitNonNull(sourceFile, ctx));
-                }
-                return tree;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(SharedDeclarations acc) {
+    return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit) {
+          JavaSourceFile sourceFile = (JavaSourceFile) tree;
+          acc.record(sourceFile, (JavaSourceFile) changeDeclarations().visitNonNull(sourceFile, ctx));
+        }
+        return tree;
+      }
+    });
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(SharedDeclarations acc) {
+    return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (!(tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit)) {
+          return tree;
+        }
+        JavaSourceFile before = (JavaSourceFile) tree;
+        JavaSourceFile after = (JavaSourceFile) changeDeclarations().visitNonNull(before, ctx);
+        Optional<GradleProject> project = after.getMarkers().findFirst(GradleProject.class);
+        if (project.isPresent()) {
+          GradleProject updated = acc.update(project.get(), before, after, ctx);
+          if (updated != project.get()) {
+            after = after.withMarkers(after.getMarkers().setByType(updated));
+          }
+        }
+        if (after != before) {
+          JavaSourceSet.markDirty(ctx, after);
+        }
+        return after;
+      }
+    });
+  }
+
+  private JavaIsoVisitor<ExecutionContext> changeDeclarations() {
+    return new JavaIsoVisitor<ExecutionContext>() {
+      // Still need to be able to change the configuration for project dependencies which are not yet supported by the `GradleDependency.Matcher`
+      final MethodMatcher dependencyDsl = new MethodMatcher("DependencyHandlerSpec *(..)");
+
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+
+        boolean kotlin = getCursor().firstEnclosing(K.CompilationUnit.class) != null;
+        if (kotlin && !isKotlinDependencyDsl(m)) {
+          return m;
+        }
+
+        GradleDependency.Matcher gradleDependencyMatcher = new GradleDependency.Matcher()
+          .configuration(configuration);
+
+        Optional<GradleDependency> matchedDependency = gradleDependencyMatcher.get(getCursor());
+        if (!matchedDependency.isPresent() && !matchesOtherDependency(m)) {
+          return m;
+        }
+
+
+        DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
+        if (kotlin && matchedDependency.isPresent()) {
+          return dependencyMatcher.matches(matchedDependency.get().getGroupId(), matchedDependency.get().getArtifactId()) ?
+            changeConfiguration(m) : m;
+        }
+        List<Expression> args = m.getArguments();
+        if (args.get(0) instanceof J.Literal) {
+          J.Literal arg = (J.Literal) args.get(0);
+          if (!(arg.getValue() instanceof String)) {
+            return m;
+          }
+
+          Dependency dependency = DependencyNotation.parse((String) arg.getValue());
+          if (dependency == null || !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
+            return m;
+          }
+        } else if (args.get(0) instanceof G.GString) {
+          G.GString gString = (G.GString) args.get(0);
+          List<J> strings = gString.getStrings();
+          if (strings.size() != 2 || !(strings.get(0) instanceof J.Literal) || !(strings.get(1) instanceof G.GString.Value)) {
+            return m;
+          }
+          J.Literal groupArtifact = (J.Literal) strings.get(0);
+          if (!(groupArtifact.getValue() instanceof String)) {
+            return m;
+          }
+
+          Dependency dependency = DependencyNotation.parse((String) groupArtifact.getValue());
+          if (dependency == null || !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
+            return m;
+          }
+        } else if (args.get(0) instanceof G.MapEntry) {
+          if (args.size() < 2) {
+            return m;
+          }
+
+          String groupId = null;
+          String artifactId = null;
+          for (Expression e : args) {
+            if (!(e instanceof G.MapEntry)) {
+              continue;
             }
-        });
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(SharedDeclarations acc) {
-        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (!(tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit)) {
-                    return tree;
-                }
-                JavaSourceFile before = (JavaSourceFile) tree;
-                JavaSourceFile after = (JavaSourceFile) changeDeclarations().visitNonNull(before, ctx);
-                Optional<GradleProject> project = after.getMarkers().findFirst(GradleProject.class);
-                if (project.isPresent()) {
-                    GradleProject updated = acc.update(project.get(), before, after, ctx);
-                    if (updated != project.get()) {
-                        after = after.withMarkers(after.getMarkers().setByType(updated));
-                    }
-                }
-                if (after != before) {
-                    JavaSourceSet.markDirty(ctx, after);
-                }
-                return after;
+            G.MapEntry arg = (G.MapEntry) e;
+            if (!(arg.getKey() instanceof J.Literal) || !(arg.getValue() instanceof J.Literal)) {
+              continue;
             }
-        });
-    }
-
-    private JavaIsoVisitor<ExecutionContext> changeDeclarations() {
-        return new JavaIsoVisitor<ExecutionContext>() {
-            // Still need to be able to change the configuration for project dependencies which are not yet supported by the `GradleDependency.Matcher`
-            final MethodMatcher dependencyDsl = new MethodMatcher("DependencyHandlerSpec *(..)");
-
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-
-                boolean kotlin = getCursor().firstEnclosing(K.CompilationUnit.class) != null;
-                if (kotlin && !isKotlinDependencyDsl(m)) {
-                    return m;
-                }
-
-                GradleDependency.Matcher gradleDependencyMatcher = new GradleDependency.Matcher()
-                        .configuration(configuration);
-
-                Optional<GradleDependency> matchedDependency = gradleDependencyMatcher.get(getCursor());
-                if (!matchedDependency.isPresent() && !matchesOtherDependency(m)) {
-                    return m;
-                }
-
-
-                DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
-                if (kotlin && matchedDependency.isPresent()) {
-                    return dependencyMatcher.matches(matchedDependency.get().getGroupId(), matchedDependency.get().getArtifactId()) ?
-                            changeConfiguration(m) : m;
-                }
-                List<Expression> args = m.getArguments();
-                if (args.get(0) instanceof J.Literal) {
-                    J.Literal arg = (J.Literal) args.get(0);
-                    if (!(arg.getValue() instanceof String)) {
-                        return m;
-                    }
-
-                    Dependency dependency = DependencyNotation.parse((String) arg.getValue());
-                    if (dependency == null || !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
-                        return m;
-                    }
-                } else if (args.get(0) instanceof G.GString) {
-                    G.GString gString = (G.GString) args.get(0);
-                    List<J> strings = gString.getStrings();
-                    if (strings.size() != 2 || !(strings.get(0) instanceof J.Literal) || !(strings.get(1) instanceof G.GString.Value)) {
-                        return m;
-                    }
-                    J.Literal groupArtifact = (J.Literal) strings.get(0);
-                    if (!(groupArtifact.getValue() instanceof String)) {
-                        return m;
-                    }
-
-                    Dependency dependency = DependencyNotation.parse((String) groupArtifact.getValue());
-                    if (dependency == null || !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
-                        return m;
-                    }
-                } else if (args.get(0) instanceof G.MapEntry) {
-                    if (args.size() < 2) {
-                        return m;
-                    }
-
-                    String groupId = null;
-                    String artifactId = null;
-                    for (Expression e : args) {
-                        if (!(e instanceof G.MapEntry)) {
-                            continue;
-                        }
-                        G.MapEntry arg = (G.MapEntry) e;
-                        if (!(arg.getKey() instanceof J.Literal) || !(arg.getValue() instanceof J.Literal)) {
-                            continue;
-                        }
-                        J.Literal key = (J.Literal) arg.getKey();
-                        J.Literal value = (J.Literal) arg.getValue();
-                        if (!(key.getValue() instanceof String) || !(value.getValue() instanceof String)) {
-                            continue;
-                        }
-                        String keyValue = (String) key.getValue();
-                        String valueValue = (String) value.getValue();
-                        if ("group".equals(keyValue)) {
-                            groupId = valueValue;
-                        } else if ("name".equals(keyValue)) {
-                            artifactId = valueValue;
-                        }
-                    }
-
-                    if (artifactId == null || !dependencyMatcher.matches(groupId, artifactId)) {
-                        return m;
-                    }
-                } else if (args.get(0) instanceof G.MapLiteral) {
-                    if (args.size() < 2) {
-                        return m;
-                    }
-
-                    G.MapLiteral map = (G.MapLiteral) args.get(0);
-                    String groupId = null;
-                    String artifactId = null;
-                    for (G.MapEntry arg : map.getElements()) {
-                        if (!(arg.getKey() instanceof J.Literal) || !(arg.getValue() instanceof J.Literal)) {
-                            continue;
-                        }
-                        J.Literal key = (J.Literal) arg.getKey();
-                        J.Literal value = (J.Literal) arg.getValue();
-                        if (!(key.getValue() instanceof String) || !(value.getValue() instanceof String)) {
-                            continue;
-                        }
-                        String keyValue = (String) key.getValue();
-                        String valueValue = (String) value.getValue();
-                        if ("group".equals(keyValue)) {
-                            groupId = valueValue;
-                        } else if ("name".equals(keyValue)) {
-                            artifactId = valueValue;
-                        }
-                    }
-
-                    if (artifactId == null || !dependencyMatcher.matches(groupId, artifactId)) {
-                        return m;
-                    }
-                } else if (args.get(0) instanceof J.MethodInvocation) {
-                    J.MethodInvocation inner = (J.MethodInvocation) args.get(0);
-                    if (!("project".equals(inner.getSimpleName()) || "platform".equals(inner.getSimpleName()) || "enforcedPlatform".equals(inner.getSimpleName()))) {
-                        return m;
-                    }
-                    List<Expression> innerArgs = inner.getArguments();
-                    if (!(innerArgs.get(0) instanceof J.Literal)) {
-                        return m;
-                    }
-                    J.Literal value = (J.Literal) innerArgs.get(0);
-                    if (!(value.getValue() instanceof String)) {
-                        return m;
-                    }
-
-                    Dependency dependency;
-                    if ("project".equals(inner.getSimpleName())) {
-                        dependency = Dependency.builder()
-                                .gav(new GroupArtifactVersion("", ((String) value.getValue()).substring(1), null))
-                                .build();
-                    } else {
-                        dependency = DependencyNotation.parse((String) value.getValue());
-                    }
-
-                    if (dependency == null || !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
-                        return m;
-                    }
-                } else {
-                    return m;
-                }
-
-                return changeConfiguration(m);
+            J.Literal key = (J.Literal) arg.getKey();
+            J.Literal value = (J.Literal) arg.getValue();
+            if (!(key.getValue() instanceof String) || !(value.getValue() instanceof String)) {
+              continue;
             }
-
-            private J.MethodInvocation changeConfiguration(J.MethodInvocation m) {
-                if (newConfiguration.equals(m.getSimpleName())) {
-                    return m;
-                }
-                return m.withName(m.getName().withSimpleName(newConfiguration));
+            String keyValue = (String) key.getValue();
+            String valueValue = (String) value.getValue();
+            if ("group".equals(keyValue)) {
+              groupId = valueValue;
+            } else if ("name".equals(keyValue)) {
+              artifactId = valueValue;
             }
+          }
 
-            private boolean isKotlinDependencyDsl(J.MethodInvocation method) {
-                if (method.getSelect() != null) {
-                    return false;
-                }
-                boolean dependencies = false;
-                Iterator<Object> path = getCursor().getParentOrThrow().getPath();
-                while (path.hasNext()) {
-                    Object value = path.next();
-                    if (!(value instanceof J.MethodInvocation)) {
-                        continue;
-                    }
-                    J.MethodInvocation enclosing = (J.MethodInvocation) value;
-                    if (enclosing.getSelect() != null) {
-                        return false;
-                    }
-                    if (!dependencies) {
-                        if (!"dependencies".equals(enclosing.getSimpleName())) {
-                            return false;
-                        }
-                        dependencies = true;
-                    } else if (!("subprojects".equals(enclosing.getSimpleName()) ||
-                                 "allprojects".equals(enclosing.getSimpleName()) ||
-                                 "project".equals(enclosing.getSimpleName()) ||
-                                 "buildscript".equals(enclosing.getSimpleName()))) {
-                        return false;
-                    }
-                }
-                return dependencies;
+          if (artifactId == null || !dependencyMatcher.matches(groupId, artifactId)) {
+            return m;
+          }
+        } else if (args.get(0) instanceof G.MapLiteral) {
+          if (args.size() < 2) {
+            return m;
+          }
+
+          G.MapLiteral map = (G.MapLiteral) args.get(0);
+          String groupId = null;
+          String artifactId = null;
+          for (G.MapEntry arg : map.getElements()) {
+            if (!(arg.getKey() instanceof J.Literal) || !(arg.getValue() instanceof J.Literal)) {
+              continue;
             }
-
-            private boolean matchesOtherDependency(J.MethodInvocation m) {
-                if (!dependencyDsl.matches(m)) {
-                    SourceFile source = getCursor().firstEnclosing(SourceFile.class);
-                    GradleProject project = source == null ? null : source.getMarkers().findFirst(GradleProject.class).orElse(null);
-                    if (!(source instanceof K.CompilationUnit) || project == null ||
-                        project.getConfiguration(m.getSimpleName()) == null) {
-                        return false;
-                    }
-                }
-
-                if (m.getArguments().isEmpty() || !(m.getArguments().get(0) instanceof J.MethodInvocation)) {
-                    return false;
-                }
-
-                J.MethodInvocation inner = (J.MethodInvocation) m.getArguments().get(0);
-                if (!("project".equals(inner.getSimpleName()) || "platform".equals(inner.getSimpleName()) || "enforcedPlatform".equals(inner.getSimpleName()))) {
-                    return false;
-                }
-
-                return StringUtils.isBlank(configuration) || configuration.equals(m.getSimpleName());
+            J.Literal key = (J.Literal) arg.getKey();
+            J.Literal value = (J.Literal) arg.getValue();
+            if (!(key.getValue() instanceof String) || !(value.getValue() instanceof String)) {
+              continue;
             }
-        };
-    }
+            String keyValue = (String) key.getValue();
+            String valueValue = (String) value.getValue();
+            if ("group".equals(keyValue)) {
+              groupId = valueValue;
+            } else if ("name".equals(keyValue)) {
+              artifactId = valueValue;
+            }
+          }
+
+          if (artifactId == null || !dependencyMatcher.matches(groupId, artifactId)) {
+            return m;
+          }
+        } else if (args.get(0) instanceof J.MethodInvocation) {
+          J.MethodInvocation inner = (J.MethodInvocation) args.get(0);
+          if (!("project".equals(inner.getSimpleName()) || "platform".equals(inner.getSimpleName()) || "enforcedPlatform".equals(inner.getSimpleName()))) {
+            return m;
+          }
+          List<Expression> innerArgs = inner.getArguments();
+          if (!(innerArgs.get(0) instanceof J.Literal)) {
+            return m;
+          }
+          J.Literal value = (J.Literal) innerArgs.get(0);
+          if (!(value.getValue() instanceof String)) {
+            return m;
+          }
+
+          Dependency dependency;
+          if ("project".equals(inner.getSimpleName())) {
+            dependency = Dependency.builder()
+              .gav(new GroupArtifactVersion("", ((String) value.getValue()).substring(1), null))
+              .build();
+          } else {
+            dependency = DependencyNotation.parse((String) value.getValue());
+          }
+
+          if (dependency == null || !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
+            return m;
+          }
+        } else {
+          return m;
+        }
+
+        return changeConfiguration(m);
+      }
+
+      private J.MethodInvocation changeConfiguration(J.MethodInvocation m) {
+        if (newConfiguration.equals(m.getSimpleName())) {
+          return m;
+        }
+        return m.withName(m.getName().withSimpleName(newConfiguration));
+      }
+
+      private boolean isKotlinDependencyDsl(J.MethodInvocation method) {
+        if (method.getSelect() != null) {
+          return false;
+        }
+        boolean dependencies = false;
+        Iterator<Object> path = getCursor().getParentOrThrow().getPath();
+        while (path.hasNext()) {
+          Object value = path.next();
+          if (!(value instanceof J.MethodInvocation)) {
+            continue;
+          }
+          J.MethodInvocation enclosing = (J.MethodInvocation) value;
+          if (enclosing.getSelect() != null) {
+            return false;
+          }
+          if (!dependencies) {
+            if (!"dependencies".equals(enclosing.getSimpleName())) {
+              return false;
+            }
+            dependencies = true;
+          } else if (!("subprojects".equals(enclosing.getSimpleName()) ||
+            "allprojects".equals(enclosing.getSimpleName()) ||
+            "project".equals(enclosing.getSimpleName()) ||
+            "buildscript".equals(enclosing.getSimpleName()))) {
+            return false;
+          }
+        }
+        return dependencies;
+      }
+
+      private boolean matchesOtherDependency(J.MethodInvocation m) {
+        if (!dependencyDsl.matches(m)) {
+          SourceFile source = getCursor().firstEnclosing(SourceFile.class);
+          GradleProject project = source == null ? null : source.getMarkers().findFirst(GradleProject.class).orElse(null);
+          if (!(source instanceof K.CompilationUnit) || project == null ||
+            project.getConfiguration(m.getSimpleName()) == null) {
+            return false;
+          }
+        }
+
+        if (m.getArguments().isEmpty() || !(m.getArguments().get(0) instanceof J.MethodInvocation)) {
+          return false;
+        }
+
+        J.MethodInvocation inner = (J.MethodInvocation) m.getArguments().get(0);
+        if (!("project".equals(inner.getSimpleName()) || "platform".equals(inner.getSimpleName()) || "enforcedPlatform".equals(inner.getSimpleName()))) {
+          return false;
+        }
+
+        return StringUtils.isBlank(configuration) || configuration.equals(m.getSimpleName());
+      }
+    };
+  }
 }

@@ -32,5 +32,5 @@ import java.util.UUID;
 @Value
 @With
 public class HtmlImpliedClose implements Marker {
-    UUID id;
+  UUID id;
 }

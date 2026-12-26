@@ -23,15 +23,15 @@ import org.openrewrite.Recipe;
 
 @JsonIgnoreType
 public class JVMTestSuitesDefined extends DataTable<JVMTestSuitesDefined.Row> {
-    public JVMTestSuitesDefined(Recipe recipe) {
-        super(recipe, "`JVMTestSuites` ", "The Gradle `JVMTestSuites` that are configured in a build.");
-    }
+  public JVMTestSuitesDefined(Recipe recipe) {
+    super(recipe, "`JVMTestSuites` ", "The Gradle `JVMTestSuites` that are configured in a build.");
+  }
 
-    @Value
-    public static class Row {
+  @Value
+  public static class Row {
 
-        @Column(displayName = "`JVMTestSuite` name",
-                description = "Name of the defined `JVMTestSuite`.")
-        String name;
-    }
+    @Column(displayName = "`JVMTestSuite` name",
+      description = "Name of the defined `JVMTestSuite`.")
+    String name;
+  }
 }

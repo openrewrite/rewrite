@@ -39,99 +39,99 @@ import static java.util.stream.Collectors.toList;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class CreateJsonFile extends ScanningRecipe<AtomicBoolean> {
-    @Option(displayName = "Relative file path",
-            description = "File path of new file.",
-            example = "foo/bar/baz.json")
-    String relativeFileName;
+  @Option(displayName = "Relative file path",
+    description = "File path of new file.",
+    example = "foo/bar/baz.json")
+  String relativeFileName;
 
-    @Language("json")
-    @Option(displayName = "File contents",
-            description = "Multiline text content for the file.",
-            example = "{\"a\": {\"property\": \"value\"}, \"another\": {\"property\": \"value\"}}",
-            required = false)
-    @Nullable
-    String fileContents;
+  @Language("json")
+  @Option(displayName = "File contents",
+    description = "Multiline text content for the file.",
+    example = "{\"a\": {\"property\": \"value\"}, \"another\": {\"property\": \"value\"}}",
+    required = false)
+  @Nullable
+  String fileContents;
 
-    @Option(displayName = "File contents URL",
-            description = "URL to file containing text content for the file. Use either `fileContents` or `fileContentsUrl` option.",
-            example = "http://foo.bar/baz.json",
-            required = false)
-    @Nullable
-    String fileContentsUrl;
+  @Option(displayName = "File contents URL",
+    description = "URL to file containing text content for the file. Use either `fileContents` or `fileContentsUrl` option.",
+    example = "http://foo.bar/baz.json",
+    required = false)
+  @Nullable
+  String fileContentsUrl;
 
-    @Option(displayName = "Overwrite existing file",
-            description = "If there is an existing file, should it be overwritten.",
-            required = false)
-    @Nullable
-    Boolean overwriteExisting;
+  @Option(displayName = "Overwrite existing file",
+    description = "If there is an existing file, should it be overwritten.",
+    required = false)
+  @Nullable
+  Boolean overwriteExisting;
 
-    String displayName = "Create JSON file";
+  String displayName = "Create JSON file";
 
-    String description = "Create a new JSON file.";
+  String description = "Create a new JSON file.";
 
-    @Override
-    public AtomicBoolean getInitialValue(ExecutionContext ctx) {
-        return new AtomicBoolean(true);
+  @Override
+  public AtomicBoolean getInitialValue(ExecutionContext ctx) {
+    return new AtomicBoolean(true);
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(AtomicBoolean shouldCreate) {
+    return new CreateFileVisitor(Paths.get(relativeFileName), shouldCreate);
+  }
+
+  @Override
+  public Collection<SourceFile> generate(AtomicBoolean shouldCreate, ExecutionContext ctx) {
+    if (shouldCreate.get()) {
+      return parse(getJsonContents(ctx)).collect(toList());
     }
+    return emptyList();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(AtomicBoolean shouldCreate) {
-        return new CreateFileVisitor(Paths.get(relativeFileName), shouldCreate);
-    }
-
-    @Override
-    public Collection<SourceFile> generate(AtomicBoolean shouldCreate, ExecutionContext ctx) {
-        if (shouldCreate.get()) {
-            return parse(getJsonContents(ctx)).collect(toList());
-        }
-        return emptyList();
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(AtomicBoolean created) {
-        Path path = Paths.get(relativeFileName);
-        return new JsonVisitor<ExecutionContext>() {
-            @Override
-            public Json visitDocument(Json.Document document, ExecutionContext ctx) {
-                if (Boolean.TRUE.equals(overwriteExisting) && path.equals(document.getSourcePath())) {
-                    @Language("json")
-                    String jsonContents = getJsonContents(ctx);
-                    if (StringUtils.isBlank(jsonContents)) {
-                        return document.withValue(null);
-                    }
-                    if (document.printAll().equals(jsonContents)) {
-                        return document;
-                    }
-                    Optional<SourceFile> sourceFiles = parse(jsonContents).findFirst();
-                    if (sourceFiles.isPresent()) {
-                        SourceFile sourceFile = sourceFiles.get();
-                        if (sourceFile instanceof Json.Document) {
-                            return document.withValue(((Json.Document) sourceFile).getValue());
-                        }
-                    }
-                }
-                return document;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(AtomicBoolean created) {
+    Path path = Paths.get(relativeFileName);
+    return new JsonVisitor<ExecutionContext>() {
+      @Override
+      public Json visitDocument(Json.Document document, ExecutionContext ctx) {
+        if (Boolean.TRUE.equals(overwriteExisting) && path.equals(document.getSourcePath())) {
+          @Language("json")
+          String jsonContents = getJsonContents(ctx);
+          if (StringUtils.isBlank(jsonContents)) {
+            return document.withValue(null);
+          }
+          if (document.printAll().equals(jsonContents)) {
+            return document;
+          }
+          Optional<SourceFile> sourceFiles = parse(jsonContents).findFirst();
+          if (sourceFiles.isPresent()) {
+            SourceFile sourceFile = sourceFiles.get();
+            if (sourceFile instanceof Json.Document) {
+              return document.withValue(((Json.Document) sourceFile).getValue());
             }
-        };
-    }
-
-    /**
-     * Parses as the target file, whose name decides whether the contents are one JSON value or JSON Lines.
-     */
-    private Stream<SourceFile> parse(@Language("json") String contents) {
-        return JsonParser.builder().build().parseInputs(
-                singletonList(Parser.Input.fromString(Paths.get(relativeFileName), contents)),
-                null, new InMemoryExecutionContext());
-    }
-
-    @Language("json")
-    private String getJsonContents(ExecutionContext ctx) {
-        @Language("json") String jsonContents = fileContents;
-        if (jsonContents == null && fileContentsUrl != null) {
-            jsonContents = Remote.builder(Paths.get(relativeFileName))
-                    .build(URI.create(fileContentsUrl))
-                    .printAll(ctx);
+          }
         }
-        return jsonContents == null ? "" : jsonContents;
+        return document;
+      }
+    };
+  }
+
+  /**
+   * Parses as the target file, whose name decides whether the contents are one JSON value or JSON Lines.
+   */
+  private Stream<SourceFile> parse(@Language("json") String contents) {
+    return JsonParser.builder().build().parseInputs(
+      singletonList(Parser.Input.fromString(Paths.get(relativeFileName), contents)),
+      null, new InMemoryExecutionContext());
+  }
+
+  @Language("json")
+  private String getJsonContents(ExecutionContext ctx) {
+    @Language("json") String jsonContents = fileContents;
+    if (jsonContents == null && fileContentsUrl != null) {
+      jsonContents = Remote.builder(Paths.get(relativeFileName))
+        .build(URI.create(fileContentsUrl))
+        .printAll(ctx);
     }
+    return jsonContents == null ? "" : jsonContents;
+  }
 }

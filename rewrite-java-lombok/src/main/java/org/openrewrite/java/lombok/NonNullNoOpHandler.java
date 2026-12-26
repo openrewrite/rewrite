@@ -24,7 +24,7 @@ import lombok.javac.JavacNode;
 
 @HandlerPriority(512)
 public class NonNullNoOpHandler extends JavacAnnotationHandler<NonNull> {
-    @Override
-    public void handle(AnnotationValues<NonNull> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
-    }
+  @Override
+  public void handle(AnnotationValues<NonNull> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
+  }
 }

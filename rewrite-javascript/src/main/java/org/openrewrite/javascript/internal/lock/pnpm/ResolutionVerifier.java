@@ -23,39 +23,39 @@ import org.jspecify.annotations.Nullable;
  */
 interface ResolutionVerifier {
 
-    /**
-     * What {@code verify} answers: ok, or the violation's code and reason.
-     */
-    @Value
-    class Result {
-        static final Result OK = new Result(true, null, null);
+  /**
+   * What {@code verify} answers: ok, or the violation's code and reason.
+   */
+  @Value
+  class Result {
+    static final Result OK = new Result(true, null, null);
 
-        boolean ok;
+    boolean ok;
 
-        @Nullable
-        String code;
+    @Nullable
+    String code;
 
-        @Nullable
-        String reason;
-    }
+    @Nullable
+    String reason;
+  }
 
-    Result verify(@Nullable Object resolution, String name, String version);
+  Result verify(@Nullable Object resolution, String name, String version);
 
-    /**
-     * {@link #verify(Object, String, String)} of an entry whose dep path names a non-semver version (a tarball's URL),
-     * which from 11.5.2 the npm verifier passes.
-     */
-    default Result verify(@Nullable Object resolution, String name, String version,
-                          @Nullable String nonSemverVersion) {
-        return verify(resolution, name, version);
-    }
+  /**
+   * {@link #verify(Object, String, String)} of an entry whose dep path names a non-semver version (a tarball's URL),
+   * which from 11.5.2 the npm verifier passes.
+   */
+  default Result verify(@Nullable Object resolution, String name, String version,
+    @Nullable String nonSemverVersion) {
+    return verify(resolution, name, version);
+  }
 
-    /**
-     * {@link #verify(Object, String, String, String)} of an entry whose dep path is registry-qualified, which from
-     * 11.20.0 names the registry the npm verifier checks it against.
-     */
-    default Result verify(@Nullable Object resolution, String name, String version,
-                          @Nullable String nonSemverVersion, @Nullable String registryName) {
-        return verify(resolution, name, version, nonSemverVersion);
-    }
+  /**
+   * {@link #verify(Object, String, String, String)} of an entry whose dep path is registry-qualified, which from
+   * 11.20.0 names the registry the npm verifier checks it against.
+   */
+  default Result verify(@Nullable Object resolution, String name, String version,
+    @Nullable String nonSemverVersion, @Nullable String registryName) {
+    return verify(resolution, name, version, nonSemverVersion);
+  }
 }

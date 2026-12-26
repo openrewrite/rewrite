@@ -23,19 +23,19 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class WorkdirTest implements RewriteTest {
 
-    @Test
-    void workdirInstruction() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              WORKDIR /app
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                var workdir = (Docker.Workdir) doc.getStages().getFirst().getInstructions().getLast();
-                assertThat(((Docker.Literal) workdir.getPath().getContents().getFirst()).getText()).isEqualTo("/app");
-            })
-          )
-        );
-    }
+  @Test
+  void workdirInstruction() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          WORKDIR /app
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          var workdir = (Docker.Workdir) doc.getStages().getFirst().getInstructions().getLast();
+          assertThat(((Docker.Literal) workdir.getPath().getContents().getFirst()).getText()).isEqualTo("/app");
+        })
+      )
+    );
+  }
 }

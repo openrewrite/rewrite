@@ -24,6 +24,6 @@ import java.util.List;
  */
 @Value
 public class PackageListing {
-    String packageName;
-    List<PackageFile> files;
+  String packageName;
+  List<PackageFile> files;
 }

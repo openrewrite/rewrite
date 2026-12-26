@@ -39,361 +39,361 @@ import static org.openrewrite.java.Assertions.version;
 @SuppressWarnings("InfiniteRecursion")
 class MethodParamPadTest implements RewriteTest {
 
-    static Iterable<NamedStyles> namedStyles(Collection<Style> styles) {
-        return singletonList(new NamedStyles(Tree.randomId(), "Test", "test", "test", emptySet(), styles));
-    }
+  static Iterable<NamedStyles> namedStyles(Collection<Style> styles) {
+    return singletonList(new NamedStyles(Tree.randomId(), "Test", "test", "test", emptySet(), styles));
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new MethodParamPad());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new MethodParamPad());
+  }
 
-    @DocumentExample
-    @Test
-    void addSpacePadding() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(
-            new MethodParamPadStyle(true, false)
-          )))),
-          java(
-            """
-              enum E {
-                  E1()
+  @DocumentExample
+  @Test
+  void addSpacePadding() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(
+        new MethodParamPadStyle(true, false)
+      )))),
+      java(
+        """
+          enum E {
+              E1()
+          }
+
+          class B {
+          }
+
+          class A extends B {
+              A() {
+                  super();
               }
 
-              class B {
+              static void method(int x, int y) {
+                  A a = new A();
+                  method(0, 1);
+              }
+          }
+          """,
+        """
+          enum E {
+              E1 ()
+          }
+
+          class B {
+          }
+
+          class A extends B {
+              A () {
+                  super ();
               }
 
-              class A extends B {
-                  A() {
-                      super();
-                  }
-
-                  static void method(int x, int y) {
-                      A a = new A();
-                      method(0, 1);
-                  }
+              static void method (int x, int y) {
+                  A a = new A ();
+                  method (0, 1);
               }
-              """,
-            """
-              enum E {
-                  E1 ()
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  @Test
+  void removeSpacePadding() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(
+        new MethodParamPadStyle(false, false)
+      )))),
+      java(
+        """
+          enum E {
+              E1 ()
+          }
+
+          class B {
+          }
+
+          class A extends B {
+              A () {
+                  super ();
               }
 
-              class B {
+              static void method (int x, int y) {
+                  A a = new A ();
+                  method (0, 1);
+              }
+          }
+          """,
+        """
+          enum E {
+              E1()
+          }
+
+          class B {
+          }
+
+          class A extends B {
+              A() {
+                  super();
               }
 
-              class A extends B {
-                  A () {
-                      super ();
-                  }
-
-                  static void method (int x, int y) {
-                      A a = new A ();
-                      method (0, 1);
-                  }
+              static void method(int x, int y) {
+                  A a = new A();
+                  method(0, 1);
               }
-              """,
-            autoFormatIsIdempotent()
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  @Test
+  void allowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(
+        new MethodParamPadStyle(true, true)
+      )))),
+      java(
+        """
+          enum E {
+              E1
+                      ()
+          }
+
+          class B {
+          }
+
+          class A extends B {
+              A
+                      () {
+                  super
+                          ();
+              }
+
+              static void method
+                      (int x, int y) {
+                  A a = new A
+                          ();
+                  method
+                          (0, 1);
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(
+        new MethodParamPadStyle(false, false)
+      )))),
+      java(
+        """
+          enum E {
+              E1
+                      ()
+          }
+
+          class B {
+          }
+
+          class A extends B {
+              A
+                      () {
+                  super
+                          ();
+              }
+
+              static void method
+                      (int x, int y) {
+                  A a = new A
+                          ();
+                  method
+                          (0, 1);
+              }
+          }
+          """,
+        """
+          enum E {
+              E1()
+          }
+
+          class B {
+          }
+
+          class A extends B {
+              A() {
+                  super();
+              }
+
+              static void method(int x, int y) {
+                  A a = new A();
+                  method(0, 1);
+              }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  @Test
+  void removeLineBreaksAndAddSpaces() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(
+        new MethodParamPadStyle(true, false)
+      )))),
+      java(
+        """
+          enum E {
+              E1
+                      ()
+          }
+
+          class B {
+          }
+
+          class A extends B {
+              A
+                      () {
+                  super
+                          ();
+              }
+
+              static void method
+                      (int x, int y) {
+                  A a = new A
+                          ();
+                  method
+                          (0, 1);
+              }
+          }
+          """,
+        """
+          enum E {
+              E1 ()
+          }
+
+          class B {
+          }
+
+          class A extends B {
+              A () {
+                  super ();
+              }
+
+              static void method (int x, int y) {
+                  A a = new A ();
+                  method (0, 1);
+              }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  @Test
+  void initializeStyleWhenOtherwiseNotProvided() {
+    rewriteRun(
+      java(
+        """
+          enum E {
+              E1()
+          }
+          """
+      )
+    );
+  }
+
+  @SuppressWarnings("StatementWithEmptyBody")
+  @Test
+  void bodyNotFormatted() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              void test() {
+                  for  (int i=0;i<10;i++) {}
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void javadocNotFormatted() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              /**
+               * @see java.sql.Connection#createArrayOf(String, Object[])
+               */
+              void test() {
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void staticGenericMethodWithoutSpaceBeforeTypeParameters() {
+    rewriteRun(
+      java(
+        """
+          import java.util.Map;
+
+          class A<K, V> {
+              public static<K, V> A<K, V> of(Map.Entry<K, V> entry) {
+                  return new A<>();
+              }
+          }
+          """,
+        """
+          import java.util.Map;
+
+          class A<K, V> {
+              public static <K, V> A<K, V> of(Map.Entry<K, V> entry) {
+                  return new A<>();
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void recordWithCompactConstructor() {
+    rewriteRun(
+      version(java(
+        """
+          import java.util.Objects;
+
+          public record HttpClientTrafficLogData(
+              String request,
+              String response
           )
-        );
-    }
-
-    @Test
-    void removeSpacePadding() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(
-            new MethodParamPadStyle(false, false)
-          )))),
-          java(
-            """
-              enum E {
-                  E1 ()
-              }
-
-              class B {
-              }
-
-              class A extends B {
-                  A () {
-                      super ();
-                  }
-
-                  static void method (int x, int y) {
-                      A a = new A ();
-                      method (0, 1);
-                  }
-              }
-              """,
-            """
-              enum E {
-                  E1()
-              }
-
-              class B {
-              }
-
-              class A extends B {
-                  A() {
-                      super();
-                  }
-
-                  static void method(int x, int y) {
-                      A a = new A();
-                      method(0, 1);
-                  }
-              }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
-
-    @Test
-    void allowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(
-            new MethodParamPadStyle(true, true)
-          )))),
-          java(
-            """
-              enum E {
-                  E1
-                          ()
-              }
-
-              class B {
-              }
-
-              class A extends B {
-                  A
-                          () {
-                      super
-                              ();
-                  }
-
-                  static void method
-                          (int x, int y) {
-                      A a = new A
-                              ();
-                      method
-                              (0, 1);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(
-            new MethodParamPadStyle(false, false)
-          )))),
-          java(
-            """
-              enum E {
-                  E1
-                          ()
-              }
-
-              class B {
-              }
-
-              class A extends B {
-                  A
-                          () {
-                      super
-                              ();
-                  }
-
-                  static void method
-                          (int x, int y) {
-                      A a = new A
-                              ();
-                      method
-                              (0, 1);
-                  }
-              }
-              """,
-            """
-              enum E {
-                  E1()
-              }
-
-              class B {
-              }
-
-              class A extends B {
-                  A() {
-                      super();
-                  }
-
-                  static void method(int x, int y) {
-                      A a = new A();
-                      method(0, 1);
-                  }
-              }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
-
-    @Test
-    void removeLineBreaksAndAddSpaces() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(
-            new MethodParamPadStyle(true, false)
-          )))),
-          java(
-            """
-              enum E {
-                  E1
-                          ()
-              }
-
-              class B {
-              }
-
-              class A extends B {
-                  A
-                          () {
-                      super
-                              ();
-                  }
-
-                  static void method
-                          (int x, int y) {
-                      A a = new A
-                              ();
-                      method
-                              (0, 1);
-                  }
-              }
-              """,
-            """
-              enum E {
-                  E1 ()
-              }
-
-              class B {
-              }
-
-              class A extends B {
-                  A () {
-                      super ();
-                  }
-
-                  static void method (int x, int y) {
-                      A a = new A ();
-                      method (0, 1);
-                  }
-              }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
-
-    @Test
-    void initializeStyleWhenOtherwiseNotProvided() {
-        rewriteRun(
-          java(
-            """
-              enum E {
-                  E1()
-              }
-              """
-          )
-        );
-    }
-
-    @SuppressWarnings("StatementWithEmptyBody")
-    @Test
-    void bodyNotFormatted() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  void test() {
-                      for  (int i=0;i<10;i++) {}
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void javadocNotFormatted() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  /**
-                   * @see java.sql.Connection#createArrayOf(String, Object[])
-                   */
-                  void test() {
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void staticGenericMethodWithoutSpaceBeforeTypeParameters() {
-        rewriteRun(
-          java(
-            """
-              import java.util.Map;
-
-              class A<K, V> {
-                  public static<K, V> A<K, V> of(Map.Entry<K, V> entry) {
-                      return new A<>();
-                  }
-              }
-              """,
-            """
-              import java.util.Map;
-
-              class A<K, V> {
-                  public static <K, V> A<K, V> of(Map.Entry<K, V> entry) {
-                      return new A<>();
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void recordWithCompactConstructor() {
-        rewriteRun(
-          version(java(
-            """
-              import java.util.Objects;
-
-              public record HttpClientTrafficLogData(
-                  String request,
-                  String response
-              )
+          {
+              public HttpClientTrafficLogData
               {
-                  public HttpClientTrafficLogData
-                  {
-                      Objects.requireNonNull(request, "request must not be null");
-                      Objects.requireNonNull(response, "response must not be null");
-                  }
+                  Objects.requireNonNull(request, "request must not be null");
+                  Objects.requireNonNull(response, "response must not be null");
               }
-              """
-          ), 17)
-        );
-    }
+          }
+          """
+      ), 17)
+    );
+  }
 
-    private static Consumer<SourceSpec<J.CompilationUnit>> autoFormatIsIdempotent() {
-        return spec -> spec.afterRecipe(cu ->
-          assertThat(new AutoFormatVisitor<>().visit(cu, 0)).isEqualTo(cu));
-    }
+  private static Consumer<SourceSpec<J.CompilationUnit>> autoFormatIsIdempotent() {
+    return spec -> spec.afterRecipe(cu ->
+      assertThat(new AutoFormatVisitor<>().visit(cu, 0)).isEqualTo(cu));
+  }
 }

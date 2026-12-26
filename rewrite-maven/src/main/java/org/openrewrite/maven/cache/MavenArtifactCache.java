@@ -25,76 +25,76 @@ import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 
 public interface MavenArtifactCache {
-    MavenArtifactCache NOOP = new MavenArtifactCache() {
+  MavenArtifactCache NOOP = new MavenArtifactCache() {
 
-        @Override
-        public @Nullable Path getArtifact(ResolvedDependency dependency) {
-            return null;
-        }
+    @Override
+    public @Nullable Path getArtifact(ResolvedDependency dependency) {
+      return null;
+    }
 
-        @Override
-        public @Nullable Path putArtifact(ResolvedDependency dependency, InputStream is, Consumer<Throwable> onError) {
-            try {
-                is.close();
-            } catch (IOException e) {
-                onError.accept(e);
-            }
-            return null;
+    @Override
+    public @Nullable Path putArtifact(ResolvedDependency dependency, InputStream is, Consumer<Throwable> onError) {
+      try {
+        is.close();
+      } catch (IOException e) {
+        onError.accept(e);
+      }
+      return null;
+    }
+  };
+
+  @Nullable
+  Path getArtifact(ResolvedDependency dependency);
+
+  @Nullable
+  Path putArtifact(ResolvedDependency dependency, InputStream is, Consumer<Throwable> onError);
+
+  default @Nullable Path computeArtifact(ResolvedDependency dependency, Callable<@Nullable InputStream> artifactStream,
+    Consumer<Throwable> onError) {
+    // Non-dated SNAPSHOTs (e.g. from Maven Local) are mutable, so always re-fetch
+    // to ensure the cache reflects the latest locally-published artifact
+    String datedSnapshotVersion = dependency.getDatedSnapshotVersion();
+    if (dependency.getVersion().endsWith("-SNAPSHOT") &&
+      (datedSnapshotVersion == null || dependency.getVersion().equals(datedSnapshotVersion))) {
+      try {
+        if (artifactStream != null) {
+          Path artifact = putArtifact(dependency, artifactStream.call(), onError);
+          if (artifact != null) {
+            return artifact;
+          }
         }
+      } catch (Exception e) {
+        onError.accept(e);
+      }
+      return getArtifact(dependency);
+    }
+    Path artifact = getArtifact(dependency);
+    if (artifact == null) {
+      try {
+        if (artifactStream != null) {
+          artifact = putArtifact(dependency, artifactStream.call(), onError);
+        }
+      } catch (Exception e) {
+        onError.accept(e);
+      }
+    }
+    return artifact;
+  }
+
+  default MavenArtifactCache orElse(MavenArtifactCache other) {
+    MavenArtifactCache me = this;
+    return new MavenArtifactCache() {
+      @Override
+      public @Nullable Path getArtifact(ResolvedDependency dependency) {
+        Path artifact = me.getArtifact(dependency);
+        return artifact == null ? other.getArtifact(dependency) : artifact;
+      }
+
+      @Override
+      public @Nullable Path putArtifact(ResolvedDependency dependency, InputStream is, Consumer<Throwable> onError) {
+        Path artifact = me.putArtifact(dependency, is, onError);
+        return artifact == null ? other.putArtifact(dependency, is, onError) : artifact;
+      }
     };
-
-    @Nullable
-    Path getArtifact(ResolvedDependency dependency);
-
-    @Nullable
-    Path putArtifact(ResolvedDependency dependency, InputStream is, Consumer<Throwable> onError);
-
-    default @Nullable Path computeArtifact(ResolvedDependency dependency, Callable<@Nullable InputStream> artifactStream,
-                                 Consumer<Throwable> onError) {
-        // Non-dated SNAPSHOTs (e.g. from Maven Local) are mutable, so always re-fetch
-        // to ensure the cache reflects the latest locally-published artifact
-        String datedSnapshotVersion = dependency.getDatedSnapshotVersion();
-        if (dependency.getVersion().endsWith("-SNAPSHOT") &&
-            (datedSnapshotVersion == null || dependency.getVersion().equals(datedSnapshotVersion))) {
-            try {
-                if (artifactStream != null) {
-                    Path artifact = putArtifact(dependency, artifactStream.call(), onError);
-                    if (artifact != null) {
-                        return artifact;
-                    }
-                }
-            } catch (Exception e) {
-                onError.accept(e);
-            }
-            return getArtifact(dependency);
-        }
-        Path artifact = getArtifact(dependency);
-        if (artifact == null) {
-            try {
-                if (artifactStream != null) {
-                    artifact = putArtifact(dependency, artifactStream.call(), onError);
-                }
-            } catch (Exception e) {
-                onError.accept(e);
-            }
-        }
-        return artifact;
-    }
-
-    default MavenArtifactCache orElse(MavenArtifactCache other) {
-        MavenArtifactCache me = this;
-        return new MavenArtifactCache() {
-            @Override
-            public @Nullable Path getArtifact(ResolvedDependency dependency) {
-                Path artifact = me.getArtifact(dependency);
-                return artifact == null ? other.getArtifact(dependency) : artifact;
-            }
-
-            @Override
-            public @Nullable Path putArtifact(ResolvedDependency dependency, InputStream is, Consumer<Throwable> onError) {
-                Path artifact = me.putArtifact(dependency, is, onError);
-                return artifact == null ? other.putArtifact(dependency, is, onError) : artifact;
-            }
-        };
-    }
+  }
 }

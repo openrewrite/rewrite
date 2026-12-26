@@ -23,15 +23,15 @@ import org.openrewrite.gradle.trait.GradleDependencies;
 import org.openrewrite.marker.SearchResult;
 
 public class FindDependencyHandler extends Recipe {
-    @Getter
-    final String displayName = "Find Gradle `dependencies` blocks";
+  @Getter
+  final String displayName = "Find Gradle `dependencies` blocks";
 
-    @Getter
-    final String description = "Find the dependency handler containing any number of dependency definitions.";
+  @Getter
+  final String description = "Find the dependency handler containing any number of dependency definitions.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new GradleDependencies.Matcher()
-                .asVisitor(gd -> SearchResult.found(gd.getTree()));
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new GradleDependencies.Matcher()
+      .asVisitor(gd -> SearchResult.found(gd.getTree()));
+  }
 }

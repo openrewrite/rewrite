@@ -24,41 +24,41 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class UseStaticImportTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void noPriorImports() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.lang.Integer valueOf(..)")),
-          kotlin(
-            """
-              val i = Integer.valueOf(1)
-              """,
-            """
-              import java.lang.Integer.valueOf
+  @DocumentExample
+  @Test
+  void noPriorImports() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.lang.Integer valueOf(..)")),
+      kotlin(
+        """
+          val i = Integer.valueOf(1)
+          """,
+        """
+          import java.lang.Integer.valueOf
 
-              val i = valueOf(1)
-              """
-          )
-        );
-    }
+          val i = valueOf(1)
+          """
+      )
+    );
+  }
 
-    @Test
-    void withImports() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.lang.Integer valueOf(int)")),
-          kotlin(
-            """
-              import java.util.Collections
+  @Test
+  void withImports() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.lang.Integer valueOf(int)")),
+      kotlin(
+        """
+          import java.util.Collections
 
-              val i = Integer.valueOf(1)
-              """,
-            """
-              import java.lang.Integer.valueOf
-              import java.util.Collections
+          val i = Integer.valueOf(1)
+          """,
+        """
+          import java.lang.Integer.valueOf
+          import java.util.Collections
 
-              val i = valueOf(1)
-              """
-          )
-        );
-    }
+          val i = valueOf(1)
+          """
+      )
+    );
+  }
 }

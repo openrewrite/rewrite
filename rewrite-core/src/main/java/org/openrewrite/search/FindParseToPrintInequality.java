@@ -29,44 +29,44 @@ import org.openrewrite.tree.ParseError;
 import static java.util.Collections.emptySet;
 
 public class FindParseToPrintInequality extends Recipe {
-    transient ParseToPrintInequalities inequalities = new ParseToPrintInequalities(this);
+  transient ParseToPrintInequalities inequalities = new ParseToPrintInequalities(this);
 
-    @Getter
-    final String displayName = "Find parse to print inequality";
+  @Getter
+  final String displayName = "Find parse to print inequality";
 
-    @Getter
-    final String description = "OpenRewrite `Parser` implementations should produce `SourceFile` objects whose `printAll()` " +
-        "method should be byte-for-byte equivalent with the original source file. When this isn't true, " +
-        "recipes can still run on the `SourceFile` and even produce diffs, but the diffs would fail to " +
-        "apply as a patch to the original source file. Most `Parser` use `Parser#requirePrintEqualsInput` " +
-        "to produce a `ParseError` when they fail to produce a `SourceFile` that is print idempotent.";
+  @Getter
+  final String description = "OpenRewrite `Parser` implementations should produce `SourceFile` objects whose `printAll()` " +
+    "method should be byte-for-byte equivalent with the original source file. When this isn't true, " +
+    "recipes can still run on the `SourceFile` and even produce diffs, but the diffs would fail to " +
+    "apply as a patch to the original source file. Most `Parser` use `Parser#requirePrintEqualsInput` " +
+    "to produce a `ParseError` when they fail to produce a `SourceFile` that is print idempotent.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof ParseError) {
-                    ParseError parseError = (ParseError) tree;
-                    if (parseError.getErroneous() != null) {
-                        try (InMemoryDiffEntry diffEntry = new InMemoryDiffEntry(
-                                parseError.getSourcePath(),
-                                parseError.getSourcePath(),
-                                null,
-                                parseError.getText(),
-                                parseError.getErroneous().printAll(),
-                                emptySet()
-                        )) {
-                            inequalities.insertRow(ctx, new ParseToPrintInequalities.Row(
-                                    parseError.getSourcePath().toString(),
-                                    diffEntry.getDiff(false)
-                            ));
-                        }
-                        return SearchResult.found(parseError);
-                    }
-                }
-                return super.visit(tree, ctx);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof ParseError) {
+          ParseError parseError = (ParseError) tree;
+          if (parseError.getErroneous() != null) {
+            try (InMemoryDiffEntry diffEntry = new InMemoryDiffEntry(
+                   parseError.getSourcePath(),
+                   parseError.getSourcePath(),
+                   null,
+                   parseError.getText(),
+                   parseError.getErroneous().printAll(),
+                   emptySet()
+                 )) {
+              inequalities.insertRow(ctx, new ParseToPrintInequalities.Row(
+                parseError.getSourcePath().toString(),
+                diffEntry.getDiff(false)
+              ));
             }
-        };
-    }
+            return SearchResult.found(parseError);
+          }
+        }
+        return super.visit(tree, ctx);
+      }
+    };
+  }
 }

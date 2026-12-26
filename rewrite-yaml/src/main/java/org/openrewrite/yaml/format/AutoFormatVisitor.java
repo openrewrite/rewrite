@@ -29,69 +29,69 @@ import org.openrewrite.yaml.style.YamlDefaultStyles;
 import org.openrewrite.yaml.tree.Yaml;
 
 public class AutoFormatVisitor<P> extends YamlIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public AutoFormatVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
+  public AutoFormatVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
+
+  @Override
+  public Yaml preVisit(Yaml tree, P p) {
+    stopAfterPreVisit();
+    Yaml.Documents docs = getCursor().firstEnclosingOrThrow(Yaml.Documents.class);
+    Cursor cursor = getCursor().getParentOrThrow();
+
+    Yaml y = new NormalizeFormatVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
+
+    y = new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(y, p, cursor.fork());
+
+    Cursor indentsCursor = cursor.fork();
+    MultilineScalarIndents.forward(cursor, indentsCursor);
+    y = new IndentsVisitor<>(
+      Style.from(IndentsStyle.class, docs, () -> Autodetect.tabsAndIndents(docs, YamlDefaultStyles.indents())),
+      stopAfter)
+      .visitNonNull(y, p, indentsCursor);
+
+    return new NormalizeLineBreaksVisitor<>(
+      Style.from(GeneralFormatStyle.class, docs, () -> Autodetect.generalFormat(docs)),
+      stopAfter)
+      .visitNonNull(y, p, cursor.fork());
+  }
+
+  @Override
+  public Yaml.Documents visitDocuments(Yaml.Documents documents, P p) {
+    Yaml.Documents y = (Yaml.Documents) new NormalizeFormatVisitor<>(stopAfter).visitNonNull(documents, p);
+
+    y = (Yaml.Documents) new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(y, p);
+
+    y = (Yaml.Documents) new IndentsVisitor<>(
+      Style.from(IndentsStyle.class, documents, () -> Autodetect.tabsAndIndents(documents, YamlDefaultStyles.indents())),
+      stopAfter)
+      .visitNonNull(y, p);
+
+    return (Yaml.Documents) new NormalizeLineBreaksVisitor<>(
+      Style.from(GeneralFormatStyle.class, documents, () -> Autodetect.generalFormat(documents)),
+      stopAfter)
+      .visitNonNull(y, p);
+  }
+
+  @Override
+  public @Nullable Yaml postVisit(Yaml tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Yaml.Documents.class, "stop", true);
     }
+    return super.postVisit(tree, p);
+  }
 
-    @Override
-    public Yaml preVisit(Yaml tree, P p) {
-        stopAfterPreVisit();
-        Yaml.Documents docs = getCursor().firstEnclosingOrThrow(Yaml.Documents.class);
-        Cursor cursor = getCursor().getParentOrThrow();
-
-        Yaml y = new NormalizeFormatVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
-
-        y = new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(y, p, cursor.fork());
-
-        Cursor indentsCursor = cursor.fork();
-        MultilineScalarIndents.forward(cursor, indentsCursor);
-        y = new IndentsVisitor<>(
-                Style.from(IndentsStyle.class, docs, () -> Autodetect.tabsAndIndents(docs, YamlDefaultStyles.indents())),
-                    stopAfter)
-                .visitNonNull(y, p, indentsCursor);
-
-        return new NormalizeLineBreaksVisitor<>(
-                Style.from(GeneralFormatStyle.class, docs, () -> Autodetect.generalFormat(docs)),
-                stopAfter)
-                .visitNonNull(y, p, cursor.fork());
+  @Override
+  public @Nullable Yaml visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (Yaml) tree;
     }
-
-    @Override
-    public Yaml.Documents visitDocuments(Yaml.Documents documents, P p) {
-        Yaml.Documents y = (Yaml.Documents) new NormalizeFormatVisitor<>(stopAfter).visitNonNull(documents, p);
-
-        y = (Yaml.Documents) new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(y, p);
-
-        y = (Yaml.Documents) new IndentsVisitor<>(
-                Style.from(IndentsStyle.class, documents, () -> Autodetect.tabsAndIndents(documents, YamlDefaultStyles.indents())),
-                stopAfter)
-                .visitNonNull(y, p);
-
-        return (Yaml.Documents) new NormalizeLineBreaksVisitor<>(
-                Style.from(GeneralFormatStyle.class, documents, () -> Autodetect.generalFormat(documents)),
-                stopAfter)
-                .visitNonNull(y, p);
+    if (tree instanceof Yaml.Documents) {
+      FormattingListener.beforeFormat(tree, stopAfter, getCursor());
     }
-
-    @Override
-    public @Nullable Yaml postVisit(Yaml tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Yaml.Documents.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
-    }
-
-    @Override
-    public @Nullable Yaml visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (Yaml) tree;
-        }
-        if (tree instanceof Yaml.Documents) {
-            FormattingListener.beforeFormat(tree, stopAfter, getCursor());
-        }
-        return super.visit(tree, p);
-    }
+    return super.visit(tree, p);
+  }
 }

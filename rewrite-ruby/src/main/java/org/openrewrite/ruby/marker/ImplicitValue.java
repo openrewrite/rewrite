@@ -27,7 +27,7 @@ import java.util.UUID;
 @Value
 @With
 public class ImplicitValue implements Marker {
-    UUID id;
+  UUID id;
 
-    boolean quoted;
+  boolean quoted;
 }

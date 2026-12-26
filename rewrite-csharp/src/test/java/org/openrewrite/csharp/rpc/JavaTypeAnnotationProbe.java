@@ -43,122 +43,122 @@ import java.util.List;
  */
 @RequiredArgsConstructor
 public class JavaTypeAnnotationProbe extends CSharpIsoVisitor<ExecutionContext> {
-    private final String type;
+  private final String type;
 
-    @Override
-    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-        J.ClassDeclaration cd = super.visitClassDeclaration(classDecl, ctx);
-        if (!(cd.getType() instanceof JavaType.Class)) {
-            return cd;
-        }
-        JavaType.Class cls = (JavaType.Class) cd.getType();
-        if (!type.equals(cls.getFullyQualifiedName()) || cls.getAnnotations().isEmpty()) {
-            return cd;
-        }
-
-        StringBuilder description = new StringBuilder();
-        List<JavaType.FullyQualified> transformed = new ArrayList<>(cls.getAnnotations().size());
-        for (JavaType.FullyQualified annotation : cls.getAnnotations()) {
-            if (description.length() > 0) {
-                description.append(';');
-            }
-            if (!(annotation instanceof JavaType.Annotation)) {
-                description.append(annotation.getFullyQualifiedName());
-                transformed.add(annotation);
-                continue;
-            }
-            JavaType.Annotation a = (JavaType.Annotation) annotation;
-            description.append(render(a));
-            transformed.add(transform(a));
-        }
-
-        return SearchResult.found(cd.withType(cls.withAnnotations(transformed)), description.toString());
+  @Override
+  public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+    J.ClassDeclaration cd = super.visitClassDeclaration(classDecl, ctx);
+    if (!(cd.getType() instanceof JavaType.Class)) {
+      return cd;
+    }
+    JavaType.Class cls = (JavaType.Class) cd.getType();
+    if (!type.equals(cls.getFullyQualifiedName()) || cls.getAnnotations().isEmpty()) {
+      return cd;
     }
 
-    private static String render(JavaType.Annotation annotation) {
-        StringBuilder s = new StringBuilder("@");
-        s.append(annotation.getType() == null ? "{undefined}" : annotation.getType().getFullyQualifiedName());
-        List<JavaType.Annotation.ElementValue> values = annotation.getValues();
-        if (!values.isEmpty()) {
-            s.append('(');
-            for (int i = 0; i < values.size(); i++) {
-                if (i > 0) {
-                    s.append(',');
-                }
-                JavaType.Annotation.ElementValue value = values.get(i);
-                s.append(renderElement(value.getElement())).append('=').append(renderValue(value));
-            }
-            s.append(')');
-        }
-        return s.toString();
+    StringBuilder description = new StringBuilder();
+    List<JavaType.FullyQualified> transformed = new ArrayList<>(cls.getAnnotations().size());
+    for (JavaType.FullyQualified annotation : cls.getAnnotations()) {
+      if (description.length() > 0) {
+        description.append(';');
+      }
+      if (!(annotation instanceof JavaType.Annotation)) {
+        description.append(annotation.getFullyQualifiedName());
+        transformed.add(annotation);
+        continue;
+      }
+      JavaType.Annotation a = (JavaType.Annotation) annotation;
+      description.append(render(a));
+      transformed.add(transform(a));
     }
 
-    private static String renderElement(JavaType element) {
-        if (element instanceof JavaType.Variable) {
-            return ((JavaType.Variable) element).getName();
-        }
-        if (element instanceof JavaType.Method) {
-            return ((JavaType.Method) element).getName() + "()";
-        }
-        return String.valueOf(element);
-    }
+    return SearchResult.found(cd.withType(cls.withAnnotations(transformed)), description.toString());
+  }
 
-    private static String renderValue(JavaType.Annotation.ElementValue value) {
-        if (value instanceof JavaType.Annotation.SingleElementValue) {
-            JavaType.Annotation.SingleElementValue single = (JavaType.Annotation.SingleElementValue) value;
-            if (single.getConstantValue() != null) {
-                return String.valueOf(single.getConstantValue());
-            }
-            return renderReference(single.getReferenceValue());
+  private static String render(JavaType.Annotation annotation) {
+    StringBuilder s = new StringBuilder("@");
+    s.append(annotation.getType() == null ? "{undefined}" : annotation.getType().getFullyQualifiedName());
+    List<JavaType.Annotation.ElementValue> values = annotation.getValues();
+    if (!values.isEmpty()) {
+      s.append('(');
+      for (int i = 0; i < values.size(); i++) {
+        if (i > 0) {
+          s.append(',');
         }
-        if (value instanceof JavaType.Annotation.ArrayElementValue) {
-            JavaType.Annotation.ArrayElementValue array = (JavaType.Annotation.ArrayElementValue) value;
-            StringBuilder s = new StringBuilder("[");
-            if (array.getConstantValues() != null) {
-                for (int i = 0; i < array.getConstantValues().length; i++) {
-                    if (i > 0) {
-                        s.append(',');
-                    }
-                    s.append(array.getConstantValues()[i]);
-                }
-            } else if (array.getReferenceValues() != null) {
-                for (int i = 0; i < array.getReferenceValues().length; i++) {
-                    if (i > 0) {
-                        s.append(',');
-                    }
-                    s.append(renderReference(array.getReferenceValues()[i]));
-                }
-            }
-            return s.append(']').toString();
-        }
-        return String.valueOf(value);
+        JavaType.Annotation.ElementValue value = values.get(i);
+        s.append(renderElement(value.getElement())).append('=').append(renderValue(value));
+      }
+      s.append(')');
     }
+    return s.toString();
+  }
 
-    private static String renderReference(JavaType reference) {
-        if (reference instanceof JavaType.Variable) {
-            JavaType.Variable variable = (JavaType.Variable) reference;
-            String owner = variable.getOwner() instanceof JavaType.FullyQualified ?
-                    ((JavaType.FullyQualified) variable.getOwner()).getFullyQualifiedName() : "?";
-            return owner + "." + variable.getName();
-        }
-        if (reference instanceof JavaType.FullyQualified) {
-            return ((JavaType.FullyQualified) reference).getFullyQualifiedName();
-        }
-        return String.valueOf(reference);
+  private static String renderElement(JavaType element) {
+    if (element instanceof JavaType.Variable) {
+      return ((JavaType.Variable) element).getName();
     }
+    if (element instanceof JavaType.Method) {
+      return ((JavaType.Method) element).getName() + "()";
+    }
+    return String.valueOf(element);
+  }
 
-    private static JavaType.FullyQualified transform(JavaType.Annotation annotation) {
-        List<JavaType.Annotation.ElementValue> values = new ArrayList<>(annotation.getValues().size());
-        for (JavaType.Annotation.ElementValue value : annotation.getValues()) {
-            if (value instanceof JavaType.Annotation.SingleElementValue &&
-                ((JavaType.Annotation.SingleElementValue) value).getConstantValue() instanceof String) {
-                JavaType.Annotation.SingleElementValue single = (JavaType.Annotation.SingleElementValue) value;
-                values.add(new JavaType.Annotation.SingleElementValue(
-                        single.getElement(), "probed:" + single.getConstantValue(), null));
-            } else {
-                values.add(value);
-            }
-        }
-        return new JavaType.Annotation(annotation.getType(), values);
+  private static String renderValue(JavaType.Annotation.ElementValue value) {
+    if (value instanceof JavaType.Annotation.SingleElementValue) {
+      JavaType.Annotation.SingleElementValue single = (JavaType.Annotation.SingleElementValue) value;
+      if (single.getConstantValue() != null) {
+        return String.valueOf(single.getConstantValue());
+      }
+      return renderReference(single.getReferenceValue());
     }
+    if (value instanceof JavaType.Annotation.ArrayElementValue) {
+      JavaType.Annotation.ArrayElementValue array = (JavaType.Annotation.ArrayElementValue) value;
+      StringBuilder s = new StringBuilder("[");
+      if (array.getConstantValues() != null) {
+        for (int i = 0; i < array.getConstantValues().length; i++) {
+          if (i > 0) {
+            s.append(',');
+          }
+          s.append(array.getConstantValues()[i]);
+        }
+      } else if (array.getReferenceValues() != null) {
+        for (int i = 0; i < array.getReferenceValues().length; i++) {
+          if (i > 0) {
+            s.append(',');
+          }
+          s.append(renderReference(array.getReferenceValues()[i]));
+        }
+      }
+      return s.append(']').toString();
+    }
+    return String.valueOf(value);
+  }
+
+  private static String renderReference(JavaType reference) {
+    if (reference instanceof JavaType.Variable) {
+      JavaType.Variable variable = (JavaType.Variable) reference;
+      String owner = variable.getOwner() instanceof JavaType.FullyQualified ?
+        ((JavaType.FullyQualified) variable.getOwner()).getFullyQualifiedName() : "?";
+      return owner + "." + variable.getName();
+    }
+    if (reference instanceof JavaType.FullyQualified) {
+      return ((JavaType.FullyQualified) reference).getFullyQualifiedName();
+    }
+    return String.valueOf(reference);
+  }
+
+  private static JavaType.FullyQualified transform(JavaType.Annotation annotation) {
+    List<JavaType.Annotation.ElementValue> values = new ArrayList<>(annotation.getValues().size());
+    for (JavaType.Annotation.ElementValue value : annotation.getValues()) {
+      if (value instanceof JavaType.Annotation.SingleElementValue &&
+        ((JavaType.Annotation.SingleElementValue) value).getConstantValue() instanceof String) {
+        JavaType.Annotation.SingleElementValue single = (JavaType.Annotation.SingleElementValue) value;
+        values.add(new JavaType.Annotation.SingleElementValue(
+          single.getElement(), "probed:" + single.getConstantValue(), null));
+      } else {
+        values.add(value);
+      }
+    }
+    return new JavaType.Annotation(annotation.getType(), values);
+  }
 }

@@ -31,46 +31,46 @@ import static java.util.Collections.singleton;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ResultOfMethodCallIgnored extends Recipe {
-    /**
-     * A method pattern that is used to find matching method invocations.
-     * See {@link MethodMatcher} for details on the expression's syntax.
-     */
-    @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
-            example = "java.io.File mkdir*()")
-    String methodPattern;
+  /**
+   * A method pattern that is used to find matching method invocations.
+   * See {@link MethodMatcher} for details on the expression's syntax.
+   */
+  @Option(displayName = "Method pattern",
+    description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
+    example = "java.io.File mkdir*()")
+  String methodPattern;
 
-    @Option(displayName = "Match on overrides",
-            description = "When enabled, find methods that are overrides of the method pattern.",
-            required = false)
-    @Nullable
-    Boolean matchOverrides;
+  @Option(displayName = "Match on overrides",
+    description = "When enabled, find methods that are overrides of the method pattern.",
+    required = false)
+  @Nullable
+  Boolean matchOverrides;
 
-    String displayName = "Result of method call ignored";
+  String displayName = "Result of method call ignored";
 
-    String description = "Find locations where the result of the method call is being ignored.";
+  String description = "Find locations where the result of the method call is being ignored.";
 
-    Set<String> tags = singleton("RSPEC-S6809");
+  Set<String> tags = singleton("RSPEC-S6809");
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(MethodMatcher.validate(methodPattern));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(MethodMatcher.validate(methodPattern));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        MethodMatcher methodMatcher = new MethodMatcher(methodPattern, matchOverrides);
-        return Preconditions.check(new UsesMethod<>(methodMatcher), new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if (methodMatcher.matches(method)) {
-                    if (getCursor().getParentTreeCursor().getValue() instanceof J.Block) {
-                        m = SearchResult.found(m);
-                    }
-                }
-                return m;
-            }
-        });
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    MethodMatcher methodMatcher = new MethodMatcher(methodPattern, matchOverrides);
+    return Preconditions.check(new UsesMethod<>(methodMatcher), new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+        if (methodMatcher.matches(method)) {
+          if (getCursor().getParentTreeCursor().getValue() instanceof J.Block) {
+            m = SearchResult.found(m);
+          }
+        }
+        return m;
+      }
+    });
+  }
 }

@@ -32,84 +32,84 @@ import static java.util.Objects.requireNonNull;
 
 public class JsonReceiver extends JsonVisitor<RpcReceiveQueue> {
 
-    @Override
-    public Json preVisit(Json j, RpcReceiveQueue q) {
-        j = j.withId(q.receiveAndGet(j.getId(), UUID::fromString));
-        j = j.withPrefix(q.receive(j.getPrefix(), space -> visitSpace(space, q)));
-        return j.withMarkers(q.receive(j.getMarkers()));
-    }
+  @Override
+  public Json preVisit(Json j, RpcReceiveQueue q) {
+    j = j.withId(q.receiveAndGet(j.getId(), UUID::fromString));
+    j = j.withPrefix(q.receive(j.getPrefix(), space -> visitSpace(space, q)));
+    return j.withMarkers(q.receive(j.getMarkers()));
+  }
 
-    @Override
-    public Json visitDocument(Json.Document document, RpcReceiveQueue q) {
-        return document.withSourcePath(q.<Path, String>receiveAndGet(document.getSourcePath(), Paths::get))
-                .withCharset(q.<Charset, String>receiveAndGet(document.getCharset(), Charset::forName))
-                .withCharsetBomMarked(q.receive(document.isCharsetBomMarked()))
-                .withChecksum(q.receive(document.getChecksum()))
-                .withFileAttributes(q.receive(document.getFileAttributes()))
-                .withValue(q.receive(document.getValue(), j -> (JsonValue) visitNonNull(j, q)))
-                .withEof(q.receive(document.getEof(), space -> visitSpace(space, q)));
-    }
+  @Override
+  public Json visitDocument(Json.Document document, RpcReceiveQueue q) {
+    return document.withSourcePath(q.<Path, String>receiveAndGet(document.getSourcePath(), Paths::get))
+      .withCharset(q.<Charset, String>receiveAndGet(document.getCharset(), Charset::forName))
+      .withCharsetBomMarked(q.receive(document.isCharsetBomMarked()))
+      .withChecksum(q.receive(document.getChecksum()))
+      .withFileAttributes(q.receive(document.getFileAttributes()))
+      .withValue(q.receive(document.getValue(), j -> (JsonValue) visitNonNull(j, q)))
+      .withEof(q.receive(document.getEof(), space -> visitSpace(space, q)));
+  }
 
-    @Override
-    public Json visitArray(Json.Array array, RpcReceiveQueue q) {
-        return array.getPadding().withValues(
-                q.receiveList(array.getPadding().getValues(), j -> visitRightPadded(j, q)));
-    }
+  @Override
+  public Json visitArray(Json.Array array, RpcReceiveQueue q) {
+    return array.getPadding().withValues(
+      q.receiveList(array.getPadding().getValues(), j -> visitRightPadded(j, q)));
+  }
 
-    @Override
-    public Json visitEmpty(Json.Empty empty, RpcReceiveQueue q) {
-        return empty;
-    }
+  @Override
+  public Json visitEmpty(Json.Empty empty, RpcReceiveQueue q) {
+    return empty;
+  }
 
-    @Override
-    public Json visitLines(Json.Lines lines, RpcReceiveQueue q) {
-        return lines.getPadding().withRecords(
-                q.receiveList(lines.getPadding().getRecords(), j -> visitRightPadded(j, q)));
-    }
+  @Override
+  public Json visitLines(Json.Lines lines, RpcReceiveQueue q) {
+    return lines.getPadding().withRecords(
+      q.receiveList(lines.getPadding().getRecords(), j -> visitRightPadded(j, q)));
+  }
 
-    @Override
-    public Json visitIdentifier(Json.Identifier identifier, RpcReceiveQueue q) {
-        return identifier.withName(q.receive(identifier.getName()));
-    }
+  @Override
+  public Json visitIdentifier(Json.Identifier identifier, RpcReceiveQueue q) {
+    return identifier.withName(q.receive(identifier.getName()));
+  }
 
-    @Override
-    public Json visitLiteral(Json.Literal literal, RpcReceiveQueue q) {
-        return literal.withSource(q.receive(literal.getSource()))
-                .withValue(q.receive(literal.getValue()));
-    }
+  @Override
+  public Json visitLiteral(Json.Literal literal, RpcReceiveQueue q) {
+    return literal.withSource(q.receive(literal.getSource()))
+      .withValue(q.receive(literal.getValue()));
+  }
 
-    @Override
-    public Json visitMember(Json.Member member, RpcReceiveQueue q) {
-        return member
-                .getPadding().withKey(q.receive(member.getPadding().getKey(),
-                        j -> requireNonNull(visitRightPadded(j, q))))
-                .withValue(q.receive(member.getValue(), j -> (JsonValue) visitNonNull(j, q)));
-    }
+  @Override
+  public Json visitMember(Json.Member member, RpcReceiveQueue q) {
+    return member
+      .getPadding().withKey(q.receive(member.getPadding().getKey(),
+      j -> requireNonNull(visitRightPadded(j, q))))
+      .withValue(q.receive(member.getValue(), j -> (JsonValue) visitNonNull(j, q)));
+  }
 
-    @Override
-    public Json visitObject(Json.JsonObject object, RpcReceiveQueue q) {
-        return object.getPadding().withMembers(
-                q.receiveList(object.getPadding().getMembers(), j -> visitRightPadded(j, q)));
-    }
+  @Override
+  public Json visitObject(Json.JsonObject object, RpcReceiveQueue q) {
+    return object.getPadding().withMembers(
+      q.receiveList(object.getPadding().getMembers(), j -> visitRightPadded(j, q)));
+  }
 
-    @Override
-    public Space visitSpace(Space space, RpcReceiveQueue q) {
-        return space
-                .withComments(q.receiveList(space.getComments(), c -> c
-                        .withMultiline(q.receive(c.isMultiline()))
-                        .withText(q.receive(c.getText()))
-                        .withSuffix(q.receive(c.getSuffix()))
-                        .withMarkers(q.receive(c.getMarkers()))))
-                .withWhitespace(q.receive(space.getWhitespace()));
-    }
+  @Override
+  public Space visitSpace(Space space, RpcReceiveQueue q) {
+    return space
+      .withComments(q.receiveList(space.getComments(), c -> c
+        .withMultiline(q.receive(c.isMultiline()))
+        .withText(q.receive(c.getText()))
+        .withSuffix(q.receive(c.getSuffix()))
+        .withMarkers(q.receive(c.getMarkers()))))
+      .withWhitespace(q.receive(space.getWhitespace()));
+  }
 
-    @Override
-    public <T extends Json> JsonRightPadded<T> visitRightPadded(@Nullable JsonRightPadded<T> right, RpcReceiveQueue q) {
-        assert right != null : "TreeDataReceiveQueue should have instantiated an empty padding";
+  @Override
+  public <T extends Json> JsonRightPadded<T> visitRightPadded(@Nullable JsonRightPadded<T> right, RpcReceiveQueue q) {
+    assert right != null : "TreeDataReceiveQueue should have instantiated an empty padding";
 
-        //noinspection unchecked
-        return right.withElement(q.receive(right.getElement(), j -> (T) visitNonNull(j, q)))
-                .withAfter(q.receive(right.getAfter(), space -> visitSpace(space, q)))
-                .withMarkers(q.receive(right.getMarkers()));
-    }
+    //noinspection unchecked
+    return right.withElement(q.receive(right.getElement(), j -> (T) visitNonNull(j, q)))
+      .withAfter(q.receive(right.getAfter(), space -> visitSpace(space, q)))
+      .withMarkers(q.receive(right.getMarkers()));
+  }
 }

@@ -24,17 +24,17 @@ import org.openrewrite.NlsRewrite;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class ColumnDescriptor {
 
-    @EqualsAndHashCode.Include
-    String name;
+  @EqualsAndHashCode.Include
+  String name;
 
-    @EqualsAndHashCode.Include
-    String type;
+  @EqualsAndHashCode.Include
+  String type;
 
-    @Nullable
-    @NlsRewrite.DisplayName
-    String displayName;
+  @Nullable
+  @NlsRewrite.DisplayName
+  String displayName;
 
-    @Nullable
-    @NlsRewrite.Description
-    String description;
+  @Nullable
+  @NlsRewrite.Description
+  String description;
 }

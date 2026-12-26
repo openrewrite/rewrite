@@ -33,79 +33,79 @@ import java.util.Map;
  */
 public abstract class RecordedRegistry<S extends LockScenario> {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+  private static final ObjectMapper JSON = new ObjectMapper();
 
-    protected final S scenario;
-    private final List<String> unrecorded = new ArrayList<>();
+  protected final S scenario;
+  private final List<String> unrecorded = new ArrayList<>();
 
-    /**
-     * The routes the replay asked for that the scenario does not record, in the order asked.
-     */
-    public final List<String> missing = Collections.unmodifiableList(unrecorded);
+  /**
+   * The routes the replay asked for that the scenario does not record, in the order asked.
+   */
+  public final List<String> missing = Collections.unmodifiableList(unrecorded);
 
-    protected RecordedRegistry(S scenario) {
-        this.scenario = scenario;
+  protected RecordedRegistry(S scenario) {
+    this.scenario = scenario;
+  }
+
+  protected void notRecorded(String route) {
+    unrecorded.add(route);
+  }
+
+  /**
+   * Whether a route the replay asked for is not recorded, for a scenario recorded elsewhere than by this module's
+   * recorders, with no cache to fill it from: the replay could not be served.
+   */
+  public boolean unservedElsewhereRecording() {
+    return !missing.isEmpty() && scenario.recordedWith() == null && scenario.getHttpCache() == null;
+  }
+
+  public String describe() {
+    return missing.isEmpty() ? "" : " [routes not recorded: " + String.join(", ", missing) + "]";
+  }
+
+  /**
+   * The scenario's {@code http-<name>/} for a registry other than those named, when it recorded that registry's own
+   * documents ({@code registry.<name>.<tld>}).
+   */
+  protected @Nullable String mirror(String registry, String... publicRegistries) {
+    String host = registry.replaceFirst("^[a-z]+://", "").replaceFirst("[/:].*$", "");
+    String[] labels = host.split("\\.");
+    if (labels.length < 3 || !"registry".equals(labels[0])) {
+      return null;
     }
-
-    protected void notRecorded(String route) {
-        unrecorded.add(route);
+    for (String publicRegistry : publicRegistries) {
+      if (publicRegistry.equals(labels[1])) {
+        return null;
+      }
     }
+    String dir = "http-" + labels[1];
+    return Files.isDirectory(scenario.getDir().resolve(dir)) ? dir : null;
+  }
 
-    /**
-     * Whether a route the replay asked for is not recorded, for a scenario recorded elsewhere than by this module's
-     * recorders, with no cache to fill it from: the replay could not be served.
-     */
-    public boolean unservedElsewhereRecording() {
-        return !missing.isEmpty() && scenario.recordedWith() == null && scenario.getHttpCache() == null;
-    }
-
-    public String describe() {
-        return missing.isEmpty() ? "" : " [routes not recorded: " + String.join(", ", missing) + "]";
-    }
-
-    /**
-     * The scenario's {@code http-<name>/} for a registry other than those named, when it recorded that registry's own
-     * documents ({@code registry.<name>.<tld>}).
-     */
-    protected @Nullable String mirror(String registry, String... publicRegistries) {
-        String host = registry.replaceFirst("^[a-z]+://", "").replaceFirst("[/:].*$", "");
-        String[] labels = host.split("\\.");
-        if (labels.length < 3 || !"registry".equals(labels[0])) {
-            return null;
+  /**
+   * A packument whose empty versions a downloaded fixture records as {@code http/<name>-<version>} documents, filled
+   * from them.
+   */
+  protected String withRecordedVersions(String name, String body) {
+    try {
+      JsonNode packument = JSON.readTree(body);
+      JsonNode versions = packument.get("versions");
+      if (!(versions instanceof ObjectNode)) {
+        return body;
+      }
+      boolean filled = false;
+      Iterator<Map.Entry<String, JsonNode>> entries = versions.fields();
+      while (entries.hasNext()) {
+        Map.Entry<String, JsonNode> entry = entries.next();
+        String manifest = entry.getValue().size() == 0 ? scenario.http(name + "-" + entry.getKey()) : null;
+        if (manifest != null) {
+          entry.setValue(JSON.readTree(manifest));
+          filled = true;
         }
-        for (String publicRegistry : publicRegistries) {
-            if (publicRegistry.equals(labels[1])) {
-                return null;
-            }
-        }
-        String dir = "http-" + labels[1];
-        return Files.isDirectory(scenario.getDir().resolve(dir)) ? dir : null;
+      }
+      return filled ? JSON.writeValueAsString(packument) : body;
+    } catch (IOException e) {
+      return body;
     }
-
-    /**
-     * A packument whose empty versions a downloaded fixture records as {@code http/<name>-<version>} documents, filled
-     * from them.
-     */
-    protected String withRecordedVersions(String name, String body) {
-        try {
-            JsonNode packument = JSON.readTree(body);
-            JsonNode versions = packument.get("versions");
-            if (!(versions instanceof ObjectNode)) {
-                return body;
-            }
-            boolean filled = false;
-            Iterator<Map.Entry<String, JsonNode>> entries = versions.fields();
-            while (entries.hasNext()) {
-                Map.Entry<String, JsonNode> entry = entries.next();
-                String manifest = entry.getValue().size() == 0 ? scenario.http(name + "-" + entry.getKey()) : null;
-                if (manifest != null) {
-                    entry.setValue(JSON.readTree(manifest));
-                    filled = true;
-                }
-            }
-            return filled ? JSON.writeValueAsString(packument) : body;
-        } catch (IOException e) {
-            return body;
-        }
-    }
+  }
 }

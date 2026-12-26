@@ -23,16 +23,16 @@ import static org.openrewrite.yaml.Assertions.yaml;
 
 class YamlValueTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void yamlValue() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new YamlValue.Matcher("$.key").asVisitor(entry ->
-            entry.withKey("key2").withValue("value2").getTree()))),
-          yaml(
-            "key: value",
-            "key2: value2"
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void yamlValue() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new YamlValue.Matcher("$.key").asVisitor(entry ->
+        entry.withKey("key2").withValue("value2").getTree()))),
+      yaml(
+        "key: value",
+        "key2: value2"
+      )
+    );
+  }
 }

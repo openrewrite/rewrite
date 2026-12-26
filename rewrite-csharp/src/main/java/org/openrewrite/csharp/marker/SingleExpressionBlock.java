@@ -25,6 +25,6 @@ import java.util.UUID;
 @Value
 @With
 public class SingleExpressionBlock implements Marker {
-    @EqualsAndHashCode.Exclude
-    UUID id;
+  @EqualsAndHashCode.Exclude
+  UUID id;
 }

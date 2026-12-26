@@ -22,26 +22,26 @@ import org.openrewrite.Recipe;
 
 public class DependencyGraph extends DataTable<DependencyGraph.Row> {
 
-    public DependencyGraph(Recipe recipe) {
-        super(recipe, "Dependency graph", "Relationships between dependencies.");
-    }
+  public DependencyGraph(Recipe recipe) {
+    super(recipe, "Dependency graph", "Relationships between dependencies.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Project name",
-                description = "The name of the project that contains the dependency.")
-        String projectName;
+  @Value
+  public static class Row {
+    @Column(displayName = "Project name",
+      description = "The name of the project that contains the dependency.")
+    String projectName;
 
-        @Column(displayName = "Source set",
-                description = "The source set that contains the dependency.")
-        String sourceSet;
+    @Column(displayName = "Source set",
+      description = "The source set that contains the dependency.")
+    String sourceSet;
 
-        @Column(displayName = "From dependency",
-                description = "What depends on the 'to' dependency.")
-        String from;
+    @Column(displayName = "From dependency",
+      description = "What depends on the 'to' dependency.")
+    String from;
 
-        @Column(displayName = "From dependency",
-                description = "A dependency.")
-        String to;
-    }
+    @Column(displayName = "From dependency",
+      description = "A dependency.")
+    String to;
+  }
 }

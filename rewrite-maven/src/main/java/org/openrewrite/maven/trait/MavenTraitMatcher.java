@@ -29,46 +29,46 @@ import org.openrewrite.xml.tree.Xml;
 
 public abstract class MavenTraitMatcher<U extends Trait<?>> extends SimpleTraitMatcher<U> {
 
-    protected @Nullable MavenResolutionResult getResolutionResult(Cursor cursor) {
-        return find(cursor);
-    }
+  protected @Nullable MavenResolutionResult getResolutionResult(Cursor cursor) {
+    return find(cursor);
+  }
 
-    /**
-     * The model of the pom a trait's tag is in. A trait is only made for a tag in a pom that has one.
-     */
-    static MavenResolutionResult resolutionResult(Cursor cursor) {
-        MavenResolutionResult resolutionResult = find(cursor);
-        if (resolutionResult == null) {
-            throw new IllegalStateException("A Maven trait's pom has no MavenResolutionResult");
+  /**
+   * The model of the pom a trait's tag is in. A trait is only made for a tag in a pom that has one.
+   */
+  static MavenResolutionResult resolutionResult(Cursor cursor) {
+    MavenResolutionResult resolutionResult = find(cursor);
+    if (resolutionResult == null) {
+      throw new IllegalStateException("A Maven trait's pom has no MavenResolutionResult");
+    }
+    return resolutionResult;
+  }
+
+  /**
+   * The model a Maven visitor left on the cursor, which has the edits made earlier in the run, or else the pom's
+   * marker.
+   */
+  private static @Nullable MavenResolutionResult find(Cursor cursor) {
+    MavenResolutionResult visited = cursor.getNearestMessage(MavenResolutionResult.class.getName());
+    if (visited != null) {
+      return visited;
+    }
+    Xml.Document document = cursor.firstEnclosing(Xml.Document.class);
+    return document == null ? null : document.getMarkers().findFirst(MavenResolutionResult.class).orElse(null);
+  }
+
+  @Override
+  public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<U, P> visitor) {
+    return new TreeVisitor<Tree, P>() {
+      @Override
+      public Tree preVisit(Tree tree, P p) {
+        if (tree instanceof Xml.Document && p instanceof ExecutionContext) {
+          MavenExecutionContextView.view((ExecutionContext) p).getResolutionResult((Xml.Document) tree)
+            .ifPresent(model -> getCursor().putMessage(MavenResolutionResult.class.getName(), model));
         }
-        return resolutionResult;
-    }
-
-    /**
-     * The model a Maven visitor left on the cursor, which has the edits made earlier in the run, or else the pom's
-     * marker.
-     */
-    private static @Nullable MavenResolutionResult find(Cursor cursor) {
-        MavenResolutionResult visited = cursor.getNearestMessage(MavenResolutionResult.class.getName());
-        if (visited != null) {
-            return visited;
-        }
-        Xml.Document document = cursor.firstEnclosing(Xml.Document.class);
-        return document == null ? null : document.getMarkers().findFirst(MavenResolutionResult.class).orElse(null);
-    }
-
-    @Override
-    public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<U, P> visitor) {
-        return new TreeVisitor<Tree, P>() {
-            @Override
-            public Tree preVisit(Tree tree, P p) {
-                if (tree instanceof Xml.Document && p instanceof ExecutionContext) {
-                    MavenExecutionContextView.view((ExecutionContext) p).getResolutionResult((Xml.Document) tree)
-                            .ifPresent(model -> getCursor().putMessage(MavenResolutionResult.class.getName(), model));
-                }
-                U u = test(getCursor());
-                return u != null ? visitor.visit(u, p) : tree;
-            }
-        };
-    }
+        U u = test(getCursor());
+        return u != null ? visitor.visit(u, p) : tree;
+      }
+    };
+  }
 }

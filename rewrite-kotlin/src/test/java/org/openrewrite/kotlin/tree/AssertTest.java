@@ -22,16 +22,16 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class AssertTest implements RewriteTest {
 
-    @Test
-    void annotationWithDefaultArgument() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                  assert ( 1 == 1 )
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void annotationWithDefaultArgument() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+              assert ( 1 == 1 )
+          }
+          """
+      )
+    );
+  }
 }

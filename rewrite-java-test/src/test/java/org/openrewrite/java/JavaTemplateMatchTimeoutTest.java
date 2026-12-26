@@ -32,58 +32,58 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class JavaTemplateMatchTimeoutTest {
-    final JavaTemplate println = JavaTemplate.builder("System.out.println(#{any(String)})").build();
-    final List<SourceFile> sources = JavaParser.fromJavaVersion().build()
-      .parse("class A { void m() { System.out.println(\"a\"); } }")
-      .collect(toList());
+  final JavaTemplate println = JavaTemplate.builder("System.out.println(#{any(String)})").build();
+  final List<SourceFile> sources = JavaParser.fromJavaVersion().build()
+    .parse("class A { void m() { System.out.println(\"a\"); } }")
+    .collect(toList());
 
-    @Test
-    void sourceFileTimeoutDiscardsEditActingOnSwallowedTimeout() {
-        AtomicBoolean reportedNoMatch = new AtomicBoolean();
-        List<Throwable> errors = new ArrayList<>();
+  @Test
+  void sourceFileTimeoutDiscardsEditActingOnSwallowedTimeout() {
+    AtomicBoolean reportedNoMatch = new AtomicBoolean();
+    List<Throwable> errors = new ArrayList<>();
 
-        RecipeRun run = new RecipeScheduler().scheduleRun(reportNoMatch(Duration.ZERO, reportedNoMatch),
-          new InMemoryLargeSourceSet(sources), new InMemoryExecutionContext(errors::add), 1, 1);
-        assertThat(reportedNoMatch).as("the template matches when there is no timeout").isFalse();
-        assertThat(run.getChangeset().getAllResults()).isEmpty();
-        assertThat(errors).isEmpty();
+    RecipeRun run = new RecipeScheduler().scheduleRun(reportNoMatch(Duration.ZERO, reportedNoMatch),
+      new InMemoryLargeSourceSet(sources), new InMemoryExecutionContext(errors::add), 1, 1);
+    assertThat(reportedNoMatch).as("the template matches when there is no timeout").isFalse();
+    assertThat(run.getChangeset().getAllResults()).isEmpty();
+    assertThat(errors).isEmpty();
 
-        // matchesTemplate() reports the timeout thrown by its nested visitors as "no match"
-        ExecutionContext ctx = new InMemoryExecutionContext(errors::add);
-        ctx.putMessage(ExecutionContext.SOURCE_FILE_TIMEOUT, Duration.ofMillis(100));
-        run = new RecipeScheduler().scheduleRun(reportNoMatch(Duration.ofMillis(200), reportedNoMatch),
-          new InMemoryLargeSourceSet(sources), ctx, 1, 1);
+    // matchesTemplate() reports the timeout thrown by its nested visitors as "no match"
+    ExecutionContext ctx = new InMemoryExecutionContext(errors::add);
+    ctx.putMessage(ExecutionContext.SOURCE_FILE_TIMEOUT, Duration.ofMillis(100));
+    run = new RecipeScheduler().scheduleRun(reportNoMatch(Duration.ofMillis(200), reportedNoMatch),
+      new InMemoryLargeSourceSet(sources), ctx, 1, 1);
 
-        assertThat(reportedNoMatch).isTrue();
-        assertThat(run.getChangeset().getAllResults()).isEmpty();
-        assertThat(errors).singleElement().isInstanceOf(SourceFileTimeoutException.class);
-        assertThat(run.getDataTableRows(SourcesFileErrors.class))
-          .singleElement()
-          .satisfies(row -> {
-              assertThat(row.getSourcePath()).isEqualTo("A.java");
-              assertThat(row.getStackTrace()).startsWith(SourceFileTimeoutException.class.getName());
-          });
-    }
+    assertThat(reportedNoMatch).isTrue();
+    assertThat(run.getChangeset().getAllResults()).isEmpty();
+    assertThat(errors).singleElement().isInstanceOf(SourceFileTimeoutException.class);
+    assertThat(run.getDataTableRows(SourcesFileErrors.class))
+      .singleElement()
+      .satisfies(row -> {
+        assertThat(row.getSourcePath()).isEqualTo("A.java");
+        assertThat(row.getStackTrace()).startsWith(SourceFileTimeoutException.class.getName());
+      });
+  }
 
-    private Recipe reportNoMatch(Duration delay, AtomicBoolean reportedNoMatch) {
-        return toRecipe(() -> new JavaIsoVisitor<>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                sleep(delay);
-                if (println.matches(getCursor())) {
-                    return method;
-                }
-                reportedNoMatch.set(true);
-                return SearchResult.found(method, "no match");
-            }
-        });
-    }
-
-    private static void sleep(Duration duration) {
-        try {
-            Thread.sleep(duration.toMillis());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+  private Recipe reportNoMatch(Duration delay, AtomicBoolean reportedNoMatch) {
+    return toRecipe(() -> new JavaIsoVisitor<>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        sleep(delay);
+        if (println.matches(getCursor())) {
+          return method;
         }
+        reportedNoMatch.set(true);
+        return SearchResult.found(method, "no match");
+      }
+    });
+  }
+
+  private static void sleep(Duration duration) {
+    try {
+      Thread.sleep(duration.toMillis());
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
     }
+  }
 }

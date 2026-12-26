@@ -30,23 +30,23 @@ import java.util.UUID;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 @With
 public class BuildToolFailure implements Marker {
-    @EqualsAndHashCode.Include
-    UUID id;
+  @EqualsAndHashCode.Include
+  UUID id;
 
-    /**
-     * The name of the build tool that failed, possibly a wrapper.
-     */
-    String type;
+  /**
+   * The name of the build tool that failed, possibly a wrapper.
+   */
+  String type;
 
-    @Nullable
-    String version;
+  @Nullable
+  String version;
 
-    /**
-     * The command that was executed.
-     */
-    @Nullable
-    String command;
+  /**
+   * The command that was executed.
+   */
+  @Nullable
+  String command;
 
-    @Nullable
-    Integer exitCode;
+  @Nullable
+  Integer exitCode;
 }

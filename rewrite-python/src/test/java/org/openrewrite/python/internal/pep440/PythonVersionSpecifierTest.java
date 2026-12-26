@@ -26,109 +26,109 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PythonVersionSpecifierTest {
 
-    @ParameterizedTest
-    @MethodSource("validSpecifiers")
-    void validSpecifiers(String specifier) {
-        PythonVersionSpecifier spec = PythonVersionSpecifier.parse(specifier);
-        assertThat(spec).isNotNull();
-        assertThat(spec.toString()).isEqualTo(specifier);
-    }
+  @ParameterizedTest
+  @MethodSource("validSpecifiers")
+  void validSpecifiers(String specifier) {
+    PythonVersionSpecifier spec = PythonVersionSpecifier.parse(specifier);
+    assertThat(spec).isNotNull();
+    assertThat(spec.toString()).isEqualTo(specifier);
+  }
 
-    static Stream<String> validSpecifiers() {
-        return Corpus.lines("/pep440/specifier-valid.txt").stream().map(Corpus::unescape);
-    }
+  static Stream<String> validSpecifiers() {
+    return Corpus.lines("/pep440/specifier-valid.txt").stream().map(Corpus::unescape);
+  }
 
-    @ParameterizedTest
-    @MethodSource("invalidSpecifiers")
-    void invalidSpecifiers(String specifier) {
-        assertThat(PythonVersionSpecifier.parse(specifier)).isNull();
-    }
+  @ParameterizedTest
+  @MethodSource("invalidSpecifiers")
+  void invalidSpecifiers(String specifier) {
+    assertThat(PythonVersionSpecifier.parse(specifier)).isNull();
+  }
 
-    static Stream<String> invalidSpecifiers() {
-        return Corpus.lines("/pep440/specifier-invalid.txt").stream().map(Corpus::unescape);
-    }
+  static Stream<String> invalidSpecifiers() {
+    return Corpus.lines("/pep440/specifier-invalid.txt").stream().map(Corpus::unescape);
+  }
 
-    @ParameterizedTest
-    @MethodSource("containsCases")
-    void contains(String version, String specifier, boolean expected) {
-        PythonVersionSpecifier spec = PythonVersionSpecifier.parse(specifier);
-        assertThat(spec).as(specifier).isNotNull();
-        PythonVersion parsed = PythonVersion.parse(version);
-        assertThat(parsed).as(version).isNotNull();
-        assertThat(spec.contains(parsed))
-          .as("'%s' in '%s'", version, specifier)
-          .isEqualTo(expected);
-    }
+  @ParameterizedTest
+  @MethodSource("containsCases")
+  void contains(String version, String specifier, boolean expected) {
+    PythonVersionSpecifier spec = PythonVersionSpecifier.parse(specifier);
+    assertThat(spec).as(specifier).isNotNull();
+    PythonVersion parsed = PythonVersion.parse(version);
+    assertThat(parsed).as(version).isNotNull();
+    assertThat(spec.contains(parsed))
+      .as("'%s' in '%s'", version, specifier)
+      .isEqualTo(expected);
+  }
 
-    static Stream<Arguments> containsCases() {
-        return Corpus.rows("/pep440/specifier-contains.tsv").stream()
-          .map(row -> Arguments.of(row[0], row[1], Boolean.parseBoolean(row[2])));
-    }
+  static Stream<Arguments> containsCases() {
+    return Corpus.rows("/pep440/specifier-contains.tsv").stream()
+      .map(row -> Arguments.of(row[0], row[1], Boolean.parseBoolean(row[2])));
+  }
 
-    @ParameterizedTest
-    @MethodSource("prereleaseCases")
-    void prereleaseHandling(String specifier, String version, String includePrereleases, boolean expected) {
-        PythonVersionSpecifier spec = PythonVersionSpecifier.parse(specifier);
-        PythonVersion parsed = PythonVersion.parse(version);
-        boolean actual = "null".equals(includePrereleases) ?
-          spec.contains(parsed) :
-          spec.contains(parsed, Boolean.parseBoolean(includePrereleases));
-        assertThat(actual)
-          .as("'%s' in '%s' (includePrereleases=%s)", version, specifier, includePrereleases)
-          .isEqualTo(expected);
-    }
+  @ParameterizedTest
+  @MethodSource("prereleaseCases")
+  void prereleaseHandling(String specifier, String version, String includePrereleases, boolean expected) {
+    PythonVersionSpecifier spec = PythonVersionSpecifier.parse(specifier);
+    PythonVersion parsed = PythonVersion.parse(version);
+    boolean actual = "null".equals(includePrereleases) ?
+      spec.contains(parsed) :
+      spec.contains(parsed, Boolean.parseBoolean(includePrereleases));
+    assertThat(actual)
+      .as("'%s' in '%s' (includePrereleases=%s)", version, specifier, includePrereleases)
+      .isEqualTo(expected);
+  }
 
-    static Stream<Arguments> prereleaseCases() {
-        return Corpus.rows("/pep440/specifier-prereleases.tsv").stream()
-          .map(row -> Arguments.of(row[0], row[1], row[2], Boolean.parseBoolean(row[3])));
-    }
+  static Stream<Arguments> prereleaseCases() {
+    return Corpus.rows("/pep440/specifier-prereleases.tsv").stream()
+      .map(row -> Arguments.of(row[0], row[1], row[2], Boolean.parseBoolean(row[3])));
+  }
 
-    @ParameterizedTest
-    @MethodSource("prereleaseDetectionCases")
-    void prereleaseDetection(String specifier, boolean expected) {
-        assertThat(PythonVersionSpecifier.parse(specifier).referencesPrerelease()).isEqualTo(expected);
-    }
+  @ParameterizedTest
+  @MethodSource("prereleaseDetectionCases")
+  void prereleaseDetection(String specifier, boolean expected) {
+    assertThat(PythonVersionSpecifier.parse(specifier).referencesPrerelease()).isEqualTo(expected);
+  }
 
-    static Stream<Arguments> prereleaseDetectionCases() {
-        return Corpus.rows("/pep440/specifier-prerelease-detection.tsv").stream()
-          .map(row -> Arguments.of(row[0], Boolean.parseBoolean(row[1])));
-    }
+  static Stream<Arguments> prereleaseDetectionCases() {
+    return Corpus.rows("/pep440/specifier-prerelease-detection.tsv").stream()
+      .map(row -> Arguments.of(row[0], Boolean.parseBoolean(row[1])));
+  }
 
-    @ParameterizedTest
-    @MethodSource("arbitraryEqualityCases")
-    void arbitraryEquality(String specifier, String version, boolean expected) {
-        PythonVersionSpecifier spec = PythonVersionSpecifier.parse(specifier);
-        assertThat(spec).as(specifier).isNotNull();
-        assertThat(spec.contains(PythonVersion.parse(version)))
-          .as("'%s' in '%s'", version, specifier)
-          .isEqualTo(expected);
-    }
+  @ParameterizedTest
+  @MethodSource("arbitraryEqualityCases")
+  void arbitraryEquality(String specifier, String version, boolean expected) {
+    PythonVersionSpecifier spec = PythonVersionSpecifier.parse(specifier);
+    assertThat(spec).as(specifier).isNotNull();
+    assertThat(spec.contains(PythonVersion.parse(version)))
+      .as("'%s' in '%s'", version, specifier)
+      .isEqualTo(expected);
+  }
 
-    static Stream<Arguments> arbitraryEqualityCases() {
-        return Corpus.rows("/pep440/specifier-arbitrary.tsv").stream()
-          .map(row -> Arguments.of(row[0], row[1], Boolean.parseBoolean(row[2])));
-    }
+  static Stream<Arguments> arbitraryEqualityCases() {
+    return Corpus.rows("/pep440/specifier-arbitrary.tsv").stream()
+      .map(row -> Arguments.of(row[0], row[1], Boolean.parseBoolean(row[2])));
+  }
 
-    @Test
-    void arbitraryEqualityIsCaseInsensitive() {
-        assertThat(PythonVersionSpecifier.parse("===1.0A1.POST2.DEV3")
-          .contains(PythonVersion.parse("1.0a1.post2.dev3"))).isTrue();
-        assertThat(PythonVersionSpecifier.parse("===1.0")
-          .contains(PythonVersion.parse("1.0.0"))).isFalse();
-    }
+  @Test
+  void arbitraryEqualityIsCaseInsensitive() {
+    assertThat(PythonVersionSpecifier.parse("===1.0A1.POST2.DEV3")
+      .contains(PythonVersion.parse("1.0a1.post2.dev3"))).isTrue();
+    assertThat(PythonVersionSpecifier.parse("===1.0")
+      .contains(PythonVersion.parse("1.0.0"))).isFalse();
+  }
 
-    @Test
-    void operatorAndVersionAccessors() {
-        PythonVersionSpecifier spec = PythonVersionSpecifier.parse("== 1.2.3");
-        assertThat(spec.getOperator()).isEqualTo("==");
-        assertThat(spec.getVersion()).isEqualTo("1.2.3");
-    }
+  @Test
+  void operatorAndVersionAccessors() {
+    PythonVersionSpecifier spec = PythonVersionSpecifier.parse("== 1.2.3");
+    assertThat(spec.getOperator()).isEqualTo("==");
+    assertThat(spec.getVersion()).isEqualTo("1.2.3");
+  }
 
-    @Test
-    void canonicalEquality() {
-        assertThat(PythonVersionSpecifier.parse("==1.2.3")).isEqualTo(PythonVersionSpecifier.parse("== 1.2.3.0"));
-        assertThat(PythonVersionSpecifier.parse("==1.2.3")).isNotEqualTo(PythonVersionSpecifier.parse("==1.2.4"));
-        assertThat(PythonVersionSpecifier.parse("==1.2.3")).isNotEqualTo(PythonVersionSpecifier.parse("~=1.2.3"));
-        assertThat(PythonVersionSpecifier.parse("~=1.2.0")).isNotEqualTo(PythonVersionSpecifier.parse("~=1.2"));
-    }
+  @Test
+  void canonicalEquality() {
+    assertThat(PythonVersionSpecifier.parse("==1.2.3")).isEqualTo(PythonVersionSpecifier.parse("== 1.2.3.0"));
+    assertThat(PythonVersionSpecifier.parse("==1.2.3")).isNotEqualTo(PythonVersionSpecifier.parse("==1.2.4"));
+    assertThat(PythonVersionSpecifier.parse("==1.2.3")).isNotEqualTo(PythonVersionSpecifier.parse("~=1.2.3"));
+    assertThat(PythonVersionSpecifier.parse("~=1.2.0")).isNotEqualTo(PythonVersionSpecifier.parse("~=1.2"));
+  }
 }

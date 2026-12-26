@@ -33,85 +33,85 @@ class VersionCatalogTest implements RewriteTest {
         catalog.getVersion(new GroupArtifact("com.google.guava", "guava"))))));
   }
 
-    @Test
-    void matchesSettingsAndTomlCatalogs() {
-        rewriteRun(
-          settingsGradle(
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      libs {
-                          version('guava', '29.0-jre')
-                          library('guava', 'com.google.guava', 'guava').versionRef('guava')
-                      }
+  @Test
+  void matchesSettingsAndTomlCatalogs() {
+    rewriteRun(
+      settingsGradle(
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  libs {
+                      version('guava', '29.0-jre')
+                      library('guava', 'com.google.guava', 'guava').versionRef('guava')
                   }
               }
-              """,
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      /*~~(29.0-jre)~~>*/libs {
-                          version('guava', '29.0-jre')
-                          library('guava', 'com.google.guava', 'guava').versionRef('guava')
-                      }
+          }
+          """,
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  /*~~(29.0-jre)~~>*/libs {
+                      version('guava', '29.0-jre')
+                      library('guava', 'com.google.guava', 'guava').versionRef('guava')
                   }
               }
-              """
-          ),
-          toml(
-            """
-              [versions]
-              guava = "30.1.1-jre"
+          }
+          """
+      ),
+      toml(
+        """
+          [versions]
+          guava = "30.1.1-jre"
 
-              [libraries]
-              guava = { module = "com.google.guava:guava", version.ref = "guava" }
-              """,
-            """
-              ~~(30.1.1-jre)~~>[versions]
-              guava = "30.1.1-jre"
+          [libraries]
+          guava = { module = "com.google.guava:guava", version.ref = "guava" }
+          """,
+        """
+          ~~(30.1.1-jre)~~>[versions]
+          guava = "30.1.1-jre"
 
-              [libraries]
-              guava = { module = "com.google.guava:guava", version.ref = "guava" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+          [libraries]
+          guava = { module = "com.google.guava:guava", version.ref = "guava" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void readsVersionConstraintsFromBothCatalogs() {
-        rewriteRun(
-          settingsGradle(
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      libs {
-                          library('guava', 'com.google.guava', 'guava').version { strictly('29.0-jre') }
-                      }
+  @Test
+  void readsVersionConstraintsFromBothCatalogs() {
+    rewriteRun(
+      settingsGradle(
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  libs {
+                      library('guava', 'com.google.guava', 'guava').version { strictly('29.0-jre') }
                   }
               }
-              """,
-            """
-              dependencyResolutionManagement {
-                  versionCatalogs {
-                      /*~~(29.0-jre)~~>*/libs {
-                          library('guava', 'com.google.guava', 'guava').version { strictly('29.0-jre') }
-                      }
+          }
+          """,
+        """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  /*~~(29.0-jre)~~>*/libs {
+                      library('guava', 'com.google.guava', 'guava').version { strictly('29.0-jre') }
                   }
               }
-              """
-          ),
-          toml(
-            """
-              [libraries]
-              guava = { module = "com.google.guava:guava", version = { require = "30.1.1-jre", reject = ["30.0-jre"] } }
-              """,
-            """
-              ~~(30.1.1-jre)~~>[libraries]
-              guava = { module = "com.google.guava:guava", version = { require = "30.1.1-jre", reject = ["30.0-jre"] } }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+          }
+          """
+      ),
+      toml(
+        """
+          [libraries]
+          guava = { module = "com.google.guava:guava", version = { require = "30.1.1-jre", reject = ["30.0-jre"] } }
+          """,
+        """
+          ~~(30.1.1-jre)~~>[libraries]
+          guava = { module = "com.google.guava:guava", version = { require = "30.1.1-jre", reject = ["30.0-jre"] } }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 }

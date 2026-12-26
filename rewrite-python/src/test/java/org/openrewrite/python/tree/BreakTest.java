@@ -22,15 +22,15 @@ import static org.openrewrite.python.Assertions.python;
 
 class BreakTest implements RewriteTest {
 
-    @Test
-    void forLoopBreak() {
-        rewriteRun(
-          python(
-            """
-              for x in xs:
-                  break
-              """
-          )
-        );
-    }
+  @Test
+  void forLoopBreak() {
+    rewriteRun(
+      python(
+        """
+          for x in xs:
+              break
+          """
+      )
+    );
+  }
 }

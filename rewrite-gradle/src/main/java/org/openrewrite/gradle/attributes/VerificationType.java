@@ -23,36 +23,36 @@ import org.openrewrite.maven.attributes.Attribute;
  * This attribute is usually found on variants that have the Category attribute valued at Category.VERIFICATION.
  */
 public enum VerificationType implements Attribute {
-    /**
-     * Binary test coverage data gathered by JaCoCo
-     */
-    JACOCO_RESULTS,
-    /**
-     * A list of directories containing source code, includes code in transitive dependencies
-     */
-    MAIN_SOURCES,
-    /**
-     * Binary results of running tests containing pass/fail information
-     */
-    TEST_RESULTS;
+  /**
+   * Binary test coverage data gathered by JaCoCo
+   */
+  JACOCO_RESULTS,
+  /**
+   * A list of directories containing source code, includes code in transitive dependencies
+   */
+  MAIN_SOURCES,
+  /**
+   * Binary results of running tests containing pass/fail information
+   */
+  TEST_RESULTS;
 
-    public static String key() {
-        return "org.gradle.verificationtype";
-    }
+  public static String key() {
+    return "org.gradle.verificationtype";
+  }
 
-    public static @Nullable VerificationType from(@Nullable String verificationType) {
-        if (verificationType == null) {
-            return null;
-        }
-        switch (verificationType) {
-            case "jacoco-coverage":
-                return VerificationType.JACOCO_RESULTS;
-            case "main-sources":
-                return VerificationType.MAIN_SOURCES;
-            case "test-results":
-                return VerificationType.TEST_RESULTS;
-            default:
-                return null;
-        }
+  public static @Nullable VerificationType from(@Nullable String verificationType) {
+    if (verificationType == null) {
+      return null;
     }
+    switch(verificationType) {
+      case "jacoco-coverage":
+        return VerificationType.JACOCO_RESULTS;
+      case "main-sources":
+        return VerificationType.MAIN_SOURCES;
+      case "test-results":
+        return VerificationType.TEST_RESULTS;
+      default:
+        return null;
+    }
+  }
 }

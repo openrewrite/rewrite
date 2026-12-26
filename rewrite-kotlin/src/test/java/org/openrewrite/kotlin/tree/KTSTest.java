@@ -28,70 +28,70 @@ import static org.openrewrite.kotlin.Assertions.kotlinScript;
 
 class KTSTest implements RewriteTest {
 
-    @Test
-    void topLevelAssignmentExpression() {
-        rewriteRun(
-          kotlinScript(
-                """
-            var x = 5
-            x += 1 /*C1*/
-            """
-          )
-        );
-    }
+  @Test
+  void topLevelAssignmentExpression() {
+    rewriteRun(
+      kotlinScript(
+        """
+          var x = 5
+          x += 1 /*C1*/
+          """
+      )
+    );
+  }
 
-    @Test
-    void topLevelFunctionCall() {
-        rewriteRun(
-          kotlinScript(
-                """
-            println("foo")
-            """
-          )
-        );
-    }
+  @Test
+  void topLevelFunctionCall() {
+    rewriteRun(
+      kotlinScript(
+        """
+          println("foo")
+          """
+      )
+    );
+  }
 
-    @Test
-    void topLevelForLoop() {
-        rewriteRun(
-          kotlinScript(
-                """
-            val items = listOf("foo", "bar", "buz")
-            for (item in items) {
-                println(item)
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void topLevelForLoop() {
+    rewriteRun(
+      kotlinScript(
+        """
+          val items = listOf("foo", "bar", "buz")
+          for (item in items) {
+              println(item)
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void dslSample() {
-        rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false).methodInvocations(false)),
-          kotlinScript(
-            //language=none
-            """
-            plugins {
-                id("org.flywaydb.flyway") version "8.0.2"
+  @Test
+  void dslSample() {
+    rewriteRun(
+      spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false).methodInvocations(false)),
+      kotlinScript(
+        //language=none
+        """
+          plugins {
+              id("org.flywaydb.flyway") version "8.0.2"
+          }
+          repositories {
+              mavenCentral()
+              maven {
+                  url = uri("https://maven.springframework.org/release")
+              }
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          var count = new KotlinIsoVisitor<AtomicInteger>() {
+            @Override
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicInteger i) {
+              i.incrementAndGet();
+              return super.visitMethodInvocation(method, i);
             }
-            repositories {
-                mavenCentral()
-                maven {
-                    url = uri("https://maven.springframework.org/release")
-                }
-            }
-            """,
-                spec -> spec.afterRecipe(cu -> {
-                    var count = new KotlinIsoVisitor<AtomicInteger>() {
-                        @Override
-                        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicInteger i) {
-                            i.incrementAndGet();
-                            return super.visitMethodInvocation(method, i);
-                        }
-                    }.reduce(cu, new AtomicInteger());
-                    assertThat(count.get()).isEqualTo(7);
-                }))
-        );
-    }
+          }.reduce(cu, new AtomicInteger());
+          assertThat(count.get()).isEqualTo(7);
+        }))
+    );
+  }
 }

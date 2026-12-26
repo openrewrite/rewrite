@@ -30,10 +30,10 @@ import java.util.UUID;
 @Value
 @With
 public class AsInstanceOfPrefix implements Marker {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 
-    public static AsInstanceOfPrefix create(Space prefix) {
-        return new AsInstanceOfPrefix(Tree.randomId(), prefix);
-    }
+  public static AsInstanceOfPrefix create(Space prefix) {
+    return new AsInstanceOfPrefix(Tree.randomId(), prefix);
+  }
 }

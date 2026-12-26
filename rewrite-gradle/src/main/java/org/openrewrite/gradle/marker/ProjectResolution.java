@@ -31,70 +31,70 @@ import static java.util.Collections.singletonMap;
  * time one of them is read. The configurations a marker update marks for re-resolution share one.
  */
 final class ProjectResolution {
-    private final String description;
-    private final Function<GradleResolution, Map<String, GradleDependencyConfiguration>> resolve;
-    private @Nullable Map<String, GradleDependencyConfiguration> resolved;
+  private final String description;
+  private final Function<GradleResolution, Map<String, GradleDependencyConfiguration>> resolve;
+  private @Nullable Map<String, GradleDependencyConfiguration> resolved;
 
-    /**
-     * Why resolution failed, so that each configuration read after the first fails the same way without resolving again.
-     */
-    private @Nullable Throwable failure;
+  /**
+   * Why resolution failed, so that each configuration read after the first fails the same way without resolving again.
+   */
+  private @Nullable Throwable failure;
 
-    private ProjectResolution(String description, Function<GradleResolution, Map<String, GradleDependencyConfiguration>> resolve) {
-        this.description = description;
-        this.resolve = resolve;
-    }
+  private ProjectResolution(String description, Function<GradleResolution, Map<String, GradleDependencyConfiguration>> resolve) {
+    this.description = description;
+    this.resolve = resolve;
+  }
 
-    static ProjectResolution of(GradleProject project, ExecutionContext ctx) {
-        // A marker built without a path, as in tests, is the root project
-        String path = project.getPath().isEmpty() ? ":" : project.getPath();
-        return new ProjectResolution("project " + path, resolution -> {
-            GradleProject requested = project.withPath(path).withNameToConfiguration(requestedSide(project.getNameToConfiguration()));
-            return resolution.resolve(requested, singletonMap(requested.getPath(), requested), ctx);
-        });
-    }
+  static ProjectResolution of(GradleProject project, ExecutionContext ctx) {
+    // A marker built without a path, as in tests, is the root project
+    String path = project.getPath().isEmpty() ? ":" : project.getPath();
+    return new ProjectResolution("project " + path, resolution -> {
+      GradleProject requested = project.withPath(path).withNameToConfiguration(requestedSide(project.getNameToConfiguration()));
+      return resolution.resolve(requested, singletonMap(requested.getPath(), requested), ctx);
+    });
+  }
 
-    static ProjectResolution ofBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
-        return new ProjectResolution("a build script", resolution -> resolution.resolveBuildscript(
-                buildscript.withNameToConfiguration(requestedSide(buildscript.getNameToConfiguration())), ctx));
-    }
+  static ProjectResolution ofBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
+    return new ProjectResolution("a build script", resolution -> resolution.resolveBuildscript(
+      buildscript.withNameToConfiguration(requestedSide(buildscript.getNameToConfiguration())), ctx));
+  }
 
-    synchronized GradleDependencyConfiguration configuration(String name) {
-        if (resolved == null) {
-            GradleResolution resolution = GradleResolution.bundled();
-            if (resolution == null) {
-                throw new IllegalStateException("rewrite-gradle was built without the bundled Gradle resolver, which resolves " +
-                                                "edited Gradle projects again");
-            }
-            if (failure == null) {
-                try {
-                    resolved = resolve.apply(resolution);
-                } catch (RuntimeException | LinkageError e) {
-                    failure = e;
-                }
-            }
-            if (failure != null) {
-                throw new IllegalStateException("Gradle could not resolve the dependencies of " + description, failure);
-            }
+  synchronized GradleDependencyConfiguration configuration(String name) {
+    if (resolved == null) {
+      GradleResolution resolution = GradleResolution.bundled();
+      if (resolution == null) {
+        throw new IllegalStateException("rewrite-gradle was built without the bundled Gradle resolver, which resolves " +
+          "edited Gradle projects again");
+      }
+      if (failure == null) {
+        try {
+          resolved = resolve.apply(resolution);
+        } catch (RuntimeException | LinkageError e) {
+          failure = e;
         }
-        GradleDependencyConfiguration configuration = resolved.get(name);
-        if (configuration == null) {
-            throw new IllegalStateException("Gradle did not resolve configuration " + name + " of " + description);
-        }
-        return configuration;
+      }
+      if (failure != null) {
+        throw new IllegalStateException("Gradle could not resolve the dependencies of " + description, failure);
+      }
     }
+    GradleDependencyConfiguration configuration = resolved.get(name);
+    if (configuration == null) {
+      throw new IllegalStateException("Gradle did not resolve configuration " + name + " of " + description);
+    }
+    return configuration;
+  }
 
-    /**
-     * Copies of the configurations that are not marked for re-resolution, so that reading what they declare does not
-     * start a resolution.
-     */
-    private static Map<String, GradleDependencyConfiguration> requestedSide(Map<String, GradleDependencyConfiguration> configurations) {
-        Map<String, GradleDependencyConfiguration> copies = new LinkedHashMap<>();
-        for (GradleDependencyConfiguration c : configurations.values()) {
-            copies.put(c.getName(), c.withRequested(new ArrayList<>(c.getRequested())));
-        }
-        // The copies still extend the originals; point them at each other
-        Map<String, GradleDependencyConfiguration> untouched = new LinkedHashMap<>();
-        return GradleDependencyConfiguration.updateExtendsFrom(copies, untouched);
+  /**
+   * Copies of the configurations that are not marked for re-resolution, so that reading what they declare does not
+   * start a resolution.
+   */
+  private static Map<String, GradleDependencyConfiguration> requestedSide(Map<String, GradleDependencyConfiguration> configurations) {
+    Map<String, GradleDependencyConfiguration> copies = new LinkedHashMap<>();
+    for (GradleDependencyConfiguration c : configurations.values()) {
+      copies.put(c.getName(), c.withRequested(new ArrayList<>(c.getRequested())));
     }
+    // The copies still extend the originals; point them at each other
+    Map<String, GradleDependencyConfiguration> untouched = new LinkedHashMap<>();
+    return GradleDependencyConfiguration.updateExtendsFrom(copies, untouched);
+  }
 }

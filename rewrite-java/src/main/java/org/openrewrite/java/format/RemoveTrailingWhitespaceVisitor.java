@@ -24,68 +24,68 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.Space;
 
 public class RemoveTrailingWhitespaceVisitor<P> extends JavaIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    @JsonCreator
-    public RemoveTrailingWhitespaceVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
+  @JsonCreator
+  public RemoveTrailingWhitespaceVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
+
+  public RemoveTrailingWhitespaceVisitor() {
+    this(null);
+  }
+
+  @Override
+  public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, P p) {
+    String eof = cu.getEof().getWhitespace();
+    StringBuilder builder = new StringBuilder();
+    for (int i = 0; i < eof.length(); i++) {
+      char c = eof.charAt(i);
+      if (c == '\n' || c == '\r') {
+        builder.appendCodePoint(c);
+      }
     }
+    eof = builder.toString();
+    J.CompilationUnit c = super.visitCompilationUnit(cu, p);
+    return c.withEof(c.getEof().withWhitespace(eof));
+  }
 
-    public RemoveTrailingWhitespaceVisitor() {
-        this(null);
-    }
-
-    @Override
-    public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, P p) {
-        String eof = cu.getEof().getWhitespace();
-        StringBuilder builder = new StringBuilder();
-        for (int i = 0; i < eof.length(); i++) {
-            char c = eof.charAt(i);
-            if (c == '\n' || c == '\r') {
-                builder.appendCodePoint(c);
-            }
+  @Override
+  public Space visitSpace(Space space, Space.Location loc, P p) {
+    Space s = space;
+    String whitespace = s.getWhitespace();
+    int lastNewline = whitespace.lastIndexOf('\n');
+    // Skip import prefixes, leave those up to OrderImports which better understands that domain.
+    // A backslash is a line continuation in languages like Python, and must stay at the end of its line.
+    if (lastNewline > 0 && loc != Space.Location.IMPORT_PREFIX && whitespace.indexOf('\\') < 0) {
+      StringBuilder ws = new StringBuilder();
+      for (int i = 0; i < whitespace.length(); i++) {
+        char c = whitespace.charAt(i);
+        if (i >= lastNewline) {
+          ws.append(c);
+        } else if (c == ',' || c == '\r' || c == '\n') {
+          ws.append(c);
         }
-        eof = builder.toString();
-        J.CompilationUnit c = super.visitCompilationUnit(cu, p);
-        return c.withEof(c.getEof().withWhitespace(eof));
+      }
+      s = s.withWhitespace(ws.toString());
     }
+    return s;
+  }
 
-    @Override
-    public Space visitSpace(Space space, Space.Location loc, P p) {
-        Space s = space;
-        String whitespace = s.getWhitespace();
-        int lastNewline = whitespace.lastIndexOf('\n');
-        // Skip import prefixes, leave those up to OrderImports which better understands that domain.
-        // A backslash is a line continuation in languages like Python, and must stay at the end of its line.
-        if (lastNewline > 0 && loc != Space.Location.IMPORT_PREFIX && whitespace.indexOf('\\') < 0) {
-            StringBuilder ws = new StringBuilder();
-            for (int i = 0; i < whitespace.length(); i++) {
-                char c = whitespace.charAt(i);
-                if (i >= lastNewline) {
-                    ws.append(c);
-                } else if (c == ',' || c == '\r' || c == '\n') {
-                    ws.append(c);
-                }
-            }
-            s = s.withWhitespace(ws.toString());
-        }
-        return s;
+  @Override
+  public @Nullable J postVisit(J tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, "stop", true);
     }
+    return super.postVisit(tree, p);
+  }
 
-    @Override
-    public @Nullable J postVisit(J tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (J) tree;
     }
-
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (J) tree;
-        }
-        return super.visit(tree, p);
-    }
+    return super.visit(tree, p);
+  }
 }

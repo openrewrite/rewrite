@@ -21,55 +21,55 @@ import java.util.regex.Pattern;
 /// Removes passwords from the userinfo of URLs such as `https://user:password@host/`, keeping the user name.
 /// Passwords are often not percent-encoded, so `@`, `/`, `?` and `#` in them are tolerated where unambiguous.
 public final class UriPasswords {
-    private static final Pattern URL = Pattern.compile("[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s<>\"']*");
-    private static final Pattern PORT_THEN_PATH = Pattern.compile("\\d+[/?#].*");
+  private static final Pattern URL = Pattern.compile("[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s<>\"']*");
+  private static final Pattern PORT_THEN_PATH = Pattern.compile("\\d+[/?#].*");
 
-    private UriPasswords() {
-    }
+  private UriPasswords() {
+  }
 
-    public static String redact(String uri) {
-        int schemeEnd = uri.indexOf("://");
-        if (schemeEnd < 0) {
-            return uri;
-        }
-        int userInfoStart = schemeEnd + 3;
-        int firstAt = uri.indexOf('@', userInfoStart);
-        int colon = uri.indexOf(':', userInfoStart);
-        if (firstAt < 0 || colon < 0 || colon > firstAt || containsAny(uri, userInfoStart, colon, "/?#")) {
-            return uri;
-        }
-        int at = uri.lastIndexOf('@', authorityEnd(uri, firstAt));
-        if (PORT_THEN_PATH.matcher(uri.substring(colon + 1, firstAt)).matches()) {
-            return uri;
-        }
-        return uri.substring(0, colon) + uri.substring(at);
+  public static String redact(String uri) {
+    int schemeEnd = uri.indexOf("://");
+    if (schemeEnd < 0) {
+      return uri;
     }
+    int userInfoStart = schemeEnd + 3;
+    int firstAt = uri.indexOf('@', userInfoStart);
+    int colon = uri.indexOf(':', userInfoStart);
+    if (firstAt < 0 || colon < 0 || colon > firstAt || containsAny(uri, userInfoStart, colon, "/?#")) {
+      return uri;
+    }
+    int at = uri.lastIndexOf('@', authorityEnd(uri, firstAt));
+    if (PORT_THEN_PATH.matcher(uri.substring(colon + 1, firstAt)).matches()) {
+      return uri;
+    }
+    return uri.substring(0, colon) + uri.substring(at);
+  }
 
-    /// Redacts every URL found in free text, such as serialized settings.
-    public static String redactAll(String text) {
-        Matcher matcher = URL.matcher(text);
-        StringBuffer redacted = new StringBuffer();
-        while (matcher.find()) {
-            matcher.appendReplacement(redacted, Matcher.quoteReplacement(redact(matcher.group())));
-        }
-        return matcher.appendTail(redacted).toString();
+  /// Redacts every URL found in free text, such as serialized settings.
+  public static String redactAll(String text) {
+    Matcher matcher = URL.matcher(text);
+    StringBuffer redacted = new StringBuffer();
+    while (matcher.find()) {
+      matcher.appendReplacement(redacted, Matcher.quoteReplacement(redact(matcher.group())));
     }
+    return matcher.appendTail(redacted).toString();
+  }
 
-    private static int authorityEnd(String uri, int from) {
-        for (int i = from; i < uri.length(); i++) {
-            if ("/?#".indexOf(uri.charAt(i)) >= 0) {
-                return i;
-            }
-        }
-        return uri.length();
+  private static int authorityEnd(String uri, int from) {
+    for (int i = from; i < uri.length(); i++) {
+      if ("/?#".indexOf(uri.charAt(i)) >= 0) {
+        return i;
+      }
     }
+    return uri.length();
+  }
 
-    private static boolean containsAny(String s, int from, int to, String chars) {
-        for (int i = from; i < to; i++) {
-            if (chars.indexOf(s.charAt(i)) >= 0) {
-                return true;
-            }
-        }
-        return false;
+  private static boolean containsAny(String s, int from, int to, String chars) {
+    for (int i = from; i < to; i++) {
+      if (chars.indexOf(s.charAt(i)) >= 0) {
+        return true;
+      }
     }
+    return false;
+  }
 }

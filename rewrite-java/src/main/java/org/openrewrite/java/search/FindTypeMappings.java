@@ -35,71 +35,71 @@ import static java.util.Collections.emptyList;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindTypeMappings extends ScanningRecipe<Map<FindTypeMappings.TypeAssociation, Integer>> {
-    transient TypeMappings typeMappingsPerSource = new TypeMappings(this);
+  transient TypeMappings typeMappingsPerSource = new TypeMappings(this);
 
-    String displayName = "Find type mappings";
+  String displayName = "Find type mappings";
 
-    String description = "Study the frequency of `J` types and their `JavaType` type attribution.";
+  String description = "Study the frequency of `J` types and their `JavaType` type attribution.";
 
-    @Override
-    public Map<TypeAssociation, Integer> getInitialValue(ExecutionContext ctx) {
-        return new HashMap<>();
-    }
+  @Override
+  public Map<TypeAssociation, Integer> getInitialValue(ExecutionContext ctx) {
+    return new HashMap<>();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Map<TypeAssociation, Integer> acc) {
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public @Nullable JavaType visitType(@Nullable JavaType javaType, ExecutionContext ctx) {
-                Cursor cursor = getCursor();
-                acc.compute(new TypeAssociation(
-                                cursor.firstEnclosingOrThrow(JavaSourceFile.class).getClass(),
-                                cursor.getValue().getClass(),
-                                javaType == null ? null : javaType.getClass(),
-                                javaType == null ?
-                                        cursor.getPathAsStream()
-                                                .filter(t -> t instanceof TypedTree &&
-                                                             ((TypedTree) t).getType() != null)
-                                                .findFirst()
-                                                .map(Object::getClass)
-                                                .orElse(null) :
-                                        null),
-                        (k, v) -> v == null ? 1 : v + 1);
-                return javaType;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Map<TypeAssociation, Integer> acc) {
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public @Nullable JavaType visitType(@Nullable JavaType javaType, ExecutionContext ctx) {
+        Cursor cursor = getCursor();
+        acc.compute(new TypeAssociation(
+            cursor.firstEnclosingOrThrow(JavaSourceFile.class).getClass(),
+            cursor.getValue().getClass(),
+            javaType == null ? null : javaType.getClass(),
+            javaType == null ?
+              cursor.getPathAsStream()
+                .filter(t -> t instanceof TypedTree &&
+                  ((TypedTree) t).getType() != null)
+                .findFirst()
+                .map(Object::getClass)
+                .orElse(null) :
+              null),
+          (k, v) -> v == null ? 1 : v + 1);
+        return javaType;
+      }
+    };
+  }
 
-    @Override
-    public Collection<? extends SourceFile> generate(Map<TypeAssociation, Integer> acc, ExecutionContext ctx) {
-        acc.forEach((assoc, count) -> {
-            String j = assoc.getJ().getName();
-            Class<?> nearJ = assoc.getNearestNonNullJ();
-            typeMappingsPerSource.insertRow(ctx, new TypeMappings.Row(
-                    assoc.getCompilationUnit().getEnclosingClass().getSimpleName(),
-                    j.substring(j.lastIndexOf('.') + 1),
-                    assoc.getJavaType() == null ? "null" : assoc.getJavaType().getSimpleName(),
-                    count,
-                    nearJ == null ? null : nearJ.getName().substring(nearJ.getName().lastIndexOf('.') + 1)
-            ));
-        });
-        return emptyList();
-    }
+  @Override
+  public Collection<? extends SourceFile> generate(Map<TypeAssociation, Integer> acc, ExecutionContext ctx) {
+    acc.forEach((assoc, count) -> {
+      String j = assoc.getJ().getName();
+      Class<?> nearJ = assoc.getNearestNonNullJ();
+      typeMappingsPerSource.insertRow(ctx, new TypeMappings.Row(
+        assoc.getCompilationUnit().getEnclosingClass().getSimpleName(),
+        j.substring(j.lastIndexOf('.') + 1),
+        assoc.getJavaType() == null ? "null" : assoc.getJavaType().getSimpleName(),
+        count,
+        nearJ == null ? null : nearJ.getName().substring(nearJ.getName().lastIndexOf('.') + 1)
+      ));
+    });
+    return emptyList();
+  }
 
-    @Value
-    public static class TypeAssociation {
-        Class<? extends JavaSourceFile> compilationUnit;
+  @Value
+  public static class TypeAssociation {
+    Class<? extends JavaSourceFile> compilationUnit;
 
-        Class<?> j;
+    Class<?> j;
 
-        @Nullable
-        Class<? extends JavaType> javaType;
+    @Nullable
+    Class<? extends JavaType> javaType;
 
-        /**
-         * When {@link #j} is null, this is the nearest non-null {@link J} type
-         * in the cursor stack.
-         */
-        @Nullable
-        Class<?> nearestNonNullJ;
-    }
+    /**
+     * When {@link #j} is null, this is the nearest non-null {@link J} type
+     * in the cursor stack.
+     */
+    @Nullable
+    Class<?> nearestNonNullJ;
+  }
 }

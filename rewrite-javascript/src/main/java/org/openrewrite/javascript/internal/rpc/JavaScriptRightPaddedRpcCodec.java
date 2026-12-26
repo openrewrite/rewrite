@@ -26,25 +26,25 @@ import org.openrewrite.rpc.RpcSendQueue;
 @SuppressWarnings("rawtypes")
 public class JavaScriptRightPaddedRpcCodec extends DynamicDispatchRpcCodec<JRightPadded> {
 
-    @Override
-    public String getSourceFileType() {
-        return JS.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return JS.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends JRightPadded> getType() {
-        return JRightPadded.class;
-    }
+  @Override
+  public Class<? extends JRightPadded> getType() {
+    return JRightPadded.class;
+  }
 
-    @Override
-    public void rpcSend(JRightPadded after, RpcSendQueue q) {
-        //noinspection unchecked
-        new JavaScriptSender().visitRightPadded(after, q);
-    }
+  @Override
+  public void rpcSend(JRightPadded after, RpcSendQueue q) {
+    //noinspection unchecked
+    new JavaScriptSender().visitRightPadded(after, q);
+  }
 
-    @Override
-    public JRightPadded rpcReceive(JRightPadded before, RpcReceiveQueue q) {
-        //noinspection unchecked
-        return new JavaScriptReceiver().visitRightPadded(before, q);
-    }
+  @Override
+  public JRightPadded rpcReceive(JRightPadded before, RpcReceiveQueue q) {
+    //noinspection unchecked
+    return new JavaScriptReceiver().visitRightPadded(before, q);
+  }
 }

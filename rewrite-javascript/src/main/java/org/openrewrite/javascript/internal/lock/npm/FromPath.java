@@ -26,29 +26,29 @@ import static org.openrewrite.javascript.internal.lock.npm.Js.truthy;
  */
 final class FromPath {
 
-    private FromPath() {
+  private FromPath() {
+  }
+
+  static @Nullable String fromPath(Node node, @Nullable Edge edge) {
+    NpmRelease release = node.getRelease();
+    // before npm 9.6.6, (node, edge) => fromPath(node, node.resolved && npa(node.resolved), edge)
+    Spec resolved = !release.parsesResolvedAfterOverride() && truthy(node.getResolved()) ?
+      Spec.npa(node.getResolved(), null, release.npmPackageArg()) : null;
+
+    if (release.resolvesOverriddenSpecFromRoot() && edge != null && edge.getOverrides() != null &&
+      edge.getName().equals(edge.getOverrides().getName()) && truthy(edge.getOverrides().getValue())) {
+      if (node.getSourceReference() != null) {
+        return node.getSourceReference().getRoot().getRealpath();
+      }
+      return node.getRoot().getRealpath();
     }
 
-    static @Nullable String fromPath(Node node, @Nullable Edge edge) {
-        NpmRelease release = node.getRelease();
-        // before npm 9.6.6, (node, edge) => fromPath(node, node.resolved && npa(node.resolved), edge)
-        Spec resolved = !release.parsesResolvedAfterOverride() && truthy(node.getResolved()) ?
-                Spec.npa(node.getResolved(), null, release.npmPackageArg()) : null;
-
-        if (release.resolvesOverriddenSpecFromRoot() && edge != null && edge.getOverrides() != null &&
-            edge.getName().equals(edge.getOverrides().getName()) && truthy(edge.getOverrides().getValue())) {
-            if (node.getSourceReference() != null) {
-                return node.getSourceReference().getRoot().getRealpath();
-            }
-            return node.getRoot().getRealpath();
-        }
-
-        if (truthy(node.getResolved())) {
-            Spec spec = resolved != null ? resolved : Spec.npa(node.getResolved(), null, release.npmPackageArg());
-            if (spec.getType() == Spec.Type.FILE) {
-                return PosixPath.dirname(spec.getFetchSpec());
-            }
-        }
-        return node.getRealpath();
+    if (truthy(node.getResolved())) {
+      Spec spec = resolved != null ? resolved : Spec.npa(node.getResolved(), null, release.npmPackageArg());
+      if (spec.getType() == Spec.Type.FILE) {
+        return PosixPath.dirname(spec.getFetchSpec());
+      }
     }
+    return node.getRealpath();
+  }
 }

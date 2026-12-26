@@ -25,111 +25,111 @@ import static org.openrewrite.python.Assertions.python;
 
 class TryTest implements RewriteTest {
 
-    @CsvSource(textBlock = """
-        "" ,       ""
-        " ",       ""
-        "" ,       " "
-        "" ,       " TypeError"
-        "" ,       " TypeError "
-        "" ,       " TypeError as e"
-        "" ,       " TypeError  as e"
-        "" ,       " TypeError as  e"
-        "" ,       " TypeError as e "
-      """, quoteCharacter = '"')
-    @ParameterizedTest
-    void tryExcept(String afterTry, String afterExcept) {
-        rewriteRun(python(
-          """
-            try%s:
-                pass
-            except%s:
-                pass
-            """.formatted(afterTry, afterExcept)
-        ));
-    }
+  @CsvSource(textBlock = """
+      "" ,       ""
+      " ",       ""
+      "" ,       " "
+      "" ,       " TypeError"
+      "" ,       " TypeError "
+      "" ,       " TypeError as e"
+      "" ,       " TypeError  as e"
+      "" ,       " TypeError as  e"
+      "" ,       " TypeError as e "
+    """, quoteCharacter = '"')
+  @ParameterizedTest
+  void tryExcept(String afterTry, String afterExcept) {
+    rewriteRun(python(
+      """
+        try%s:
+            pass
+        except%s:
+            pass
+        """.formatted(afterTry, afterExcept)
+    ));
+  }
 
-    @CsvSource(textBlock = """
-        "" ,       "* TypeError"
-        "" ,       "*  TypeError"
-        "" ,       "* TypeError as e"
-        "" ,       "*  TypeError as e"
-        "" ,       "*TypeError"
-      """, quoteCharacter = '"')
-    @ParameterizedTest
-    @Python3Only
-    void tryStarExcept(String afterTry, String afterExcept) {
-        rewriteRun(python(
-          """
-            try%s:
-                pass
-            except%s:
-                pass
-            """.formatted(afterTry, afterExcept)
-        ));
-    }
+  @CsvSource(textBlock = """
+      "" ,       "* TypeError"
+      "" ,       "*  TypeError"
+      "" ,       "* TypeError as e"
+      "" ,       "*  TypeError as e"
+      "" ,       "*TypeError"
+    """, quoteCharacter = '"')
+  @ParameterizedTest
+  @Python3Only
+  void tryStarExcept(String afterTry, String afterExcept) {
+    rewriteRun(python(
+      """
+        try%s:
+            pass
+        except%s:
+            pass
+        """.formatted(afterTry, afterExcept)
+    ));
+  }
 
-    @CsvSource(textBlock = """
-        " TypeError"          , " OSError"
-        " TypeError "          , " OSError"
-        " TypeError"          , " OSError "
-      """, quoteCharacter = '"')
-    @ParameterizedTest
-    void tryMultiExcept(String afterFirstExcept, String afterSecondExcept) {
-        rewriteRun(python(
-          """
-            try:
-                pass
-            except%s:
-                pass
-            except%s:
-                pass
-            """.formatted(afterFirstExcept, afterSecondExcept)
-        ));
-    }
+  @CsvSource(textBlock = """
+      " TypeError"          , " OSError"
+      " TypeError "          , " OSError"
+      " TypeError"          , " OSError "
+    """, quoteCharacter = '"')
+  @ParameterizedTest
+  void tryMultiExcept(String afterFirstExcept, String afterSecondExcept) {
+    rewriteRun(python(
+      """
+        try:
+            pass
+        except%s:
+            pass
+        except%s:
+            pass
+        """.formatted(afterFirstExcept, afterSecondExcept)
+    ));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", " "})
-    void tryFinally(String afterFinally) {
-        rewriteRun(python(
-          """
-            try:
-                pass
-            finally%s:
-                pass
-            """.formatted(afterFinally)
-        ));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"", " "})
+  void tryFinally(String afterFinally) {
+    rewriteRun(python(
+      """
+        try:
+            pass
+        finally%s:
+            pass
+        """.formatted(afterFinally)
+    ));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", " "})
-    void tryExceptFinally(String afterFinally) {
-        rewriteRun(python(
-          """
-            try:
-                pass
-            except:
-                pass
-            finally%s:
-                pass
-            """.formatted(afterFinally)
-        ));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"", " "})
+  void tryExceptFinally(String afterFinally) {
+    rewriteRun(python(
+      """
+        try:
+            pass
+        except:
+            pass
+        finally%s:
+            pass
+        """.formatted(afterFinally)
+    ));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", " "})
-    void testElse(String afterElse) {
-        rewriteRun(python(
-          """
-            try:
-                pass
-            except:
-                pass
-            else%s:
-                pass
-            finally:
-                pass
-            """.formatted(afterElse)
-        ));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"", " "})
+  void testElse(String afterElse) {
+    rewriteRun(python(
+      """
+        try:
+            pass
+        except:
+            pass
+        else%s:
+            pass
+        finally:
+            pass
+        """.formatted(afterElse)
+    ));
+  }
 
 }

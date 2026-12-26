@@ -26,446 +26,446 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class AddParentPomTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void addParent() {
-        rewriteRun(
-          spec -> spec.recipe(new AddParentPom(
-            "org.springframework.boot",
-            "spring-boot-starter-parent",
-            "1.5.12.RELEASE",
-            null,
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+  @DocumentExample
+  @Test
+  void addParent() {
+    rewriteRun(
+      spec -> spec.recipe(new AddParentPom(
+        "org.springframework.boot",
+        "spring-boot-starter-parent",
+        "1.5.12.RELEASE",
+        null,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>1.5.12.RELEASE</version>
+            </parent>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "1.5.99.RELEASE",
+    "~1.9"
+  })
+  void shoudNotAddInvalidParentPomVersion(String version) {
+    rewriteRun(
+      spec -> spec.recipe(new AddParentPom(
+        "org.springframework.boot",
+        "spring-boot-starter-parent",
+        version,
+        null,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void addParentWithRelativePath() {
+    rewriteRun(
+      spec -> spec.recipe(new AddParentPom(
+        "org.springframework.boot",
+        "spring-boot-starter-parent",
+        "1.5.12.RELEASE",
+        "../../pom.xml",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>1.5.12.RELEASE</version>
+              <relativePath>../../pom.xml</relativePath>
+            </parent>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void addParentWithRelativePathEmptyValue() {
+    rewriteRun(
+      spec -> spec.recipe(new AddParentPom(
+        "org.springframework.boot",
+        "spring-boot-starter-parent",
+        "1.5.12.RELEASE",
+        "",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>1.5.12.RELEASE</version>
+              <relativePath/>
+            </parent>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void multiModuleRelativePath() {
+    var recipe = new AddParentPom("org.springframework.boot", "spring-boot-starter-parent", "1.5.12.RELEASE", "", null);
+    rewriteRun(
+      spec -> spec.recipe(recipe),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+
+              <modules>
+                <module>module1</module>
+                <module>module2</module>
+              </modules>
+            </project>
+            """,
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-starter-parent</artifactId>
+                <version>1.5.12.RELEASE</version>
+                <relativePath/>
+              </parent>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+
+              <modules>
+                <module>module1</module>
+                <module>module2</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("module1",
+          pomXml(
             """
               <project>
                 <modelVersion>4.0.0</modelVersion>
                 <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>1.5.12.RELEASE</version>
-                </parent>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "1.5.99.RELEASE",
-      "~1.9"
-    })
-    void shoudNotAddInvalidParentPomVersion(String version) {
-        rewriteRun(
-          spec -> spec.recipe(new AddParentPom(
-            "org.springframework.boot",
-            "spring-boot-starter-parent",
-            version,
-            null,
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void addParentWithRelativePath() {
-        rewriteRun(
-          spec -> spec.recipe(new AddParentPom(
-            "org.springframework.boot",
-            "spring-boot-starter-parent",
-            "1.5.12.RELEASE",
-            "../../pom.xml",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>1.5.12.RELEASE</version>
-                  <relativePath>../../pom.xml</relativePath>
-                </parent>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void addParentWithRelativePathEmptyValue() {
-        rewriteRun(
-          spec -> spec.recipe(new AddParentPom(
-            "org.springframework.boot",
-            "spring-boot-starter-parent",
-            "1.5.12.RELEASE",
-            "",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>1.5.12.RELEASE</version>
-                  <relativePath/>
-                </parent>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void multiModuleRelativePath() {
-        var recipe = new AddParentPom("org.springframework.boot", "spring-boot-starter-parent", "1.5.12.RELEASE", "", null);
-        rewriteRun(
-          spec -> spec.recipe(recipe),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
-                  <packaging>pom</packaging>
-
-                  <modules>
-                    <module>module1</module>
-                    <module>module2</module>
-                  </modules>
-                </project>
-                """,
+                </parent>
+                <artifactId>module1</artifactId>
+              </project>
               """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <parent>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-parent</artifactId>
-                    <version>1.5.12.RELEASE</version>
-                    <relativePath/>
-                  </parent>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-
-                  <modules>
-                    <module>module1</module>
-                    <module>module2</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("module1",
-              pomXml(
-                """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module1</artifactId>
-                  </project>
-                  """
-              )),
-            mavenProject("module2",
-              pomXml(
-                """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module2</artifactId>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void multiModuleShouldOnlyChangeRoot() {
-        rewriteRun(
-          spec -> spec.recipe(new AddParentPom(
-            "org.springframework.boot",
-            "spring-boot-starter-parent",
-            "1.5.12.RELEASE",
-            null, null)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-
-                  <modules>
-                    <module>module1</module>
-                    <module>module2</module>
-                  </modules>
-                </project>
-                """,
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <parent>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-parent</artifactId>
-                    <version>1.5.12.RELEASE</version>
-                  </parent>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-
-                  <modules>
-                    <module>module1</module>
-                    <module>module2</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("module1",
-              pomXml(
-                """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module1</artifactId>
-                  </project>
-                  """
-              )),
-            mavenProject("module2",
-              pomXml(
-                """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module2</artifactId>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void shouldResolveWildcardVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new AddParentPom(
-            "org.springframework.boot",
-            "spring-boot-starter-parent",
-            "~1.5",
-            null,
-            null
           )),
+        mavenProject("module2",
           pomXml(
             """
               <project>
                 <modelVersion>4.0.0</modelVersion>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
                 <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>1.5.22.RELEASE</version>
+                  <groupId>org.sample</groupId>
+                  <artifactId>sample</artifactId>
+                  <version>1.0.0</version>
                 </parent>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+                <artifactId>module2</artifactId>
               </project>
               """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void removesRedundantExplicitVersionsMatchingNewParent() {
-        rewriteRun(
-          spec -> spec.recipe(new AddParentPom(
-            "org.junit",
-            "junit-bom",
-            "5.9.1",
-            "",
-            null
-          )),
+  @Test
+  void multiModuleShouldOnlyChangeRoot() {
+    rewriteRun(
+      spec -> spec.recipe(new AddParentPom(
+        "org.springframework.boot",
+        "spring-boot-starter-parent",
+        "1.5.12.RELEASE",
+        null, null)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+
+              <modules>
+                <module>module1</module>
+                <module>module2</module>
+              </modules>
+            </project>
+            """,
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-starter-parent</artifactId>
+                <version>1.5.12.RELEASE</version>
+              </parent>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+
+              <modules>
+                <module>module1</module>
+                <module>module2</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("module1",
           pomXml(
             """
               <project>
                 <modelVersion>4.0.0</modelVersion>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-
-                <dependencies>
-                  <dependency>
-                    <groupId>org.junit.jupiter</groupId>
-                    <artifactId>junit-jupiter-api</artifactId>
-                    <version>5.9.1</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
                 <parent>
-                  <groupId>org.junit</groupId>
-                  <artifactId>junit-bom</artifactId>
-                  <version>5.9.1</version>
-                  <relativePath/>
+                  <groupId>org.sample</groupId>
+                  <artifactId>sample</artifactId>
+                  <version>1.0.0</version>
                 </parent>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-
-                <dependencies>
-                  <dependency>
-                    <groupId>org.junit.jupiter</groupId>
-                    <artifactId>junit-jupiter-api</artifactId>
-                  </dependency>
-                </dependencies>
+                <artifactId>module1</artifactId>
               </project>
               """
-          )
-        );
-    }
-
-    @Test
-    void takesNewVersionFromParent() {
-        rewriteRun(
-          spec -> spec.recipe(new AddParentPom(
-            "org.junit",
-            "junit-bom",
-            "5.9.1",
-            "",
-            null
           )),
+        mavenProject("module2",
           pomXml(
             """
               <project>
                 <modelVersion>4.0.0</modelVersion>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-
-                <dependencies>
-                  <dependency>
-                    <groupId>org.junit.jupiter</groupId>
-                    <artifactId>junit-jupiter-api</artifactId>
-                    <version>5.8.0</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
                 <parent>
-                  <groupId>org.junit</groupId>
-                  <artifactId>junit-bom</artifactId>
-                  <version>5.9.1</version>
-                  <relativePath/>
+                  <groupId>org.sample</groupId>
+                  <artifactId>sample</artifactId>
+                  <version>1.0.0</version>
                 </parent>
-
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-
-                <dependencies>
-                  <dependency>
-                    <groupId>org.junit.jupiter</groupId>
-                    <artifactId>junit-jupiter-api</artifactId>
-                  </dependency>
-                </dependencies>
+                <artifactId>module2</artifactId>
               </project>
               """
           )
-        );
-    }
+        )
+      )
+    );
+  }
+
+  @Test
+  void shouldResolveWildcardVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new AddParentPom(
+        "org.springframework.boot",
+        "spring-boot-starter-parent",
+        "~1.5",
+        null,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>1.5.22.RELEASE</version>
+            </parent>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void removesRedundantExplicitVersionsMatchingNewParent() {
+    rewriteRun(
+      spec -> spec.recipe(new AddParentPom(
+        "org.junit",
+        "junit-bom",
+        "5.9.1",
+        "",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+
+            <dependencies>
+              <dependency>
+                <groupId>org.junit.jupiter</groupId>
+                <artifactId>junit-jupiter-api</artifactId>
+                <version>5.9.1</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <parent>
+              <groupId>org.junit</groupId>
+              <artifactId>junit-bom</artifactId>
+              <version>5.9.1</version>
+              <relativePath/>
+            </parent>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+
+            <dependencies>
+              <dependency>
+                <groupId>org.junit.jupiter</groupId>
+                <artifactId>junit-jupiter-api</artifactId>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void takesNewVersionFromParent() {
+    rewriteRun(
+      spec -> spec.recipe(new AddParentPom(
+        "org.junit",
+        "junit-bom",
+        "5.9.1",
+        "",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+
+            <dependencies>
+              <dependency>
+                <groupId>org.junit.jupiter</groupId>
+                <artifactId>junit-jupiter-api</artifactId>
+                <version>5.8.0</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <parent>
+              <groupId>org.junit</groupId>
+              <artifactId>junit-bom</artifactId>
+              <version>5.9.1</version>
+              <relativePath/>
+            </parent>
+
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+
+            <dependencies>
+              <dependency>
+                <groupId>org.junit.jupiter</groupId>
+                <artifactId>junit-jupiter-api</artifactId>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 }

@@ -35,45 +35,45 @@ import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.java.Assertions.java;
 
 class OrderImportsLegacyLayoutTest implements RewriteTest {
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void retainNestedEnumMembersWithLegacyModelStyle(boolean removeUnused) {
-        ImportLayoutStyle legacyStyle = new ImportLayoutStyle(5, 3, IntelliJ.importLayout().getLayout(), emptyList()) {
-            @Override
-            public List<JRightPadded<J.Import>> orderImports(List<JRightPadded<J.Import>> imports,
-                    Collection<JavaType.FullyQualified> classpath, boolean dirty, @Nullable Cursor cursor) {
-                if (imports.isEmpty()) {
-                    return imports;
-                }
-                // Captured legacy behavior: State and State.* are incorrectly folded to Thread.*.
-                JRightPadded<J.Import> first = imports.get(0);
-                J.FieldAccess qualid = first.getElement().getQualid();
-                return singletonList(first.withElement(first.getElement().withQualid(
-                  qualid.withName(qualid.getName().withSimpleName("*")))));
-            }
-        };
-        String before = """
-              import static java.lang.Thread.State;
-              import static java.lang.Thread.State.*;
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void retainNestedEnumMembersWithLegacyModelStyle(boolean removeUnused) {
+    ImportLayoutStyle legacyStyle = new ImportLayoutStyle(5, 3, IntelliJ.importLayout().getLayout(), emptyList()) {
+      @Override
+      public List<JRightPadded<J.Import>> orderImports(List<JRightPadded<J.Import>> imports,
+        Collection<JavaType.FullyQualified> classpath, boolean dirty, @Nullable Cursor cursor) {
+        if (imports.isEmpty()) {
+          return imports;
+        }
+        // Captured legacy behavior: State and State.* are incorrectly folded to Thread.*.
+        JRightPadded<J.Import> first = imports.get(0);
+        J.FieldAccess qualid = first.getElement().getQualid();
+        return singletonList(first.withElement(first.getElement().withQualid(
+          qualid.withName(qualid.getName().withSimpleName("*")))));
+      }
+    };
+    String before = """
+      import static java.lang.Thread.State;
+      import static java.lang.Thread.State.*;
 
-              class Example {
-                  State first = RUNNABLE;
-                  State second = NEW;
-              }
-              """;
-        rewriteRun(
-          spec -> spec.recipe(new OrderImports(removeUnused, null)).parser(JavaParser.fromJavaVersion().styles(singletonList(
-            new NamedStyles(randomId(), "legacy", "Legacy model style", null, emptySet(), singletonList(legacyStyle))))),
-          removeUnused ? java(before, """
-              import static java.lang.Thread.State;
-              import static java.lang.Thread.State.NEW;
-              import static java.lang.Thread.State.RUNNABLE;
+      class Example {
+          State first = RUNNABLE;
+          State second = NEW;
+      }
+      """;
+    rewriteRun(
+      spec -> spec.recipe(new OrderImports(removeUnused, null)).parser(JavaParser.fromJavaVersion().styles(singletonList(
+        new NamedStyles(randomId(), "legacy", "Legacy model style", null, emptySet(), singletonList(legacyStyle))))),
+      removeUnused ? java(before, """
+        import static java.lang.Thread.State;
+        import static java.lang.Thread.State.NEW;
+        import static java.lang.Thread.State.RUNNABLE;
 
-              class Example {
-                  State first = RUNNABLE;
-                  State second = NEW;
-              }
-              """) : java(before)
-        );
-    }
+        class Example {
+            State first = RUNNABLE;
+            State second = NEW;
+        }
+        """) : java(before)
+    );
+  }
 }

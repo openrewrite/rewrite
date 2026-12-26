@@ -33,78 +33,78 @@ import static java.util.Objects.requireNonNull;
 @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS, property = "@c")
 @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
 public interface ManagedDependency {
-    @Value
-    @With
-    class Defined implements ManagedDependency {
-        GroupArtifactVersion gav;
-
-        @Nullable
-        String scope;
-
-        @Nullable
-        String type;
-
-        @Nullable
-        String classifier;
-
-        @Nullable
-        List<GroupArtifact> exclusions;
-
-        @Override
-        public String getGroupId() {
-            return requireNonNull(gav.getGroupId());
-        }
-
-        @Override
-        public String getArtifactId() {
-            return gav.getArtifactId();
-        }
-
-        @Override
-        public @Nullable String getVersion() {
-            return gav.getVersion();
-        }
-
-        @SuppressWarnings("unchecked")
-        @Override
-        public Defined withVersion(String version) {
-            return withGav(gav.withVersion(version));
-        }
-    }
-
-    @Value
-    @With
-    class Imported implements ManagedDependency {
-        GroupArtifactVersion gav;
-
-        @Override
-        public String getGroupId() {
-            return requireNonNull(gav.getGroupId());
-        }
-
-        @Override
-        public String getArtifactId() {
-            return gav.getArtifactId();
-        }
-
-        @Override
-        public @Nullable String getVersion() {
-            return gav.getVersion();
-        }
-
-        @SuppressWarnings("unchecked")
-        @Override
-        public Imported withVersion(String version) {
-            return withGav(gav.withVersion(version));
-        }
-    }
-
-    String getGroupId();
-
-    String getArtifactId();
+  @Value
+  @With
+  class Defined implements ManagedDependency {
+    GroupArtifactVersion gav;
 
     @Nullable
-    String getVersion();
+    String scope;
 
-    <D extends ManagedDependency> D withVersion(String version);
+    @Nullable
+    String type;
+
+    @Nullable
+    String classifier;
+
+    @Nullable
+    List<GroupArtifact> exclusions;
+
+    @Override
+    public String getGroupId() {
+      return requireNonNull(gav.getGroupId());
+    }
+
+    @Override
+    public String getArtifactId() {
+      return gav.getArtifactId();
+    }
+
+    @Override
+    public @Nullable String getVersion() {
+      return gav.getVersion();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public Defined withVersion(String version) {
+      return withGav(gav.withVersion(version));
+    }
+  }
+
+  @Value
+  @With
+  class Imported implements ManagedDependency {
+    GroupArtifactVersion gav;
+
+    @Override
+    public String getGroupId() {
+      return requireNonNull(gav.getGroupId());
+    }
+
+    @Override
+    public String getArtifactId() {
+      return gav.getArtifactId();
+    }
+
+    @Override
+    public @Nullable String getVersion() {
+      return gav.getVersion();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public Imported withVersion(String version) {
+      return withGav(gav.withVersion(version));
+    }
+  }
+
+  String getGroupId();
+
+  String getArtifactId();
+
+  @Nullable
+  String getVersion();
+
+  <D extends ManagedDependency> D withVersion(String version);
 }

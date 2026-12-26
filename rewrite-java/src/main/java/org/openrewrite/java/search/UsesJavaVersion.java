@@ -28,32 +28,32 @@ import java.util.Optional;
 import static java.util.Objects.requireNonNull;
 
 public class UsesJavaVersion<P> extends JavaIsoVisitor<P> {
-    int majorVersionMin;
-    int majorVersionMax;
+  int majorVersionMin;
+  int majorVersionMax;
 
-    public UsesJavaVersion(int majorVersion) {
-        this.majorVersionMin = majorVersion;
-        this.majorVersionMax = Integer.MAX_VALUE;
-    }
+  public UsesJavaVersion(int majorVersion) {
+    this.majorVersionMin = majorVersion;
+    this.majorVersionMax = Integer.MAX_VALUE;
+  }
 
-    public UsesJavaVersion(int majorVersionMin, int majorVersionMax) {
-        this.majorVersionMin = majorVersionMin;
-        this.majorVersionMax = majorVersionMax;
-    }
+  public UsesJavaVersion(int majorVersionMin, int majorVersionMax) {
+    this.majorVersionMin = majorVersionMin;
+    this.majorVersionMax = majorVersionMax;
+  }
 
-    @Override
-    public J visit(@Nullable Tree tree, P p) {
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-            Optional<JavaVersion> javaVersion = cu.getMarkers().findFirst(JavaVersion.class);
-            if (javaVersion.isPresent() && isVersionInRange(javaVersion.get().getMajorVersion())) {
-                return SearchResult.found(cu);
-            }
-        }
-        return (J) tree;
+  @Override
+  public J visit(@Nullable Tree tree, P p) {
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+      Optional<JavaVersion> javaVersion = cu.getMarkers().findFirst(JavaVersion.class);
+      if (javaVersion.isPresent() && isVersionInRange(javaVersion.get().getMajorVersion())) {
+        return SearchResult.found(cu);
+      }
     }
+    return (J) tree;
+  }
 
-    private boolean isVersionInRange(int majorVersion) {
-        return majorVersionMin > 0 && majorVersionMin <= majorVersion && majorVersion <= majorVersionMax;
-    }
+  private boolean isVersionInRange(int majorVersion) {
+    return majorVersionMin > 0 && majorVersionMin <= majorVersion && majorVersion <= majorVersionMax;
+  }
 }

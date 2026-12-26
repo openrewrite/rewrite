@@ -22,123 +22,123 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class IntersectionTypeTest implements RewriteTest {
 
-    @Test
-    void valWithIntersectionType() {
-        rewriteRun(
-          scala(
-            """
-              trait A
-              trait B
-              object Test {
-                val x: A with B = null
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void valWithIntersectionType() {
+    rewriteRun(
+      scala(
+        """
+          trait A
+          trait B
+          object Test {
+            val x: A with B = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void valWithTripleIntersection() {
-        rewriteRun(
-          scala(
-            """
-              trait A
-              trait B
-              trait C
-              object Test {
-                val x: A with B with C = null
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void valWithTripleIntersection() {
+    rewriteRun(
+      scala(
+        """
+          trait A
+          trait B
+          trait C
+          object Test {
+            val x: A with B with C = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void defReturnIntersection() {
-        rewriteRun(
-          scala(
-            """
-              trait A
-              trait B
-              object Test {
-                def foo(): A with B = null
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void defReturnIntersection() {
+    rewriteRun(
+      scala(
+        """
+          trait A
+          trait B
+          object Test {
+            def foo(): A with B = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void defParamIntersection() {
-        rewriteRun(
-          scala(
-            """
-              trait A
-              trait B
-              object Test {
-                def foo(x: A with B): Unit = ()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void defParamIntersection() {
+    rewriteRun(
+      scala(
+        """
+          trait A
+          trait B
+          object Test {
+            def foo(x: A with B): Unit = ()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void typeAliasIntersection() {
-        rewriteRun(
-          scala(
-            """
-              trait A
-              trait B
-              object Test {
-                type AB = A with B
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void typeAliasIntersection() {
+    rewriteRun(
+      scala(
+        """
+          trait A
+          trait B
+          object Test {
+            type AB = A with B
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void extraSpacing() {
-        rewriteRun(
-          scala(
-            """
-              trait A
-              trait B
-              object Test {
-                val x:  A   with   B = null
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void extraSpacing() {
+    rewriteRun(
+      scala(
+        """
+          trait A
+          trait B
+          object Test {
+            val x:  A   with   B = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void ampersandOperatorForm() {
-        rewriteRun(
-          scala(
-            """
-              trait A
-              trait B
-              trait C
-              object Test {
-                def f(x: A & B & C): Int = 1
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void ampersandOperatorForm() {
+    rewriteRun(
+      scala(
+        """
+          trait A
+          trait B
+          trait C
+          object Test {
+            def f(x: A & B & C): Int = 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void ampersandWithParameterizedOperand() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                val x: Serializable & Comparable[String] = null
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void ampersandWithParameterizedOperand() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x: Serializable & Comparable[String] = null
+          }
+          """
+      )
+    );
+  }
 }

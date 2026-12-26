@@ -21,20 +21,20 @@ import org.openrewrite.xml.tree.Xml;
 import java.util.List;
 
 public class ChangeTagContentVisitor<P> extends XmlVisitor<P> {
-    private final Xml.Tag scope;
-    private final List<Content> content;
+  private final Xml.Tag scope;
+  private final List<Content> content;
 
-    public ChangeTagContentVisitor(Xml.Tag scope, List<Content> content) {
-        this.scope = scope;
-        this.content = content;
-    }
+  public ChangeTagContentVisitor(Xml.Tag scope, List<Content> content) {
+    this.scope = scope;
+    this.content = content;
+  }
 
-    @Override
-    public Xml visitTag(Xml.Tag tag, P p) {
-        Xml.Tag t = (Xml.Tag) super.visitTag(tag, p);
-        if (scope.isScope(tag)) {
-            t = t.withContent(content);
-        }
-        return t;
+  @Override
+  public Xml visitTag(Xml.Tag tag, P p) {
+    Xml.Tag t = (Xml.Tag) super.visitTag(tag, p);
+    if (scope.isScope(tag)) {
+      t = t.withContent(content);
     }
+    return t;
+  }
 }

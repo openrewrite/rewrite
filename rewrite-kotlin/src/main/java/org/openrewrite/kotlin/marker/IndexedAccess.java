@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class IndexedAccess implements Marker {
-    UUID id;
+  UUID id;
 
-    public IndexedAccess(UUID id) {
-        this.id = id;
-    }
+  public IndexedAccess(UUID id) {
+    this.id = id;
+  }
 }

@@ -25,7 +25,7 @@ import lombok.javac.JavacNode;
 @SuppressWarnings("SpellCheckingInspection")
 @HandlerPriority(-512)
 public class JacksonizedNoOpHandler extends JavacAnnotationHandler<Jacksonized> {
-    @Override
-    public void handle(AnnotationValues<Jacksonized> annotation, JCTree.JCAnnotation ast, JavacNode annotationNode) {
-    }
+  @Override
+  public void handle(AnnotationValues<Jacksonized> annotation, JCTree.JCAnnotation ast, JavacNode annotationNode) {
+  }
 }

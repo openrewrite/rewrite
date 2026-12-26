@@ -27,24 +27,24 @@ import static org.openrewrite.xml.format.AutodetectGeneralFormatStyle.autodetect
 
 public class NormalizeLineBreaks extends Recipe {
 
-    @Getter
-    final String displayName = "Normalize line breaks";
+  @Getter
+  final String displayName = "Normalize line breaks";
 
-    @Getter
-    final String description = "Consistently use either Windows style (CRLF) or Linux style (LF) line breaks. " +
-        "If no `GeneralFormatStyle` is specified this will use whichever style of line endings are more common.";
+  @Getter
+  final String description = "Consistently use either Windows style (CRLF) or Linux style (LF) line breaks. " +
+    "If no `GeneralFormatStyle` is specified this will use whichever style of line endings are more common.";
 
+  @Override
+  public XmlIsoVisitor<ExecutionContext> getVisitor() {
+    return new LineBreaksFromCompilationUnitStyle();
+  }
+
+  private static class LineBreaksFromCompilationUnitStyle extends XmlIsoVisitor<ExecutionContext> {
     @Override
-    public XmlIsoVisitor<ExecutionContext> getVisitor() {
-        return new LineBreaksFromCompilationUnitStyle();
+    public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+      GeneralFormatStyle generalFormatStyle = Style.from(GeneralFormatStyle.class, document, () -> autodetectGeneralFormatStyle(document));
+      doAfterVisit(new NormalizeLineBreaksVisitor<>(generalFormatStyle));
+      return document;
     }
-
-    private static class LineBreaksFromCompilationUnitStyle extends XmlIsoVisitor<ExecutionContext> {
-        @Override
-        public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-            GeneralFormatStyle generalFormatStyle = Style.from(GeneralFormatStyle.class, document, () -> autodetectGeneralFormatStyle(document));
-            doAfterVisit(new NormalizeLineBreaksVisitor<>(generalFormatStyle));
-            return document;
-        }
-    }
+  }
 }

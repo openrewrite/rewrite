@@ -24,43 +24,43 @@ import org.openrewrite.Incubating;
 @Incubating(since = "8.94.0")
 public final class HclValues {
 
-    private HclValues() {
-    }
+  private HclValues() {
+  }
 
-    /**
-     * Returns the value of an expression when it is statically known, unwrapping any parentheses.
-     * <ul>
-     *     <li>{@code "hello"} and {@code ("hello")} yield {@code hello}, and {@code "a\"b"} yields {@code a"b}</li>
-     *     <li>{@code ""} yields the empty string</li>
-     *     <li>{@code 3}, {@code 1.50} and {@code true} yield their source text</li>
-     * </ul>
-     *
-     * @param expression The expression to evaluate.
-     * @return The value, or {@code null} for {@code null} literals and anything that is not a literal or a quoted
+  /**
+   * Returns the value of an expression when it is statically known, unwrapping any parentheses.
+   * <ul>
+   *     <li>{@code "hello"} and {@code ("hello")} yield {@code hello}, and {@code "a\"b"} yields {@code a"b}</li>
+   *     <li>{@code ""} yields the empty string</li>
+   *     <li>{@code 3}, {@code 1.50} and {@code true} yield their source text</li>
+   * </ul>
+   *
+   * @param expression The expression to evaluate.
+   * @return The value, or {@code null} for {@code null} literals and anything that is not a literal or a quoted
      * string without interpolations, such as {@code "${var.a}b"}, {@code var.a} or heredocs.
-     */
-    public static @Nullable String stringValue(@Nullable Expression expression) {
-        Expression e = expression;
-        while (e instanceof Hcl.Parentheses) {
-            e = ((Hcl.Parentheses) e).getExpression();
-        }
-        if (e instanceof Hcl.QuotedTemplate) {
-            StringBuilder value = new StringBuilder();
-            for (Expression part : ((Hcl.QuotedTemplate) e).getExpressions()) {
-                if (!(part instanceof Hcl.Literal)) {
-                    return null;
-                }
-                value.append(((Hcl.Literal) part).getValue());
-            }
-            return value.toString();
-        }
-        if (e instanceof Hcl.Literal) {
-            Hcl.Literal literal = (Hcl.Literal) e;
-            if (literal.getValue() instanceof String) {
-                return (String) literal.getValue();
-            }
-            return literal.getValue() == null ? null : literal.getValueSource();
-        }
-        return null;
+   */
+  public static @Nullable String stringValue(@Nullable Expression expression) {
+    Expression e = expression;
+    while (e instanceof Hcl.Parentheses) {
+      e = ((Hcl.Parentheses) e).getExpression();
     }
+    if (e instanceof Hcl.QuotedTemplate) {
+      StringBuilder value = new StringBuilder();
+      for (Expression part : ((Hcl.QuotedTemplate) e).getExpressions()) {
+        if (!(part instanceof Hcl.Literal)) {
+          return null;
+        }
+        value.append(((Hcl.Literal) part).getValue());
+      }
+      return value.toString();
+    }
+    if (e instanceof Hcl.Literal) {
+      Hcl.Literal literal = (Hcl.Literal) e;
+      if (literal.getValue() instanceof String) {
+        return (String) literal.getValue();
+      }
+      return literal.getValue() == null ? null : literal.getValueSource();
+    }
+    return null;
+  }
 }

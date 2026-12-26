@@ -28,127 +28,127 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class AndroidPermissionCheckTest implements RewriteTest {
 
-    private static final String CONTEXT_COMPAT_STUB = """
-            package androidx.core.content;
-            public class ContextCompat {
-                public static int checkSelfPermission(Object context, String permission) { return 0; }
-            }
-            """;
-
-    private static final String CONTEXT_COMPAT_STUB_KOTLIN = """
-            package androidx.core.content
-
-            object ContextCompat {
-                @JvmStatic
-                fun checkSelfPermission(context: Any, permission: String): Int = 0
-            }
-            """;
-
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new AndroidPermissionCheck.Matcher().asVisitor(
-                (trait, ctx) -> SearchResult.found(trait.getTree(),
-                        trait.getPermissionExpression().printTrimmed(trait.getCursor()))
-        )));
+  private static final String CONTEXT_COMPAT_STUB = """
+    package androidx.core.content;
+    public class ContextCompat {
+        public static int checkSelfPermission(Object context, String permission) { return 0; }
     }
+    """;
 
-    @Test
-    void javaInstanceCheckSelfPermission() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int checkSelfPermission(String permission) { return 0; }
-                  int run() { return checkSelfPermission("android.permission.CAMERA"); }
-              }
-              """,
-            """
-              class Test {
-                  int checkSelfPermission(String permission) { return 0; }
-                  int run() { return /*~~("android.permission.CAMERA")~~>*/checkSelfPermission("android.permission.CAMERA"); }
-              }
-              """
-          )
-        );
+  private static final String CONTEXT_COMPAT_STUB_KOTLIN = """
+    package androidx.core.content
+
+    object ContextCompat {
+        @JvmStatic
+        fun checkSelfPermission(context: Any, permission: String): Int = 0
     }
+    """;
 
-    @Test
-    void javaContextCompatCheckSelfPermission() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(CONTEXT_COMPAT_STUB)),
-          java(
-            """
-              import androidx.core.content.ContextCompat;
-              class Test {
-                  int run() {
-                      return ContextCompat.checkSelfPermission(this, "android.permission.CAMERA");
-                  }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new AndroidPermissionCheck.Matcher().asVisitor(
+      (trait, ctx) -> SearchResult.found(trait.getTree(),
+        trait.getPermissionExpression().printTrimmed(trait.getCursor()))
+    )));
+  }
+
+  @Test
+  void javaInstanceCheckSelfPermission() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int checkSelfPermission(String permission) { return 0; }
+              int run() { return checkSelfPermission("android.permission.CAMERA"); }
+          }
+          """,
+        """
+          class Test {
+              int checkSelfPermission(String permission) { return 0; }
+              int run() { return /*~~("android.permission.CAMERA")~~>*/checkSelfPermission("android.permission.CAMERA"); }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void javaContextCompatCheckSelfPermission() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(CONTEXT_COMPAT_STUB)),
+      java(
+        """
+          import androidx.core.content.ContextCompat;
+          class Test {
+              int run() {
+                  return ContextCompat.checkSelfPermission(this, "android.permission.CAMERA");
               }
-              """,
-            """
-              import androidx.core.content.ContextCompat;
-              class Test {
-                  int run() {
-                      return /*~~("android.permission.CAMERA")~~>*/ContextCompat.checkSelfPermission(this, "android.permission.CAMERA");
-                  }
+          }
+          """,
+        """
+          import androidx.core.content.ContextCompat;
+          class Test {
+              int run() {
+                  return /*~~("android.permission.CAMERA")~~>*/ContextCompat.checkSelfPermission(this, "android.permission.CAMERA");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinInstanceCheckSelfPermission() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun checkSelfPermission(permission: String): Int = 0
-                  fun run(): Int = checkSelfPermission("android.permission.CAMERA")
-              }
-              """,
-            """
-              class Test {
-                  fun checkSelfPermission(permission: String): Int = 0
-                  fun run(): Int = /*~~("android.permission.CAMERA")~~>*/checkSelfPermission("android.permission.CAMERA")
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void kotlinInstanceCheckSelfPermission() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              fun checkSelfPermission(permission: String): Int = 0
+              fun run(): Int = checkSelfPermission("android.permission.CAMERA")
+          }
+          """,
+        """
+          class Test {
+              fun checkSelfPermission(permission: String): Int = 0
+              fun run(): Int = /*~~("android.permission.CAMERA")~~>*/checkSelfPermission("android.permission.CAMERA")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinContextCompatCheckSelfPermission() {
-        rewriteRun(
-          spec -> spec.parser(KotlinParser.builder().dependsOn(CONTEXT_COMPAT_STUB_KOTLIN)),
-          kotlin(
-            """
-              import androidx.core.content.ContextCompat
+  @Test
+  void kotlinContextCompatCheckSelfPermission() {
+    rewriteRun(
+      spec -> spec.parser(KotlinParser.builder().dependsOn(CONTEXT_COMPAT_STUB_KOTLIN)),
+      kotlin(
+        """
+          import androidx.core.content.ContextCompat
 
-              fun run(ctx: Any): Int =
-                  ContextCompat.checkSelfPermission(ctx, "android.permission.CAMERA")
-              """,
-            """
-              import androidx.core.content.ContextCompat
+          fun run(ctx: Any): Int =
+              ContextCompat.checkSelfPermission(ctx, "android.permission.CAMERA")
+          """,
+        """
+          import androidx.core.content.ContextCompat
 
-              fun run(ctx: Any): Int =
-                  /*~~("android.permission.CAMERA")~~>*/ContextCompat.checkSelfPermission(ctx, "android.permission.CAMERA")
-              """
-          )
-        );
-    }
+          fun run(ctx: Any): Int =
+              /*~~("android.permission.CAMERA")~~>*/ContextCompat.checkSelfPermission(ctx, "android.permission.CAMERA")
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotMatchUnrelatedMethod() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int checkOtherPermission(String permission) { return 0; }
-                  int run() { return checkOtherPermission("android.permission.CAMERA"); }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotMatchUnrelatedMethod() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int checkOtherPermission(String permission) { return 0; }
+              int run() { return checkOtherPermission("android.permission.CAMERA"); }
+          }
+          """
+      )
+    );
+  }
 }

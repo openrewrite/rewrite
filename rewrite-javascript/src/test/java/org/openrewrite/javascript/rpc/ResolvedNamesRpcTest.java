@@ -36,55 +36,55 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ResolvedNamesRpcTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
+  private static final ObjectMapper JSON = new ObjectMapper();
 
-    private static final ResolvedNames NAMES = new ResolvedNames(UUID.randomUUID(),
-      List.of("lib/view.render", "path.join"),
-      Arrays.asList(null, "@types/node"),
-      List.of("method", "method-call"),
-      new int[]{6, 10, 0, 0, 20, 24, 1, 1});
+  private static final ResolvedNames NAMES = new ResolvedNames(UUID.randomUUID(),
+    List.of("lib/view.render", "path.join"),
+    Arrays.asList(null, "@types/node"),
+    List.of("method", "method-call"),
+    new int[]{6, 10, 0, 0, 20, 24, 1, 1});
 
-    @Test
-    void everyFieldSurvivesTheTrip() throws Exception {
-        assertThat(sendAndReceive(NAMES, null)).isEqualTo(NAMES);
+  @Test
+  void everyFieldSurvivesTheTrip() throws Exception {
+    assertThat(sendAndReceive(NAMES, null)).isEqualTo(NAMES);
+  }
+
+  @Test
+  void noNamesAtAllSurviveTheTrip() throws Exception {
+    ResolvedNames none = new ResolvedNames(UUID.randomUUID(), List.of(), List.of(), List.of(), new int[0]);
+
+    assertThat(sendAndReceive(none, null)).isEqualTo(none);
+  }
+
+  @Test
+  void aChangeIsReceivedOverTheMarkerItChanges() throws Exception {
+    ResolvedNames changed = NAMES
+      .withNames(List.of("lib/view.js"))
+      .withPackages(Collections.singletonList(null))
+      .withKinds(List.of("import-ref"))
+      .withSpans(new int[]{0, 3, 0, 0});
+
+    assertThat(sendAndReceive(changed, NAMES)).isEqualTo(changed);
+  }
+
+  private static ResolvedNames sendAndReceive(ResolvedNames after, @Nullable ResolvedNames before) throws Exception {
+    Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
+    RpcSendQueue sq = new RpcSendQueue(1_000_000, batches::addLast, new IdentityHashMap<>(), null, false);
+    sq.send(after, before, null);
+    sq.flush();
+
+    // The wire carries each value as JSON.
+    List<RpcObjectData> all = new ArrayList<>();
+    for (List<RpcObjectData> batch : batches) {
+      for (RpcObjectData data : batch) {
+        Object value = data.getValue();
+        all.add(value == null ? data : new RpcObjectData(data.getState(), data.getValueType(),
+          JSON.readValue(JSON.writeValueAsString(value), Object.class), data.getRef(), false));
+      }
     }
+    Deque<List<RpcObjectData>> drain = new ArrayDeque<>();
+    drain.add(all);
 
-    @Test
-    void noNamesAtAllSurviveTheTrip() throws Exception {
-        ResolvedNames none = new ResolvedNames(UUID.randomUUID(), List.of(), List.of(), List.of(), new int[0]);
-
-        assertThat(sendAndReceive(none, null)).isEqualTo(none);
-    }
-
-    @Test
-    void aChangeIsReceivedOverTheMarkerItChanges() throws Exception {
-        ResolvedNames changed = NAMES
-          .withNames(List.of("lib/view.js"))
-          .withPackages(Collections.singletonList(null))
-          .withKinds(List.of("import-ref"))
-          .withSpans(new int[]{0, 3, 0, 0});
-
-        assertThat(sendAndReceive(changed, NAMES)).isEqualTo(changed);
-    }
-
-    private static ResolvedNames sendAndReceive(ResolvedNames after, @Nullable ResolvedNames before) throws Exception {
-        Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
-        RpcSendQueue sq = new RpcSendQueue(1_000_000, batches::addLast, new IdentityHashMap<>(), null, false);
-        sq.send(after, before, null);
-        sq.flush();
-
-        // The wire carries each value as JSON.
-        List<RpcObjectData> all = new ArrayList<>();
-        for (List<RpcObjectData> batch : batches) {
-            for (RpcObjectData data : batch) {
-                Object value = data.getValue();
-                all.add(value == null ? data : new RpcObjectData(data.getState(), data.getValueType(),
-                  JSON.readValue(JSON.writeValueAsString(value), Object.class), data.getRef(), false));
-            }
-        }
-        Deque<List<RpcObjectData>> drain = new ArrayDeque<>();
-        drain.add(all);
-
-        return new RpcReceiveQueue(new HashMap<>(), drain::removeFirst, null, null).receive(before);
-    }
+    return new RpcReceiveQueue(new HashMap<>(), drain::removeFirst, null, null).receive(before);
+  }
 }

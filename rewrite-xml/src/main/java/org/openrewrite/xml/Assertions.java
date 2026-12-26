@@ -26,81 +26,81 @@ import java.util.function.Consumer;
 
 @CheckReturnValue
 public class Assertions {
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    public static SourceSpecs xml(@Language("xml") @Nullable String before) {
-        return xml(before, s -> {
-        });
-    }
+  public static SourceSpecs xml(@Language("xml") @Nullable String before) {
+    return xml(before, s -> {
+    });
+  }
 
-    public static SourceSpecs xml(@Language("xml") @Nullable String before, Consumer<SourceSpec<Xml.Document>> spec) {
-        SourceSpec<Xml.Document> xml = new SourceSpec<>(Xml.Document.class, null, XmlParser.builder(), before, null);
-        spec.accept(xml);
-        return xml;
-    }
+  public static SourceSpecs xml(@Language("xml") @Nullable String before, Consumer<SourceSpec<Xml.Document>> spec) {
+    SourceSpec<Xml.Document> xml = new SourceSpec<>(Xml.Document.class, null, XmlParser.builder(), before, null);
+    spec.accept(xml);
+    return xml;
+  }
 
-    public static SourceSpecs xml(@Language("xml") @Nullable String before, @Language("xml") @Nullable String after) {
-        return xml(before, after, s -> {
-        });
-    }
+  public static SourceSpecs xml(@Language("xml") @Nullable String before, @Language("xml") @Nullable String after) {
+    return xml(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs xml(@Language("xml") @Nullable String before, @Language("xml") @Nullable String after,
-                             Consumer<SourceSpec<Xml.Document>> spec) {
-        SourceSpec<Xml.Document> xml = new SourceSpec<>(Xml.Document.class, null, XmlParser.builder(), before, s -> after);
-        spec.accept(xml);
-        return xml;
-    }
+  public static SourceSpecs xml(@Language("xml") @Nullable String before, @Language("xml") @Nullable String after,
+    Consumer<SourceSpec<Xml.Document>> spec) {
+    SourceSpec<Xml.Document> xml = new SourceSpec<>(Xml.Document.class, null, XmlParser.builder(), before, s -> after);
+    spec.accept(xml);
+    return xml;
+  }
 
-    public static SourceSpecs html(@Language("html") @Nullable String before) {
-        return html(before, s -> {
-        });
-    }
+  public static SourceSpecs html(@Language("html") @Nullable String before) {
+    return html(before, s -> {
+    });
+  }
 
-    public static SourceSpecs html(@Language("html") @Nullable String before, Consumer<SourceSpec<Xml.Document>> spec) {
-        return xml(before, s -> {
-            s.path("index.html");
-            spec.accept(s);
-        });
-    }
+  public static SourceSpecs html(@Language("html") @Nullable String before, Consumer<SourceSpec<Xml.Document>> spec) {
+    return xml(before, s -> {
+      s.path("index.html");
+      spec.accept(s);
+    });
+  }
 
-    public static SourceSpecs html(@Language("html") @Nullable String before,
-                                   @Language("html") @Nullable String after) {
-        return html(before, after, s -> {
-        });
-    }
+  public static SourceSpecs html(@Language("html") @Nullable String before,
+    @Language("html") @Nullable String after) {
+    return html(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs html(@Language("html") @Nullable String before, @Language("html") @Nullable String after,
-                                   Consumer<SourceSpec<Xml.Document>> spec) {
-        return xml(before, after, s -> {
-            s.path("index.html");
-            spec.accept(s);
-        });
-    }
+  public static SourceSpecs html(@Language("html") @Nullable String before, @Language("html") @Nullable String after,
+    Consumer<SourceSpec<Xml.Document>> spec) {
+    return xml(before, after, s -> {
+      s.path("index.html");
+      spec.accept(s);
+    });
+  }
 
-    public static SourceSpecs jsp(@Language("jsp") @Nullable String before) {
-        return jsp(before, s -> {
-        });
-    }
+  public static SourceSpecs jsp(@Language("jsp") @Nullable String before) {
+    return jsp(before, s -> {
+    });
+  }
 
-    public static SourceSpecs jsp(@Language("jsp") @Nullable String before, Consumer<SourceSpec<Xml.Document>> spec) {
-        return xml(before, s -> {
-            s.path("index.jsp");
-            spec.accept(s);
-        });
-    }
+  public static SourceSpecs jsp(@Language("jsp") @Nullable String before, Consumer<SourceSpec<Xml.Document>> spec) {
+    return xml(before, s -> {
+      s.path("index.jsp");
+      spec.accept(s);
+    });
+  }
 
-    public static SourceSpecs jsp(@Language("jsp") @Nullable String before,
-                                  @Language("jsp") @Nullable String after) {
-        return jsp(before, after, s -> {
-        });
-    }
+  public static SourceSpecs jsp(@Language("jsp") @Nullable String before,
+    @Language("jsp") @Nullable String after) {
+    return jsp(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs jsp(@Language("jsp") @Nullable String before, @Language("jsp") @Nullable String after,
-                                  Consumer<SourceSpec<Xml.Document>> spec) {
-        return xml(before, after, s -> {
-            s.path("index.jsp");
-            spec.accept(s);
-        });
-    }
+  public static SourceSpecs jsp(@Language("jsp") @Nullable String before, @Language("jsp") @Nullable String after,
+    Consumer<SourceSpec<Xml.Document>> spec) {
+    return xml(before, after, s -> {
+      s.path("index.jsp");
+      spec.accept(s);
+    });
+  }
 }

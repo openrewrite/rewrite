@@ -35,9 +35,9 @@ import java.util.UUID;
 @Value
 @With
 public class InfixNotation implements Marker {
-    UUID id;
+  UUID id;
 
-    public static InfixNotation create() {
-        return new InfixNotation(Tree.randomId());
-    }
+  public static InfixNotation create() {
+    return new InfixNotation(Tree.randomId());
+  }
 }

@@ -22,15 +22,15 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class PackageTest implements RewriteTest {
 
-    @Test
-    void pkg() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              package org . openrewrite.proto ;
-              """
-          )
-        );
-    }
+  @Test
+  void pkg() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          package org . openrewrite.proto ;
+          """
+      )
+    );
+  }
 }

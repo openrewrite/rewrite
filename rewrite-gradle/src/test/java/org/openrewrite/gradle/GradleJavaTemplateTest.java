@@ -28,31 +28,31 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class GradleJavaTemplateTest implements RewriteTest {
 
-    @Test
-    void useJavaTemplateInBuildGradle() {
-        Recipe addDependency = toRecipe(() -> new JavaIsoVisitor<>() {
-            @Override
-            public J.Block visitBlock(J.Block block, ExecutionContext ctx) {
-                if (block.getStatements().isEmpty()) {
-                    return JavaTemplate.apply("implementation(\"com.google.guava:guava:latest.release\")", getCursor(), block.getCoordinates().lastStatement());
-                }
-                return super.visitBlock(block, ctx);
-            }
-        });
+  @Test
+  void useJavaTemplateInBuildGradle() {
+    Recipe addDependency = toRecipe(() -> new JavaIsoVisitor<>() {
+      @Override
+      public J.Block visitBlock(J.Block block, ExecutionContext ctx) {
+        if (block.getStatements().isEmpty()) {
+          return JavaTemplate.apply("implementation(\"com.google.guava:guava:latest.release\")", getCursor(), block.getCoordinates().lastStatement());
+        }
+        return super.visitBlock(block, ctx);
+      }
+    });
 
-        rewriteRun(
-          spec -> spec.recipe(addDependency),
-          buildGradle(
-            """
-              dependencies {
-              }
-              """,
-            """
-              dependencies {
-                  implementation("com.google.guava:guava:latest.release")
-              }
-              """
-          )
-        );
-    }
+    rewriteRun(
+      spec -> spec.recipe(addDependency),
+      buildGradle(
+        """
+          dependencies {
+          }
+          """,
+        """
+          dependencies {
+              implementation("com.google.guava:guava:latest.release")
+          }
+          """
+      )
+    );
+  }
 }

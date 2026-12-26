@@ -34,17 +34,17 @@ import java.util.concurrent.TimeUnit;
 @Threads(4)
 public class FindTypesBenchmark {
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(FindTypesBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(FindTypesBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 
-    @Benchmark
-    public void findTypes(JavaCompilationUnitState state) {
-        new FindTypes("java.util.List", false)
-                .run(state.getSourceSet(), new InMemoryExecutionContext());
-    }
+  @Benchmark
+  public void findTypes(JavaCompilationUnitState state) {
+    new FindTypes("java.util.List", false)
+      .run(state.getSourceSet(), new InMemoryExecutionContext());
+  }
 }

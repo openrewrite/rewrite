@@ -26,37 +26,37 @@ import org.openrewrite.xml.tree.Xml;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangeTagName extends Recipe {
-    @Option(displayName = "Element name",
-            description = "The name of the element whose attribute's value is to be changed. Interpreted as an XPath expression.",
-            example = "/settings/servers/server/username")
-    String elementName;
+  @Option(displayName = "Element name",
+    description = "The name of the element whose attribute's value is to be changed. Interpreted as an XPath expression.",
+    example = "/settings/servers/server/username")
+  String elementName;
 
-    @Option(displayName = "New name",
-            description = "The new name for the tag.",
-            example = "user")
-    String newName;
+  @Option(displayName = "New name",
+    description = "The new name for the tag.",
+    example = "user")
+  String newName;
 
-    String displayName = "Change XML tag name";
+  String displayName = "Change XML tag name";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s` to `%s`", elementName, newName);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s` to `%s`", elementName, newName);
+  }
 
-    String description = "Alters the name of XML tags matching the provided expression.";
+  String description = "Alters the name of XML tags matching the provided expression.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new XmlIsoVisitor<ExecutionContext>() {
-            private final XPathMatcher xPathMatcher = new XPathMatcher(elementName);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new XmlIsoVisitor<ExecutionContext>() {
+      private final XPathMatcher xPathMatcher = new XPathMatcher(elementName);
 
-            @Override
-            public Xml.Tag visitTag(final Xml.Tag tag, final ExecutionContext ctx) {
-                if (xPathMatcher.matches(getCursor())) {
-                    return tag.withName(newName);
-                }
-                return super.visitTag(tag, ctx);
-            }
-        };
-    }
+      @Override
+      public Xml.Tag visitTag(final Xml.Tag tag, final ExecutionContext ctx) {
+        if (xPathMatcher.matches(getCursor())) {
+          return tag.withName(newName);
+        }
+        return super.visitTag(tag, ctx);
+      }
+    };
+  }
 }

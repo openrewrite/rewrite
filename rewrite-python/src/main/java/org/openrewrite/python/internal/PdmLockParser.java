@@ -40,45 +40,45 @@ import static java.util.Collections.emptyList;
  */
 public class PdmLockParser {
 
-    /**
-     * Find and parse the pdm.lock beside (or above) the given pyproject directory.
-     */
-    public static List<ResolvedDependency> findAndParse(Path pyprojectDir, @Nullable Path boundary) {
-        Path lockFile = UvLockParser.findLockFile(pyprojectDir, boundary, "pdm.lock");
-        if (lockFile == null) {
-            return emptyList();
-        }
-        try {
-            return parse(new String(Files.readAllBytes(lockFile), StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            return emptyList();
-        }
+  /**
+   * Find and parse the pdm.lock beside (or above) the given pyproject directory.
+   */
+  public static List<ResolvedDependency> findAndParse(Path pyprojectDir, @Nullable Path boundary) {
+    Path lockFile = UvLockParser.findLockFile(pyprojectDir, boundary, "pdm.lock");
+    if (lockFile == null) {
+      return emptyList();
+    }
+    try {
+      return parse(new String(Files.readAllBytes(lockFile), StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      return emptyList();
+    }
+  }
+
+  public static List<ResolvedDependency> parse(String content) {
+    PdmLock lock;
+    try {
+      lock = PdmLockReader.parse(content);
+    } catch (PdmLockFormatException e) {
+      return emptyList();
     }
 
-    public static List<ResolvedDependency> parse(String content) {
-        PdmLock lock;
-        try {
-            lock = PdmLockReader.parse(content);
-        } catch (PdmLockFormatException e) {
-            return emptyList();
+    List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>(lock.getPackages().size());
+    for (PdmLockPackage pkg : lock.getPackages()) {
+      String source = pkg.getVcsUrl() != null ? pkg.getVcsUrl() :
+        pkg.getUrl() != null ? pkg.getUrl() : pkg.getPath();
+      List<String> depNames = new ArrayList<>();
+      if (pkg.getDependencies() != null) {
+        for (String dep : pkg.getDependencies()) {
+          Pep508Requirement req = Pep508Requirement.parse(dep);
+          if (req != null) {
+            depNames.add(req.getName());
+          }
         }
-
-        List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>(lock.getPackages().size());
-        for (PdmLockPackage pkg : lock.getPackages()) {
-            String source = pkg.getVcsUrl() != null ? pkg.getVcsUrl() :
-                    pkg.getUrl() != null ? pkg.getUrl() : pkg.getPath();
-            List<String> depNames = new ArrayList<>();
-            if (pkg.getDependencies() != null) {
-                for (String dep : pkg.getDependencies()) {
-                    Pep508Requirement req = Pep508Requirement.parse(dep);
-                    if (req != null) {
-                        depNames.add(req.getName());
-                    }
-                }
-            }
-            packages.add(new PythonResolutionLinker.UnlinkedPackage(
-                    pkg.getName(), pkg.getVersion(), source, depNames));
-        }
-        return PythonResolutionLinker.buildGraph(packages);
+      }
+      packages.add(new PythonResolutionLinker.UnlinkedPackage(
+        pkg.getName(), pkg.getVersion(), source, depNames));
     }
+    return PythonResolutionLinker.buildGraph(packages);
+  }
 }

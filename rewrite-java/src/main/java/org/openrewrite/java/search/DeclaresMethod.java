@@ -27,60 +27,60 @@ import org.openrewrite.marker.SearchResult;
 
 public class DeclaresMethod<P> extends JavaIsoVisitor<P> {
 
-    /**
-     * Whether {@link TypesInUse} on the runtime classpath exposes
-     * {@link TypesInUse#declaresMethod}. Probed once at class load so an older parent-loaded
-     * {@code rewrite-java} doesn't trigger {@link NoSuchMethodError}.
-     */
-    private static final boolean TYPES_IN_USE_HAS_DECLARES_METHOD = probeTypesInUseHasDeclaresMethod();
+  /**
+   * Whether {@link TypesInUse} on the runtime classpath exposes
+   * {@link TypesInUse#declaresMethod}. Probed once at class load so an older parent-loaded
+   * {@code rewrite-java} doesn't trigger {@link NoSuchMethodError}.
+   */
+  private static final boolean TYPES_IN_USE_HAS_DECLARES_METHOD = probeTypesInUseHasDeclaresMethod();
 
-    private static boolean probeTypesInUseHasDeclaresMethod() {
-        try {
-            TypesInUse.class.getMethod("declaresMethod", MethodMatcher.class);
-            return true;
-        } catch (NoSuchMethodException e) {
-            return false;
-        }
+  private static boolean probeTypesInUseHasDeclaresMethod() {
+    try {
+      TypesInUse.class.getMethod("declaresMethod", MethodMatcher.class);
+      return true;
+    } catch (NoSuchMethodException e) {
+      return false;
     }
+  }
 
-    private final MethodMatcher methodMatcher;
+  private final MethodMatcher methodMatcher;
 
-    public DeclaresMethod(String methodPattern) {
-        this(methodPattern, false);
+  public DeclaresMethod(String methodPattern) {
+    this(methodPattern, false);
+  }
+
+  public DeclaresMethod(String methodPattern, @Nullable Boolean matchesOverrides) {
+    this(new MethodMatcher(methodPattern, Boolean.TRUE.equals(matchesOverrides)));
+  }
+
+  public DeclaresMethod(String methodPattern, boolean matchesOverrides) {
+    this(new MethodMatcher(methodPattern, matchesOverrides));
+  }
+
+  public DeclaresMethod(MethodMatcher methodMatcher) {
+    this.methodMatcher = methodMatcher;
+  }
+
+  @Override
+  public J visit(@Nullable Tree tree, P p) {
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile cu = (JavaSourceFile) tree;
+      if (TYPES_IN_USE_HAS_DECLARES_METHOD
+        ? cu.getTypesInUse().declaresMethod(methodMatcher)
+        : legacyDeclaresMethod(cu)) {
+        return SearchResult.found(cu);
+      }
     }
+    //noinspection DataFlowIssue
+    return (J) tree;
+  }
 
-    public DeclaresMethod(String methodPattern, @Nullable Boolean matchesOverrides) {
-        this(new MethodMatcher(methodPattern, Boolean.TRUE.equals(matchesOverrides)));
+  private boolean legacyDeclaresMethod(JavaSourceFile cu) {
+    for (JavaType.Method method : cu.getTypesInUse().getDeclaredMethods()) {
+      if (methodMatcher.matches(method)) {
+        return true;
+      }
     }
-
-    public DeclaresMethod(String methodPattern, boolean matchesOverrides) {
-        this(new MethodMatcher(methodPattern, matchesOverrides));
-    }
-
-    public DeclaresMethod(MethodMatcher methodMatcher) {
-        this.methodMatcher = methodMatcher;
-    }
-
-    @Override
-    public J visit(@Nullable Tree tree, P p) {
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile cu = (JavaSourceFile) tree;
-            if (TYPES_IN_USE_HAS_DECLARES_METHOD
-                    ? cu.getTypesInUse().declaresMethod(methodMatcher)
-                    : legacyDeclaresMethod(cu)) {
-                return SearchResult.found(cu);
-            }
-        }
-        //noinspection DataFlowIssue
-        return (J) tree;
-    }
-
-    private boolean legacyDeclaresMethod(JavaSourceFile cu) {
-        for (JavaType.Method method : cu.getTypesInUse().getDeclaredMethods()) {
-            if (methodMatcher.matches(method)) {
-                return true;
-            }
-        }
-        return false;
-    }
+    return false;
+  }
 }

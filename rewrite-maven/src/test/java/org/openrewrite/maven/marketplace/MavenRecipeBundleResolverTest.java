@@ -34,34 +34,34 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MavenRecipeBundleResolverTest {
 
-    // The partial result that a failed resolution keeps is not a recipe's classpath
-    @Test
-    void aRepositoryErrorReadsAsAnUnresolvedRecipe() throws IOException {
-        try (MockWebServer repository = new MockWebServer()) {
-            repository.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
-                @Override
-                public MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
-                    return new MockResponse().setResponseCode(500);
-                }
-            });
-            repository.start();
-            InMemoryExecutionContext ctx = new InMemoryExecutionContext();
-            HttpSenderExecutionContextView.view(ctx).setHttpSender(new HttpUrlConnectionSender());
-            MavenExecutionContextView.view(ctx)
-                    .setAddCentralRepository(false)
-                    .setAddLocalRepository(false)
-                    .setRepositories(List.of(MavenRepository.builder()
-                            .id("broken").uri(repository.url("/").toString()).build()));
-            MavenArtifactDownloader downloader = new MavenArtifactDownloader(
-                    SharedArtifactCache.get(), null, new HttpUrlConnectionSender(), t -> {
-            }, ctx);
-
-            MavenRecipeBundleResolver resolver = new MavenRecipeBundleResolver(ctx, downloader, RecipeClassLoader::new);
-            RecipeBundle bundle = new RecipeBundle("maven", "org.example:recipes", "1.0", null, null);
-
-            assertThatThrownBy(() -> resolver.resolve(bundle).read())
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("Unable to resolve recipe org.example:recipes:1.0");
+  // The partial result that a failed resolution keeps is not a recipe's classpath
+  @Test
+  void aRepositoryErrorReadsAsAnUnresolvedRecipe() throws IOException {
+    try (MockWebServer repository = new MockWebServer()) {
+      repository.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+        @Override
+        public MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
+          return new MockResponse().setResponseCode(500);
         }
+      });
+      repository.start();
+      InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+      HttpSenderExecutionContextView.view(ctx).setHttpSender(new HttpUrlConnectionSender());
+      MavenExecutionContextView.view(ctx)
+        .setAddCentralRepository(false)
+        .setAddLocalRepository(false)
+        .setRepositories(List.of(MavenRepository.builder()
+          .id("broken").uri(repository.url("/").toString()).build()));
+      MavenArtifactDownloader downloader = new MavenArtifactDownloader(
+        SharedArtifactCache.get(), null, new HttpUrlConnectionSender(), t -> {
+        }, ctx);
+
+      MavenRecipeBundleResolver resolver = new MavenRecipeBundleResolver(ctx, downloader, RecipeClassLoader::new);
+      RecipeBundle bundle = new RecipeBundle("maven", "org.example:recipes", "1.0", null, null);
+
+      assertThatThrownBy(() -> resolver.resolve(bundle).read())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Unable to resolve recipe org.example:recipes:1.0");
     }
+  }
 }

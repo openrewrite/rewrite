@@ -37,104 +37,104 @@ import java.util.List;
 import java.util.stream.Stream;
 
 public class HclParser implements Parser {
-    private final List<NamedStyles> styles;
+  private final List<NamedStyles> styles;
 
-    private HclParser(List<NamedStyles> styles) {
-        this.styles = styles;
+  private HclParser(List<NamedStyles> styles) {
+    this.styles = styles;
+  }
+
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
+    ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
+    return acceptedInputs(sourceFiles).map(input -> {
+      try {
+        parsingListener.startedParsing(input);
+        EncodingDetectingInputStream is = input.getSource(ctx);
+        String sourceStr = is.readFully();
+
+        HCLLexer lexer = new HCLLexer(CharStreams.fromString(sourceStr));
+        lexer.removeErrorListeners();
+        lexer.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+
+        HCLParser parser = new HCLParser(new CommonTokenStream(lexer));
+        parser.removeErrorListeners();
+        parser.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+
+        Hcl.ConfigFile configFile = (Hcl.ConfigFile) new HclParserVisitor(
+          input.getRelativePath(relativeTo),
+          sourceStr,
+          is.getCharset(),
+          is.isCharsetBomMarked(),
+          input.getFileAttributes()
+        ).visitConfigFile(parser.configFile());
+
+        configFile = configFile.withMarkers(Markers.build(styles));
+
+        parsingListener.parsed(input, configFile);
+        return requirePrintEqualsInput(configFile, input, relativeTo, ctx);
+      } catch (Throwable t) {
+        ctx.getOnError().accept(t);
+        return ParseError.build(this, input, relativeTo, ctx, t);
+      }
+    });
+  }
+
+  @Override
+  public boolean accept(Path path) {
+    return path.toString().endsWith(".hcl") ||
+      path.toString().endsWith(".tf") ||
+      path.toString().endsWith(".tfvars") ||
+      path.toString().endsWith(".tofu");
+  }
+
+  @Override
+  public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
+    return prefix.resolve("file.tf");
+  }
+
+  private static class ForwardingErrorListener extends BaseErrorListener {
+    private final Path sourcePath;
+    private final ExecutionContext ctx;
+
+    private ForwardingErrorListener(Path sourcePath, ExecutionContext ctx) {
+      this.sourcePath = sourcePath;
+      this.ctx = ctx;
     }
 
     @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
-        ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
-        return acceptedInputs(sourceFiles).map(input -> {
-            try {
-                parsingListener.startedParsing(input);
-                EncodingDetectingInputStream is = input.getSource(ctx);
-                String sourceStr = is.readFully();
+    public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
+      int line, int charPositionInLine, String msg, RecognitionException e) {
+      ctx.getOnError().accept(new HclParsingException(sourcePath,
+        String.format("Syntax error in %s at line %d:%d %s.", sourcePath, line, charPositionInLine, msg), e));
+    }
+  }
 
-                HCLLexer lexer = new HCLLexer(CharStreams.fromString(sourceStr));
-                lexer.removeErrorListeners();
-                lexer.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+  public static Builder builder() {
+    return new Builder();
+  }
 
-                HCLParser parser = new HCLParser(new CommonTokenStream(lexer));
-                parser.removeErrorListeners();
-                parser.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+  public static class Builder extends Parser.Builder {
+    protected final List<NamedStyles> styles = new ArrayList<>();
 
-                Hcl.ConfigFile configFile = (Hcl.ConfigFile) new HclParserVisitor(
-                        input.getRelativePath(relativeTo),
-                        sourceStr,
-                        is.getCharset(),
-                        is.isCharsetBomMarked(),
-                        input.getFileAttributes()
-                ).visitConfigFile(parser.configFile());
+    public Builder() {
+      super(Hcl.ConfigFile.class);
+    }
 
-                configFile = configFile.withMarkers(Markers.build(styles));
-
-                parsingListener.parsed(input, configFile);
-                return requirePrintEqualsInput(configFile, input, relativeTo, ctx);
-            } catch (Throwable t) {
-                ctx.getOnError().accept(t);
-                return ParseError.build(this, input, relativeTo, ctx, t);
-            }
-        });
+    public Builder styles(Iterable<? extends NamedStyles> styles) {
+      for (NamedStyles style : styles) {
+        this.styles.add(style);
+      }
+      return this;
     }
 
     @Override
-    public boolean accept(Path path) {
-        return path.toString().endsWith(".hcl") ||
-                path.toString().endsWith(".tf") ||
-                path.toString().endsWith(".tfvars") ||
-                path.toString().endsWith(".tofu");
+    public HclParser build() {
+      return new HclParser(styles);
     }
 
     @Override
-    public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
-        return prefix.resolve("file.tf");
+    public String getDslName() {
+      return "hcl";
     }
-
-    private static class ForwardingErrorListener extends BaseErrorListener {
-        private final Path sourcePath;
-        private final ExecutionContext ctx;
-
-        private ForwardingErrorListener(Path sourcePath, ExecutionContext ctx) {
-            this.sourcePath = sourcePath;
-            this.ctx = ctx;
-        }
-
-        @Override
-        public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
-                                int line, int charPositionInLine, String msg, RecognitionException e) {
-            ctx.getOnError().accept(new HclParsingException(sourcePath,
-                    String.format("Syntax error in %s at line %d:%d %s.", sourcePath, line, charPositionInLine, msg), e));
-        }
-    }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder extends Parser.Builder {
-        protected final List<NamedStyles> styles = new ArrayList<>();
-
-        public Builder() {
-            super(Hcl.ConfigFile.class);
-        }
-
-        public Builder styles(Iterable<? extends NamedStyles> styles) {
-            for (NamedStyles style : styles) {
-                this.styles.add(style);
-            }
-            return this;
-        }
-
-        @Override
-        public HclParser build() {
-            return new HclParser(styles);
-        }
-
-        @Override
-        public String getDslName() {
-            return "hcl";
-        }
-    }
+  }
 }

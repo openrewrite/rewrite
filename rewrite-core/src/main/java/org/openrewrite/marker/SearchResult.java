@@ -43,96 +43,96 @@ import static org.openrewrite.Tree.randomId;
 @Getter
 @With
 public final class SearchResult implements Marker, RpcCodec<SearchResult> {
-    UUID id;
+  UUID id;
 
-    @EqualsAndHashCode.Include
-    @Nullable
-    String description;
+  @EqualsAndHashCode.Include
+  @Nullable
+  String description;
 
-    @Contract("null -> null; !null -> !null")
-    public static <T extends @Nullable Tree> @Nullable T found(T t) {
-        return found(t, null);
+  @Contract("null -> null; !null -> !null")
+  public static <T extends @Nullable Tree> @Nullable T found(T t) {
+    return found(t, null);
+  }
+
+  @Contract("null, _ -> null; !null, _ -> !null")
+  public static <T extends @Nullable Tree> @Nullable T found(@Nullable T t, @Nullable String description) {
+    if (t == null) {
+      //noinspection ConstantConditions
+      return null;
     }
+    return t.withMarkers(t.getMarkers().add(new SearchResult(randomId(), description)));
+  }
 
-    @Contract("null, _ -> null; !null, _ -> !null")
-    public static <T extends @Nullable Tree> @Nullable T found(@Nullable T t, @Nullable String description) {
-        if (t == null) {
-            //noinspection ConstantConditions
-            return null;
+  /**
+   * Merge the description of two search results into a single search result with a unified description.
+   * <p>
+   * If the there already exists a search result with the same description, the existing search result is returned.
+   */
+  @Contract("null, _ -> null; !null, _ -> !null")
+  @Incubating(since = "8.0.0")
+  public static <T extends @Nullable Tree> @Nullable T mergingFound(@Nullable T t, String description) {
+    return mergingFound(t, description, ", ");
+  }
+
+  /**
+   * Merge the description of two search results into a single search result with a unified description.
+   * <p>
+   * If the there already exists a search result with the same description, the existing search result is returned.
+   *
+   * @param delimiter The delimiter to use when merging descriptions.
+   */
+  @SuppressWarnings("ConstantValue")
+  @Contract("null, _, _ -> null; !null, _, _ -> !null")
+  @Incubating(since = "8.0.0")
+  public static <T extends Tree> @Nullable T mergingFound(@Nullable T t, String description, String delimiter) {
+    Objects.requireNonNull(delimiter, "delimiter must not be null");
+    if (t == null) {
+      return null;
+    }
+    return t.withMarkers(t.getMarkers().computeByType(new SearchResult(randomId(), description),
+      (s1, s2) -> {
+        if (s1 == null) {
+          return s2;
         }
-        return t.withMarkers(t.getMarkers().add(new SearchResult(randomId(), description)));
-    }
-
-    /**
-     * Merge the description of two search results into a single search result with a unified description.
-     * <p>
-     * If the there already exists a search result with the same description, the existing search result is returned.
-     */
-    @Contract("null, _ -> null; !null, _ -> !null")
-    @Incubating(since = "8.0.0")
-    public static <T extends @Nullable Tree> @Nullable T mergingFound(@Nullable T t, String description) {
-        return mergingFound(t, description, ", ");
-    }
-
-    /**
-     * Merge the description of two search results into a single search result with a unified description.
-     * <p>
-     * If the there already exists a search result with the same description, the existing search result is returned.
-     *
-     * @param delimiter The delimiter to use when merging descriptions.
-     */
-    @SuppressWarnings("ConstantValue")
-    @Contract("null, _, _ -> null; !null, _, _ -> !null")
-    @Incubating(since = "8.0.0")
-    public static <T extends Tree> @Nullable T mergingFound(@Nullable T t, String description, String delimiter) {
-        Objects.requireNonNull(delimiter, "delimiter must not be null");
-        if (t == null) {
-            return null;
+        if (s2 == null) {
+          return s1;
         }
-        return t.withMarkers(t.getMarkers().computeByType(new SearchResult(randomId(), description),
-                (s1, s2) -> {
-                    if (s1 == null) {
-                        return s2;
-                    }
-                    if (s2 == null) {
-                        return s1;
-                    }
-                    if (s1.getDescription() == null) {
-                        return s2;
-                    }
-                    if (s2.getDescription() == null) {
-                        return s1;
-                    }
-                    if (s1.getDescription().equals(s2.getDescription()) ||
-                        s1.getDescription().startsWith(s2.getDescription() + delimiter) ||
-                        s1.getDescription().contains(delimiter + s2.getDescription() + delimiter) ||
-                        s1.getDescription().endsWith(s2.getDescription())) {
-                        return s1;
-                    }
-                    return s1.withDescription(s1.getDescription() + delimiter + s2.getDescription());
-                }));
-    }
+        if (s1.getDescription() == null) {
+          return s2;
+        }
+        if (s2.getDescription() == null) {
+          return s1;
+        }
+        if (s1.getDescription().equals(s2.getDescription()) ||
+          s1.getDescription().startsWith(s2.getDescription() + delimiter) ||
+          s1.getDescription().contains(delimiter + s2.getDescription() + delimiter) ||
+          s1.getDescription().endsWith(s2.getDescription())) {
+          return s1;
+        }
+        return s1.withDescription(s1.getDescription() + delimiter + s2.getDescription());
+      }));
+  }
 
-    /**
-     * @param cursor         The cursor at the point where the marker is being visited.
-     * @param commentWrapper A function that wraps arbitrary text in a multi-line comment that is language-specific.
-     * @return The printed representation of the marker.
-     */
-    @Override
-    public String print(Cursor cursor, UnaryOperator<String> commentWrapper, boolean verbose) {
-        return commentWrapper.apply(description == null ? "" : "(" + description + ")");
-    }
+  /**
+   * @param cursor         The cursor at the point where the marker is being visited.
+   * @param commentWrapper A function that wraps arbitrary text in a multi-line comment that is language-specific.
+   * @return The printed representation of the marker.
+   */
+  @Override
+  public String print(Cursor cursor, UnaryOperator<String> commentWrapper, boolean verbose) {
+    return commentWrapper.apply(description == null ? "" : "(" + description + ")");
+  }
 
-    @Override
-    public void rpcSend(SearchResult after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, SearchResult::getDescription);
-    }
+  @Override
+  public void rpcSend(SearchResult after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, SearchResult::getDescription);
+  }
 
-    @Override
-    public SearchResult rpcReceive(SearchResult before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withDescription(q.receive(before.getDescription()));
-    }
+  @Override
+  public SearchResult rpcReceive(SearchResult before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withDescription(q.receive(before.getDescription()));
+  }
 }

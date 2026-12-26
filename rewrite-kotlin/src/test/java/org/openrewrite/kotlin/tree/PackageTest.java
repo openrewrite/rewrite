@@ -23,48 +23,48 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class PackageTest implements RewriteTest {
 
-    @Test
-    void whitespaceInPackage() {
-        rewriteRun(
-          kotlin(
-            "package foo . bar"
-          )
-        );
-    }
+  @Test
+  void whitespaceInPackage() {
+    rewriteRun(
+      kotlin(
+        "package foo . bar"
+      )
+    );
+  }
 
-    @Test
-    void regular() {
-        rewriteRun(
-          kotlin(
-            """
-              package org.a
-              class A
-              """
-          )
-        );
-    }
+  @Test
+  void regular() {
+    rewriteRun(
+      kotlin(
+        """
+          package org.a
+          class A
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingSemiColon() {
-        rewriteRun(
-          kotlin(
-            """
-              package org.a;
-              class A
-              """
-          )
-        );
-    }
+  @Test
+  void trailingSemiColon() {
+    rewriteRun(
+      kotlin(
+        """
+          package org.a;
+          class A
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/164")
-    @Test
-    void quotedIdentifier() {
-        rewriteRun(
-          kotlin(
-            """
-              package testData.`object`
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/164")
+  @Test
+  void quotedIdentifier() {
+    rewriteRun(
+      kotlin(
+        """
+          package testData.`object`
+          """
+      )
+    );
+  }
 }

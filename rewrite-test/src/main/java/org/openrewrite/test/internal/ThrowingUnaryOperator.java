@@ -22,15 +22,15 @@ import java.util.function.UnaryOperator;
 @FunctionalInterface
 public interface ThrowingUnaryOperator<T> extends UnaryOperator<T> {
 
-    @Override
-    default T apply(T t) {
-        try {
-            return apply0(t);
-        } catch (Throwable ex) {
-            Throwing.sneakyThrow(ex);
-            return null;
-        }
+  @Override
+  default T apply(T t) {
+    try {
+      return apply0(t);
+    } catch (Throwable ex) {
+      Throwing.sneakyThrow(ex);
+      return null;
     }
+  }
 
-    T apply0(T t) throws Throwable;
+  T apply0(T t) throws Throwable;
 }

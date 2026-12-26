@@ -26,74 +26,74 @@ import org.openrewrite.javascript.internal.lock.PosixPath;
  */
 final class FileResolver {
 
-    static final String FILE_PROTOCOL_PREFIX = "file:";
+  static final String FILE_PROTOCOL_PREFIX = "file:";
 
-    private final PackageRequest request;
-    private final String loc;
+  private final PackageRequest request;
+  private final String loc;
 
-    FileResolver(PackageRequest request, String fragment) {
-        this.request = request;
-        this.loc = fragment.startsWith(FILE_PROTOCOL_PREFIX) ? fragment.substring(FILE_PROTOCOL_PREFIX.length()) :
-                fragment;
+  FileResolver(PackageRequest request, String fragment) {
+    this.request = request;
+    this.loc = fragment.startsWith(FILE_PROTOCOL_PREFIX) ? fragment.substring(FILE_PROTOCOL_PREFIX.length()) :
+      fragment;
+  }
+
+  Promise<Manifest> resolve() {
+    PackageResolver resolver = request.resolver;
+    String location = location(resolver.files, loc, "file:");
+    if (request.config.isLinkFileDependencies()) {
+      Manifest manifest = new Manifest();
+      manifest.put("_uid", "");
+      manifest.put("name", "");
+      manifest.put("version", "0.0.0");
+      manifest.put("_registry", NpmResolver.NPM_REGISTRY_ID);
+      PackageRemote remote = new PackageRemote();
+      remote.type = "link";
+      remote.registry = NpmResolver.NPM_REGISTRY_ID;
+      remote.reference = location;
+      manifest.remote = remote;
+      manifest.put("_uid", manifest.getVersion());
+      return Promise.resolved(resolver.loop, manifest);
     }
+    Io<@Nullable String> read = Io.issue(resolver.loop, request.io, () -> resolver.files.manifest(location));
+    request.awaited(read);
+    return read.promise.then(text -> {
+      if (text == null && resolver.files.isMissing(location)) {
+        // yarn prints the absolute path, relative to the root here
+        throw new MessageError(request.config.getRelease().namesThePackageOfAMissingFile() ?
+          Lang.format(request.config.getRelease(), "Package $1 refers to a non-existing file '$0'.", location,
+            request.pattern.split("@", -1)[0]) :
+          Lang.format(request.config.getRelease(), "$0 doesn't exist.", location));
+      }
+      if (text == null) {
+        throw new CannotKnow("the package.json of " + FILE_PROTOCOL_PREFIX + loc + ", which the project's " +
+          "manifests do not include");
+      }
+      Manifest manifest = Config.tryManifest(location, text, request.config.isLooseSemver(),
+        false, "", request.config.getRelease());
+      PackageRemote remote = new PackageRemote();
+      remote.type = "copy";
+      remote.registry = manifest.get("_registry");
+      remote.hash = "copy-" + resolver.nextCopyHash++;
+      remote.reference = location;
+      manifest.remote = remote;
+      manifest.put("_uid", manifest.getVersion());
+      return Promise.resolved(resolver.loop, manifest);
+    });
+  }
 
-    Promise<Manifest> resolve() {
-        PackageResolver resolver = request.resolver;
-        String location = location(resolver.files, loc, "file:");
-        if (request.config.isLinkFileDependencies()) {
-            Manifest manifest = new Manifest();
-            manifest.put("_uid", "");
-            manifest.put("name", "");
-            manifest.put("version", "0.0.0");
-            manifest.put("_registry", NpmResolver.NPM_REGISTRY_ID);
-            PackageRemote remote = new PackageRemote();
-            remote.type = "link";
-            remote.registry = NpmResolver.NPM_REGISTRY_ID;
-            remote.reference = location;
-            manifest.remote = remote;
-            manifest.put("_uid", manifest.getVersion());
-            return Promise.resolved(resolver.loop, manifest);
-        }
-        Io<@Nullable String> read = Io.issue(resolver.loop, request.io, () -> resolver.files.manifest(location));
-        request.awaited(read);
-        return read.promise.then(text -> {
-            if (text == null && resolver.files.isMissing(location)) {
-                // yarn prints the absolute path, relative to the root here
-                throw new MessageError(request.config.getRelease().namesThePackageOfAMissingFile() ?
-                        Lang.format(request.config.getRelease(), "Package $1 refers to a non-existing file '$0'.", location,
-                                request.pattern.split("@", -1)[0]) :
-                        Lang.format(request.config.getRelease(), "$0 doesn't exist.", location));
-            }
-            if (text == null) {
-                throw new CannotKnow("the package.json of " + FILE_PROTOCOL_PREFIX + loc + ", which the project's " +
-                                     "manifests do not include");
-            }
-            Manifest manifest = Config.tryManifest(location, text, request.config.isLooseSemver(),
-                    false, "", request.config.getRelease());
-            PackageRemote remote = new PackageRemote();
-            remote.type = "copy";
-            remote.registry = manifest.get("_registry");
-            remote.hash = "copy-" + resolver.nextCopyHash++;
-            remote.reference = location;
-            manifest.remote = remote;
-            manifest.put("_uid", manifest.getVersion());
-            return Promise.resolved(resolver.loop, manifest);
-        });
+  /**
+   * {@code path.resolve(config.lockfileFolder, loc)} as a location from the project's root, among the directories
+   * the host holds.
+   */
+  static String location(ProjectFiles files, String loc, String protocol) {
+    if (PosixPath.isAbsolute(loc)) {
+      throw new CannotKnow("where the project sits on disk, which the " + protocol + loc + " target is read " +
+        "relative to");
     }
-
-    /**
-     * {@code path.resolve(config.lockfileFolder, loc)} as a location from the project's root, among the directories
-     * the host holds.
-     */
-    static String location(ProjectFiles files, String loc, String protocol) {
-        if (PosixPath.isAbsolute(loc)) {
-            throw new CannotKnow("where the project sits on disk, which the " + protocol + loc + " target is read " +
-                                 "relative to");
-        }
-        String location = ProjectFiles.location(loc);
-        if (location == null || files.isOutside(location)) {
-            throw new CannotKnow("the package.json of " + protocol + loc + ", " + files.outside());
-        }
-        return location;
+    String location = ProjectFiles.location(loc);
+    if (location == null || files.isOutside(location)) {
+      throw new CannotKnow("the package.json of " + protocol + loc + ", " + files.outside());
     }
+    return location;
+  }
 }

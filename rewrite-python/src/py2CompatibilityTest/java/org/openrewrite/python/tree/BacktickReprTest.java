@@ -24,13 +24,13 @@ import static org.openrewrite.python.Assertions.python;
 
 class BacktickReprTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "x = `42`",
-      "x = `foo`",
-      "x = `foo + bar`",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "x = `42`",
+    "x = `foo`",
+    "x = `foo + bar`",
     })
-    void backtickRepr(@Language("py") String code) {
-        rewriteRun(python(code));
-    }
+  void backtickRepr(@Language("py") String code) {
+    rewriteRun(python(code));
+  }
 }

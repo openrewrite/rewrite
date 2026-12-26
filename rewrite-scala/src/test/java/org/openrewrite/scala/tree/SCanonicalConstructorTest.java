@@ -37,24 +37,24 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class SCanonicalConstructorTest {
 
-    @TestFactory
-    Stream<DynamicTest> everyConcreteSTypeHasPublicCanonicalConstructor() {
-        return Arrays.stream(S.class.getDeclaredClasses())
-                .filter(c -> S.class.isAssignableFrom(c))
-                .filter(c -> !c.isInterface() && !Modifier.isAbstract(c.getModifiers()))
-                .map(c -> DynamicTest.dynamicTest(c.getSimpleName(), () -> {
-                    long fieldCount = Arrays.stream(c.getDeclaredFields())
-                            .filter(f -> !Modifier.isStatic(f.getModifiers()))
-                            .filter(f -> !Modifier.isTransient(f.getModifiers()))
-                            .count();
-                    boolean hasPublicCanonical = Arrays.stream(c.getDeclaredConstructors())
-                            .anyMatch(ctor -> Modifier.isPublic(ctor.getModifiers()) &&
-                                    ctor.getParameterCount() == fieldCount);
-                    assertThat(hasPublicCanonical)
-                            .as("%s must expose a public canonical all-args constructor " +
-                                    "(arity == %d non-transient fields) for V3 serialization",
-                                    c.getSimpleName(), fieldCount)
-                            .isTrue();
-                }));
-    }
+  @TestFactory
+  Stream<DynamicTest> everyConcreteSTypeHasPublicCanonicalConstructor() {
+    return Arrays.stream(S.class.getDeclaredClasses())
+      .filter(c -> S.class.isAssignableFrom(c))
+      .filter(c -> !c.isInterface() && !Modifier.isAbstract(c.getModifiers()))
+      .map(c -> DynamicTest.dynamicTest(c.getSimpleName(), () -> {
+        long fieldCount = Arrays.stream(c.getDeclaredFields())
+          .filter(f -> !Modifier.isStatic(f.getModifiers()))
+          .filter(f -> !Modifier.isTransient(f.getModifiers()))
+          .count();
+        boolean hasPublicCanonical = Arrays.stream(c.getDeclaredConstructors())
+          .anyMatch(ctor -> Modifier.isPublic(ctor.getModifiers()) &&
+            ctor.getParameterCount() == fieldCount);
+        assertThat(hasPublicCanonical)
+          .as("%s must expose a public canonical all-args constructor " +
+            "(arity == %d non-transient fields) for V3 serialization",
+            c.getSimpleName(), fieldCount)
+          .isTrue();
+      }));
+  }
 }

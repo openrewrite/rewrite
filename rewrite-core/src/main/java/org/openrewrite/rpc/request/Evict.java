@@ -23,5 +23,5 @@ import lombok.Value;
  */
 @Value
 public class Evict implements RpcRequest {
-    String id;
+  String id;
 }

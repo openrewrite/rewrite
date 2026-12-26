@@ -25,57 +25,57 @@ import static org.openrewrite.python.Assertions.python;
 @DisabledIfEnvironmentVariable(named = "CI", matches = "true", disabledReason = "No remote client/server available")
 class FindTypesTest implements RewriteTest {
 
-    @Test
-    void findsParameterizedTypeUsages() {
-        rewriteRun(
-          spec -> spec.recipe(new FindTypes("typing.List", false)),
-          python(
-            """
-              from typing import List
+  @Test
+  void findsParameterizedTypeUsages() {
+    rewriteRun(
+      spec -> spec.recipe(new FindTypes("typing.List", false)),
+      python(
+        """
+          from typing import List
 
-              def foo(items: List[str]) -> List[int]:
-                  pass
-              """,
-            """
-              from typing import List
+          def foo(items: List[str]) -> List[int]:
+              pass
+          """,
+        """
+          from typing import List
 
-              def foo(items: /*~~>*/List[str]) -> /*~~>*/List[int]:
-                  pass
-              """
-          )
-        );
-    }
+          def foo(items: /*~~>*/List[str]) -> /*~~>*/List[int]:
+              pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void findsUserDefinedGenericUsages() {
-        // Unlike the aliased `typing` generics, a user-defined generic's parameterized type carries the
-        // searched type itself and is marked as a whole, matching the Java rendering.
-        rewriteRun(
-          spec -> spec.recipe(new FindTypes("file.Box", false)),
-          python(
-            """
-              from typing import Generic, TypeVar
+  @Test
+  void findsUserDefinedGenericUsages() {
+    // Unlike the aliased `typing` generics, a user-defined generic's parameterized type carries the
+    // searched type itself and is marked as a whole, matching the Java rendering.
+    rewriteRun(
+      spec -> spec.recipe(new FindTypes("file.Box", false)),
+      python(
+        """
+          from typing import Generic, TypeVar
 
-              T = TypeVar("T")
+          T = TypeVar("T")
 
-              class Box(Generic[T]):
-                  pass
+          class Box(Generic[T]):
+              pass
 
-              def foo(b: Box[str]) -> None:
-                  pass
-              """,
-            """
-              from typing import Generic, TypeVar
+          def foo(b: Box[str]) -> None:
+              pass
+          """,
+        """
+          from typing import Generic, TypeVar
 
-              T = TypeVar("T")
+          T = TypeVar("T")
 
-              class Box(Generic[T]):
-                  pass
+          class Box(Generic[T]):
+              pass
 
-              def foo(b: /*~~>*/Box[str]) -> None:
-                  pass
-              """
-          )
-        );
-    }
+          def foo(b: /*~~>*/Box[str]) -> None:
+              pass
+          """
+      )
+    );
+  }
 }

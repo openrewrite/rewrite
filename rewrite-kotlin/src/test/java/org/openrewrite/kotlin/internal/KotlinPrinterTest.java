@@ -36,66 +36,66 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class KotlinPrinterTest implements RewriteTest {
 
-    @Test
-    void fencedMarkersCloseAroundEveryTree() {
-        rewriteRun(
-          kotlin(
-            """
-              annotation class Anno
-              annotation class Anno2
-              interface I
-              class B(i: I) : I by i
-              class A(val n: Int) {
-                  constructor() : this(0)
+  @Test
+  void fencedMarkersCloseAroundEveryTree() {
+    rewriteRun(
+      kotlin(
+        """
+          annotation class Anno
+          annotation class Anno2
+          interface I
+          class B(i: I) : I by i
+          class A(val n: Int) {
+              constructor() : this(0)
 
-                  @get:Anno
-                  val name: String = ""
+              @get:Anno
+              val name: String = ""
 
-                  @field:[Anno Anno2]
-                  var field: Long = 0
+              @field:[Anno Anno2]
+              var field: Long = 0
 
-                  val size: Int
-                      get() = 1
+              val size: Int
+                  get() = 1
 
-                  val numbers: List<Int>
-                      field = mutableListOf<Int>()
+              val numbers: List<Int>
+                  field = mutableListOf<Int>()
 
-                  fun f(x: Any, pair: Pair<Int, Int>) {
-                      val s = x as String
-                      val (a, b) = pair
-                      val g = { y: Int -> y + 1 }
-                      @Suppress("UNCHECKED_CAST")
-                      try {
-                          s.length
-                      } catch (e: Exception) {
-                      }
+              fun f(x: Any, pair: Pair<Int, Int>) {
+                  val s = x as String
+                  val (a, b) = pair
+                  val g = { y: Int -> y + 1 }
+                  @Suppress("UNCHECKED_CAST")
+                  try {
+                      s.length
+                  } catch (e: Exception) {
                   }
               }
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(unclosedFences(cu)).isEmpty())
-          )
-        );
-    }
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(unclosedFences(cu)).isEmpty())
+      )
+    );
+  }
 
-    private static Set<String> unclosedFences(SourceFile cu) {
-        Map<String, String> trees = new HashMap<>();
-        SourceFile marked = (SourceFile) new KotlinVisitor<Integer>() {
-            @Override
-            public J postVisit(J tree, Integer p) {
-                SearchResult found = new SearchResult(randomId(), null);
-                trees.put("{{" + found.getId() + "}}", tree.getClass().getSimpleName());
-                return tree.withMarkers(tree.getMarkers().add(found));
-            }
-        }.visitNonNull(cu, 0);
-        Map<String, Integer> fences = new HashMap<>();
-        Matcher fence = Pattern.compile("\\{\\{[0-9a-f-]{36}}}")
-          .matcher(marked.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.FENCED)));
-        while (fence.find()) {
-            fences.merge(fence.group(), 1, Integer::sum);
-        }
-        return fences.entrySet().stream()
-          .filter(e -> e.getValue() != 2)
-          .map(e -> trees.get(e.getKey()))
-          .collect(toSet());
+  private static Set<String> unclosedFences(SourceFile cu) {
+    Map<String, String> trees = new HashMap<>();
+    SourceFile marked = (SourceFile) new KotlinVisitor<Integer>() {
+      @Override
+      public J postVisit(J tree, Integer p) {
+        SearchResult found = new SearchResult(randomId(), null);
+        trees.put("{{" + found.getId() + "}}", tree.getClass().getSimpleName());
+        return tree.withMarkers(tree.getMarkers().add(found));
+      }
+    }.visitNonNull(cu, 0);
+    Map<String, Integer> fences = new HashMap<>();
+    Matcher fence = Pattern.compile("\\{\\{[0-9a-f-]{36}}}")
+      .matcher(marked.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.FENCED)));
+    while (fence.find()) {
+      fences.merge(fence.group(), 1, Integer::sum);
     }
+    return fences.entrySet().stream()
+      .filter(e -> e.getValue() != 2)
+      .map(e -> trees.get(e.getKey()))
+      .collect(toSet());
+  }
 }

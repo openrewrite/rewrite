@@ -26,46 +26,46 @@ import java.util.Set;
 
 @RequiredArgsConstructor
 class GradleConfigurationFilter {
-    private final GradleProject gradleProject;
+  private final GradleProject gradleProject;
 
-    @Getter
-    private final Set<String> filteredConfigurations;
+  @Getter
+  private final Set<String> filteredConfigurations;
 
-    public void removeTransitiveConfigurations() {
-        Set<String> tmpConfigurations = new HashSet<>(filteredConfigurations);
-        for (String tmpConfiguration : tmpConfigurations) {
-            GradleDependencyConfiguration gdc = gradleProject.getConfiguration(tmpConfiguration);
-            if (gdc == null) {
-                continue;
-            }
-            for (GradleDependencyConfiguration transitive : gradleProject.configurationsExtendingFrom(gdc, true)) {
-                filteredConfigurations.remove(transitive.getName());
-            }
-        }
+  public void removeTransitiveConfigurations() {
+    Set<String> tmpConfigurations = new HashSet<>(filteredConfigurations);
+    for (String tmpConfiguration : tmpConfigurations) {
+      GradleDependencyConfiguration gdc = gradleProject.getConfiguration(tmpConfiguration);
+      if (gdc == null) {
+        continue;
+      }
+      for (GradleDependencyConfiguration transitive : gradleProject.configurationsExtendingFrom(gdc, true)) {
+        filteredConfigurations.remove(transitive.getName());
+      }
     }
+  }
 
-    public void removeConfigurationsContainingDependency(GroupArtifact dependency) {
-        Set<String> tmpConfigurations = new HashSet<>(filteredConfigurations);
-        for (String tmpConfiguration : tmpConfigurations) {
-            GradleDependencyConfiguration gdc = gradleProject.getConfiguration(tmpConfiguration);
-            if (gdc == null || gdc.findRequestedDependency(dependency.getGroupId(), dependency.getArtifactId()) != null) {
-                filteredConfigurations.remove(tmpConfiguration);
-            }
-        }
+  public void removeConfigurationsContainingDependency(GroupArtifact dependency) {
+    Set<String> tmpConfigurations = new HashSet<>(filteredConfigurations);
+    for (String tmpConfiguration : tmpConfigurations) {
+      GradleDependencyConfiguration gdc = gradleProject.getConfiguration(tmpConfiguration);
+      if (gdc == null || gdc.findRequestedDependency(dependency.getGroupId(), dependency.getArtifactId()) != null) {
+        filteredConfigurations.remove(tmpConfiguration);
+      }
     }
+  }
 
-    public void removeConfigurationsContainingTransitiveDependency(GroupArtifact dependency) {
-        Set<String> tmpConfigurations = new HashSet<>(filteredConfigurations);
-        for (String tmpConfiguration : tmpConfigurations) {
-            GradleDependencyConfiguration gdc = gradleProject.getConfiguration(tmpConfiguration);
-            if (gdc == null) {
-                continue;
-            }
-            for (GradleDependencyConfiguration transitive : gradleProject.configurationsExtendingFrom(gdc, true)) {
-                if (transitive.findResolvedDependency(dependency.getGroupId(), dependency.getArtifactId()) != null) {
-                    filteredConfigurations.remove(tmpConfiguration);
-                }
-            }
+  public void removeConfigurationsContainingTransitiveDependency(GroupArtifact dependency) {
+    Set<String> tmpConfigurations = new HashSet<>(filteredConfigurations);
+    for (String tmpConfiguration : tmpConfigurations) {
+      GradleDependencyConfiguration gdc = gradleProject.getConfiguration(tmpConfiguration);
+      if (gdc == null) {
+        continue;
+      }
+      for (GradleDependencyConfiguration transitive : gradleProject.configurationsExtendingFrom(gdc, true)) {
+        if (transitive.findResolvedDependency(dependency.getGroupId(), dependency.getArtifactId()) != null) {
+          filteredConfigurations.remove(tmpConfiguration);
         }
+      }
     }
+  }
 }

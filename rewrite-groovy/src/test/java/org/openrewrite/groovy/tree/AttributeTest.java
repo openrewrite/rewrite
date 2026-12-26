@@ -26,62 +26,62 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class AttributeTest implements RewriteTest {
 
-    @Test
-    void attribute() {
-        rewriteRun(
-          groovy(
-            "new User('Bob').@name",
-            spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
-                @Override
-                public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, Integer p) {
-                    assertThat(fieldAccess.getSimpleName()).isEqualTo("name");
-                    assertThat(fieldAccess.getName().getMarkers().findFirst(DirectFieldAccess.class)).isPresent();
-                    return fieldAccess;
-                }
-            }.visit(cu, 0))
-          )
-        );
-    }
+  @Test
+  void attribute() {
+    rewriteRun(
+      groovy(
+        "new User('Bob').@name",
+        spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
+          @Override
+          public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, Integer p) {
+            assertThat(fieldAccess.getSimpleName()).isEqualTo("name");
+            assertThat(fieldAccess.getName().getMarkers().findFirst(DirectFieldAccess.class)).isPresent();
+            return fieldAccess;
+          }
+        }.visit(cu, 0))
+      )
+    );
+  }
 
-    @Test
-    void safeAndSpreadAttribute() {
-        rewriteRun(
-          groovy(
-            """
-              def u = new User('Bob')
-              u?.@name
-              [u]*.@name
-              """
-          )
-        );
-    }
+  @Test
+  void safeAndSpreadAttribute() {
+    rewriteRun(
+      groovy(
+        """
+          def u = new User('Bob')
+          u?.@name
+          [u]*.@name
+          """
+      )
+    );
+  }
 
-    @Test
-    void whitespaceAroundAtSign() {
-        rewriteRun(
-          groovy(
-            """
-              def u = new User('Bob')
-              u. @name
-              u.@ name
-              u.
-                @name
-              """
-          )
-        );
-    }
+  @Test
+  void whitespaceAroundAtSign() {
+    rewriteRun(
+      groovy(
+        """
+          def u = new User('Bob')
+          u. @name
+          u.@ name
+          u.
+            @name
+          """
+      )
+    );
+  }
 
-    @Test
-    void attributeInClosure() {
-        rewriteRun(
-          groovy("[new User('Bob')].collect { it.@name }")
-        );
-    }
+  @Test
+  void attributeInClosure() {
+    rewriteRun(
+      groovy("[new User('Bob')].collect { it.@name }")
+    );
+  }
 
-    @Test
-    void attributeWithParentheses() {
-        rewriteRun(
-          groovy("(new User('Bob').@name)")
-        );
-    }
+  @Test
+  void attributeWithParentheses() {
+    rewriteRun(
+      groovy("(new User('Bob').@name)")
+    );
+  }
 }

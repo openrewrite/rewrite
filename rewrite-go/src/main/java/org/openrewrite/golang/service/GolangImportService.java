@@ -33,26 +33,26 @@ import org.openrewrite.java.service.ImportService;
  */
 public class GolangImportService extends ImportService {
 
-    @Override
-    public <P> JavaVisitor<P> addImportVisitor(@Nullable String packageName,
-                                               String typeName,
-                                               @Nullable String member,
-                                               @Nullable String alias,
-                                               boolean onlyIfReferenced) {
-        return new GolangAddImport<>(importPath(packageName, typeName), alias, onlyIfReferenced);
-    }
+  @Override
+  public <P> JavaVisitor<P> addImportVisitor(@Nullable String packageName,
+    String typeName,
+    @Nullable String member,
+    @Nullable String alias,
+    boolean onlyIfReferenced) {
+    return new GolangAddImport<>(importPath(packageName, typeName), alias, onlyIfReferenced);
+  }
 
-    /**
-     * {@code maybeAddImport(fqn)} splits at the last dot, which leaves no package for {@code "net/http"} and
-     * lands inside {@code "github.com/x/y"} or {@code "gopkg.in/yaml.v3"}; rejoin those.
-     */
-    private static String importPath(@Nullable String packageName, String typeName) {
-        if (packageName == null) {
-            return typeName;
-        }
-        if (typeName.indexOf('/') >= 0 || GolangAddImport.isVersionElement(typeName)) {
-            return packageName + "." + typeName;
-        }
-        return packageName;
+  /**
+   * {@code maybeAddImport(fqn)} splits at the last dot, which leaves no package for {@code "net/http"} and
+   * lands inside {@code "github.com/x/y"} or {@code "gopkg.in/yaml.v3"}; rejoin those.
+   */
+  private static String importPath(@Nullable String packageName, String typeName) {
+    if (packageName == null) {
+      return typeName;
     }
+    if (typeName.indexOf('/') >= 0 || GolangAddImport.isVersionElement(typeName)) {
+      return packageName + "." + typeName;
+    }
+    return packageName;
+  }
 }

@@ -24,50 +24,50 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class EndOfLineAtEndOfFileTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new EndOfLineAtEndOfFile());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new EndOfLineAtEndOfFile());
+  }
 
-    @DocumentExample
-    @Test
-    void nonTxtExtension() {
-        rewriteRun(
-          text(
-            """
-              This is text.
-              """,
-            """
-              This is text.
+  @DocumentExample
+  @Test
+  void nonTxtExtension() {
+    rewriteRun(
+      text(
+        """
+          This is text.
+          """,
+        """
+          This is text.
 
-              """,
-            spec -> spec.path("test.yml")
-          )
-        );
-    }
+          """,
+        spec -> spec.path("test.yml")
+      )
+    );
+  }
 
-    @Test
-    void defaultText() {
-        rewriteRun(
-          text(
-            """
-              This is text.
-              """,
-            """
-              This is text.
+  @Test
+  void defaultText() {
+    rewriteRun(
+      text(
+        """
+          This is text.
+          """,
+        """
+          This is text.
 
-              """
-          )
-        );
-    }
+          """
+      )
+    );
+  }
 
-    @Test
-    void fileContainingCRLFWillEndWithCRLF() {
-        rewriteRun(
-          text(
-            "Test\r\nLine",
-            "Test\r\nLine\r\n\n" // The last newline gets removed by the test framework
-            )
-        );
-    }
+  @Test
+  void fileContainingCRLFWillEndWithCRLF() {
+    rewriteRun(
+      text(
+        "Test\r\nLine",
+        "Test\r\nLine\r\n\n" // The last newline gets removed by the test framework
+      )
+    );
+  }
 }

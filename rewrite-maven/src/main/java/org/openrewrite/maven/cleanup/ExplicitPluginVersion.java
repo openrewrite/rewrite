@@ -26,30 +26,30 @@ import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.xml.tree.Xml;
 
 public class ExplicitPluginVersion extends Recipe {
-    @Getter
-    final String displayName = "Add explicit plugin versions";
+  @Getter
+  final String displayName = "Add explicit plugin versions";
 
-    @Getter
-    final String description = "Add explicit plugin versions to POMs for reproducibility, as [MNG-4173](https://issues.apache.org/jira/browse/MNG-4173) removes automatic version resolution for POM plugins.";
+  @Getter
+  final String description = "Add explicit plugin versions to POMs for reproducibility, as [MNG-4173](https://issues.apache.org/jira/browse/MNG-4173) removes automatic version resolution for POM plugins.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
-                if (isPluginTag() && !t.getChild("version").isPresent()) {
-                    ResolvedPom resolvedPom = getResolutionResult().getPom();
-                    String groupId = resolvedPom.getValue(tag.getChildValue("groupId").orElse("org.apache.maven.plugins"));
-                    String artifactId = resolvedPom.getValue(tag.getChildValue("artifactId").orElse("*"));
-                    // Do not override parent plugin versions
-                    if (resolvedPom.getPluginManagement().stream()
-                            .noneMatch(p -> groupId.equals(p.getGroupId()) && StringUtils.matchesGlob(p.getArtifactId(), artifactId))) {
-                        doAfterVisit(new UpgradePluginVersion(groupId, artifactId, "latest.release", null, true, true).getVisitor());
-                    }
-                }
-                return t;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
+        if (isPluginTag() && !t.getChild("version").isPresent()) {
+          ResolvedPom resolvedPom = getResolutionResult().getPom();
+          String groupId = resolvedPom.getValue(tag.getChildValue("groupId").orElse("org.apache.maven.plugins"));
+          String artifactId = resolvedPom.getValue(tag.getChildValue("artifactId").orElse("*"));
+          // Do not override parent plugin versions
+          if (resolvedPom.getPluginManagement().stream()
+            .noneMatch(p -> groupId.equals(p.getGroupId()) && StringUtils.matchesGlob(p.getArtifactId(), artifactId))) {
+            doAfterVisit(new UpgradePluginVersion(groupId, artifactId, "latest.release", null, true, true).getVisitor());
+          }
+        }
+        return t;
+      }
+    };
+  }
 }

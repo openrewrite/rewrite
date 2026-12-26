@@ -31,26 +31,29 @@ import java.util.UUID;
 @Value
 @With
 public class AssemblyReferencesMarker implements Marker {
-    @EqualsAndHashCode.Exclude
-    UUID id;
+  @EqualsAndHashCode.Exclude
+  UUID id;
 
-    /**
-     * Assembly reference
-     */
-    @Value
-    @With
-    public static class AssemblyReference
-    {
-        byte[] assembly;
-        String fileName;
-        @Nullable String packageName;
-        @Nullable String packageVersion;
-        public void writeToFolder(String directory) throws IOException {
-            Path dirPath = Paths.get(directory);
-            Files.createDirectories(dirPath); // Ensure the directory exists
+  /**
+   * Assembly reference
+   */
+  @Value
+  @With
+  public static class AssemblyReference
+  {
+    byte[] assembly;
+    String fileName;
+    @Nullable
+    String packageName;
+    @Nullable
+    String packageVersion;
 
-            Path filePath = dirPath.resolve(fileName);
-            Files.write(filePath, assembly, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-        }
+    public void writeToFolder(String directory) throws IOException {
+      Path dirPath = Paths.get(directory);
+      Files.createDirectories(dirPath); // Ensure the directory exists
+
+      Path filePath = dirPath.resolve(fileName);
+      Files.write(filePath, assembly, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
     }
+  }
 }

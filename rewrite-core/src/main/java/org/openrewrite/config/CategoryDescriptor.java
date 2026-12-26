@@ -25,31 +25,31 @@ import java.util.Set;
 @Value
 @With
 public class CategoryDescriptor {
-    public static final int LOWEST_PRECEDENCE = -1;
-    public static final int DEFAULT_PRECEDENCE = 0;
-    public static final int HIGHEST_PRECEDENCE = Integer.MAX_VALUE;
+  public static final int LOWEST_PRECEDENCE = -1;
+  public static final int DEFAULT_PRECEDENCE = 0;
+  public static final int HIGHEST_PRECEDENCE = Integer.MAX_VALUE;
 
-    @Language("markdown")
-    @NlsRewrite.DisplayName
-    String displayName;
+  @Language("markdown")
+  @NlsRewrite.DisplayName
+  String displayName;
 
-    String packageName;
+  String packageName;
 
-    @Language("markdown")
-    @NlsRewrite.Description
-    String description;
+  @Language("markdown")
+  @NlsRewrite.Description
+  String description;
 
-    Set<String> tags;
-    boolean root;
+  Set<String> tags;
+  boolean root;
 
-    /**
-     * Defines the sort order for category descriptors of the same {@link #packageName}. The description, tags, and root values of the highest
-     * priority category descriptor for a given package name will be used.
-     * <p/>
-     * Lower values have higher priority. The default value is {@link #LOWEST_PRECEDENCE}, indicating the lowest priority
-     * (effectively deferring to any other specified priority value).
-     **/
-    int priority;
+  /**
+   * Defines the sort order for category descriptors of the same {@link #packageName}. The description, tags, and root values of the highest
+   * priority category descriptor for a given package name will be used.
+   * <p/>
+   * Lower values have higher priority. The default value is {@link #LOWEST_PRECEDENCE}, indicating the lowest priority
+   * (effectively deferring to any other specified priority value).
+   **/
+  int priority;
 
-    boolean synthetic;
+  boolean synthetic;
 }

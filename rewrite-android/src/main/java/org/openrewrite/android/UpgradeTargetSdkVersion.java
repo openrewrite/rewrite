@@ -40,58 +40,58 @@ import java.util.function.IntPredicate;
 @EqualsAndHashCode(callSuper = false)
 public class UpgradeTargetSdkVersion extends AbstractUpgradeSdkVersion {
 
-    @Option(displayName = "To",
-            description = "The new `targetSdk` value to set.",
-            example = "34")
-    Integer to;
+  @Option(displayName = "To",
+    description = "The new `targetSdk` value to set.",
+    example = "34")
+  Integer to;
 
-    @Option(displayName = "Min SDK floor",
-            description = "If set, refuses to upgrade `targetSdk` past this value. Useful when " +
-                    "coordinating with a separate min-SDK policy that caps the target SDK.",
-            required = false,
-            example = "33")
-    @Nullable
-    Integer minSdkFloor;
+  @Option(displayName = "Min SDK floor",
+    description = "If set, refuses to upgrade `targetSdk` past this value. Useful when " +
+      "coordinating with a separate min-SDK policy that caps the target SDK.",
+    required = false,
+    example = "33")
+  @Nullable
+  Integer minSdkFloor;
 
-    @Override
-    public String getDisplayName() {
-        return "Upgrade Android `targetSdk` version";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Upgrade Android `targetSdk` version";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Sets the `targetSdk` (or legacy `targetSdkVersion`) value in an Android module's " +
-                "`android { defaultConfig { } }` block. Handles literal int, string form (`'android-N'`), " +
-                "extra-property reference, version-catalog reference (`libs.versions.*.toml`), and " +
-                "`gradle.properties` reference. Will not downgrade an already-newer value, and will not " +
-                "upgrade past `minSdkFloor` if specified.";
-    }
+  @Override
+  public String getDescription() {
+    return "Sets the `targetSdk` (or legacy `targetSdkVersion`) value in an Android module's " +
+      "`android { defaultConfig { } }` block. Handles literal int, string form (`'android-N'`), " +
+      "extra-property reference, version-catalog reference (`libs.versions.*.toml`), and " +
+      "`gradle.properties` reference. Will not downgrade an already-newer value, and will not " +
+      "upgrade past `minSdkFloor` if specified.";
+  }
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.valueOf(to);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.valueOf(to);
+  }
 
-    @Override
-    protected Set<String> sdkAssignmentNames() {
-        return SdkVersionValueSourceResolver.TARGET_SDK_NAMES;
-    }
+  @Override
+  protected Set<String> sdkAssignmentNames() {
+    return SdkVersionValueSourceResolver.TARGET_SDK_NAMES;
+  }
 
-    @Override
-    protected int newValue() {
-        return to;
-    }
+  @Override
+  protected int newValue() {
+    return to;
+  }
 
-    @Override
-    protected IntPredicate currentValueAcceptable() {
-        Integer floor = minSdkFloor;
-        int target = to;
-        return current -> {
-            if (current >= target) {
-                return false;
-            }
-            // If a floor is set and the proposed target exceeds it, don't bump.
-            return floor == null || target <= floor;
-        };
-    }
+  @Override
+  protected IntPredicate currentValueAcceptable() {
+    Integer floor = minSdkFloor;
+    int target = to;
+    return current -> {
+      if (current >= target) {
+        return false;
+      }
+      // If a floor is set and the proposed target exceeds it, don't bump.
+      return floor == null || target <= floor;
+    };
+  }
 }

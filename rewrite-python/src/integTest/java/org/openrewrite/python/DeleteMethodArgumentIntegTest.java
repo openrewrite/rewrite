@@ -31,89 +31,89 @@ import static org.openrewrite.python.Assertions.python;
 @SuppressWarnings("PyUnresolvedReferences")
 class DeleteMethodArgumentIntegTest implements RewriteTest {
 
-    @AfterEach
-    void after() {
-        PythonRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    PythonRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void deleteFirstArgumentFromStringSplit() {
-        rewriteRun(
-          spec -> spec
-            .recipe(new DeleteMethodArgument("str split(..)", 0)),
-          python(
-            """
-              parts = "hello world".split(" ")
-              """,
-            """
-              parts = "hello world".split()
-              """
-          )
-        );
-    }
+  @Test
+  void deleteFirstArgumentFromStringSplit() {
+    rewriteRun(
+      spec -> spec
+        .recipe(new DeleteMethodArgument("str split(..)", 0)),
+      python(
+        """
+          parts = "hello world".split(" ")
+          """,
+        """
+          parts = "hello world".split()
+          """
+      )
+    );
+  }
 
-    @Test
-    void deleteArgumentFromListAppend() {
-        rewriteRun(
-          spec -> spec
-            .recipe(new DeleteMethodArgument("list append(..)", 0)),
-          python(
-            """
-              items = [1, 2, 3]
-              items.append(4)
-              """,
-            """
-              items = [1, 2, 3]
-              items.append()
-              """
-          )
-        );
-    }
+  @Test
+  void deleteArgumentFromListAppend() {
+    rewriteRun(
+      spec -> spec
+        .recipe(new DeleteMethodArgument("list append(..)", 0)),
+      python(
+        """
+          items = [1, 2, 3]
+          items.append(4)
+          """,
+        """
+          items = [1, 2, 3]
+          items.append()
+          """
+      )
+    );
+  }
 
-    @Test
-    void deleteSecondArgumentFromStringSplit() {
-        // str.split has optional maxsplit as second argument
-        rewriteRun(
-          spec -> spec
-            .recipe(new DeleteMethodArgument("str split(..)", 1)),
-          python(
-            """
-              parts = "a-b-c".split("-", 1)
-              """,
-            """
-              parts = "a-b-c".split("-")
-              """
-          )
-        );
-    }
+  @Test
+  void deleteSecondArgumentFromStringSplit() {
+    // str.split has optional maxsplit as second argument
+    rewriteRun(
+      spec -> spec
+        .recipe(new DeleteMethodArgument("str split(..)", 1)),
+      python(
+        """
+          parts = "a-b-c".split("-", 1)
+          """,
+        """
+          parts = "a-b-c".split("-")
+          """
+      )
+    );
+  }
 
-    @Test
-    void noChangeWhenNoMatch() {
-        rewriteRun(
-          spec -> spec
-            .recipe(new DeleteMethodArgument("str nonexistent(..)", 0)),
-          python(
-            """
-              parts = "hello world".split(" ")
-              """
-            // No change expected
-          )
-        );
-    }
+  @Test
+  void noChangeWhenNoMatch() {
+    rewriteRun(
+      spec -> spec
+        .recipe(new DeleteMethodArgument("str nonexistent(..)", 0)),
+      python(
+        """
+          parts = "hello world".split(" ")
+          """
+      // No change expected
+      )
+    );
+  }
 
-    @Test
-    void noChangeWhenTypeDiffers() {
-        // list.append should not match str pattern
-        rewriteRun(
-          spec -> spec
-            .recipe(new DeleteMethodArgument("str append(..)", 0)),
-          python(
-            """
-              items = [1, 2, 3]
-              items.append(4)
-              """
-            // No change expected
-          )
-        );
-    }
+  @Test
+  void noChangeWhenTypeDiffers() {
+    // list.append should not match str pattern
+    rewriteRun(
+      spec -> spec
+        .recipe(new DeleteMethodArgument("str append(..)", 0)),
+      python(
+        """
+          items = [1, 2, 3]
+          items.append(4)
+          """
+      // No change expected
+      )
+    );
+  }
 }

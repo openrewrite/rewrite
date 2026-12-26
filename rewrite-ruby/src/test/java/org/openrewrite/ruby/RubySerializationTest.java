@@ -40,73 +40,73 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class RubySerializationTest {
 
-    private static final ObjectMapper MAPPER = lstMapper();
+  private static final ObjectMapper MAPPER = lstMapper();
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "class Box < Base\n  def initialize(x, y = 1, *rest, k:, **opts)\n    @x = x.call(y)\n  end\nend\n",
-      "box[1] { |item| item }\n",
-      "box[1, &block]\n",
-      "def each(&block)\n  @items.each(&block)\nend\n",
-      "def strict(&nil)\nend\n",
-      "def visit(node)\n  yield node\nend\n",
-      "def pairs\n  yield [1, 2], :a, \"#{x}\", *rest, k: 1\nend\n",
-      "def chained\n  yield(a + b)\nend\n",
-      "a = 1; {a:, session:}\n",
-      "value => {\"a\":}\n"
-    })
-    void survivesSerialization(String source) throws Exception {
-        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(Rb.CompilationUnit.class);
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "class Box < Base\n  def initialize(x, y = 1, *rest, k:, **opts)\n    @x = x.call(y)\n  end\nend\n",
+    "box[1] { |item| item }\n",
+    "box[1, &block]\n",
+    "def each(&block)\n  @items.each(&block)\nend\n",
+    "def strict(&nil)\nend\n",
+    "def visit(node)\n  yield node\nend\n",
+    "def pairs\n  yield [1, 2], :a, \"#{x}\", *rest, k: 1\nend\n",
+    "def chained\n  yield(a + b)\nend\n",
+    "a = 1; {a:, session:}\n",
+    "value => {\"a\":}\n"
+  })
+  void survivesSerialization(String source) throws Exception {
+    SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+    assertThat(parsed).isInstanceOf(Rb.CompilationUnit.class);
 
-        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
+    SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
 
-        assertThat(read.printAll()).isEqualTo(source);
-    }
+    assertThat(read.printAll()).isEqualTo(source);
+  }
 
-    @Test
-    void ignoredSourceSurvivesSerialization() throws Exception {
-        survivesSerialization(
-          """
-            puts :before
-            \0ignored = [
-            """
-        );
-    }
+  @Test
+  void ignoredSourceSurvivesSerialization() throws Exception {
+    survivesSerialization(
+      """
+        puts :before
+        \0ignored = [
+        """
+    );
+  }
 
-    /**
-     * Writes a tree field by field and reads it through its widest public constructor, as an LST is written and read.
-     */
-    private static ObjectMapper lstMapper() {
-        ObjectMapper mapper = ObjectMappers.propertyBasedMapper(null);
-        mapper.registerModule(new SimpleModule() {
-            @Override
-            public void setupModule(SetupContext context) {
-                super.setupModule(context);
-                context.insertAnnotationIntrospector(new NopAnnotationIntrospector() {
-                    @Override
-                    public PotentialCreator findDefaultCreator(MapperConfig<?> config, AnnotatedClass valueClass,
-                                                               List<PotentialCreator> declaredConstructors,
-                                                               List<PotentialCreator> declaredFactories) {
-                        PotentialCreator widest = null;
-                        int count = 0;
-                        for (PotentialCreator creator : declaredConstructors) {
-                            Constructor<?> constructor = (Constructor<?>) creator.creator().getAnnotated();
-                            if (Modifier.isPublic(constructor.getModifiers()) && constructor.getParameterCount() > count &&
-                                constructor.getParameters()[0].isNamePresent()) {
-                                widest = creator;
-                                count = constructor.getParameterCount();
-                            }
-                        }
-                        return widest;
-                    }
-                });
+  /**
+   * Writes a tree field by field and reads it through its widest public constructor, as an LST is written and read.
+   */
+  private static ObjectMapper lstMapper() {
+    ObjectMapper mapper = ObjectMappers.propertyBasedMapper(null);
+    mapper.registerModule(new SimpleModule() {
+      @Override
+      public void setupModule(SetupContext context) {
+        super.setupModule(context);
+        context.insertAnnotationIntrospector(new NopAnnotationIntrospector() {
+          @Override
+          public PotentialCreator findDefaultCreator(MapperConfig<?> config, AnnotatedClass valueClass,
+            List<PotentialCreator> declaredConstructors,
+            List<PotentialCreator> declaredFactories) {
+            PotentialCreator widest = null;
+            int count = 0;
+            for (PotentialCreator creator : declaredConstructors) {
+              Constructor<?> constructor = (Constructor<?>) creator.creator().getAnnotated();
+              if (Modifier.isPublic(constructor.getModifiers()) && constructor.getParameterCount() > count &&
+                constructor.getParameters()[0].isNamePresent()) {
+                widest = creator;
+                count = constructor.getParameterCount();
+              }
             }
+            return widest;
+          }
         });
-        return mapper.setVisibility(mapper.getSerializationConfig().getDefaultVisibilityChecker()
-          .withCreatorVisibility(JsonAutoDetect.Visibility.PUBLIC_ONLY)
-          .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
-          .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
-          .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
-    }
+      }
+    });
+    return mapper.setVisibility(mapper.getSerializationConfig().getDefaultVisibilityChecker()
+      .withCreatorVisibility(JsonAutoDetect.Visibility.PUBLIC_ONLY)
+      .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
+      .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
+      .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
+  }
 }

@@ -25,43 +25,43 @@ import static org.openrewrite.python.Assertions.python;
 
 class ThrowsTest implements RewriteTest {
 
-    @Test
-    void raise() {
-        rewriteRun(
-          python("raise")
-        );
-    }
+  @Test
+  void raise() {
+    rewriteRun(
+      python("raise")
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "x", " x"
-    })
-    void raiseError(String expr) {
-        rewriteRun(
-          python(
-            """
-              raise %s
-              """.formatted(expr)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "x", " x"
+  })
+  void raiseError(String expr) {
+    rewriteRun(
+      python(
+        """
+          raise %s
+          """.formatted(expr)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @Python3Only
-    @ValueSource(strings = {
-      "x from None",
-      " x from None",
-      "x  from None",
-      "x from  None",
+  @ParameterizedTest
+  @Python3Only
+  @ValueSource(strings = {
+    "x from None",
+    " x from None",
+    "x  from None",
+    "x from  None",
     })
-    void raiseErrorFrom(String expr) {
-        rewriteRun(
-          python(
-            """
-              raise %s
-              """.formatted(expr)
-          )
-        );
-    }
+  void raiseErrorFrom(String expr) {
+    rewriteRun(
+      python(
+        """
+          raise %s
+          """.formatted(expr)
+      )
+    );
+  }
 
 }

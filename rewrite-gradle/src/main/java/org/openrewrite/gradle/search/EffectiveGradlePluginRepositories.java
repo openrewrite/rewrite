@@ -35,67 +35,67 @@ import static org.openrewrite.PathUtils.separatorsToUnix;
 @EqualsAndHashCode(callSuper = false)
 public class EffectiveGradlePluginRepositories extends Recipe {
 
-    String displayName = "List effective Gradle plugin repositories";
+  String displayName = "List effective Gradle plugin repositories";
 
-    String description = "Lists the Gradle plugin repositories that would be used for plugin resolution, in order of precedence. " +
-               "This includes Maven repositories defined in the settings.gradle pluginManagement section and build.gradle buildscript repositories as determined when the LST was produced.";
+  String description = "Lists the Gradle plugin repositories that would be used for plugin resolution, in order of precedence. " +
+    "This includes Maven repositories defined in the settings.gradle pluginManagement section and build.gradle buildscript repositories as determined when the LST was produced.";
 
-    @Option(displayName = "Use markers",
-            description = "Whether to add markers for each effective Gradle plugin repository to the build or settings file. Default `false`.",
-            required = false)
-    @Nullable
-    Boolean useMarkers;
+  @Option(displayName = "Use markers",
+    description = "Whether to add markers for each effective Gradle plugin repository to the build or settings file. Default `false`.",
+    required = false)
+  @Nullable
+  Boolean useMarkers;
 
-    transient EffectiveMavenRepositoriesTable table = new EffectiveMavenRepositoriesTable(this);
+  transient EffectiveMavenRepositoriesTable table = new EffectiveMavenRepositoriesTable(this);
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(
-                Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()),
-                new TreeVisitor<Tree, ExecutionContext>() {
-                    @Override
-                    public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                        stopAfterPreVisit();
-                        if (!(tree instanceof SourceFile)) {
-                            return tree;
-                        }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(
+      Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()),
+      new TreeVisitor<Tree, ExecutionContext>() {
+        @Override
+        public Tree preVisit(Tree tree, ExecutionContext ctx) {
+          stopAfterPreVisit();
+          if (!(tree instanceof SourceFile)) {
+            return tree;
+          }
 
-                        SourceFile sourceFile = (SourceFile) tree;
-                        StringJoiner repositories = new StringJoiner("\n");
-                        String path = separatorsToUnix(sourceFile.getSourcePath().toString());
+          SourceFile sourceFile = (SourceFile) tree;
+          StringJoiner repositories = new StringJoiner("\n");
+          String path = separatorsToUnix(sourceFile.getSourcePath().toString());
 
-                        // Check if this is a build.gradle file with buildscript repositories
-                        if (IsBuildGradle.matches(sourceFile.getSourcePath())) {
-                            GradleProject gradleProject = sourceFile.getMarkers().findFirst(GradleProject.class).orElse(null);
-                            if (gradleProject != null) {
-                                for (MavenRepository repository : gradleProject.getBuildscript().getMavenRepositories()) {
-                                    repositories.add(repository.getUri());
-                                    table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
-                                            path,
-                                            repository.getUri()));
-                                }
-                            }
-                        }
-                        // Check if this is a settings.gradle file with pluginManagement repositories
-                        else {
-                            GradleSettings gradleSettings = sourceFile.getMarkers().findFirst(GradleSettings.class).orElse(null);
-                            if (gradleSettings != null) {
-                                for (MavenRepository repository : gradleSettings.getBuildscript().getMavenRepositories()) {
-                                    repositories.add(repository.getUri());
-                                    table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
-                                            path,
-                                            repository.getUri()));
-                                }
-                            }
-                        }
+          // Check if this is a build.gradle file with buildscript repositories
+          if (IsBuildGradle.matches(sourceFile.getSourcePath())) {
+            GradleProject gradleProject = sourceFile.getMarkers().findFirst(GradleProject.class).orElse(null);
+            if (gradleProject != null) {
+              for (MavenRepository repository : gradleProject.getBuildscript().getMavenRepositories()) {
+                repositories.add(repository.getUri());
+                table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
+                  path,
+                  repository.getUri()));
+              }
+            }
+          }
+          // Check if this is a settings.gradle file with pluginManagement repositories
+          else {
+            GradleSettings gradleSettings = sourceFile.getMarkers().findFirst(GradleSettings.class).orElse(null);
+            if (gradleSettings != null) {
+              for (MavenRepository repository : gradleSettings.getBuildscript().getMavenRepositories()) {
+                repositories.add(repository.getUri());
+                table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
+                  path,
+                  repository.getUri()));
+              }
+            }
+          }
 
-                        if (Boolean.TRUE.equals(useMarkers) && repositories.length() > 0) {
-                            return SearchResult.found(sourceFile, repositories.toString());
-                        }
+          if (Boolean.TRUE.equals(useMarkers) && repositories.length() > 0) {
+            return SearchResult.found(sourceFile, repositories.toString());
+          }
 
-                        return sourceFile;
-                    }
-                }
-        );
-    }
+          return sourceFile;
+        }
+      }
+    );
+  }
 }

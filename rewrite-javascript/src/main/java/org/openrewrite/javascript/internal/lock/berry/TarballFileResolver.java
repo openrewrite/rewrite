@@ -27,54 +27,54 @@ import java.util.regex.Pattern;
  */
 final class TarballFileResolver implements Resolver {
 
-    private static final Pattern TARBALL_REGEXP = Pattern.compile("^[^?]*\\.(?:tar\\.gz|tgz)(?:::.*)?$");
+  private static final Pattern TARBALL_REGEXP = Pattern.compile("^[^?]*\\.(?:tar\\.gz|tgz)(?:::.*)?$");
 
-    @Override
-    public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
-        if (!TARBALL_REGEXP.matcher(descriptor.range).find()) {
-            return false;
-        }
-        return descriptor.range.startsWith(FileResolver.PROTOCOL) ||
-               FileResolver.FILE_REGEXP.matcher(descriptor.range).find();
+  @Override
+  public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
+    if (!TARBALL_REGEXP.matcher(descriptor.range).find()) {
+      return false;
     }
+    return descriptor.range.startsWith(FileResolver.PROTOCOL) ||
+      FileResolver.FILE_REGEXP.matcher(descriptor.range).find();
+  }
 
-    @Override
-    public boolean supportsLocator(Locator locator, ResolveOptions opts) {
-        return TARBALL_REGEXP.matcher(locator.reference).find() && locator.reference.startsWith(FileResolver.PROTOCOL);
-    }
+  @Override
+  public boolean supportsLocator(Locator locator, ResolveOptions opts) {
+    return TARBALL_REGEXP.matcher(locator.reference).find() && locator.reference.startsWith(FileResolver.PROTOCOL);
+  }
 
-    @Override
-    public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
-        return false;
-    }
+  @Override
+  public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
+    return false;
+  }
 
-    @Override
-    public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
-        return FileResolver.bind(descriptor, fromLocator);
-    }
+  @Override
+  public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
+    return FileResolver.bind(descriptor, fromLocator);
+  }
 
-    @Override
-    public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
-        return Collections.emptyMap();
-    }
+  @Override
+  public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
+    return Collections.emptyMap();
+  }
 
-    @Override
-    public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
-                                       ResolveOptions opts) {
-        FileUtils.readBindings(descriptor, "", FileResolver.PROTOCOL);
-        throw new CannotKnow("the file: tarball hash of " + StructUtils.stringifyDescriptor(descriptor) +
-                             " (Yarn hashes the file on every install)");
-    }
+  @Override
+  public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
+    ResolveOptions opts) {
+    FileUtils.readBindings(descriptor, "", FileResolver.PROTOCOL);
+    throw new CannotKnow("the file: tarball hash of " + StructUtils.stringifyDescriptor(descriptor) +
+      " (Yarn hashes the file on every install)");
+  }
 
-    @Override
-    public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
-                                    List<Locator> locators, ResolveOptions opts) {
-        return LinkResolver.only(getCandidates(descriptor, dependencies, opts).get(0), locators);
-    }
+  @Override
+  public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
+    List<Locator> locators, ResolveOptions opts) {
+    return LinkResolver.only(getCandidates(descriptor, dependencies, opts).get(0), locators);
+  }
 
-    @Override
-    public Package resolve(Locator locator, ResolveOptions opts) {
-        throw new CannotKnow("the file: tarball contents of " + StructUtils.stringifyLocator(locator) +
-                             " (Yarn reads the file on every install)");
-    }
+  @Override
+  public Package resolve(Locator locator, ResolveOptions opts) {
+    throw new CannotKnow("the file: tarball contents of " + StructUtils.stringifyLocator(locator) +
+      " (Yarn reads the file on every install)");
+  }
 }

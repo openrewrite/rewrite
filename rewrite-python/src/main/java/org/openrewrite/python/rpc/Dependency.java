@@ -38,21 +38,21 @@ import java.util.List;
 @Value
 @AllArgsConstructor
 public class Dependency implements RpcRequest {
-    String name;
+  String name;
 
-    @Nullable
-    String version;
+  @Nullable
+  String version;
 
-    @Nullable
-    String pythonVersion;
+  @Nullable
+  String pythonVersion;
 
-    @Nullable
-    String path;
+  @Nullable
+  String path;
 
-    @Nullable
-    List<String> searchPaths;
+  @Nullable
+  List<String> searchPaths;
 
-    public Dependency(String name, @Nullable String version, @Nullable String pythonVersion, @Nullable String path) {
-        this(name, version, pythonVersion, path, null);
-    }
+  public Dependency(String name, @Nullable String version, @Nullable String pythonVersion, @Nullable String path) {
+    this(name, version, pythonVersion, path, null);
+  }
 }

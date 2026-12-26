@@ -32,10 +32,10 @@ import java.util.UUID;
 @Value
 @With
 public class MethodBodyEqualsPrefix implements Marker {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 
-    public static MethodBodyEqualsPrefix create(Space prefix) {
-        return new MethodBodyEqualsPrefix(Tree.randomId(), prefix);
-    }
+  public static MethodBodyEqualsPrefix create(Space prefix) {
+    return new MethodBodyEqualsPrefix(Tree.randomId(), prefix);
+  }
 }

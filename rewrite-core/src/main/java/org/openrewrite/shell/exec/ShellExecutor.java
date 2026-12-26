@@ -31,56 +31,56 @@ import java.util.concurrent.TimeUnit;
 @SuppressWarnings("unused")
 public interface ShellExecutor {
 
-    @SuppressWarnings("unused")
-    default void init() {
-    }
+  @SuppressWarnings("unused")
+  default void init() {
+  }
 
-    @SuppressWarnings("unused")
-    default Path exec(List<String> command, Path workingDirectory, Map<String, String> environment, ExecutionContext ctx) {
-        return exec(command, workingDirectory, environment, Duration.ofMinutes(5), ctx);
-    }
+  @SuppressWarnings("unused")
+  default Path exec(List<String> command, Path workingDirectory, Map<String, String> environment, ExecutionContext ctx) {
+    return exec(command, workingDirectory, environment, Duration.ofMinutes(5), ctx);
+  }
 
-    default Path exec(List<String> command, Path workingDirectory, Map<String, String> environment, Duration timeout, ExecutionContext ctx) {
-        Path stdOut = null, stdErr = null;
-        try {
-            ProcessBuilder builder = new ProcessBuilder();
-            builder.command(command);
-            builder.directory(workingDirectory.toFile());
-            builder.environment().putAll(environment);
+  default Path exec(List<String> command, Path workingDirectory, Map<String, String> environment, Duration timeout, ExecutionContext ctx) {
+    Path stdOut = null, stdErr = null;
+    try {
+      ProcessBuilder builder = new ProcessBuilder();
+      builder.command(command);
+      builder.directory(workingDirectory.toFile());
+      builder.environment().putAll(environment);
 
-            stdOut = Files.createTempFile(WorkingDirectoryExecutionContextView.view(ctx).getWorkingDirectory(), "shell",
-                    null);
-            stdErr = Files.createTempFile(WorkingDirectoryExecutionContextView.view(ctx).getWorkingDirectory(), "shell",
-                    null);
-            builder.redirectOutput(ProcessBuilder.Redirect.to(stdOut.toFile()));
-            builder.redirectError(ProcessBuilder.Redirect.to(stdErr.toFile()));
-            Process process = builder.start();
+      stdOut = Files.createTempFile(WorkingDirectoryExecutionContextView.view(ctx).getWorkingDirectory(), "shell",
+        null);
+      stdErr = Files.createTempFile(WorkingDirectoryExecutionContextView.view(ctx).getWorkingDirectory(), "shell",
+        null);
+      builder.redirectOutput(ProcessBuilder.Redirect.to(stdOut.toFile()));
+      builder.redirectError(ProcessBuilder.Redirect.to(stdErr.toFile()));
+      Process process = builder.start();
 
-            if (!process.waitFor(timeout.getSeconds(), TimeUnit.SECONDS)) {
-                throw new RuntimeException(String.format("Command '%s' timed out after %d seconds", String.join(" ", command), timeout.getSeconds()));
-            } else if (process.exitValue() != 0) {
-                String error = "Command failed:" + String.join(" ", command);
-                if (Files.exists(stdErr)) {
-                    error += "\n" + new String(Files.readAllBytes(stdErr));
-                }
-                throw new RuntimeException(error);
-            }
-            return stdOut;
-        } catch (IOException | InterruptedException e) {
-            throw new RuntimeException(e);
-        } finally {
-            if (stdOut != null) {
-                // noinspection ResultOfMethodCallIgnored
-                stdOut.toFile().delete();
-            }
-            if (stdErr != null) {
-                // noinspection ResultOfMethodCallIgnored
-                stdErr.toFile().delete();
-            }
+      if (!process.waitFor(timeout.getSeconds(), TimeUnit.SECONDS)) {
+        throw new RuntimeException(String.format("Command '%s' timed out after %d seconds", String.join(" ", command), timeout.getSeconds()));
+      } else if (process.exitValue() != 0) {
+        String error = "Command failed:" + String.join(" ", command);
+        if (Files.exists(stdErr)) {
+          error += "\n" + new String(Files.readAllBytes(stdErr));
         }
+        throw new RuntimeException(error);
+      }
+      return stdOut;
+    } catch (IOException | InterruptedException e) {
+      throw new RuntimeException(e);
+    } finally {
+      if (stdOut != null) {
+        // noinspection ResultOfMethodCallIgnored
+        stdOut.toFile().delete();
+      }
+      if (stdErr != null) {
+        // noinspection ResultOfMethodCallIgnored
+        stdErr.toFile().delete();
+      }
     }
+  }
 
-    @SuppressWarnings("unused")
-    default void postExec() {
-    }
+  @SuppressWarnings("unused")
+  default void postExec() {
+  }
 }

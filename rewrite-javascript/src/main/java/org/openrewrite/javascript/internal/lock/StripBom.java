@@ -21,10 +21,10 @@ package org.openrewrite.javascript.internal.lock;
  */
 public final class StripBom {
 
-    private StripBom() {
-    }
+  private StripBom() {
+  }
 
-    public static String stripBom(String string) {
-        return !string.isEmpty() && string.charAt(0) == '\uFEFF' ? string.substring(1) : string;
-    }
+  public static String stripBom(String string) {
+    return !string.isEmpty() && string.charAt(0) == '\uFEFF' ? string.substring(1) : string;
+  }
 }

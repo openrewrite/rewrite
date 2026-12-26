@@ -23,16 +23,16 @@ import static org.openrewrite.groovy.Assertions.groovy;
 @SuppressWarnings({"GrUnnecessarySemicolon", "GroovySynchronizationOnVariableInitializedWithLiteral"})
 class SynchronizedTest implements RewriteTest {
 
-    @Test
-    void synchronizedBlock() {
-        rewriteRun(
-          groovy(
-            """
-              Integer n = 0;
-              synchronized(n) {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void synchronizedBlock() {
+    rewriteRun(
+      groovy(
+        """
+          Integer n = 0;
+          synchronized(n) {
+          }
+          """
+      )
+    );
+  }
 }

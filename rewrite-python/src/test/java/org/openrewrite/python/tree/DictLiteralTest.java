@@ -22,15 +22,15 @@ import static org.openrewrite.python.Assertions.python;
 
 class DictLiteralTest implements RewriteTest {
 
-    @Test
-    void dictLiteral() {
-        rewriteRun(
-          python(
-            """
-              class Test:
-                  d = { 'a': 1, 'b': 2 }
-              """
-          )
-        );
-    }
+  @Test
+  void dictLiteral() {
+    rewriteRun(
+      python(
+        """
+          class Test:
+              d = { 'a': 1, 'b': 2 }
+          """
+      )
+    );
+  }
 }

@@ -23,49 +23,49 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ObjectExpressionTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/274")
-    @Test
-    void referenceToObjectField() {
-        rewriteRun(
-          kotlin(
-            """
-              val x = object : Iterator<Any> {
-                  var elementsLeft = 1
-                  override fun hasNext(): Boolean = elementsLeft > 0
-                  override fun next(): String = "x"
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/274")
+  @Test
+  void referenceToObjectField() {
+    rewriteRun(
+      kotlin(
+        """
+          val x = object : Iterator<Any> {
+              var elementsLeft = 1
+              override fun hasNext(): Boolean = elementsLeft > 0
+              override fun next(): String = "x"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void objectInMethod() {
-        rewriteRun(
-          kotlin(
-            """
-              fun test() {
-                  object : Runnable {
-                      override fun run() {
-                      }
+  @Test
+  void objectInMethod() {
+    rewriteRun(
+      kotlin(
+        """
+          fun test() {
+              object : Runnable {
+                  override fun run() {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void anonymousObject() {
-        rewriteRun(
-          kotlin(
-            """
-              open class A
-              interface B
+  @Test
+  void anonymousObject() {
+    rewriteRun(
+      kotlin(
+        """
+          open class A
+          interface B
 
-              val foo: Any = object: A ( ), B { }
-              """
-          )
-        );
-    }
+          val foo: Any = object: A ( ), B { }
+          """
+      )
+    );
+  }
 }

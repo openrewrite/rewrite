@@ -24,48 +24,48 @@ import org.openrewrite.json.tree.Json;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangeKey extends Recipe {
-    @Option(displayName = "Old key path",
-            description = "A [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expression to locate a JSON entry.",
-            example = "$.subjects.kind")
-    String oldKeyPath;
+  @Option(displayName = "Old key path",
+    description = "A [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expression to locate a JSON entry.",
+    example = "$.subjects.kind")
+  String oldKeyPath;
 
-    @Option(displayName = "New key",
-            description = "The new name for the key selected by oldKeyPath.",
-            example = "kind")
-    String newKey;
+  @Option(displayName = "New key",
+    description = "The new name for the key selected by oldKeyPath.",
+    example = "kind")
+  String newKey;
 
-    String displayName = "Change key";
+  String displayName = "Change key";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s` to `%s`", oldKeyPath, newKey);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s` to `%s`", oldKeyPath, newKey);
+  }
 
-    String description = "Change a JSON mapping entry key, while leaving the value intact.";
+  String description = "Change a JSON mapping entry key, while leaving the value intact.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        JsonPathMatcher matcher = new JsonPathMatcher(oldKeyPath);
-        return new JsonIsoVisitor<ExecutionContext>() {
-            @Override
-            public Json.Member visitMember(Json.Member member, ExecutionContext ctx) {
-                Json.Member m = super.visitMember(member, ctx);
-                if (matcher.matches(getCursor())) {
-                    String value = ChangeKey.this.newKey;
-                    if (value.startsWith("'") || value.startsWith("\"")) {
-                        value = JsonString.decode(value);
-                    }
-                    m = m.withKey(
-                            m.getKey() instanceof Json.Literal ?
-                                    ((Json.Literal) m.getKey())
-                                            .withSource(newKey)
-                                            .withValue(value) :
-                                    new Json.Literal(Tree.randomId(), m.getKey().getPrefix(), m.getKey().getMarkers(),
-                                            newKey, value)
-                    );
-                }
-                return m;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    JsonPathMatcher matcher = new JsonPathMatcher(oldKeyPath);
+    return new JsonIsoVisitor<ExecutionContext>() {
+      @Override
+      public Json.Member visitMember(Json.Member member, ExecutionContext ctx) {
+        Json.Member m = super.visitMember(member, ctx);
+        if (matcher.matches(getCursor())) {
+          String value = ChangeKey.this.newKey;
+          if (value.startsWith("'") || value.startsWith("\"")) {
+            value = JsonString.decode(value);
+          }
+          m = m.withKey(
+            m.getKey() instanceof Json.Literal ?
+              ((Json.Literal) m.getKey())
+                .withSource(newKey)
+                .withValue(value) :
+              new Json.Literal(Tree.randomId(), m.getKey().getPrefix(), m.getKey().getMarkers(),
+                newKey, value)
+          );
+        }
+        return m;
+      }
+    };
+  }
 }

@@ -22,58 +22,58 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class LiteralTest implements RewriteTest {
 
-    @Test
-    void bignum() {
-        rewriteRun(
-          ruby(
-            """
-              1234567890123456789012345678901234567890
-              """
-          )
-        );
-    }
+  @Test
+  void bignum() {
+    rewriteRun(
+      ruby(
+        """
+          1234567890123456789012345678901234567890
+          """
+      )
+    );
+  }
 
-    @Test
-    void floatLiteral() {
-        rewriteRun(
-          ruby(
-            """
-              1.0
-              """
-          )
-        );
-    }
+  @Test
+  void floatLiteral() {
+    rewriteRun(
+      ruby(
+        """
+          1.0
+          """
+      )
+    );
+  }
 
-    @Test
-    void rationalLiteral() {
-        rewriteRun(
-          ruby(
-            """
-              2/3r
-              """
-          )
-        );
-    }
+  @Test
+  void rationalLiteral() {
+    rewriteRun(
+      ruby(
+        """
+          2/3r
+          """
+      )
+    );
+  }
 
-    @Test
-    void encoding() {
-        rewriteRun(
-          ruby(
-            """
-              __ENCODING__
-              """
-          )
-        );
-    }
+  @Test
+  void encoding() {
+    rewriteRun(
+      ruby(
+        """
+          __ENCODING__
+          """
+      )
+    );
+  }
 
-    @Test
-    void complex() {
-        rewriteRun(
-          ruby(
-            """
-              1+2i
-              """
-          )
-        );
-    }
+  @Test
+  void complex() {
+    rewriteRun(
+      ruby(
+        """
+          1+2i
+          """
+      )
+    );
+  }
 }

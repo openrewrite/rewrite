@@ -42,56 +42,56 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class PythonInstallLockConcurrencyTest {
 
-    private static final int THREADS = 8;
+  private static final int THREADS = 8;
 
-    @Test
-    void concurrentSupplierInvocationsAreSerialized(@TempDir Path tempDir) throws Exception {
-        // given
-        Path installLock = tempDir.resolve("install.lock");
-        Path resolvedPath = tempDir.resolve("python");
+  @Test
+  void concurrentSupplierInvocationsAreSerialized(@TempDir Path tempDir) throws Exception {
+    // given
+    Path installLock = tempDir.resolve("install.lock");
+    Path resolvedPath = tempDir.resolve("python");
 
-        CountDownLatch ready = new CountDownLatch(THREADS);
-        CountDownLatch go = new CountDownLatch(1);
-        List<Throwable> failures = new CopyOnWriteArrayList<>();
-        List<Path> resolved = new CopyOnWriteArrayList<>();
+    CountDownLatch ready = new CountDownLatch(THREADS);
+    CountDownLatch go = new CountDownLatch(1);
+    List<Throwable> failures = new CopyOnWriteArrayList<>();
+    List<Path> resolved = new CopyOnWriteArrayList<>();
 
-        // A supplier that mimics the CLI: it takes the JVM-wide install file lock,
-        // holds it briefly (as a pip/uv install would), then releases and returns the path.
-        java.util.function.Supplier<Path> supplier = () -> {
-            try (FileChannel channel = FileChannel.open(installLock, CREATE, WRITE);
-                 FileLock ignored = channel.lock()) {
-                Thread.sleep(25);
-                return resolvedPath;
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        };
+    // A supplier that mimics the CLI: it takes the JVM-wide install file lock,
+    // holds it briefly (as a pip/uv install would), then releases and returns the path.
+    java.util.function.Supplier<Path> supplier = () -> {
+      try (FileChannel channel = FileChannel.open(installLock, CREATE, WRITE);
+           FileLock ignored = channel.lock()) {
+        Thread.sleep(25);
+        return resolvedPath;
+      } catch (Exception e) {
+        throw new RuntimeException(e);
+      }
+    };
 
-        // when
-        Thread[] threads = new Thread[THREADS];
-        for (int i = 0; i < THREADS; i++) {
-            threads[i] = new Thread(() -> {
-                ready.countDown();
-                try {
-                    go.await();
-                    resolved.add(PythonRewriteRpc.Builder.resolveUnderInstallLock(supplier));
-                } catch (Throwable t) {
-                    failures.add(t);
-                }
-            });
-            threads[i].start();
+    // when
+    Thread[] threads = new Thread[THREADS];
+    for (int i = 0; i < THREADS; i++) {
+      threads[i] = new Thread(() -> {
+        ready.countDown();
+        try {
+          go.await();
+          resolved.add(PythonRewriteRpc.Builder.resolveUnderInstallLock(supplier));
+        } catch (Throwable t) {
+          failures.add(t);
         }
-        assertThat(ready.await(30, SECONDS)).as("threads failed to start").isTrue();
-        go.countDown();
-        for (Thread t : threads) {
-            t.join(SECONDS.toMillis(30));
-        }
-
-        // then
-        assertThat(failures)
-                .as("no thread may see an OverlappingFileLockException")
-                .noneMatch(OverlappingFileLockException.class::isInstance);
-        assertThat(failures).isEmpty();
-        assertThat(resolved).hasSize(THREADS).containsOnly(resolvedPath);
+      });
+      threads[i].start();
     }
+    assertThat(ready.await(30, SECONDS)).as("threads failed to start").isTrue();
+    go.countDown();
+    for (Thread t : threads) {
+      t.join(SECONDS.toMillis(30));
+    }
+
+    // then
+    assertThat(failures)
+      .as("no thread may see an OverlappingFileLockException")
+      .noneMatch(OverlappingFileLockException.class::isInstance);
+    assertThat(failures).isEmpty();
+    assertThat(resolved).hasSize(THREADS).containsOnly(resolvedPath);
+  }
 }

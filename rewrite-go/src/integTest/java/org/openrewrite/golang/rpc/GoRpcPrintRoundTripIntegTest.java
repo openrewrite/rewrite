@@ -54,492 +54,492 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class GoRpcPrintRoundTripIntegTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(binaryPath)
-                .log(tempDir.resolve("go-rpc.log"))
-                .traceRpcMessages());
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log"))
+      .traceRpcMessages());
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    /**
-     * Parse {@code source}, drop both sides' caches, then print it back through
-     * the Go printer. With the caches cleared the print must reconstruct the
-     * tree entirely from the RPC wire, so any field the receiver drops shows up
-     * as a difference here.
-     */
-    private void assertPrintsUnchangedAfterReset(String source) {
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        SourceFile cu = GolangParser.builder().build()
-                .parse(source).findFirst().orElseThrow();
+  /**
+   * Parse {@code source}, drop both sides' caches, then print it back through
+   * the Go printer. With the caches cleared the print must reconstruct the
+   * tree entirely from the RPC wire, so any field the receiver drops shows up
+   * as a difference here.
+   */
+  private void assertPrintsUnchangedAfterReset(String source) {
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    SourceFile cu = GolangParser.builder().build()
+      .parse(source).findFirst().orElseThrow();
 
-        assertThat(cu).as("parse must yield a Go.CompilationUnit, not a ParseError: %s", cu)
-                .isInstanceOf(org.openrewrite.golang.tree.Go.CompilationUnit.class);
+    assertThat(cu).as("parse must yield a Go.CompilationUnit, not a ParseError: %s", cu)
+      .isInstanceOf(org.openrewrite.golang.tree.Go.CompilationUnit.class);
 
-        // Force the Print path to deserialize the whole tree (no NO_CHANGE shortcut).
-        rpc.reset();
+    // Force the Print path to deserialize the whole tree (no NO_CHANGE shortcut).
+    rpc.reset();
 
-        String printed = rpc.print(cu);
-        assertThat(printed).isEqualTo(source);
-    }
+    String printed = rpc.print(cu);
+    assertThat(printed).isEqualTo(source);
+  }
 
-    @Test
-    void logicalAndOrInCondition() {
-        assertPrintsUnchangedAfterReset(
-                "package main\n" +
-                "\n" +
-                "func check(a error, b error) bool {\n" +
-                "\tif a != nil && b != nil {\n" +
-                "\t\treturn true\n" +
-                "\t}\n" +
-                "\tif a != nil || b != nil {\n" +
-                "\t\treturn true\n" +
-                "\t}\n" +
-                "\treturn false\n" +
-                "}\n");
-    }
+  @Test
+  void logicalAndOrInCondition() {
+    assertPrintsUnchangedAfterReset(
+      "package main\n" +
+        "\n" +
+        "func check(a error, b error) bool {\n" +
+        "\tif a != nil && b != nil {\n" +
+        "\t\treturn true\n" +
+        "\t}\n" +
+        "\tif a != nil || b != nil {\n" +
+        "\t\treturn true\n" +
+        "\t}\n" +
+        "\treturn false\n" +
+        "}\n");
+  }
 
-    @Test
-    void fixedSizeArrayTypeKeepsLength() {
-        // Go.ArrayType carries the inline length `5` across the wire; if it were
-        // dropped this would print `[]int`.
-        assertPrintsUnchangedAfterReset(
-                "package main\n" +
-                "\n" +
-                "func process(data [5]int) [3]string {\n" +
-                "\treturn [3]string{}\n" +
-                "}\n");
-    }
+  @Test
+  void fixedSizeArrayTypeKeepsLength() {
+    // Go.ArrayType carries the inline length `5` across the wire; if it were
+    // dropped this would print `[]int`.
+    assertPrintsUnchangedAfterReset(
+      "package main\n" +
+        "\n" +
+        "func process(data [5]int) [3]string {\n" +
+        "\treturn [3]string{}\n" +
+        "}\n");
+  }
 
-    @Test
-    void blockBodyStatementsKeepWhitespace() {
-        assertPrintsUnchangedAfterReset(
-                "package main\n" +
-                "\n" +
-                "func sum(n int) int {\n" +
-                "\ts := 0\n" +
-                "\tfor i := 0; i < n; i++ {\n" +
-                "\t\ts += i\n" +
-                "\t}\n" +
-                "\treturn s\n" +
-                "}\n");
-    }
+  @Test
+  void blockBodyStatementsKeepWhitespace() {
+    assertPrintsUnchangedAfterReset(
+      "package main\n" +
+        "\n" +
+        "func sum(n int) int {\n" +
+        "\ts := 0\n" +
+        "\tfor i := 0; i < n; i++ {\n" +
+        "\t\ts += i\n" +
+        "\t}\n" +
+        "\treturn s\n" +
+        "}\n");
+  }
 
-    @Test
-    void chainedMethodCallInsideErrorCheckBlock() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void chainedMethodCallInsideErrorCheckBlock() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func handle(err error) {
-                \tif err != nil {
-                \t\tlogger.Error().Err(err).Msg("Cannot retrieve data")
-                \t}
-                }
-                """);
-    }
+        func handle(err error) {
+        \tif err != nil {
+        \t\tlogger.Error().Err(err).Msg("Cannot retrieve data")
+        \t}
+        }
+        """);
+  }
 
-    @Test
-    void errorCheckBlockNestedInForLoop() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void errorCheckBlockNestedInForLoop() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func handle(items []int, err error) {
-                \tfor range items {
-                \t\tif err != nil {
-                \t\t\tlogger.Error().Err(err).Msg("Cannot retrieve data")
-                \t\t}
-                \t}
-                }
-                """);
-    }
+        func handle(items []int, err error) {
+        \tfor range items {
+        \t\tif err != nil {
+        \t\t\tlogger.Error().Err(err).Msg("Cannot retrieve data")
+        \t\t}
+        \t}
+        }
+        """);
+  }
 
-    @Test
-    void stringConcatAndCompoundAssign() {
-        assertPrintsUnchangedAfterReset(
-                "package main\n" +
-                "\n" +
-                "func build(parts []string) string {\n" +
-                "\ts := \"\"\n" +
-                "\tfor i := 0; i < len(parts); i++ {\n" +
-                "\t\ts += \" \" + parts[i]\n" +
-                "\t}\n" +
-                "\treturn s\n" +
-                "}\n");
-    }
+  @Test
+  void stringConcatAndCompoundAssign() {
+    assertPrintsUnchangedAfterReset(
+      "package main\n" +
+        "\n" +
+        "func build(parts []string) string {\n" +
+        "\ts := \"\"\n" +
+        "\tfor i := 0; i < len(parts); i++ {\n" +
+        "\t\ts += \" \" + parts[i]\n" +
+        "\t}\n" +
+        "\treturn s\n" +
+        "}\n");
+  }
 
-    @Test
-    void goUnaryOperators() {
-        assertPrintsUnchangedAfterReset(
-                "package main\n" +
-                "\n" +
-                "type T struct {\n" +
-                "\tName string\n" +
-                "}\n" +
-                "\n" +
-                "func use(ch chan int) *T {\n" +
-                "\tp := &T{Name: \"x\"}\n" +
-                "\tv := *p\n" +
-                "\t_ = v\n" +
-                "\t_ = <-ch\n" +
-                "\treturn p\n" +
-                "}\n");
-    }
+  @Test
+  void goUnaryOperators() {
+    assertPrintsUnchangedAfterReset(
+      "package main\n" +
+        "\n" +
+        "type T struct {\n" +
+        "\tName string\n" +
+        "}\n" +
+        "\n" +
+        "func use(ch chan int) *T {\n" +
+        "\tp := &T{Name: \"x\"}\n" +
+        "\tv := *p\n" +
+        "\t_ = v\n" +
+        "\t_ = <-ch\n" +
+        "\treturn p\n" +
+        "}\n");
+  }
 
-    @Test
-    void goBitClearBinary() {
-        assertPrintsUnchangedAfterReset(
-                "package main\n" +
-                "\n" +
-                "func clear(a int, b int) int {\n" +
-                "\treturn a &^ b\n" +
-                "}\n");
-    }
+  @Test
+  void goBitClearBinary() {
+    assertPrintsUnchangedAfterReset(
+      "package main\n" +
+        "\n" +
+        "func clear(a int, b int) int {\n" +
+        "\treturn a &^ b\n" +
+        "}\n");
+  }
 
-    @Test
-    void goBitClearAssign() {
-        assertPrintsUnchangedAfterReset(
-                "package main\n" +
-                "\n" +
-                "func clear(a int, b int) int {\n" +
-                "\ta &^= b\n" +
-                "\treturn a\n" +
-                "}\n");
-    }
+  @Test
+  void goBitClearAssign() {
+    assertPrintsUnchangedAfterReset(
+      "package main\n" +
+        "\n" +
+        "func clear(a int, b int) int {\n" +
+        "\ta &^= b\n" +
+        "\treturn a\n" +
+        "}\n");
+  }
 
-    @Test
-    void variadicParameterAndCallSpread() {
-        assertPrintsUnchangedAfterReset(
-                "package main\n" +
-                "\n" +
-                "func sum(nums ...int) int {\n" +
-                "\ts := 0\n" +
-                "\tfor i := 0; i < len(nums); i++ {\n" +
-                "\t\ts += nums[i]\n" +
-                "\t}\n" +
-                "\treturn s\n" +
-                "}\n" +
-                "\n" +
-                "func wrap(nums []int) int {\n" +
-                "\treturn sum(nums...)\n" +
-                "}\n");
-    }
+  @Test
+  void variadicParameterAndCallSpread() {
+    assertPrintsUnchangedAfterReset(
+      "package main\n" +
+        "\n" +
+        "func sum(nums ...int) int {\n" +
+        "\ts := 0\n" +
+        "\tfor i := 0; i < len(nums); i++ {\n" +
+        "\t\ts += nums[i]\n" +
+        "\t}\n" +
+        "\treturn s\n" +
+        "}\n" +
+        "\n" +
+        "func wrap(nums []int) int {\n" +
+        "\treturn sum(nums...)\n" +
+        "}\n");
+  }
 
-    @Test
-    void multiValueReturnSurvivesDeserialization() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void multiValueReturnSurvivesDeserialization() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func retrieve() (int, error) {
-                \treturn 0, nil
-                }
-                """);
-    }
+        func retrieve() (int, error) {
+        \treturn 0, nil
+        }
+        """);
+  }
 
-    @Test
-    void ifWithInitClauseSurvivesDeserialization() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void ifWithInitClauseSurvivesDeserialization() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func f() {
-                \tif err := g(); err != nil {
-                \t} else {
-                \t}
-                }
-                """);
-    }
+        func f() {
+        \tif err := g(); err != nil {
+        \t} else {
+        \t}
+        }
+        """);
+  }
 
-    @Test
-    void switchWithInitClauseSurvivesDeserialization() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void switchWithInitClauseSurvivesDeserialization() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func f() {
-                \tswitch x := g(); x {
-                \tcase 1:
-                \t}
-                }
-                """);
-    }
+        func f() {
+        \tswitch x := g(); x {
+        \tcase 1:
+        \t}
+        }
+        """);
+  }
 
-    @Test
-    void switchSelectorReSendKeepsTagPrefix() {
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        String source =
-                """
-                package main
+  @Test
+  void switchSelectorReSendKeepsTagPrefix() {
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    String source =
+      """
+        package main
 
-                func f(x int) {
-                \tswitch v := x; v {
-                \tcase 1:
-                \t}
-                }
-                """;
-        SourceFile cu = GolangParser.builder().build()
-                .parse(source).findFirst().orElseThrow();
-        assertThat(cu).as("parse must yield a Go.CompilationUnit, not a ParseError: %s", cu)
-                .isInstanceOf(org.openrewrite.golang.tree.Go.CompilationUnit.class);
+        func f(x int) {
+        \tswitch v := x; v {
+        \tcase 1:
+        \t}
+        }
+        """;
+    SourceFile cu = GolangParser.builder().build()
+      .parse(source).findFirst().orElseThrow();
+    assertThat(cu).as("parse must yield a Go.CompilationUnit, not a ParseError: %s", cu)
+      .isInstanceOf(org.openrewrite.golang.tree.Go.CompilationUnit.class);
 
-        SourceFile mutated = (SourceFile) new GolangVisitor<Integer>() {
-            @Override
-            public J visitSwitch(J.Switch aSwitch, Integer p) {
-                J.Switch s = (J.Switch) super.visitSwitch(aSwitch, p);
-                return s.withSelector(s.getSelector().withPrefix(Space.build(" ", emptyList())));
-            }
-        }.visitNonNull(cu, 0);
+    SourceFile mutated = (SourceFile) new GolangVisitor<Integer>() {
+      @Override
+      public J visitSwitch(J.Switch aSwitch, Integer p) {
+        J.Switch s = (J.Switch) super.visitSwitch(aSwitch, p);
+        return s.withSelector(s.getSelector().withPrefix(Space.build(" ", emptyList())));
+      }
+    }.visitNonNull(cu, 0);
 
-        assertThat(rpc.print(mutated)).isEqualTo(source);
-    }
+    assertThat(rpc.print(mutated)).isEqualTo(source);
+  }
 
-    @Test
-    void methodReceiverSurvivesDeserialization() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void methodReceiverSurvivesDeserialization() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                type Service struct {
-                }
+        type Service struct {
+        }
 
-                func (s *Service) Run() {
-                }
-                """);
-    }
+        func (s *Service) Run() {
+        }
+        """);
+  }
 
-    @Test
-    void valueReceiverWithParamsAndReturn() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void valueReceiverWithParamsAndReturn() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                type Service struct {
-                }
+        type Service struct {
+        }
 
-                func (s Service) Add(a int, b int) int {
-                \treturn a + b
-                }
-                """);
-    }
+        func (s Service) Add(a int, b int) int {
+        \treturn a + b
+        }
+        """);
+  }
 
-    @Test
-    void receiverMethodWithMultiValueReturn() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void receiverMethodWithMultiValueReturn() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                type Service struct {
-                }
+        type Service struct {
+        }
 
-                func (s *Service) Run() (int, error) {
-                \treturn 0, nil
-                }
-                """);
-    }
+        func (s *Service) Run() (int, error) {
+        \treturn 0, nil
+        }
+        """);
+  }
 
-    @Test
-    void addressOfAndVariadicSpread() {
-        assertPrintsUnchangedAfterReset(
-                "package main\n" +
-                "\n" +
-                "type T struct {\n" +
-                "\tName string\n" +
-                "}\n" +
-                "\n" +
-                "func merge(dst []string, src []string) *T {\n" +
-                "\tdst = append(dst, src...)\n" +
-                "\treturn &T{Name: dst[0]}\n" +
-                "}\n");
-    }
+  @Test
+  void addressOfAndVariadicSpread() {
+    assertPrintsUnchangedAfterReset(
+      "package main\n" +
+        "\n" +
+        "type T struct {\n" +
+        "\tName string\n" +
+        "}\n" +
+        "\n" +
+        "func merge(dst []string, src []string) *T {\n" +
+        "\tdst = append(dst, src...)\n" +
+        "\treturn &T{Name: dst[0]}\n" +
+        "}\n");
+  }
 
-    /**
-     * for-range headers carry up to two loop targets plus a {@code :=}/{@code =}
-     * operator. These live in the {@code Variable} slot of J.ForEachLoop.Control
-     * as a Go MultiAssignment (the {@code :=} vs {@code =} is a ShortVarDecl
-     * marker), so the full head must survive the wire. Before that mapping the
-     * Java side could hold only a single loop variable and always re-emitted
-     * {@code :=}, so {@code for k, v = range} came back as {@code for k := range}.
-     */
-    @Test
-    void forRangeKeylessSurvivesReset() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  /**
+   * for-range headers carry up to two loop targets plus a {@code :=}/{@code =}
+   * operator. These live in the {@code Variable} slot of J.ForEachLoop.Control
+   * as a Go MultiAssignment (the {@code :=} vs {@code =} is a ShortVarDecl
+   * marker), so the full head must survive the wire. Before that mapping the
+   * Java side could hold only a single loop variable and always re-emitted
+   * {@code :=}, so {@code for k, v = range} came back as {@code for k := range}.
+   */
+  @Test
+  void forRangeKeylessSurvivesReset() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func f(items []int) {
-                \tfor range items {
-                \t}
-                }
-                """);
-    }
+        func f(items []int) {
+        \tfor range items {
+        \t}
+        }
+        """);
+  }
 
-    @Test
-    void forRangeTwoVarsDefineSurvivesReset() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void forRangeTwoVarsDefineSurvivesReset() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func f(items []int) {
-                \tfor k, v := range items {
-                \t\t_ = k
-                \t\t_ = v
-                \t}
-                }
-                """);
-    }
+        func f(items []int) {
+        \tfor k, v := range items {
+        \t\t_ = k
+        \t\t_ = v
+        \t}
+        }
+        """);
+  }
 
-    @Test
-    void forRangeBlankKeySurvivesReset() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void forRangeBlankKeySurvivesReset() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func f(items []int) {
-                \tfor _, v := range items {
-                \t\t_ = v
-                \t}
-                }
-                """);
-    }
+        func f(items []int) {
+        \tfor _, v := range items {
+        \t\t_ = v
+        \t}
+        }
+        """);
+  }
 
-    @Test
-    void forRangeTwoVarsAssignSurvivesReset() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void forRangeTwoVarsAssignSurvivesReset() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func f(items []int) {
-                \tvar k, v int
-                \tfor k, v = range items {
-                \t}
-                \t_ = k
-                \t_ = v
-                }
-                """);
-    }
+        func f(items []int) {
+        \tvar k, v int
+        \tfor k, v = range items {
+        \t}
+        \t_ = k
+        \t_ = v
+        }
+        """);
+  }
 
-    @Test
-    void forRangeArbitraryLhsAssignSurvivesReset() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void forRangeArbitraryLhsAssignSurvivesReset() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func f(items []int, m map[int]int) {
-                \tvar v int
-                \tfor m[0], v = range items {
-                \t}
-                \t_ = v
-                }
-                """);
-    }
+        func f(items []int, m map[int]int) {
+        \tvar v int
+        \tfor m[0], v = range items {
+        \t}
+        \t_ = v
+        }
+        """);
+  }
 
-    @Test
-    void trailingCommentOnLastCompositeLiteralElementSurvivesReset() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void trailingCommentOnLastCompositeLiteralElementSurvivesReset() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                var cases = []tc{
-                \t{
-                \t\tname: "with trailing comment on last entry",
-                \t\tdata: map[string][]string{
-                \t\t\t"a": {"hi"},    // first
-                \t\t\t"b": {"3.14"},  // second
-                \t\t\t"c": {"value"}, // third
-                \t\t},
-                \t},
-                }
-                """);
-    }
+        var cases = []tc{
+        \t{
+        \t\tname: "with trailing comment on last entry",
+        \t\tdata: map[string][]string{
+        \t\t\t"a": {"hi"},    // first
+        \t\t\t"b": {"3.14"},  // second
+        \t\t\t"c": {"value"}, // third
+        \t\t},
+        \t},
+        }
+        """);
+  }
 
-    @Test
-    void commentBeforeSecondImportBlockSurvivesReset() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void commentBeforeSecondImportBlockSurvivesReset() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                import "fmt"
+        import "fmt"
 
-                // about os
-                import "os"
+        // about os
+        import "os"
 
-                func f() {
-                \t_ = fmt.Sprintf
-                \t_ = os.Getenv
-                }
-                """);
-    }
+        func f() {
+        \t_ = fmt.Sprintf
+        \t_ = os.Getenv
+        }
+        """);
+  }
 
-    @Test
-    void commentBeforeGroupedImportParenSurvivesReset() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void commentBeforeGroupedImportParenSurvivesReset() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                import /* which */ (
-                \t"fmt"
-                )
+        import /* which */ (
+        \t"fmt"
+        )
 
-                func f() {
-                \t_ = fmt.Sprintf
-                }
-                """);
-    }
+        func f() {
+        \t_ = fmt.Sprintf
+        }
+        """);
+  }
 
-    @Test
-    void trailingCommentOnLastCallArgumentSurvivesReset() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void trailingCommentOnLastCallArgumentSurvivesReset() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func f() {
-                \tg(
-                \t\t1, // one
-                \t)
-                }
-                """);
-    }
+        func f() {
+        \tg(
+        \t\t1, // one
+        \t)
+        }
+        """);
+  }
 
-    @Test
-    void trailingCommentOnLastParameterSurvivesReset() {
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void trailingCommentOnLastParameterSurvivesReset() {
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func f(
-                \ta int, // first
-                ) {
-                }
-                """);
-    }
+        func f(
+        \ta int, // first
+        ) {
+        }
+        """);
+  }
 
-    @Test
-    void selectSurvivesReset() {
-        // Go.Select and its Go.CommClause clauses (receive, send, and default)
-        // must fully deserialize from the wire, not survive only via the cache.
-        assertPrintsUnchangedAfterReset(
-                """
-                package main
+  @Test
+  void selectSurvivesReset() {
+    // Go.Select and its Go.CommClause clauses (receive, send, and default)
+    // must fully deserialize from the wire, not survive only via the cache.
+    assertPrintsUnchangedAfterReset(
+      """
+        package main
 
-                func f(c chan int, d chan int) {
-                \tselect {
-                \tcase v := <-c:
-                \t\t_ = v
-                \tcase d <- 1:
-                \tdefault:
-                \t}
-                }
-                """);
-    }
+        func f(c chan int, d chan int) {
+        \tselect {
+        \tcase v := <-c:
+        \t\t_ = v
+        \tcase d <- 1:
+        \tdefault:
+        \t}
+        }
+        """);
+  }
 }

@@ -22,21 +22,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReflectionUtilsTest {
 
-    @Test
-    void classAvailable() {
-        boolean result = ReflectionUtils.isClassAvailable("org.openrewrite.internal.ReflectionUtilsTest");
-        assertTrue(result);
-    }
+  @Test
+  void classAvailable() {
+    boolean result = ReflectionUtils.isClassAvailable("org.openrewrite.internal.ReflectionUtilsTest");
+    assertTrue(result);
+  }
 
-    @Test
-    void classNotAvailable() {
-        boolean result = ReflectionUtils.isClassAvailable("org.openrewrite.internal.ReflectionUtilsTest2");
-        assertFalse(result);
-    }
+  @Test
+  void classNotAvailable() {
+    boolean result = ReflectionUtils.isClassAvailable("org.openrewrite.internal.ReflectionUtilsTest2");
+    assertFalse(result);
+  }
 
-    @Test
-    void classNotAvailableWhenFQNOmitted() {
-        boolean result = ReflectionUtils.isClassAvailable("ReflectionUtilsTest");
-        assertFalse(result);
-    }
+  @Test
+  void classNotAvailableWhenFQNOmitted() {
+    boolean result = ReflectionUtils.isClassAvailable("ReflectionUtilsTest");
+    assertFalse(result);
+  }
 }

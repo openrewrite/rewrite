@@ -22,30 +22,30 @@ import org.jspecify.annotations.Nullable;
  */
 public interface RegistryMetadata {
 
-    /** A fetcher using the config of the store controller that makes the request. */
-    default RegistryMetadata withOptions(PnpmOptions options) {
-        return this;
-    }
+  /** A fetcher using the config of the store controller that makes the request. */
+  default RegistryMetadata withOptions(PnpmOptions options) {
+    return this;
+  }
 
 
-    /**
-     * {@code GET <registry><name>}: the abbreviated document, or the full one when {@code fullMetadata}; null when the
-     * registry answers 404.
-     */
-    @Nullable
-    String packument(String registry, String name, boolean fullMetadata);
+  /**
+   * {@code GET <registry><name>}: the abbreviated document, or the full one when {@code fullMetadata}; null when the
+   * registry answers 404.
+   */
+  @Nullable
+  String packument(String registry, String name, boolean fullMetadata);
 
-    /**
-     * {@code GET <registry>-/npm/v1/attestations/<name>@<version>}; null when the registry answers with an error or
-     * the request fails.
-     */
-    @Nullable
-    String attestations(String registry, String name, String version);
+  /**
+   * {@code GET <registry>-/npm/v1/attestations/<name>@<version>}; null when the registry answers with an error or
+   * the request fails.
+   */
+  @Nullable
+  String attestations(String registry, String name, String version);
 
-    /**
-     * {@code GET <url>} of a document outside the npm registry (a Node.js release index or its checksums); null when
-     * the server answers with an error.
-     */
-    @Nullable
-    String document(String url);
+  /**
+   * {@code GET <url>} of a document outside the npm registry (a Node.js release index or its checksums); null when
+   * the server answers with an error.
+   */
+  @Nullable
+  String document(String url);
 }

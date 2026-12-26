@@ -38,90 +38,90 @@ import java.util.Objects;
  */
 public class PomCacheModelResolver implements ModelResolver {
 
-    private final RepositoryPomReader pomReader;
-    private final ReactorWorkspace reactor;
-    private final List<MavenRepository> repositories;
+  private final RepositoryPomReader pomReader;
+  private final ReactorWorkspace reactor;
+  private final List<MavenRepository> repositories;
 
-    public PomCacheModelResolver(RepositoryPomReader pomReader, ReactorWorkspace reactor, List<MavenRepository> repositories) {
-        this.pomReader = pomReader;
-        this.reactor = reactor;
-        this.repositories = new ArrayList<>(repositories);
+  public PomCacheModelResolver(RepositoryPomReader pomReader, ReactorWorkspace reactor, List<MavenRepository> repositories) {
+    this.pomReader = pomReader;
+    this.reactor = reactor;
+    this.repositories = new ArrayList<>(repositories);
+  }
+
+  @Override
+  public ModelSource resolveModel(String groupId, String artifactId, String version)
+    throws UnresolvableModelException {
+    // A BOM in the reactor is read from its current XML. Maven asks the workspace for imports only through
+    // resolveEffectiveModel, which returns null, so check the reactor here first.
+    byte[] reactorXml = reactor.reactorPomXml(groupId, artifactId, version);
+    if (reactorXml != null) {
+      byte[] xml = DefaultMavenResolution.ensureModelVersion(reactorXml);
+      // Record the BOM as served, so the mappers can find it and its managed dependencies.
+      pomReader.recordReactorServed(groupId, artifactId, version, xml);
+      return new StringModelSource(new String(xml, StandardCharsets.UTF_8), groupId + ":" + artifactId + ":" + version);
     }
+    return pomReader.resolvePom(groupId, artifactId, version, repositories);
+  }
 
-    @Override
-    public ModelSource resolveModel(String groupId, String artifactId, String version)
-            throws UnresolvableModelException {
-        // A BOM in the reactor is read from its current XML. Maven asks the workspace for imports only through
-        // resolveEffectiveModel, which returns null, so check the reactor here first.
-        byte[] reactorXml = reactor.reactorPomXml(groupId, artifactId, version);
-        if (reactorXml != null) {
-            byte[] xml = DefaultMavenResolution.ensureModelVersion(reactorXml);
-            // Record the BOM as served, so the mappers can find it and its managed dependencies.
-            pomReader.recordReactorServed(groupId, artifactId, version, xml);
-            return new StringModelSource(new String(xml, StandardCharsets.UTF_8), groupId + ":" + artifactId + ":" + version);
+  @Override
+  public ModelSource resolveModel(Parent parent) throws UnresolvableModelException {
+    String version = pomReader.resolveHighestMatchingVersion(
+      parent.getGroupId(), parent.getArtifactId(), parent.getVersion(), repositories);
+    parent.setVersion(version);
+    return resolveModel(parent.getGroupId(), parent.getArtifactId(), version);
+  }
+
+  @Override
+  public ModelSource resolveModel(Dependency dependency) throws UnresolvableModelException {
+    String version = pomReader.resolveHighestMatchingVersion(
+      dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(), repositories);
+    dependency.setVersion(version);
+    return resolveModel(dependency.getGroupId(), dependency.getArtifactId(), version);
+  }
+
+  @Override
+  public void addRepository(Repository repository) {
+    addRepository(repository, false);
+  }
+
+  @Override
+  public void addRepository(Repository repository, boolean replace) {
+    // Apply mirrors and credentials as Maven does, and skip a repository that can never be used.
+    MavenRepository added = toMavenRepository(repository);
+    ResolverSettings settings = ResolverSettings.from(pomReader.getSession());
+    if (settings != null) {
+      added = settings.declaredRepository(added);
+      if (added == null) {
+        return;
+      }
+    }
+    boolean mirrored = !Objects.equals(added.getId(), repository.getId());
+    for (int i = 0; i < repositories.size(); i++) {
+      if (repositories.get(i).getId() != null && repositories.get(i).getId().equals(added.getId())) {
+        if (mirrored) {
+          // As in Maven, a mirror that stands for several repositories allows what any of them allows
+          repositories.set(i, ResolverSettings.mergePolicies(repositories.get(i), added));
+        } else if (replace) {
+          repositories.set(i, added);
         }
-        return pomReader.resolvePom(groupId, artifactId, version, repositories);
+        return; // an id already known is never added twice
+      }
     }
+    repositories.add(added);
+  }
 
-    @Override
-    public ModelSource resolveModel(Parent parent) throws UnresolvableModelException {
-        String version = pomReader.resolveHighestMatchingVersion(
-                parent.getGroupId(), parent.getArtifactId(), parent.getVersion(), repositories);
-        parent.setVersion(version);
-        return resolveModel(parent.getGroupId(), parent.getArtifactId(), version);
-    }
+  @Override
+  public ModelResolver newCopy() {
+    return new PomCacheModelResolver(pomReader, reactor, repositories);
+  }
 
-    @Override
-    public ModelSource resolveModel(Dependency dependency) throws UnresolvableModelException {
-        String version = pomReader.resolveHighestMatchingVersion(
-                dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(), repositories);
-        dependency.setVersion(version);
-        return resolveModel(dependency.getGroupId(), dependency.getArtifactId(), version);
-    }
+  private static MavenRepository toMavenRepository(Repository repository) {
+    return new MavenRepository(repository.getId(), repository.getUrl(),
+      enabled(repository.getReleases()), enabled(repository.getSnapshots()),
+      false, null, null, null, null);
+  }
 
-    @Override
-    public void addRepository(Repository repository) {
-        addRepository(repository, false);
-    }
-
-    @Override
-    public void addRepository(Repository repository, boolean replace) {
-        // Apply mirrors and credentials as Maven does, and skip a repository that can never be used.
-        MavenRepository added = toMavenRepository(repository);
-        ResolverSettings settings = ResolverSettings.from(pomReader.getSession());
-        if (settings != null) {
-            added = settings.declaredRepository(added);
-            if (added == null) {
-                return;
-            }
-        }
-        boolean mirrored = !Objects.equals(added.getId(), repository.getId());
-        for (int i = 0; i < repositories.size(); i++) {
-            if (repositories.get(i).getId() != null && repositories.get(i).getId().equals(added.getId())) {
-                if (mirrored) {
-                    // As in Maven, a mirror that stands for several repositories allows what any of them allows
-                    repositories.set(i, ResolverSettings.mergePolicies(repositories.get(i), added));
-                } else if (replace) {
-                    repositories.set(i, added);
-                }
-                return; // an id already known is never added twice
-            }
-        }
-        repositories.add(added);
-    }
-
-    @Override
-    public ModelResolver newCopy() {
-        return new PomCacheModelResolver(pomReader, reactor, repositories);
-    }
-
-    private static MavenRepository toMavenRepository(Repository repository) {
-        return new MavenRepository(repository.getId(), repository.getUrl(),
-                enabled(repository.getReleases()), enabled(repository.getSnapshots()),
-                false, null, null, null, null);
-    }
-
-    private static @Nullable String enabled(@Nullable RepositoryPolicy policy) {
-        return policy == null ? null : policy.getEnabled();
-    }
+  private static @Nullable String enabled(@Nullable RepositoryPolicy policy) {
+    return policy == null ? null : policy.getEnabled();
+  }
 }

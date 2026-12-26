@@ -27,10 +27,10 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class BracketsStyle implements HclStyle {
-    public static final BracketsStyle DEFAULT = new BracketsStyle();
+  public static final BracketsStyle DEFAULT = new BracketsStyle();
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(DEFAULT, this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(DEFAULT, this);
+  }
 }

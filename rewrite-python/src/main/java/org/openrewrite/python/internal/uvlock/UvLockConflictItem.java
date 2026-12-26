@@ -28,11 +28,11 @@ import org.jspecify.annotations.Nullable;
 @With
 public class UvLockConflictItem {
 
-    String packageName;
+  String packageName;
 
-    @Nullable
-    String extra;
+  @Nullable
+  String extra;
 
-    @Nullable
-    String group;
+  @Nullable
+  String group;
 }

@@ -28,63 +28,63 @@ import java.util.Map;
  */
 final class DeepEqual {
 
-    private DeepEqual() {
-    }
+  private DeepEqual() {
+  }
 
-    static boolean deepEqual(@Nullable Object actual, @Nullable Object expected) {
-        if (actual == expected || (actual != null && !isObject(actual) && actual.equals(expected))) {
-            return true;
-        }
-        if (!Js.truthy(actual) || !Js.truthy(expected) || !isObject(actual) && !isObject(expected)) {
-            return looseEquals(actual, expected);
-        }
-        return objEquiv(actual, expected);
+  static boolean deepEqual(@Nullable Object actual, @Nullable Object expected) {
+    if (actual == expected || (actual != null && !isObject(actual) && actual.equals(expected))) {
+      return true;
     }
-
-    private static boolean isObject(Object value) {
-        return value instanceof Map || value instanceof List;
+    if (!Js.truthy(actual) || !Js.truthy(expected) || !isObject(actual) && !isObject(expected)) {
+      return looseEquals(actual, expected);
     }
+    return objEquiv(actual, expected);
+  }
 
-    // ==
-    private static boolean looseEquals(@Nullable Object a, @Nullable Object b) {
-        if (a == null || b == null) {
-            return a == b;
-        }
-        if (isObject(a) || isObject(b)) {
-            if (isObject(a) && isObject(b)) {
-                return a == b;
-            }
-            return Js.string(isObject(a) ? a : b).equals(Js.string(isObject(a) ? b : a));
-        }
-        if (a instanceof String && b instanceof String) {
-            return a.equals(b);
-        }
-        return Js.toNumber(a) == Js.toNumber(b);
+  private static boolean isObject(Object value) {
+    return value instanceof Map || value instanceof List;
+  }
+
+  // ==
+  private static boolean looseEquals(@Nullable Object a, @Nullable Object b) {
+    if (a == null || b == null) {
+      return a == b;
     }
-
-
-    private static boolean objEquiv(Object a, Object b) {
-        Map<String, @Nullable Object> ka = entries(a);
-        Map<String, @Nullable Object> kb = entries(b);
-        if (ka.size() != kb.size()) {
-            return false;
-        }
-        if (!new HashSet<>(ka.keySet()).equals(kb.keySet())) {
-            return false;
-        }
-        for (String key : ka.keySet()) {
-            if (!deepEqual(ka.get(key), kb.get(key))) {
-                return false;
-            }
-        }
-        return true;
+    if (isObject(a) || isObject(b)) {
+      if (isObject(a) && isObject(b)) {
+        return a == b;
+      }
+      return Js.string(isObject(a) ? a : b).equals(Js.string(isObject(a) ? b : a));
     }
-
-    private static Map<String, @Nullable Object> entries(Object value) {
-        Map<String, @Nullable Object> out = new LinkedHashMap<>();
-        for (Map.Entry<String, @Nullable Object> entry : Js.entries(value)) {
-            out.put(entry.getKey(), entry.getValue());
-        }
-        return out;
+    if (a instanceof String && b instanceof String) {
+      return a.equals(b);
     }
+    return Js.toNumber(a) == Js.toNumber(b);
+  }
+
+
+  private static boolean objEquiv(Object a, Object b) {
+    Map<String, @Nullable Object> ka = entries(a);
+    Map<String, @Nullable Object> kb = entries(b);
+    if (ka.size() != kb.size()) {
+      return false;
+    }
+    if (!new HashSet<>(ka.keySet()).equals(kb.keySet())) {
+      return false;
+    }
+    for (String key : ka.keySet()) {
+      if (!deepEqual(ka.get(key), kb.get(key))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static Map<String, @Nullable Object> entries(Object value) {
+    Map<String, @Nullable Object> out = new LinkedHashMap<>();
+    for (Map.Entry<String, @Nullable Object> entry : Js.entries(value)) {
+      out.put(entry.getKey(), entry.getValue());
+    }
+    return out;
+  }
 }

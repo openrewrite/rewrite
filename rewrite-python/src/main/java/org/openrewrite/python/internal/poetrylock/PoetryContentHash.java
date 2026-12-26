@@ -36,67 +36,67 @@ import java.util.Map;
  */
 public final class PoetryContentHash {
 
-    private static final List<String> LEGACY_KEYS =
-            Arrays.asList("dependencies", "source", "extras", "dev-dependencies");
-    private static final List<String> RELEVANT_KEYS =
-            Arrays.asList("dependencies", "source", "extras", "dev-dependencies", "group");
-    private static final List<String> RELEVANT_PROJECT_KEYS =
-            Arrays.asList("requires-python", "dependencies", "optional-dependencies");
+  private static final List<String> LEGACY_KEYS =
+    Arrays.asList("dependencies", "source", "extras", "dev-dependencies");
+  private static final List<String> RELEVANT_KEYS =
+    Arrays.asList("dependencies", "source", "extras", "dev-dependencies", "group");
+  private static final List<String> RELEVANT_PROJECT_KEYS =
+    Arrays.asList("requires-python", "dependencies", "optional-dependencies");
 
-    private PoetryContentHash() {
+  private PoetryContentHash() {
+  }
+
+  public static String hash(Toml.Document pyproject) {
+    Map<String, Object> root = PyprojectData.toNestedMap(pyproject);
+    Map<String, Object> project = asMap(root.get("project"));
+    Map<String, Object> groupContent = asMap(root.get("dependency-groups"));
+    Map<String, Object> toolPoetry = asMap(mapGet(asMap(root.get("tool")), "poetry"));
+
+    Map<String, Object> relevantProject = new LinkedHashMap<>();
+    for (String key : RELEVANT_PROJECT_KEYS) {
+      if (project.containsKey(key)) {
+        relevantProject.put(key, project.get(key));
+      }
     }
 
-    public static String hash(Toml.Document pyproject) {
-        Map<String, Object> root = PyprojectData.toNestedMap(pyproject);
-        Map<String, Object> project = asMap(root.get("project"));
-        Map<String, Object> groupContent = asMap(root.get("dependency-groups"));
-        Map<String, Object> toolPoetry = asMap(mapGet(asMap(root.get("tool")), "poetry"));
-
-        Map<String, Object> relevantProject = new LinkedHashMap<>();
-        for (String key : RELEVANT_PROJECT_KEYS) {
-            if (project.containsKey(key)) {
-                relevantProject.put(key, project.get(key));
-            }
+    Map<String, Object> relevantPoetry = new LinkedHashMap<>();
+    for (String key : RELEVANT_KEYS) {
+      Object data = toolPoetry.get(key);
+      if (data == null) {
+        boolean legacy = LEGACY_KEYS.contains(key);
+        if (!legacy || !relevantProject.isEmpty() || !groupContent.isEmpty()) {
+          continue;
         }
-
-        Map<String, Object> relevantPoetry = new LinkedHashMap<>();
-        for (String key : RELEVANT_KEYS) {
-            Object data = toolPoetry.get(key);
-            if (data == null) {
-                boolean legacy = LEGACY_KEYS.contains(key);
-                if (!legacy || !relevantProject.isEmpty() || !groupContent.isEmpty()) {
-                    continue;
-                }
-            }
-            relevantPoetry.put(key, data);
-        }
-
-        Object relevant;
-        if (!relevantProject.isEmpty() || !groupContent.isEmpty()) {
-            Map<String, Object> combined = new LinkedHashMap<>();
-            if (!relevantProject.isEmpty()) {
-                combined.put("project", relevantProject);
-            }
-            if (!groupContent.isEmpty()) {
-                combined.put("dependency-groups", groupContent);
-            }
-            Map<String, Object> tool = new LinkedHashMap<>();
-            tool.put("poetry", relevantPoetry);
-            combined.put("tool", tool);
-            relevant = combined;
-        } else {
-            relevant = relevantPoetry;
-        }
-
-        return Hashing.sha256Hex(CanonicalJson.emit(relevant, true).getBytes(StandardCharsets.UTF_8));
+      }
+      relevantPoetry.put(key, data);
     }
 
-    private static @Nullable Object mapGet(Map<String, Object> map, String key) {
-        return map.get(key);
+    Object relevant;
+    if (!relevantProject.isEmpty() || !groupContent.isEmpty()) {
+      Map<String, Object> combined = new LinkedHashMap<>();
+      if (!relevantProject.isEmpty()) {
+        combined.put("project", relevantProject);
+      }
+      if (!groupContent.isEmpty()) {
+        combined.put("dependency-groups", groupContent);
+      }
+      Map<String, Object> tool = new LinkedHashMap<>();
+      tool.put("poetry", relevantPoetry);
+      combined.put("tool", tool);
+      relevant = combined;
+    } else {
+      relevant = relevantPoetry;
     }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> asMap(@Nullable Object value) {
-        return value instanceof Map ? (Map<String, Object>) value : new LinkedHashMap<>();
-    }
+    return Hashing.sha256Hex(CanonicalJson.emit(relevant, true).getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static @Nullable Object mapGet(Map<String, Object> map, String key) {
+    return map.get(key);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> asMap(@Nullable Object value) {
+    return value instanceof Map ? (Map<String, Object>) value : new LinkedHashMap<>();
+  }
 }

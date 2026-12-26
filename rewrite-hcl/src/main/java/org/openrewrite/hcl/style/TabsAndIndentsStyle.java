@@ -27,14 +27,14 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class TabsAndIndentsStyle implements HclStyle {
-    public static final TabsAndIndentsStyle DEFAULT = new TabsAndIndentsStyle(false, 2, 2);
+  public static final TabsAndIndentsStyle DEFAULT = new TabsAndIndentsStyle(false, 2, 2);
 
-    Boolean useTabCharacter;
-    Integer tabSize;
-    Integer indentSize;
+  Boolean useTabCharacter;
+  Integer tabSize;
+  Integer indentSize;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(DEFAULT, this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(DEFAULT, this);
+  }
 }

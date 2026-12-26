@@ -39,1056 +39,1056 @@ import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class ChangeMethodNameTest implements RewriteTest {
-    @Language("java")
-    String b = """
-      package com.abc;
-      class B {
-         public void singleArg(String s) {}
-         public void arrArg(String[] s) {}
-         public void varargArg(String... s) {}
-         public static void static1(String s) {}
-         public static void static2(String s) {}
-      }
-      """;
-
-    @DocumentExample
-    @Test
-    void changeMethodNameForMethodWithSingleArg() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.B singleArg(String)", "bar", null, null)),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     new B().singleArg("boo");
-                 }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     new B().bar("boo");
-                 }
-              }
-              """
-          )
-        );
+  @Language("java")
+  String b = """
+    package com.abc;
+    class B {
+       public void singleArg(String s) {}
+       public void arrArg(String[] s) {}
+       public void varargArg(String... s) {}
+       public static void static1(String s) {}
+       public static void static2(String s) {}
     }
+    """;
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/605")
-    @SuppressWarnings({"ConstantConditions", "RedundantOperationOnEmptyContainer"})
-    @Test
-    void changeMethodNameForOverriddenMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.B singleArg(String)", "bar", true, null)),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-              class C extends B {
-                  @Override
-                  public void singleArg(String s) {}
-              }
-              """,
-            SourceSpec::skip
-          ),
-          java(
-            """
-              package com.abc;
-              class A {
-                  public void test() {
-                      new C().singleArg("boo");
-                      new java.util.ArrayList<String>().forEach(new C()::singleArg);
-                  }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                  public void test() {
-                      new C().bar("boo");
-                      new java.util.ArrayList<String>().forEach(new C()::bar);
-                  }
-              }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                var testMethodDecl = (J.MethodDeclaration) cu.getClasses().getFirst().getBody().getStatements().getFirst();
-                List<Statement> statements = testMethodDecl.getBody().getStatements();
-                var barInvocation = (J.MethodInvocation) statements.getFirst();
-                assertThat(barInvocation.getName().getSimpleName()).isEqualTo("bar");
-                assertThat(barInvocation.getMethodType().getName()).isEqualTo("bar");
-                var barReference = (J.MemberReference) ((J.MethodInvocation) statements.get(1)).getArguments().getFirst();
-                JavaType.Method barRefType = barReference.getMethodType();
-                assertThat(barRefType.getName()).isEqualTo("bar");
-            })
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void changeMethodNameForMethodWithSingleArg() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.B singleArg(String)", "bar", null, null)),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 new B().singleArg("boo");
+             }
+          }
+          """,
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 new B().bar("boo");
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeMethodNameForOverriddenMethodAnonymousClass() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.B singleArg(String)", "bar", true, null)),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-              class A {
-                   public void test() {
-                       new B() {
-                           @Override
-                           public void singleArg(String s) {}
-                       };
-                   }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                   public void test() {
-                       new B() {
-                           @Override
-                           public void bar(String s) {}
-                       };
-                   }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1215")
-    @SuppressWarnings("MethodMayBeStatic")
-    @Test
-    void changeMethodNameForOverriddenMethodMatchOverridesFalse() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.Parent method(String)", "changed", false, null)),
-          java(
-            """
-              package com.abc;
-              class Parent {
-                  public void method(String s) {
-                  }
-              }
-              class Test extends Parent {
-                  @Override
-                  public void method(String s) {
-                  }
-              }
-              """,
-            """
-              package com.abc;
-              class Parent {
-                  public void changed(String s) {
-                  }
-              }
-              class Test extends Parent {
-                  @Override
-                  public void method(String s) {
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @SuppressWarnings("RedundantOperationOnEmptyContainer")
-    @Test
-    void changeMethodNameForMethodWithSingleArgDeclarative() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.B singleArg(String)", "bar", null, null)),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-              class A {
-                  public void test() {
-                      new B().singleArg("boo");
-                      new java.util.ArrayList<String>().forEach(new B()::singleArg);
-                  }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                  public void test() {
-                      new B().bar("boo");
-                      new java.util.ArrayList<String>().forEach(new B()::bar);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeMethodNameForMethodWithArrayArg() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.B arrArg(String[])", "bar", null, null)),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     new B().arrArg(new String[] {"boo"});
-                 }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     new B().bar(new String[] {"boo"});
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeMethodNameForMethodWithVarargArg() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.B varargArg(String...)", "bar", null, null)),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     new B().varargArg("boo", "again");
-                 }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     new B().bar("boo", "again");
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeMethodNameWhenMatchingAgainstMethodWithNameThatIsAnAspectjToken() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.B error()", "foo", null, null)),
-          java(
-            """
-              package com.abc;
-              class B {
-                 public void error() {}
-                 public void foo() {}
-              }
-              """,
-            SourceSpec::skip
-          ),
-          java(
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     new B().error();
-                 }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     new B().foo();
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeMethodDeclarationForMethodWithSingleArg() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.A foo(String)", "bar", null, null)),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-              class A {
-                 public void foo(String s) {
-                 }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                 public void bar(String s) {
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeMethodNameOnDeclaringClass() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.A foo(String)", "bar", null, true)),
-          java(
-            """
-              package com.abc;
-              class A {
-                 public void foo(String s) {
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeStaticMethodTest() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.B static1(String)", "static2", null, null)),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     B.static1("boo");
-                 }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     B.static2("boo");
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeStaticImportTest() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.B static1(String)", "static2", null, null)),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-              import static com.abc.B.static1;
-              class A {
-                 public void test() {
-                     static1("boo");
-                 }
-              }
-              """,
-            """
-              package com.abc;
-              import static com.abc.B.static2;
-              class A {
-                 public void test() {
-                     static2("boo");
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void fullyQualifiedStaticMemberReference() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.B static1(String)", "static2", null, null)),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     com.abc.B.static1("boo");
-                 }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                 public void test() {
-                     com.abc.B.static2("boo");
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"123", "  ", "\t", "this", "class", "null", "true"})
-    void ignoreInvalidMethodNamesWhenCalledDownstream(String newMethodName) {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+  @Issue("https://github.com/openrewrite/rewrite/issues/605")
+  @SuppressWarnings({"ConstantConditions", "RedundantOperationOnEmptyContainer"})
+  @Test
+  void changeMethodNameForOverriddenMethod() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.B singleArg(String)", "bar", true, null)),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+          class C extends B {
               @Override
-              public J visit(Tree tree, ExecutionContext ctx) {
-                  return (J) new ChangeMethodName("com.abc.B static1(String)", newMethodName, null, null).getVisitor().visitNonNull(tree, ctx);
-              }
-          })),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              package com.abc;
-
-              import java.util.ArrayList;
-
-              class A {
-                 public void test() {
-                     com.abc.B.static1("boo");
-                     new java.util.ArrayList<String>().forEach(B::static1);
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void validation() {
-        Validated<Object> validObject = new ChangeMethodName("a.Clazz method(..)", "method2", null, null).validate();
-        assertThat(validObject.isValid()).isTrue();
-    }
-
-    @Test
-    void validateReservedKeyword() {
-        Validated<Object> reservedKeyword = new ChangeMethodName("a.Clazz method(..)", "this", null, null).validate();
-        assertThat(reservedKeyword.isValid()).isFalse();
-        assertThat(reservedKeyword.failures()).singleElement()
-          .matches(f -> "newMethodName".equals(f.getProperty()))
-          .matches(f -> "this".equals(f.getInvalidValue()))
-          .matches(f -> "should not be a reserved keyword or literal.".equals(f.getMessage()));
-    }
-
-    @Test
-    void validateReservedLiteral() {
-        Validated<Object> reservedLiteral = new ChangeMethodName("a.Clazz method(..)", "null", null, null).validate();
-        assertThat(reservedLiteral.isValid()).isFalse();
-        assertThat(reservedLiteral.failures()).singleElement()
-          .matches(f -> "newMethodName".equals(f.getProperty()))
-          .matches(f -> "null".equals(f.getInvalidValue()))
-          .matches(f -> "should not be a reserved keyword or literal.".equals(f.getMessage()));
-    }
-
-    @Test
-    void validateUnderscore() {
-        Validated<Object> underscore = new ChangeMethodName("a.Clazz method(..)", "_", null, null).validate();
-        assertThat(underscore.isValid()).isFalse();
-        assertThat(underscore.failures()).singleElement()
-          .matches(f -> "newMethodName".equals(f.getProperty()))
-          .matches(f -> "_".equals(f.getInvalidValue()))
-          .matches(f -> "should not be a reserved keyword or literal.".equals(f.getMessage()));
-    }
-
-    @Test
-    void validatePattern() {
-        Validated<Object> invalidPattern = new ChangeMethodName("a.Clazz method(..)", "123", null, null).validate();
-        assertThat(invalidPattern.isValid()).isFalse();
-        assertThat(invalidPattern.failures()).singleElement()
-          .matches(f -> "newMethodName".equals(f.getProperty()))
-          .matches(f -> "123".equals(f.getInvalidValue()))
-          .matches(f -> "should be a valid method name.".equals(f.getMessage()));
-    }
-
-    @Test
-    void validateMethodPatternSuppliedAsNewMethodName() {
-        Validated<Object> methodPattern = new ChangeMethodName("a.Clazz method(..)", "Console.WriteX(System.String)", null, null).validate();
-        assertThat(methodPattern.isValid()).isFalse();
-        assertThat(methodPattern.failures()).singleElement()
-          .matches(f -> "newMethodName".equals(f.getProperty()))
-          .matches(f -> "Console.WriteX(System.String)".equals(f.getInvalidValue()))
-          .matches(f -> "should be just the new name of the method, not a method pattern.".equals(f.getMessage()));
-    }
-
-    @Test
-    void doNotRenameOverrideWhenClassAlreadyDeclaresTargetMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.Repository getById(..)", "getReferenceById", true, null)),
-          java(
-            """
-              package com.abc;
-              interface Repository<T, ID> {
-                  T getById(ID id);
-                  T getReferenceById(ID id);
-              }
-              """,
-            SourceSpec::skip
-          ),
-          java(
-            """
-              package com.abc;
-              class Decorator<T, ID> implements Repository<T, ID> {
-                  @Override
-                  public T getById(ID id) {
-                      return null;
-                  }
-
-                  @Override
-                  public T getReferenceById(ID id) {
-                      return null;
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void renameOverrideWhenClassDeclaresTargetNameWithOtherParameters() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("com.abc.Repository getById(..)", "getReferenceById", true, null)),
-          java(
-            """
-              package com.abc;
-              interface Repository<T, ID> {
-                  T getById(ID id);
-              }
-              """,
-            SourceSpec::skip
-          ),
-          java(
-            """
-              package com.abc;
-              class Decorator<T> implements Repository<T, Long> {
-                  @Override
-                  public T getById(Long id) {
-                      return null;
-                  }
-
-                  public T getReferenceById(String key) {
-                      return null;
-                  }
-              }
-              """,
-            """
-              package com.abc;
-              class Decorator<T> implements Repository<T, Long> {
-                  @Override
-                  public T getReferenceById(Long id) {
-                      return null;
-                  }
-
-                  public T getReferenceById(String key) {
-                      return null;
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Language("java")
-    String multi = """
-      package a;
-
-      import java.util.function.Function;
-
-      public interface Multi<T> {
-          @Deprecated
-          default Transform<T> transform() { return null; }
-          Select<T> select();
-
-          @Deprecated
-          default <R> Multi<R> apply(Function<? super T, ? extends R> mapper) { return null; }
-          <R> Multi<R> map(Function<? super T, ? extends R> mapper);
-
-          class Transform<T> {
-              public Multi<T> byTakingFirstItems(long count) { return null; }
+              public void singleArg(String s) {}
           }
-
-          class Select<T> {
-              public Multi<T> first() { return null; }
-              public Multi<T> first(long count) { return null; }
-              public Multi<T> first(String until) { return null; }
+          """,
+        SourceSpec::skip
+      ),
+      java(
+        """
+          package com.abc;
+          class A {
+              public void test() {
+                  new C().singleArg("boo");
+                  new java.util.ArrayList<String>().forEach(new C()::singleArg);
+              }
           }
+          """,
+        """
+          package com.abc;
+          class A {
+              public void test() {
+                  new C().bar("boo");
+                  new java.util.ArrayList<String>().forEach(new C()::bar);
+              }
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          var testMethodDecl = (J.MethodDeclaration) cu.getClasses().getFirst().getBody().getStatements().getFirst();
+          List<Statement> statements = testMethodDecl.getBody().getStatements();
+          var barInvocation = (J.MethodInvocation) statements.getFirst();
+          assertThat(barInvocation.getName().getSimpleName()).isEqualTo("bar");
+          assertThat(barInvocation.getMethodType().getName()).isEqualTo("bar");
+          var barReference = (J.MemberReference) ((J.MethodInvocation) statements.get(1)).getArguments().getFirst();
+          JavaType.Method barRefType = barReference.getMethodType();
+          assertThat(barRefType.getName()).isEqualTo("bar");
+        })
+      )
+    );
+  }
+
+  @Test
+  void changeMethodNameForOverriddenMethodAnonymousClass() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.B singleArg(String)", "bar", true, null)),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+          class A {
+               public void test() {
+                   new B() {
+                       @Override
+                       public void singleArg(String s) {}
+                   };
+               }
+          }
+          """,
+        """
+          package com.abc;
+          class A {
+               public void test() {
+                   new B() {
+                       @Override
+                       public void bar(String s) {}
+                   };
+               }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1215")
+  @SuppressWarnings("MethodMayBeStatic")
+  @Test
+  void changeMethodNameForOverriddenMethodMatchOverridesFalse() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.Parent method(String)", "changed", false, null)),
+      java(
+        """
+          package com.abc;
+          class Parent {
+              public void method(String s) {
+              }
+          }
+          class Test extends Parent {
+              @Override
+              public void method(String s) {
+              }
+          }
+          """,
+        """
+          package com.abc;
+          class Parent {
+              public void changed(String s) {
+              }
+          }
+          class Test extends Parent {
+              @Override
+              public void method(String s) {
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @SuppressWarnings("RedundantOperationOnEmptyContainer")
+  @Test
+  void changeMethodNameForMethodWithSingleArgDeclarative() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.B singleArg(String)", "bar", null, null)),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+          class A {
+              public void test() {
+                  new B().singleArg("boo");
+                  new java.util.ArrayList<String>().forEach(new B()::singleArg);
+              }
+          }
+          """,
+        """
+          package com.abc;
+          class A {
+              public void test() {
+                  new B().bar("boo");
+                  new java.util.ArrayList<String>().forEach(new B()::bar);
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeMethodNameForMethodWithArrayArg() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.B arrArg(String[])", "bar", null, null)),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 new B().arrArg(new String[] {"boo"});
+             }
+          }
+          """,
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 new B().bar(new String[] {"boo"});
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeMethodNameForMethodWithVarargArg() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.B varargArg(String...)", "bar", null, null)),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 new B().varargArg("boo", "again");
+             }
+          }
+          """,
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 new B().bar("boo", "again");
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeMethodNameWhenMatchingAgainstMethodWithNameThatIsAnAspectjToken() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.B error()", "foo", null, null)),
+      java(
+        """
+          package com.abc;
+          class B {
+             public void error() {}
+             public void foo() {}
+          }
+          """,
+        SourceSpec::skip
+      ),
+      java(
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 new B().error();
+             }
+          }
+          """,
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 new B().foo();
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeMethodDeclarationForMethodWithSingleArg() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.A foo(String)", "bar", null, null)),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+          class A {
+             public void foo(String s) {
+             }
+          }
+          """,
+        """
+          package com.abc;
+          class A {
+             public void bar(String s) {
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doNotChangeMethodNameOnDeclaringClass() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.A foo(String)", "bar", null, true)),
+      java(
+        """
+          package com.abc;
+          class A {
+             public void foo(String s) {
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeStaticMethodTest() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.B static1(String)", "static2", null, null)),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 B.static1("boo");
+             }
+          }
+          """,
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 B.static2("boo");
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeStaticImportTest() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.B static1(String)", "static2", null, null)),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+          import static com.abc.B.static1;
+          class A {
+             public void test() {
+                 static1("boo");
+             }
+          }
+          """,
+        """
+          package com.abc;
+          import static com.abc.B.static2;
+          class A {
+             public void test() {
+                 static2("boo");
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void fullyQualifiedStaticMemberReference() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.B static1(String)", "static2", null, null)),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 com.abc.B.static1("boo");
+             }
+          }
+          """,
+        """
+          package com.abc;
+          class A {
+             public void test() {
+                 com.abc.B.static2("boo");
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"123", "  ", "\t", "this", "class", "null", "true"})
+  void ignoreInvalidMethodNamesWhenCalledDownstream(String newMethodName) {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J visit(Tree tree, ExecutionContext ctx) {
+          return (J) new ChangeMethodName("com.abc.B static1(String)", newMethodName, null, null).getVisitor().visitNonNull(tree, ctx);
+        }
+      })),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          package com.abc;
+
+          import java.util.ArrayList;
+
+          class A {
+             public void test() {
+                 com.abc.B.static1("boo");
+                 new java.util.ArrayList<String>().forEach(B::static1);
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void validation() {
+    Validated<Object> validObject = new ChangeMethodName("a.Clazz method(..)", "method2", null, null).validate();
+    assertThat(validObject.isValid()).isTrue();
+  }
+
+  @Test
+  void validateReservedKeyword() {
+    Validated<Object> reservedKeyword = new ChangeMethodName("a.Clazz method(..)", "this", null, null).validate();
+    assertThat(reservedKeyword.isValid()).isFalse();
+    assertThat(reservedKeyword.failures()).singleElement()
+      .matches(f -> "newMethodName".equals(f.getProperty()))
+      .matches(f -> "this".equals(f.getInvalidValue()))
+      .matches(f -> "should not be a reserved keyword or literal.".equals(f.getMessage()));
+  }
+
+  @Test
+  void validateReservedLiteral() {
+    Validated<Object> reservedLiteral = new ChangeMethodName("a.Clazz method(..)", "null", null, null).validate();
+    assertThat(reservedLiteral.isValid()).isFalse();
+    assertThat(reservedLiteral.failures()).singleElement()
+      .matches(f -> "newMethodName".equals(f.getProperty()))
+      .matches(f -> "null".equals(f.getInvalidValue()))
+      .matches(f -> "should not be a reserved keyword or literal.".equals(f.getMessage()));
+  }
+
+  @Test
+  void validateUnderscore() {
+    Validated<Object> underscore = new ChangeMethodName("a.Clazz method(..)", "_", null, null).validate();
+    assertThat(underscore.isValid()).isFalse();
+    assertThat(underscore.failures()).singleElement()
+      .matches(f -> "newMethodName".equals(f.getProperty()))
+      .matches(f -> "_".equals(f.getInvalidValue()))
+      .matches(f -> "should not be a reserved keyword or literal.".equals(f.getMessage()));
+  }
+
+  @Test
+  void validatePattern() {
+    Validated<Object> invalidPattern = new ChangeMethodName("a.Clazz method(..)", "123", null, null).validate();
+    assertThat(invalidPattern.isValid()).isFalse();
+    assertThat(invalidPattern.failures()).singleElement()
+      .matches(f -> "newMethodName".equals(f.getProperty()))
+      .matches(f -> "123".equals(f.getInvalidValue()))
+      .matches(f -> "should be a valid method name.".equals(f.getMessage()));
+  }
+
+  @Test
+  void validateMethodPatternSuppliedAsNewMethodName() {
+    Validated<Object> methodPattern = new ChangeMethodName("a.Clazz method(..)", "Console.WriteX(System.String)", null, null).validate();
+    assertThat(methodPattern.isValid()).isFalse();
+    assertThat(methodPattern.failures()).singleElement()
+      .matches(f -> "newMethodName".equals(f.getProperty()))
+      .matches(f -> "Console.WriteX(System.String)".equals(f.getInvalidValue()))
+      .matches(f -> "should be just the new name of the method, not a method pattern.".equals(f.getMessage()));
+  }
+
+  @Test
+  void doNotRenameOverrideWhenClassAlreadyDeclaresTargetMethod() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.Repository getById(..)", "getReferenceById", true, null)),
+      java(
+        """
+          package com.abc;
+          interface Repository<T, ID> {
+              T getById(ID id);
+              T getReferenceById(ID id);
+          }
+          """,
+        SourceSpec::skip
+      ),
+      java(
+        """
+          package com.abc;
+          class Decorator<T, ID> implements Repository<T, ID> {
+              @Override
+              public T getById(ID id) {
+                  return null;
+              }
+
+              @Override
+              public T getReferenceById(ID id) {
+                  return null;
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void renameOverrideWhenClassDeclaresTargetNameWithOtherParameters() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("com.abc.Repository getById(..)", "getReferenceById", true, null)),
+      java(
+        """
+          package com.abc;
+          interface Repository<T, ID> {
+              T getById(ID id);
+          }
+          """,
+        SourceSpec::skip
+      ),
+      java(
+        """
+          package com.abc;
+          class Decorator<T> implements Repository<T, Long> {
+              @Override
+              public T getById(Long id) {
+                  return null;
+              }
+
+              public T getReferenceById(String key) {
+                  return null;
+              }
+          }
+          """,
+        """
+          package com.abc;
+          class Decorator<T> implements Repository<T, Long> {
+              @Override
+              public T getReferenceById(Long id) {
+                  return null;
+              }
+
+              public T getReferenceById(String key) {
+                  return null;
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Language("java")
+  String multi = """
+    package a;
+
+    import java.util.function.Function;
+
+    public interface Multi<T> {
+        @Deprecated
+        default Transform<T> transform() { return null; }
+        Select<T> select();
+
+        @Deprecated
+        default <R> Multi<R> apply(Function<? super T, ? extends R> mapper) { return null; }
+        <R> Multi<R> map(Function<? super T, ? extends R> mapper);
+
+        class Transform<T> {
+            public Multi<T> byTakingFirstItems(long count) { return null; }
+        }
+
+        class Select<T> {
+            public Multi<T> first() { return null; }
+            public Multi<T> first(long count) { return null; }
+            public Multi<T> first(String until) { return null; }
+        }
+    }
+    """;
+
+  @Test
+  void chainedRenamedCallsHaveTheTypesOfTheMethodsTheyCall() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new ChangeMethodName("a.Multi transform()", "select", null, null),
+        new ChangeMethodName("a.Multi.Transform byTakingFirstItems(..)", "first", null, true)),
+      java(multi),
+      java(
+        """
+          import a.Multi;
+
+          class Test {
+              Object test(Multi<String> multi) {
+                  return multi.transform().byTakingFirstItems(2);
+              }
+          }
+          """,
+        """
+          import a.Multi;
+
+          class Test {
+              Object test(Multi<String> multi) {
+                  return multi.select().first(2);
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void renamedCallKeepsTheTypesInferredForIt() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("a.Multi apply(..)", "map", null, null)),
+      java(multi),
+      java(
+        """
+          import a.Multi;
+
+          class Test {
+              Multi<Integer> test(Multi<String> multi) {
+                  return multi.apply(String::length);
+              }
+          }
+          """,
+        """
+          import a.Multi;
+
+          class Test {
+              Multi<Integer> test(Multi<String> multi) {
+                  return multi.map(String::length);
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void renamedCallOnASubtypeHasTheTypeArgumentsOfItsSupertype() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("a.Holder boxed()", "get", null, null)),
+      java(
+        """
+          package a;
+
+          import java.util.List;
+
+          public interface Holder<T> {
+              default List<T> boxed() { return null; }
+              default T get() { return null; }
+          }
+          """
+      ),
+      java(
+        """
+          package a;
+
+          public class Names implements Holder<String> {
+          }
+          """
+      ),
+      java(
+        """
+          package a;
+
+          public class Lazy<V> implements Holder<V> {
+          }
+          """
+      ),
+      java(
+        """
+          import a.Lazy;
+          import a.Names;
+
+          class Test {
+              Object test(Names names, Lazy<Integer> lazy) {
+                  return names.boxed() == lazy.boxed();
+              }
+          }
+          """,
+        """
+          import a.Lazy;
+          import a.Names;
+
+          class Test {
+              Object test(Names names, Lazy<Integer> lazy) {
+                  return names.get() == lazy.get();
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void renamedCallKeepsItsTypeWhereItsDeclarationIsRenamedToo() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new ChangeMethodName("a.A addItem(String)", "add", null, null),
+        new ChangeMethodName("a.A describe()", "toString", null, null)),
+      java(
+        """
+          package a;
+
+          public class A {
+              public void addItem(String item) {}
+              public void add(int count) {}
+
+              public String describe() { return ""; }
+          }
+          """,
+        """
+          package a;
+
+          public class A {
+              public void add(String item) {}
+              public void add(int count) {}
+
+              public String toString() { return ""; }
+          }
+          """
+      ),
+      java(
+        """
+          class Test {
+              Object test(a.A a) {
+                  a.addItem("x");
+
+                  return a.describe();
+              }
+          }
+          """,
+        """
+          class Test {
+              Object test(a.A a) {
+                  a.add("x");
+
+                  return a.toString();
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void renamedCallOnASubtypeCallsItsOverride() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("a.Base old()", "neu", null, null)),
+      java(
+        """
+          package a;
+          public class Base {
+              public Object old() { return null; }
+              public Object neu() { return null; }
+          }
+          """
+      ),
+      java(
+        """
+          package a;
+          public class Sub extends Base {
+              @Override
+              public String neu() { return null; }
+              Object withoutReceiver() {
+                  // no anonymous class, so the call is on a `Sub`
+                  return new java.util.EventObject(old());
+              }
+          }
+          """,
+        """
+          package a;
+          public class Sub extends Base {
+              @Override
+              public String neu() { return null; }
+              Object withoutReceiver() {
+                  // no anonymous class, so the call is on a `Sub`
+                  return new java.util.EventObject(neu());
+              }
+          }
+          """
+      ),
+      java(
+        """
+          import a.Sub;
+
+          class Test {
+              Object test(Sub sub) {
+                  return sub.old();
+              }
+          }
+          """,
+        """
+          import a.Sub;
+
+          class Test {
+              Object test(Sub sub) {
+                  return sub.neu();
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void renamedCallCallsTheOverloadOfTheNewNameThatItsArgumentsFit() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("a.A old(String)", "neu", null, null)),
+      java(
+        """
+          package a;
+          public class A {
+              public Object old(String s) { return null; }
+              public String neu(String s) { return null; }
+              public int neu(Integer i) { return 0; }
+          }
+          """
+      ),
+      java(
+        """
+          import a.A;
+
+          class Test {
+              Object test(A a) {
+                  return a.old("");
+              }
+          }
+          """,
+        """
+          import a.A;
+
+          class Test {
+              Object test(A a) {
+                  return a.neu("");
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void renamedCallOnARawTypeKeepsItsType() {
+    rewriteRun(
+      // javac has these calls return a `List`, the erasure of `neu()`'s type, where they keep the type of `old()`
+      spec -> spec.recipe(new ChangeMethodName("a.Box old()", "neu", null, null))
+        .recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build()),
+      java(
+        """
+          package a;
+          import java.util.List;
+          public class Box<T> {
+              public T old() { return null; }
+              public List<String> neu() { return null; }
+          }
+          """
+      ),
+      java(
+        """
+          import a.Box;
+
+          class Test {
+              Object test(Box box) {
+                  return box.old();
+              }
+          }
+          """,
+        """
+          import a.Box;
+
+          class Test {
+              Object test(Box box) {
+                  return box.neu();
+              }
+          }
+          """,
+        spec -> spec.afterRecipe(ChangeMethodNameTest::assertCallsReturnObject)
+      ),
+      java(
+        """
+          import a.Box;
+
+          class Strings extends Box<String> {
+              Object test() {
+                  return new Box() {
+                      Object anonymous = old();
+                  };
+              }
+          }
+          """,
+        """
+          import a.Box;
+
+          class Strings extends Box<String> {
+              Object test() {
+                  return new Box() {
+                      Object anonymous = neu();
+                  };
+              }
+          }
+          """,
+        spec -> spec.afterRecipe(ChangeMethodNameTest::assertCallsReturnObject)
+      )
+    );
+  }
+
+  private static void assertCallsReturnObject(J.CompilationUnit cu) {
+    new JavaIsoVisitor<Integer>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+        assertThat(requireNonNull(method.getMethodType()).getReturnType()).hasToString("java.lang.Object");
+        return method;
       }
-      """;
+    }.visit(cu, 0);
+  }
 
-    @Test
-    void chainedRenamedCallsHaveTheTypesOfTheMethodsTheyCall() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new ChangeMethodName("a.Multi transform()", "select", null, null),
-            new ChangeMethodName("a.Multi.Transform byTakingFirstItems(..)", "first", null, true)),
-          java(multi),
-          java(
-            """
-              import a.Multi;
+  @Test
+  void renamedCallOfAStaticMethodOfAGenericTypeHasItsTypes() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("a.Box old()", "neu", null, null)),
+      java(
+        """
+          package a;
+          public interface Box<T> {
+              static Object old() { return null; }
+              static String neu() { return null; }
+          }
+          """
+      ),
+      java(
+        """
+          import a.Box;
 
-              class Test {
-                  Object test(Multi<String> multi) {
-                      return multi.transform().byTakingFirstItems(2);
-                  }
+          class Test {
+              Object test() {
+                  return Box.old();
               }
-              """,
-            """
-              import a.Multi;
+          }
+          """,
+        """
+          import a.Box;
 
-              class Test {
-                  Object test(Multi<String> multi) {
-                      return multi.select().first(2);
-                  }
+          class Test {
+              Object test() {
+                  return Box.neu();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      ),
+      java(
+        """
+          import static a.Box.old;
 
-    @Test
-    void renamedCallKeepsTheTypesInferredForIt() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("a.Multi apply(..)", "map", null, null)),
-          java(multi),
-          java(
-            """
-              import a.Multi;
-
-              class Test {
-                  Multi<Integer> test(Multi<String> multi) {
-                      return multi.apply(String::length);
-                  }
+          class Imported {
+              Object test() {
+                  return old();
               }
-              """,
-            """
-              import a.Multi;
+          }
+          """,
+        """
+          import static a.Box.neu;
 
-              class Test {
-                  Multi<Integer> test(Multi<String> multi) {
-                      return multi.map(String::length);
-                  }
+          class Imported {
+              Object test() {
+                  return neu();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void renamedCallOnASubtypeHasTheTypeArgumentsOfItsSupertype() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("a.Holder boxed()", "get", null, null)),
-          java(
-            """
-              package a;
-
-              import java.util.List;
-
-              public interface Holder<T> {
-                  default List<T> boxed() { return null; }
-                  default T get() { return null; }
+  @Test
+  void renamedCallWithoutAReceiverInAGenericTypeHasTheNewMethodsTypes() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeMethodName("a.Box old()", "neu", null, null)),
+      java(
+        """
+          package a;
+          public abstract class Box<T> {
+              abstract Object old();
+              abstract T neu();
+              Object test() {
+                  return old();
               }
-              """
-          ),
-          java(
-            """
-              package a;
-
-              public class Names implements Holder<String> {
+          }
+          """,
+        """
+          package a;
+          public abstract class Box<T> {
+              abstract Object old();
+              abstract T neu();
+              Object test() {
+                  return neu();
               }
-              """
-          ),
-          java(
-            """
-              package a;
+          }
+          """
+      )
+    );
+  }
 
-              public class Lazy<V> implements Holder<V> {
+  @Test
+  void renamedCallThrowsTheExceptionsOfTheReceiversTypeArguments() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new ChangeMethodName("a.Action run()", "call", null, null),
+        new ChangeMethodName("a.Action runAll()", "first", null, null)),
+      java(
+        """
+          package a;
+
+          import java.util.List;
+
+          public interface Action<T, E extends Exception> {
+              default T run() throws E { return null; }
+              default T call() throws E { return null; }
+
+              default List<T> runAll() throws E { return null; }
+              default T first() throws E { return null; }
+          }
+          """
+      ),
+      java(
+        """
+          import a.Action;
+
+          import java.io.IOException;
+
+          class Test {
+              Object test(Action<String, IOException> action) throws IOException {
+                  action.run();
+                  return action.runAll();
               }
-              """
-          ),
-          java(
-            """
-              import a.Lazy;
-              import a.Names;
+          }
+          """,
+        """
+          import a.Action;
 
-              class Test {
-                  Object test(Names names, Lazy<Integer> lazy) {
-                      return names.boxed() == lazy.boxed();
-                  }
+          import java.io.IOException;
+
+          class Test {
+              Object test(Action<String, IOException> action) throws IOException {
+                  action.call();
+                  return action.first();
               }
-              """,
-            """
-              import a.Lazy;
-              import a.Names;
-
-              class Test {
-                  Object test(Names names, Lazy<Integer> lazy) {
-                      return names.get() == lazy.get();
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void renamedCallKeepsItsTypeWhereItsDeclarationIsRenamedToo() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new ChangeMethodName("a.A addItem(String)", "add", null, null),
-            new ChangeMethodName("a.A describe()", "toString", null, null)),
-          java(
-            """
-              package a;
-
-              public class A {
-                  public void addItem(String item) {}
-                  public void add(int count) {}
-
-                  public String describe() { return ""; }
-              }
-              """,
-            """
-              package a;
-
-              public class A {
-                  public void add(String item) {}
-                  public void add(int count) {}
-
-                  public String toString() { return ""; }
-              }
-              """
-          ),
-          java(
-            """
-              class Test {
-                  Object test(a.A a) {
-                      a.addItem("x");
-
-                      return a.describe();
-                  }
-              }
-              """,
-            """
-              class Test {
-                  Object test(a.A a) {
-                      a.add("x");
-
-                      return a.toString();
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void renamedCallOnASubtypeCallsItsOverride() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("a.Base old()", "neu", null, null)),
-          java(
-            """
-              package a;
-              public class Base {
-                  public Object old() { return null; }
-                  public Object neu() { return null; }
-              }
-              """
-          ),
-          java(
-            """
-              package a;
-              public class Sub extends Base {
-                  @Override
-                  public String neu() { return null; }
-                  Object withoutReceiver() {
-                      // no anonymous class, so the call is on a `Sub`
-                      return new java.util.EventObject(old());
-                  }
-              }
-              """,
-            """
-              package a;
-              public class Sub extends Base {
-                  @Override
-                  public String neu() { return null; }
-                  Object withoutReceiver() {
-                      // no anonymous class, so the call is on a `Sub`
-                      return new java.util.EventObject(neu());
-                  }
-              }
-              """
-          ),
-          java(
-            """
-              import a.Sub;
-
-              class Test {
-                  Object test(Sub sub) {
-                      return sub.old();
-                  }
-              }
-              """,
-            """
-              import a.Sub;
-
-              class Test {
-                  Object test(Sub sub) {
-                      return sub.neu();
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void renamedCallCallsTheOverloadOfTheNewNameThatItsArgumentsFit() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("a.A old(String)", "neu", null, null)),
-          java(
-            """
-              package a;
-              public class A {
-                  public Object old(String s) { return null; }
-                  public String neu(String s) { return null; }
-                  public int neu(Integer i) { return 0; }
-              }
-              """
-          ),
-          java(
-            """
-              import a.A;
-
-              class Test {
-                  Object test(A a) {
-                      return a.old("");
-                  }
-              }
-              """,
-            """
-              import a.A;
-
-              class Test {
-                  Object test(A a) {
-                      return a.neu("");
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void renamedCallOnARawTypeKeepsItsType() {
-        rewriteRun(
-          // javac has these calls return a `List`, the erasure of `neu()`'s type, where they keep the type of `old()`
-          spec -> spec.recipe(new ChangeMethodName("a.Box old()", "neu", null, null))
-            .recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build()),
-          java(
-            """
-              package a;
-              import java.util.List;
-              public class Box<T> {
-                  public T old() { return null; }
-                  public List<String> neu() { return null; }
-              }
-              """
-          ),
-          java(
-            """
-              import a.Box;
-
-              class Test {
-                  Object test(Box box) {
-                      return box.old();
-                  }
-              }
-              """,
-            """
-              import a.Box;
-
-              class Test {
-                  Object test(Box box) {
-                      return box.neu();
-                  }
-              }
-              """,
-            spec -> spec.afterRecipe(ChangeMethodNameTest::assertCallsReturnObject)
-          ),
-          java(
-            """
-              import a.Box;
-
-              class Strings extends Box<String> {
-                  Object test() {
-                      return new Box() {
-                          Object anonymous = old();
-                      };
-                  }
-              }
-              """,
-            """
-              import a.Box;
-
-              class Strings extends Box<String> {
-                  Object test() {
-                      return new Box() {
-                          Object anonymous = neu();
-                      };
-                  }
-              }
-              """,
-            spec -> spec.afterRecipe(ChangeMethodNameTest::assertCallsReturnObject)
-          )
-        );
-    }
-
-    private static void assertCallsReturnObject(J.CompilationUnit cu) {
-        new JavaIsoVisitor<Integer>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
-                assertThat(requireNonNull(method.getMethodType()).getReturnType()).hasToString("java.lang.Object");
-                return method;
-            }
-        }.visit(cu, 0);
-    }
-
-    @Test
-    void renamedCallOfAStaticMethodOfAGenericTypeHasItsTypes() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("a.Box old()", "neu", null, null)),
-          java(
-            """
-              package a;
-              public interface Box<T> {
-                  static Object old() { return null; }
-                  static String neu() { return null; }
-              }
-              """
-          ),
-          java(
-            """
-              import a.Box;
-
-              class Test {
-                  Object test() {
-                      return Box.old();
-                  }
-              }
-              """,
-            """
-              import a.Box;
-
-              class Test {
-                  Object test() {
-                      return Box.neu();
-                  }
-              }
-              """
-          ),
-          java(
-            """
-              import static a.Box.old;
-
-              class Imported {
-                  Object test() {
-                      return old();
-                  }
-              }
-              """,
-            """
-              import static a.Box.neu;
-
-              class Imported {
-                  Object test() {
-                      return neu();
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void renamedCallWithoutAReceiverInAGenericTypeHasTheNewMethodsTypes() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeMethodName("a.Box old()", "neu", null, null)),
-          java(
-            """
-              package a;
-              public abstract class Box<T> {
-                  abstract Object old();
-                  abstract T neu();
-                  Object test() {
-                      return old();
-                  }
-              }
-              """,
-            """
-              package a;
-              public abstract class Box<T> {
-                  abstract Object old();
-                  abstract T neu();
-                  Object test() {
-                      return neu();
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void renamedCallThrowsTheExceptionsOfTheReceiversTypeArguments() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new ChangeMethodName("a.Action run()", "call", null, null),
-            new ChangeMethodName("a.Action runAll()", "first", null, null)),
-          java(
-            """
-              package a;
-
-              import java.util.List;
-
-              public interface Action<T, E extends Exception> {
-                  default T run() throws E { return null; }
-                  default T call() throws E { return null; }
-
-                  default List<T> runAll() throws E { return null; }
-                  default T first() throws E { return null; }
-              }
-              """
-          ),
-          java(
-            """
-              import a.Action;
-
-              import java.io.IOException;
-
-              class Test {
-                  Object test(Action<String, IOException> action) throws IOException {
-                      action.run();
-                      return action.runAll();
-                  }
-              }
-              """,
-            """
-              import a.Action;
-
-              import java.io.IOException;
-
-              class Test {
-                  Object test(Action<String, IOException> action) throws IOException {
-                      action.call();
-                      return action.first();
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

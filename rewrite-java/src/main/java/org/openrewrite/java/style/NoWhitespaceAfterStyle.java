@@ -23,79 +23,79 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class NoWhitespaceAfterStyle implements Style {
-    /**
-     * Whether whitespace is allowed if the token is at a linebreak.
-     */
-    Boolean allowLineBreaks;
+  /**
+   * Whether whitespace is allowed if the token is at a linebreak.
+   */
+  Boolean allowLineBreaks;
 
-    /**
-     * A type-cast. For example: {@code (String) itr.next()}
-     */
-    Boolean typecast;
+  /**
+   * A type-cast. For example: {@code (String) itr.next()}
+   */
+  Boolean typecast;
 
-    /**
-     * A :: reference to a method or constructor.
-     */
-    Boolean methodRef;
+  /**
+   * A :: reference to a method or constructor.
+   */
+  Boolean methodRef;
 
-    /**
-     * An array declaration.
-     */
-    Boolean arrayDeclarator;
+  /**
+   * An array declaration.
+   */
+  Boolean arrayDeclarator;
 
-    /**
-     * An @ annotation symbol.
-     */
-    Boolean annotation;
+  /**
+   * An @ annotation symbol.
+   */
+  Boolean annotation;
 
-    /**
-     * An array initialization.
-     */
-    Boolean arrayInitializer;
+  /**
+   * An array initialization.
+   */
+  Boolean arrayInitializer;
 
-    /**
-     * The array index operator.
-     */
-    Boolean indexOperation;
+  /**
+   * The array index operator.
+   */
+  Boolean indexOperation;
 
-    /**
-     * The . (dot) operator.
-     */
-    Boolean dot;
+  /**
+   * The . (dot) operator.
+   */
+  Boolean dot;
 
-    /**
-     * The ++ (prefix increment) operator.
-     */
-    Boolean inc;
+  /**
+   * The ++ (prefix increment) operator.
+   */
+  Boolean inc;
 
-    /**
-     * The -- (prefix decrement) operator.
-     */
-    Boolean dec;
+  /**
+   * The -- (prefix decrement) operator.
+   */
+  Boolean dec;
 
-    /**
-     * The ~ (bitwise complement) operator.
-     */
-    Boolean bnoc;
+  /**
+   * The ~ (bitwise complement) operator.
+   */
+  Boolean bnoc;
 
-    /**
-     * The ! (logical complement) operator.
-     */
-    Boolean lnot;
+  /**
+   * The ! (logical complement) operator.
+   */
+  Boolean lnot;
 
-    /**
-     * The - (unary minus) operator.
-     */
-    Boolean unaryPlus;
+  /**
+   * The - (unary minus) operator.
+   */
+  Boolean unaryPlus;
 
-    /**
-     * The + (unary plus) operator.
-     */
-    Boolean unaryMinus;
+  /**
+   * The + (unary plus) operator.
+   */
+  Boolean unaryMinus;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.noWhitespaceAfterStyle(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.noWhitespaceAfterStyle(), this);
+  }
 
 }

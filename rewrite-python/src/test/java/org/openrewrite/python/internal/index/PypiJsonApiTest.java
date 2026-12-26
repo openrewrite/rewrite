@@ -31,76 +31,76 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PypiJsonApiTest {
 
-    MockWebServer server;
-    HttpSender httpSender = new HttpUrlConnectionSender();
+  MockWebServer server;
+  HttpSender httpSender = new HttpUrlConnectionSender();
 
-    @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
-    }
+  @BeforeEach
+  void setUp() throws IOException {
+    server = new MockWebServer();
+    server.start();
+  }
 
-    @AfterEach
-    void tearDown() throws IOException {
-        server.shutdown();
-    }
+  @AfterEach
+  void tearDown() throws IOException {
+    server.shutdown();
+  }
 
-    private String baseUrl() {
-        String url = server.url("/").toString();
-        return url.substring(0, url.length() - 1);
-    }
+  private String baseUrl() {
+    String url = server.url("/").toString();
+    return url.substring(0, url.length() - 1);
+  }
 
-    @Test
-    void digests() throws InterruptedException {
-        server.enqueue(new MockResponse()
-          .setHeader("Content-Type", "application/json")
-          .setBody("""
-            {
-              "info": {"name": "requests", "version": "2.31.0"},
-              "urls": [
-                {"digests": {"md5": "aa", "sha256": "58cd2187c01e70e6e26505bca751777aa9f2ee0b7f4300988b709f44e013003f"}},
-                {"digests": {"sha256": "942c5a758f98d790eaed1a29cb6eefc7ffb0d1cf7af05c3d2791656dbd6ad1e1"}}
-              ]
-            }
-            """));
+  @Test
+  void digests() throws InterruptedException {
+    server.enqueue(new MockResponse()
+      .setHeader("Content-Type", "application/json")
+      .setBody("""
+        {
+          "info": {"name": "requests", "version": "2.31.0"},
+          "urls": [
+            {"digests": {"md5": "aa", "sha256": "58cd2187c01e70e6e26505bca751777aa9f2ee0b7f4300988b709f44e013003f"}},
+            {"digests": {"sha256": "942c5a758f98d790eaed1a29cb6eefc7ffb0d1cf7af05c3d2791656dbd6ad1e1"}}
+          ]
+        }
+        """));
 
-        List<String> digests = PypiJsonApi.sha256Digests(httpSender, baseUrl(), "requests", "2.31.0");
-        assertThat(server.takeRequest().getPath()).isEqualTo("/pypi/requests/2.31.0/json");
-        assertThat(digests).containsExactly(
-          "58cd2187c01e70e6e26505bca751777aa9f2ee0b7f4300988b709f44e013003f",
-          "942c5a758f98d790eaed1a29cb6eefc7ffb0d1cf7af05c3d2791656dbd6ad1e1");
-    }
+    List<String> digests = PypiJsonApi.sha256Digests(httpSender, baseUrl(), "requests", "2.31.0");
+    assertThat(server.takeRequest().getPath()).isEqualTo("/pypi/requests/2.31.0/json");
+    assertThat(digests).containsExactly(
+      "58cd2187c01e70e6e26505bca751777aa9f2ee0b7f4300988b709f44e013003f",
+      "942c5a758f98d790eaed1a29cb6eefc7ffb0d1cf7af05c3d2791656dbd6ad1e1");
+  }
 
-    @Test
-    void notFoundReturnsNull() {
-        server.enqueue(new MockResponse().setResponseCode(404));
-        assertThat(PypiJsonApi.sha256Digests(httpSender, baseUrl(), "requests", "0.0.0")).isNull();
-    }
+  @Test
+  void notFoundReturnsNull() {
+    server.enqueue(new MockResponse().setResponseCode(404));
+    assertThat(PypiJsonApi.sha256Digests(httpSender, baseUrl(), "requests", "0.0.0")).isNull();
+  }
 
-    @Test
-    void malformedBodyReturnsNull() {
-        server.enqueue(new MockResponse()
-          .setHeader("Content-Type", "application/json")
-          .setBody("not json"));
-        assertThat(PypiJsonApi.sha256Digests(httpSender, baseUrl(), "requests", "2.31.0")).isNull();
-    }
+  @Test
+  void malformedBodyReturnsNull() {
+    server.enqueue(new MockResponse()
+      .setHeader("Content-Type", "application/json")
+      .setBody("not json"));
+    assertThat(PypiJsonApi.sha256Digests(httpSender, baseUrl(), "requests", "2.31.0")).isNull();
+  }
 
-    @Test
-    void connectionFailureReturnsNull() throws IOException {
-        String base = baseUrl();
-        server.shutdown();
-        assertThat(PypiJsonApi.sha256Digests(httpSender, base, "requests", "2.31.0")).isNull();
-    }
+  @Test
+  void connectionFailureReturnsNull() throws IOException {
+    String base = baseUrl();
+    server.shutdown();
+    assertThat(PypiJsonApi.sha256Digests(httpSender, base, "requests", "2.31.0")).isNull();
+  }
 
-    @Test
-    void isPypiOnlyForPypiHosts() {
-        assertThat(PypiJsonApi.isPypi(index("https://pypi.org/simple"))).isTrue();
-        assertThat(PypiJsonApi.isPypi(index("https://user:pass@pypi.org/simple"))).isTrue();
-        assertThat(PypiJsonApi.isPypi(index("https://mirror.example.com/simple"))).isFalse();
-        assertThat(PypiJsonApi.isPypi(index("https://notpypi.org/simple"))).isFalse();
-    }
+  @Test
+  void isPypiOnlyForPypiHosts() {
+    assertThat(PypiJsonApi.isPypi(index("https://pypi.org/simple"))).isTrue();
+    assertThat(PypiJsonApi.isPypi(index("https://user:pass@pypi.org/simple"))).isTrue();
+    assertThat(PypiJsonApi.isPypi(index("https://mirror.example.com/simple"))).isFalse();
+    assertThat(PypiJsonApi.isPypi(index("https://notpypi.org/simple"))).isFalse();
+  }
 
-    private static PythonPackageIndex index(String url) {
-        return new PythonPackageIndex("test", url, true, null, null, false);
-    }
+  private static PythonPackageIndex index(String url) {
+    return new PythonPackageIndex("test", url, true, null, null, false);
+  }
 }

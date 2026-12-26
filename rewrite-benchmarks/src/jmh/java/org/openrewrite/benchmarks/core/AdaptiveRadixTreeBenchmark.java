@@ -48,110 +48,110 @@ import java.util.concurrent.TimeUnit;
 @OutputTimeUnit(TimeUnit.MILLISECONDS)
 public class AdaptiveRadixTreeBenchmark {
 
-    @State(Scope.Benchmark)
-    public static class Data {
-        List<byte[]> signatures;
-        List<byte[]> deepChain;
+  @State(Scope.Benchmark)
+  public static class Data {
+    List<byte[]> signatures;
+    List<byte[]> deepChain;
 
-        AdaptiveRadixTree<Integer> prebuiltSignatures;
-        AdaptiveRadixTree<Integer> prebuiltDeepChain;
+    AdaptiveRadixTree<Integer> prebuiltSignatures;
+    AdaptiveRadixTree<Integer> prebuiltDeepChain;
 
-        @Setup(Level.Trial)
-        public void setup() {
-            signatures = generateSignatures();
-            deepChain = generateDeepChain(2_000);
+    @Setup(Level.Trial)
+    public void setup() {
+      signatures = generateSignatures();
+      deepChain = generateDeepChain(2_000);
 
-            prebuiltSignatures = build(signatures);
-            prebuiltDeepChain = build(deepChain);
-        }
+      prebuiltSignatures = build(signatures);
+      prebuiltDeepChain = build(deepChain);
+    }
 
-        private static AdaptiveRadixTree<Integer> build(List<byte[]> keys) {
-            AdaptiveRadixTree<Integer> tree = new AdaptiveRadixTree<>();
-            for (int i = 0; i < keys.size(); i++) {
-                tree.insert(keys.get(i), i);
-            }
-            return tree;
-        }
+    private static AdaptiveRadixTree<Integer> build(List<byte[]> keys) {
+      AdaptiveRadixTree<Integer> tree = new AdaptiveRadixTree<>();
+      for (int i = 0; i < keys.size(); i++) {
+        tree.insert(keys.get(i), i);
+      }
+      return tree;
+    }
 
-        private static List<byte[]> generateSignatures() {
-            String[] roots = {
-                    "java.lang", "java.util", "java.util.concurrent", "java.util.stream",
-                    "java.io", "java.nio.file", "com.example.app.service", "com.example.app.model",
-                    "org.openrewrite.java.tree", "org.openrewrite.java.internal",
+    private static List<byte[]> generateSignatures() {
+      String[] roots = {
+        "java.lang", "java.util", "java.util.concurrent", "java.util.stream",
+        "java.io", "java.nio.file", "com.example.app.service", "com.example.app.model",
+        "org.openrewrite.java.tree", "org.openrewrite.java.internal",
             };
-            String[] returns = {"void", "boolean", "int", "java.lang.String", "java.util.List", "java.lang.Object"};
-            List<byte[]> keys = new ArrayList<>();
-            for (String root : roots) {
-                for (int c = 0; c < 25; c++) {
-                    String cls = root + ".Class" + c;
-                    keys.add(cls.getBytes(StandardCharsets.UTF_8));
-                    for (int f = 0; f < 6; f++) {
-                        keys.add((cls + " field" + f).getBytes(StandardCharsets.UTF_8));
-                    }
-                    for (int m = 0; m < 12; m++) {
-                        String ret = returns[m % returns.length];
-                        String params = m % 3 == 0 ? "" :
-                                m % 3 == 1 ? "java.lang.String" :
-                                        "java.lang.String,int,java.util.List";
-                        keys.add((cls + "{name=method" + m + ",return=" + ret +
-                                  ",parameters=[" + params + "]}").getBytes(StandardCharsets.UTF_8));
-                    }
-                }
-            }
-            return keys;
+      String[] returns = {"void", "boolean", "int", "java.lang.String", "java.util.List", "java.lang.Object"};
+      List<byte[]> keys = new ArrayList<>();
+      for (String root : roots) {
+        for (int c = 0; c < 25; c++) {
+          String cls = root + ".Class" + c;
+          keys.add(cls.getBytes(StandardCharsets.UTF_8));
+          for (int f = 0; f < 6; f++) {
+            keys.add((cls + " field" + f).getBytes(StandardCharsets.UTF_8));
+          }
+          for (int m = 0; m < 12; m++) {
+            String ret = returns[m % returns.length];
+            String params = m % 3 == 0 ? "" :
+              m % 3 == 1 ? "java.lang.String" :
+                "java.lang.String,int,java.util.List";
+            keys.add((cls + "{name=method" + m + ",return=" + ret +
+              ",parameters=[" + params + "]}").getBytes(StandardCharsets.UTF_8));
+          }
         }
-
-        private static List<byte[]> generateDeepChain(int depth) {
-            List<byte[]> keys = new ArrayList<>(depth);
-            StringBuilder sb = new StringBuilder(depth);
-            for (int i = 0; i < depth; i++) {
-                sb.append('a');
-                keys.add(sb.toString().getBytes(StandardCharsets.UTF_8));
-            }
-            return keys;
-        }
+      }
+      return keys;
     }
 
-    @Benchmark
-    public AdaptiveRadixTree<Integer> insertSignatures(Data data) {
-        AdaptiveRadixTree<Integer> tree = new AdaptiveRadixTree<>();
-        List<byte[]> keys = data.signatures;
-        for (int i = 0; i < keys.size(); i++) {
-            tree.insert(keys.get(i), i);
-        }
-        return tree;
+    private static List<byte[]> generateDeepChain(int depth) {
+      List<byte[]> keys = new ArrayList<>(depth);
+      StringBuilder sb = new StringBuilder(depth);
+      for (int i = 0; i < depth; i++) {
+        sb.append('a');
+        keys.add(sb.toString().getBytes(StandardCharsets.UTF_8));
+      }
+      return keys;
     }
+  }
 
-    @Benchmark
-    public void searchSignatures(Data data, Blackhole bh) {
-        List<byte[]> keys = data.signatures;
-        for (int i = 0; i < keys.size(); i++) {
-            bh.consume(data.prebuiltSignatures.search(keys.get(i)));
-        }
+  @Benchmark
+  public AdaptiveRadixTree<Integer> insertSignatures(Data data) {
+    AdaptiveRadixTree<Integer> tree = new AdaptiveRadixTree<>();
+    List<byte[]> keys = data.signatures;
+    for (int i = 0; i < keys.size(); i++) {
+      tree.insert(keys.get(i), i);
     }
+    return tree;
+  }
 
-    @Benchmark
-    public AdaptiveRadixTree<Integer> insertDeepChain(Data data) {
-        AdaptiveRadixTree<Integer> tree = new AdaptiveRadixTree<>();
-        List<byte[]> keys = data.deepChain;
-        for (int i = 0; i < keys.size(); i++) {
-            tree.insert(keys.get(i), i);
-        }
-        return tree;
+  @Benchmark
+  public void searchSignatures(Data data, Blackhole bh) {
+    List<byte[]> keys = data.signatures;
+    for (int i = 0; i < keys.size(); i++) {
+      bh.consume(data.prebuiltSignatures.search(keys.get(i)));
     }
+  }
 
-    @Benchmark
-    public void searchDeepChain(Data data, Blackhole bh) {
-        List<byte[]> keys = data.deepChain;
-        for (int i = 0; i < keys.size(); i++) {
-            bh.consume(data.prebuiltDeepChain.search(keys.get(i)));
-        }
+  @Benchmark
+  public AdaptiveRadixTree<Integer> insertDeepChain(Data data) {
+    AdaptiveRadixTree<Integer> tree = new AdaptiveRadixTree<>();
+    List<byte[]> keys = data.deepChain;
+    for (int i = 0; i < keys.size(); i++) {
+      tree.insert(keys.get(i), i);
     }
+    return tree;
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(AdaptiveRadixTreeBenchmark.class.getSimpleName())
-                .build();
-        new Runner(opt).run();
+  @Benchmark
+  public void searchDeepChain(Data data, Blackhole bh) {
+    List<byte[]> keys = data.deepChain;
+    for (int i = 0; i < keys.size(); i++) {
+      bh.consume(data.prebuiltDeepChain.search(keys.get(i)));
     }
+  }
+
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(AdaptiveRadixTreeBenchmark.class.getSimpleName())
+      .build();
+    new Runner(opt).run();
+  }
 }

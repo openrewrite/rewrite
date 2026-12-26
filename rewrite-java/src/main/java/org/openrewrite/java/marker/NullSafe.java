@@ -41,33 +41,33 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Getter
 @With
 public class NullSafe implements Marker, RpcCodec<NullSafe> {
-    private final UUID id;
+  private final UUID id;
 
-    /**
-     * Whitespace between '?' and '.' when they are separated (e.g., by a newline).
-     */
-    private final Space dotPrefix;
+  /**
+   * Whitespace between '?' and '.' when they are separated (e.g., by a newline).
+   */
+  private final Space dotPrefix;
 
-    public NullSafe(UUID id) {
-        this(id, Space.EMPTY);
-    }
+  public NullSafe(UUID id) {
+    this(id, Space.EMPTY);
+  }
 
-    @ConstructorProperties({"id", "dotPrefix"})
-    public NullSafe(UUID id, Space dotPrefix) {
-        this.id = id;
-        this.dotPrefix = dotPrefix != null ? dotPrefix : Space.EMPTY;
-    }
+  @ConstructorProperties({"id", "dotPrefix"})
+  public NullSafe(UUID id, Space dotPrefix) {
+    this.id = id;
+    this.dotPrefix = dotPrefix != null ? dotPrefix : Space.EMPTY;
+  }
 
-    @Override
-    public void rpcSend(NullSafe after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getDotPrefix()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(NullSafe after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getDotPrefix()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public NullSafe rpcReceive(NullSafe before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withDotPrefix(q.receive(before.getDotPrefix(), space -> new JavaReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public NullSafe rpcReceive(NullSafe before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withDotPrefix(q.receive(before.getDotPrefix(), space -> new JavaReceiver().visitSpace(space, q)));
+  }
 }

@@ -24,118 +24,118 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class CreateXmlFileTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void hasCreatedFile() {
-        @Language("xml")
-        String fileContents = """
+  @DocumentExample
+  @Test
+  void hasCreatedFile() {
+    @Language("xml")
+    String fileContents = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <library>
+          <book id="1">
+              <title>The Great Gatsby</title>
+              <author>F. Scott Fitzgerald</author>
+              <year>1925</year>
+          </book>
+          <book id="2">
+              <title>To Kill a Mockingbird</title>
+              <author>Harper Lee</author>
+              <year>1960</year>
+          </book>
+      </library>
+      """;
+    rewriteRun(
+      spec -> spec.recipe(new CreateXmlFile(
+        "test/test.xml",
+        fileContents,
+        null
+      )),
+      xml(
+        doesNotExist(),
+        fileContents,
+        spec -> spec.path("test/test.xml")
+      )
+    );
+  }
+
+  @Test
+  void hasOverwrittenFile() {
+    String fileContents = """
+      <?xml version="1.1" encoding="UTF-8"?>
+      <after/>
+      """;
+    rewriteRun(
+      spec -> spec.recipe(new CreateXmlFile(
+        "test/test.xml",
+        fileContents,
+        true
+      )),
+      xml(
+        """
           <?xml version="1.0" encoding="UTF-8"?>
-          <library>
-              <book id="1">
-                  <title>The Great Gatsby</title>
-                  <author>F. Scott Fitzgerald</author>
-                  <year>1925</year>
-              </book>
-              <book id="2">
-                  <title>To Kill a Mockingbird</title>
-                  <author>Harper Lee</author>
-                  <year>1960</year>
-              </book>
-          </library>
-          """;
-        rewriteRun(
-          spec -> spec.recipe(new CreateXmlFile(
-            "test/test.xml",
-            fileContents,
-            null
-          )),
-          xml(
-            doesNotExist(),
-            fileContents,
-            spec -> spec.path("test/test.xml")
-          )
-        );
-    }
+          <before/>
+          """,
+        fileContents,
+        spec -> spec.path("test/test.xml").noTrim()
+      )
+    );
+  }
 
-    @Test
-    void hasOverwrittenFile() {
-        String fileContents = """
-          <?xml version="1.1" encoding="UTF-8"?>
-          <after/>
-          """;
-        rewriteRun(
-          spec -> spec.recipe(new CreateXmlFile(
-            "test/test.xml",
-            fileContents,
-            true
-          )),
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <before/>
-              """,
-            fileContents,
-            spec -> spec.path("test/test.xml").noTrim()
-          )
-        );
-    }
+  @Test
+  void shouldNotChangeExistingFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateXmlFile(
+        "test/test.xml",
+        null,
+        false
+      )),
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <test/>
+          """,
+        spec -> spec.path("test/test.xml")
+      )
+    );
+  }
 
-    @Test
-    void shouldNotChangeExistingFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateXmlFile(
-            "test/test.xml",
-            null,
-            false
-          )),
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <test/>
-              """,
-            spec -> spec.path("test/test.xml")
-          )
-        );
-    }
+  @Test
+  void shouldNotChangeExistingFileWhenOverwriteNull() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateXmlFile(
+        "test/test.xml",
+        null,
+        null
+      )),
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <test/>
+          """,
+        spec -> spec.path("test/test.xml")
+      )
+    );
+  }
 
-    @Test
-    void shouldNotChangeExistingFileWhenOverwriteNull() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateXmlFile(
-            "test/test.xml",
-            null,
-            null
-          )),
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <test/>
-              """,
-            spec -> spec.path("test/test.xml")
-          )
-        );
-    }
-
-    @Test
-    void shouldAddAnotherFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateXmlFile(
-            "test/test-file-2.xml",
-            null,
-            true
-          )),
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <test/>
-              """,
-            spec -> spec.path("test/test-file-1.xml")
-          ),
-          xml(
-            doesNotExist(),
-            "",
-            spec -> spec.path("test/test-file-2.xml")
-          )
-        );
-    }
+  @Test
+  void shouldAddAnotherFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateXmlFile(
+        "test/test-file-2.xml",
+        null,
+        true
+      )),
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <test/>
+          """,
+        spec -> spec.path("test/test-file-1.xml")
+      ),
+      xml(
+        doesNotExist(),
+        "",
+        spec -> spec.path("test/test-file-2.xml")
+      )
+    );
+  }
 }

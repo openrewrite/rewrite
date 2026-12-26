@@ -28,34 +28,34 @@ import java.util.Set;
 /// itself stays free of target-specific (Java) members and can also be generated for other targets.
 public abstract class XMLParserBase extends Parser {
 
-    /// When `true`, HTML [void elements](https://developer.mozilla.org/en-US/docs/Glossary/Void_element)
-    /// (e.g. `<br>`, `<img>`) may be written without a self-closing slash. Set by the parser driver for
-    /// HTML-like sources (.jsp, .html, ...). Defaults to `false` so that strict XML parsing is unaffected.
-    public boolean htmlMode = false;
+  /// When `true`, HTML [void elements](https://developer.mozilla.org/en-US/docs/Glossary/Void_element)
+  /// (e.g. `<br>`, `<img>`) may be written without a self-closing slash. Set by the parser driver for
+  /// HTML-like sources (.jsp, .html, ...). Defaults to `false` so that strict XML parsing is unaffected.
+  public boolean htmlMode = false;
 
-    private static final Set<String> VOID_ELEMENTS = new HashSet<>(Arrays.asList(
-            "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link",
-            "meta", "param", "source", "track", "wbr"));
+  private static final Set<String> VOID_ELEMENTS = new HashSet<>(Arrays.asList(
+    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link",
+    "meta", "param", "source", "track", "wbr"));
 
-    protected XMLParserBase(TokenStream input) {
-        super(input);
-    }
+  protected XMLParserBase(TokenStream input) {
+    super(input);
+  }
 
-    public boolean isVoidElement(@Nullable String name) {
-        return htmlMode && isHtmlVoidElement(name);
-    }
+  public boolean isVoidElement(@Nullable String name) {
+    return htmlMode && isHtmlVoidElement(name);
+  }
 
-    /// @return Whether the name is that of an HTML void element, regardless of [#htmlMode].
-    public static boolean isHtmlVoidElement(@Nullable String name) {
-        return name != null && VOID_ELEMENTS.contains(name.toLowerCase());
-    }
+  /// @return Whether the name is that of an HTML void element, regardless of [#htmlMode].
+  public static boolean isHtmlVoidElement(@Nullable String name) {
+    return name != null && VOID_ELEMENTS.contains(name.toLowerCase());
+  }
 
-    /**
-     * Whether the start tag just read is that of an HTML void element and its own end tag does not follow it
-     * directly, as it does in {@code <br></br>}.
-     */
-    public boolean isUnclosedVoidElement(@Nullable String name) {
-        return isVoidElement(name) && !(_input.LA(1) == XMLParser.OPEN && _input.LA(2) == XMLParser.SLASH &&
-                                        _input.LT(3).getText().equalsIgnoreCase(name));
-    }
+  /**
+   * Whether the start tag just read is that of an HTML void element and its own end tag does not follow it
+   * directly, as it does in {@code <br></br>}.
+   */
+  public boolean isUnclosedVoidElement(@Nullable String name) {
+    return isVoidElement(name) && !(_input.LA(1) == XMLParser.OPEN && _input.LA(2) == XMLParser.SLASH &&
+      _input.LT(3).getText().equalsIgnoreCase(name));
+  }
 }

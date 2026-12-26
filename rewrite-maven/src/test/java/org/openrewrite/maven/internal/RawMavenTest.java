@@ -22,66 +22,66 @@ import java.io.ByteArrayInputStream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class RawMavenTest {
-    @SuppressWarnings("ConstantConditions")
-    @Test
-    void emptyContainers() {
-        RawPom pom = RawPom.parse(
-          new ByteArrayInputStream(
-            //language=xml
-            """
-                  <project>
-                      <dependencyManagement>
-                          <!--  none, for now  -->
-                      </dependencyManagement>
-                      <dependencies>
-                          <!--  none, for now  -->
-                      </dependencies>
-                      <repositories>
-                          <!--  none, for now  -->
-                      </repositories>
-                      <licenses>
-                          <!--  none, for now  -->
-                      </licenses>
-                      <profiles>
-                          <!--  none, for now  -->
-                      </profiles>
-                  </project>
-              """.getBytes()),
-          null
-        );
+  @SuppressWarnings("ConstantConditions")
+  @Test
+  void emptyContainers() {
+    RawPom pom = RawPom.parse(
+      new ByteArrayInputStream(
+        //language=xml
+        """
+              <project>
+                  <dependencyManagement>
+                      <!--  none, for now  -->
+                  </dependencyManagement>
+                  <dependencies>
+                      <!--  none, for now  -->
+                  </dependencies>
+                  <repositories>
+                      <!--  none, for now  -->
+                  </repositories>
+                  <licenses>
+                      <!--  none, for now  -->
+                  </licenses>
+                  <profiles>
+                      <!--  none, for now  -->
+                  </profiles>
+              </project>
+          """.getBytes()),
+      null
+    );
 
-        assertThat(pom.getDependencyManagement().getDependencies()).isNull();
-        assertThat(pom.getRepositories().getRepositories()).isEmpty();
-        assertThat(pom.getLicenses().getLicenses()).isEmpty();
-        assertThat(pom.getProfiles().getProfiles()).isEmpty();
-    }
+    assertThat(pom.getDependencyManagement().getDependencies()).isNull();
+    assertThat(pom.getRepositories().getRepositories()).isEmpty();
+    assertThat(pom.getLicenses().getLicenses()).isEmpty();
+    assertThat(pom.getProfiles().getProfiles()).isEmpty();
+  }
 
-    @SuppressWarnings("ConstantConditions")
-    @Test
-    void dependencyManagement() {
-        RawPom pom = RawPom.parse(
-          new ByteArrayInputStream(
-            //language=xml
-            """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>my-app</artifactId>
-                    <version>1</version>
-                    <dependencyManagement>
-                      <dependencies>
-                        <dependency>
-                          <groupId>com.fasterxml.jackson.core</groupId>
-                          <artifactId>jackson-databind</artifactId>
-                          <version>latest.release</version>
-                        </dependency>
-                      </dependencies>
-                    </dependencyManagement>
-                  </project>
-              """.getBytes()),
-          null
-        );
+  @SuppressWarnings("ConstantConditions")
+  @Test
+  void dependencyManagement() {
+    RawPom pom = RawPom.parse(
+      new ByteArrayInputStream(
+        //language=xml
+        """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.fasterxml.jackson.core</groupId>
+                      <artifactId>jackson-databind</artifactId>
+                      <version>latest.release</version>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+              </project>
+          """.getBytes()),
+      null
+    );
 
-        assertThat(pom.getDependencyManagement().getDependencies().getDependencies()).isNotEmpty();
-    }
+    assertThat(pom.getDependencyManagement().getDependencies().getDependencies()).isNotEmpty();
+  }
 }

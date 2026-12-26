@@ -58,213 +58,213 @@ import static java.util.Collections.singletonList;
 @EqualsAndHashCode(callSuper = false)
 public class ChangePlugin extends Recipe {
 
-    @EqualsAndHashCode.Exclude
-    transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
+  @EqualsAndHashCode.Exclude
+  transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
-    @Option(displayName = "Plugin ID",
-            description = "The current Gradle plugin id.",
-            example = "org.openrewrite.rewrite")
-    String pluginId;
+  @Option(displayName = "Plugin ID",
+    description = "The current Gradle plugin id.",
+    example = "org.openrewrite.rewrite")
+  String pluginId;
 
-    @Option(displayName = "New plugin ID",
-            description = "The new Gradle plugin id.",
-            example = "org.openrewrite.rewrite")
-    String newPluginId;
+  @Option(displayName = "New plugin ID",
+    description = "The new Gradle plugin id.",
+    example = "org.openrewrite.rewrite")
+  String newPluginId;
 
-    @Option(displayName = "New plugin version",
-            description = "An exact version number or node-style semver selector used to select the version number. " +
-                          "You can also use `latest.release` for the latest available version and `latest.patch` if " +
-                          "the current version is a valid semantic version. For more details, you can look at the documentation " +
-                          "page of [version selectors](https://docs.openrewrite.org/reference/dependency-version-selectors).",
-            example = "7.x",
-            required = false)
-    @Nullable
-    String newVersion;
+  @Option(displayName = "New plugin version",
+    description = "An exact version number or node-style semver selector used to select the version number. " +
+      "You can also use `latest.release` for the latest available version and `latest.patch` if " +
+      "the current version is a valid semantic version. For more details, you can look at the documentation " +
+      "page of [version selectors](https://docs.openrewrite.org/reference/dependency-version-selectors).",
+    example = "7.x",
+    required = false)
+  @Nullable
+  String newVersion;
 
-    String displayName = "Change a Gradle plugin";
+  String displayName = "Change a Gradle plugin";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s` to `%s`", pluginId, newPluginId);
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s` to `%s`", pluginId, newPluginId);
+  }
+
+  String description = "Changes the selected Gradle plugin to the new plugin.";
+
+  @Override
+  public Validated<Object> validate() {
+    Validated<Object> validated = super.validate();
+    if (newVersion != null) {
+      validated = validated.and(Semver.validate(newVersion, null));
     }
+    return validated;
+  }
 
-    String description = "Changes the selected Gradle plugin to the new plugin.";
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    MethodMatcher pluginMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependenciesSpec id(..)", true);
+    MethodMatcher versionMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependencySpec version(..)", true);
+    MethodMatcher kotlinVersionMatcher = new MethodMatcher("org.gradle.kotlin.dsl.PluginDependenciesSpecScopeKt version(..)");
+    MethodMatcher applyMatcher = new MethodMatcher("org.gradle.api.Project apply(..)", true);
+    return Preconditions.check(
+      Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()),
+      new JavaIsoVisitor<ExecutionContext>() {
+        @Nullable
+        GradleProject gradleProject;
+        @Nullable
+        GradleSettings gradleSettings;
 
-    @Override
-    public Validated<Object> validate() {
-        Validated<Object> validated = super.validate();
-        if (newVersion != null) {
-            validated = validated.and(Semver.validate(newVersion, null));
-        }
-        return validated;
-    }
+        /**
+         * The version written for the new plugin, or null where the old one's version stays.
+         */
+        @Nullable
+        String writtenVersion;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        MethodMatcher pluginMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependenciesSpec id(..)", true);
-        MethodMatcher versionMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependencySpec version(..)", true);
-        MethodMatcher kotlinVersionMatcher = new MethodMatcher("org.gradle.kotlin.dsl.PluginDependenciesSpecScopeKt version(..)");
-        MethodMatcher applyMatcher = new MethodMatcher("org.gradle.api.Project apply(..)", true);
-        return Preconditions.check(
-                Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()),
-                new JavaIsoVisitor<ExecutionContext>() {
-                    @Nullable
-                    GradleProject gradleProject;
-                    @Nullable
-                    GradleSettings gradleSettings;
+        @Override
+        public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+          if (!(tree instanceof SourceFile)) {
+            return super.visit(tree, ctx);
+          }
+          SourceFile cu = (SourceFile) tree;
+          Optional<GradleProject> maybeGp = cu.getMarkers().findFirst(GradleProject.class);
+          Optional<GradleSettings> maybeGs = cu.getMarkers().findFirst(GradleSettings.class);
+          if (!maybeGp.isPresent() && !maybeGs.isPresent()) {
+            return (J) cu;
+          }
 
-                    /**
-                     * The version written for the new plugin, or null where the old one's version stays.
-                     */
-                    @Nullable
-                    String writtenVersion;
+          gradleProject = maybeGp.orElse(null);
+          gradleSettings = maybeGs.orElse(null);
+          writtenVersion = null;
 
-                    @Override
-                    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                        if (!(tree instanceof SourceFile)) {
-                            return super.visit(tree, ctx);
-                        }
-                        SourceFile cu = (SourceFile) tree;
-                        Optional<GradleProject> maybeGp = cu.getMarkers().findFirst(GradleProject.class);
-                        Optional<GradleSettings> maybeGs = cu.getMarkers().findFirst(GradleSettings.class);
-                        if (!maybeGp.isPresent() && !maybeGs.isPresent()) {
-                            return (J) cu;
-                        }
-
-                        gradleProject = maybeGp.orElse(null);
-                        gradleSettings = maybeGs.orElse(null);
-                        writtenVersion = null;
-
-                        J g = super.visit(tree, ctx);
-                        if (g != null && g != cu) {
-                            if (gradleProject != null) {
-                                GradleProject updatedGp = gradleProject.withPlugins(ListUtils.map(gradleProject.getPlugins(), plugin -> {
-                                    if (pluginId.equals(plugin.getId())) {
-                                        return new GradlePluginDescriptor("unknown", newPluginId);
-                                    }
-                                    return plugin;
-                                }));
-                                updatedGp = PluginClasspath.change(updatedGp, pluginId, newPluginId, writtenVersion, ctx);
-                                g = g.withMarkers(g.getMarkers().setByType(updatedGp));
-                            } else if (gradleSettings != null) {
-                                GradleSettings updatedGs = gradleSettings.withPlugins(ListUtils.map(gradleSettings.getPlugins(), plugin -> {
-                                    if (pluginId.equals(plugin.getId())) {
-                                        return new GradlePluginDescriptor("unknown", newPluginId);
-                                    }
-                                    return plugin;
-                                }));
-                                g = g.withMarkers(g.getMarkers().setByType(updatedGs));
-                            }
-                        }
-                        return g;
-                    }
-
-                    @Override
-                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                        J.MethodInvocation m = method;
-                        if ((versionMatcher.matches(m) || kotlinVersionMatcher.matches(m)) &&
-                            m.getSelect() instanceof J.MethodInvocation &&
-                            pluginMatcher.matches(m.getSelect())) {
-                            m = maybeUpdateVersion(m, ctx);
-                        } else if (pluginMatcher.matches(m)) {
-                            m = maybeUpdatePluginSyntax(m);
-                        } else if (applyMatcher.matches(m)) {
-                            m = maybeUpdateApplySyntax(m);
-                        }
-                        return super.visitMethodInvocation(m, ctx);
-                    }
-
-                    private J.MethodInvocation maybeUpdateVersion(J.MethodInvocation m, ExecutionContext ctx) {
-                        J.MethodInvocation select = (J.MethodInvocation) m.getSelect();
-                        if (select == null || !pluginId.equals(((J.Literal) select.getArguments().get(0)).getValue())) {
-                            return m;
-                        }
-
-                        List<Expression> args = m.getArguments();
-                        if (!(args.get(0) instanceof J.Literal)) {
-                            return m;
-                        }
-
-                        J.Literal versionLiteral = (J.Literal) args.get(0);
-                        if (versionLiteral.getType() != JavaType.Primitive.String) {
-                            return m;
-                        }
-
-                        if (!StringUtils.isBlank(newVersion)) {
-                            try {
-                                ProjectRepositories repositories = ProjectRepositories.of(gradleProject, gradleSettings);
-                                String resolvedVersion = VersionSelector.of(newVersion, null, metadataFailures).select(
-                                        new GroupArtifact(newPluginId, newPluginId + ".gradle.plugin"), null, new MavenPomDownloader(ctx),
-                                        repositories == null ? null : repositories.getClasspathRepositories(), ctx);
-                                if (resolvedVersion == null) {
-                                    return m;
-                                }
-
-                                writtenVersion = resolvedVersion;
-                                m = m.withSelect(select.withArguments(ListUtils.mapFirst(select.getArguments(), arg -> ChangeStringLiteral.withStringValue((J.Literal) arg, newPluginId))))
-                                        .withArguments(singletonList(ChangeStringLiteral.withStringValue(versionLiteral, resolvedVersion)));
-                            } catch (MavenDownloadingException e) {
-                                return e.warn(m);
-                            }
-                        }
-
-                        return m;
-                    }
-
-                    private J.MethodInvocation maybeUpdatePluginSyntax(J.MethodInvocation m) {
-                        List<Expression> args = m.getArguments();
-                        if (!(args.get(0) instanceof J.Literal)) {
-                            return m;
-                        }
-
-                        J.Literal pluginIdLiteral = (J.Literal) args.get(0);
-                        if (pluginIdLiteral.getType() != JavaType.Primitive.String) {
-                            return m;
-                        }
-
-                        String pluginIdValue = (String) pluginIdLiteral.getValue();
-                        if (!pluginId.equals(pluginIdValue)) {
-                            return m;
-                        }
-
-                        return m.withArguments(ListUtils.concat(ChangeStringLiteral.withStringValue(pluginIdLiteral, newPluginId), args.subList(1, args.size())));
-                    }
-
-                    private J.MethodInvocation maybeUpdateApplySyntax(J.MethodInvocation m) {
-                        List<Expression> args = m.getArguments();
-                        if (!(args.get(0) instanceof G.MapEntry)) {
-                            return m;
-                        }
-
-                        G.MapEntry entry = (G.MapEntry) args.get(0);
-                        if (!(entry.getKey() instanceof J.Literal) || !(entry.getValue() instanceof J.Literal)) {
-                            return m;
-                        }
-
-                        J.Literal keyLiteral = (J.Literal) entry.getKey();
-                        if (keyLiteral.getType() != JavaType.Primitive.String) {
-                            return m;
-                        }
-
-                        String keyValue = (String) keyLiteral.getValue();
-                        if (!"plugin".equals(keyValue)) {
-                            return m;
-                        }
-
-                        J.Literal valueLiteral = (J.Literal) entry.getValue();
-                        if (valueLiteral.getType() != JavaType.Primitive.String) {
-                            return m;
-                        }
-
-                        String valueValue = (String) valueLiteral.getValue();
-                        if (!pluginId.equals(valueValue)) {
-                            return m;
-                        }
-
-                        entry = entry.withValue(ChangeStringLiteral.withStringValue(valueLiteral, newPluginId));
-                        return m.withArguments(ListUtils.concat(entry, args.subList(1, args.size())));
-                    }
+          J g = super.visit(tree, ctx);
+          if (g != null && g != cu) {
+            if (gradleProject != null) {
+              GradleProject updatedGp = gradleProject.withPlugins(ListUtils.map(gradleProject.getPlugins(), plugin -> {
+                if (pluginId.equals(plugin.getId())) {
+                  return new GradlePluginDescriptor("unknown", newPluginId);
                 }
-        );
-    }
+                return plugin;
+              }));
+              updatedGp = PluginClasspath.change(updatedGp, pluginId, newPluginId, writtenVersion, ctx);
+              g = g.withMarkers(g.getMarkers().setByType(updatedGp));
+            } else if (gradleSettings != null) {
+              GradleSettings updatedGs = gradleSettings.withPlugins(ListUtils.map(gradleSettings.getPlugins(), plugin -> {
+                if (pluginId.equals(plugin.getId())) {
+                  return new GradlePluginDescriptor("unknown", newPluginId);
+                }
+                return plugin;
+              }));
+              g = g.withMarkers(g.getMarkers().setByType(updatedGs));
+            }
+          }
+          return g;
+        }
+
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          J.MethodInvocation m = method;
+          if ((versionMatcher.matches(m) || kotlinVersionMatcher.matches(m)) &&
+            m.getSelect() instanceof J.MethodInvocation &&
+            pluginMatcher.matches(m.getSelect())) {
+            m = maybeUpdateVersion(m, ctx);
+          } else if (pluginMatcher.matches(m)) {
+            m = maybeUpdatePluginSyntax(m);
+          } else if (applyMatcher.matches(m)) {
+            m = maybeUpdateApplySyntax(m);
+          }
+          return super.visitMethodInvocation(m, ctx);
+        }
+
+        private J.MethodInvocation maybeUpdateVersion(J.MethodInvocation m, ExecutionContext ctx) {
+          J.MethodInvocation select = (J.MethodInvocation) m.getSelect();
+          if (select == null || !pluginId.equals(((J.Literal) select.getArguments().get(0)).getValue())) {
+            return m;
+          }
+
+          List<Expression> args = m.getArguments();
+          if (!(args.get(0) instanceof J.Literal)) {
+            return m;
+          }
+
+          J.Literal versionLiteral = (J.Literal) args.get(0);
+          if (versionLiteral.getType() != JavaType.Primitive.String) {
+            return m;
+          }
+
+          if (!StringUtils.isBlank(newVersion)) {
+            try {
+              ProjectRepositories repositories = ProjectRepositories.of(gradleProject, gradleSettings);
+              String resolvedVersion = VersionSelector.of(newVersion, null, metadataFailures).select(
+                new GroupArtifact(newPluginId, newPluginId + ".gradle.plugin"), null, new MavenPomDownloader(ctx),
+                repositories == null ? null : repositories.getClasspathRepositories(), ctx);
+              if (resolvedVersion == null) {
+                return m;
+              }
+
+              writtenVersion = resolvedVersion;
+              m = m.withSelect(select.withArguments(ListUtils.mapFirst(select.getArguments(), arg -> ChangeStringLiteral.withStringValue((J.Literal) arg, newPluginId))))
+                .withArguments(singletonList(ChangeStringLiteral.withStringValue(versionLiteral, resolvedVersion)));
+            } catch (MavenDownloadingException e) {
+              return e.warn(m);
+            }
+          }
+
+          return m;
+        }
+
+        private J.MethodInvocation maybeUpdatePluginSyntax(J.MethodInvocation m) {
+          List<Expression> args = m.getArguments();
+          if (!(args.get(0) instanceof J.Literal)) {
+            return m;
+          }
+
+          J.Literal pluginIdLiteral = (J.Literal) args.get(0);
+          if (pluginIdLiteral.getType() != JavaType.Primitive.String) {
+            return m;
+          }
+
+          String pluginIdValue = (String) pluginIdLiteral.getValue();
+          if (!pluginId.equals(pluginIdValue)) {
+            return m;
+          }
+
+          return m.withArguments(ListUtils.concat(ChangeStringLiteral.withStringValue(pluginIdLiteral, newPluginId), args.subList(1, args.size())));
+        }
+
+        private J.MethodInvocation maybeUpdateApplySyntax(J.MethodInvocation m) {
+          List<Expression> args = m.getArguments();
+          if (!(args.get(0) instanceof G.MapEntry)) {
+            return m;
+          }
+
+          G.MapEntry entry = (G.MapEntry) args.get(0);
+          if (!(entry.getKey() instanceof J.Literal) || !(entry.getValue() instanceof J.Literal)) {
+            return m;
+          }
+
+          J.Literal keyLiteral = (J.Literal) entry.getKey();
+          if (keyLiteral.getType() != JavaType.Primitive.String) {
+            return m;
+          }
+
+          String keyValue = (String) keyLiteral.getValue();
+          if (!"plugin".equals(keyValue)) {
+            return m;
+          }
+
+          J.Literal valueLiteral = (J.Literal) entry.getValue();
+          if (valueLiteral.getType() != JavaType.Primitive.String) {
+            return m;
+          }
+
+          String valueValue = (String) valueLiteral.getValue();
+          if (!pluginId.equals(valueValue)) {
+            return m;
+          }
+
+          entry = entry.withValue(ChangeStringLiteral.withStringValue(valueLiteral, newPluginId));
+          return m.withArguments(ListUtils.concat(entry, args.subList(1, args.size())));
+        }
+      }
+    );
+  }
 }

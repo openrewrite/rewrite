@@ -43,138 +43,139 @@ import java.util.Set;
  */
 public final class YarnClassicLockAdapter {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private YarnClassicLockAdapter() {}
+  private YarnClassicLockAdapter() {
+  }
 
-    public static String toNpmV3(String yarnLockContent) {
-        ObjectNode root = MAPPER.createObjectNode();
-        root.put("lockfileVersion", 3);
-        ObjectNode packages = root.putObject("packages");
-        packages.putObject(""); // root placeholder
+  public static String toNpmV3(String yarnLockContent) {
+    ObjectNode root = MAPPER.createObjectNode();
+    root.put("lockfileVersion", 3);
+    ObjectNode packages = root.putObject("packages");
+    packages.putObject(""); // root placeholder
 
-        Set<String> seen = new HashSet<>();
-        int[] dupCounter = {0};
-        Block current = null;
-        boolean inDeps = false;
+    Set<String> seen = new HashSet<>();
+    int[] dupCounter = {0};
+    Block current = null;
+    boolean inDeps = false;
 
-        for (String rawLine : yarnLockContent.split("\n")) {
-            String line = stripCarriageReturn(rawLine);
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
-                continue;
-            }
-            int indent = countLeadingSpaces(line);
-            if (indent == 0 && trimmed.endsWith(":")) {
-                if (current != null) {
-                    emit(current, packages, seen, dupCounter);
-                }
-                current = parseBlockHeader(trimmed);
-                inDeps = false;
-            } else if (current != null && indent == 2) {
-                if ("dependencies:".equals(trimmed)) {
-                    inDeps = true;
-                } else {
-                    inDeps = false;
-                    KeyValue kv = parseFieldLine(trimmed);
-                    if ("version".equals(kv.key)) {
-                        current.version = kv.value;
-                    }
-                }
-            } else if (current != null && indent == 4 && inDeps) {
-                KeyValue kv = parseFieldLine(trimmed);
-                current.deps.put(kv.key, kv.value);
-            }
-        }
+    for (String rawLine : yarnLockContent.split("\n")) {
+      String line = stripCarriageReturn(rawLine);
+      String trimmed = line.trim();
+      if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+        continue;
+      }
+      int indent = countLeadingSpaces(line);
+      if (indent == 0 && trimmed.endsWith(":")) {
         if (current != null) {
-            emit(current, packages, seen, dupCounter);
+          emit(current, packages, seen, dupCounter);
         }
-
-        try {
-            return MAPPER.writeValueAsString(root);
-        } catch (IOException e) {
-            throw new RuntimeException("failed to serialize npm v3: " + e.getMessage(), e);
+        current = parseBlockHeader(trimmed);
+        inDeps = false;
+      } else if (current != null && indent == 2) {
+        if ("dependencies:".equals(trimmed)) {
+          inDeps = true;
+        } else {
+          inDeps = false;
+          KeyValue kv = parseFieldLine(trimmed);
+          if ("version".equals(kv.key)) {
+            current.version = kv.value;
+          }
         }
+      } else if (current != null && indent == 4 && inDeps) {
+        KeyValue kv = parseFieldLine(trimmed);
+        current.deps.put(kv.key, kv.value);
+      }
+    }
+    if (current != null) {
+      emit(current, packages, seen, dupCounter);
     }
 
-    private static void emit(Block block, ObjectNode packages, Set<String> seen, int[] dupCounter) {
-        if (block.name == null || block.version == null) {
-            return; // malformed block, skip
-        }
-        String path = seen.add(block.name)
-                ? "node_modules/" + block.name
-                : "node_modules/__dup_" + (dupCounter[0]++) + "__/node_modules/" + block.name;
-        ObjectNode entry = packages.putObject(path);
-        entry.put("version", block.version);
-        if (!block.deps.isEmpty()) {
-            ObjectNode depsNode = entry.putObject("dependencies");
-            block.deps.forEach(depsNode::put);
-        }
+    try {
+      return MAPPER.writeValueAsString(root);
+    } catch (IOException e) {
+      throw new RuntimeException("failed to serialize npm v3: " + e.getMessage(), e);
     }
+  }
 
-    private static Block parseBlockHeader(String headerLine) {
-        // strip trailing ':'
-        String keys = headerLine.substring(0, headerLine.length() - 1);
-        // first key only (multi-key blocks share the same name); split on first comma
-        int comma = keys.indexOf(',');
-        String firstKey = (comma >= 0 ? keys.substring(0, comma) : keys).trim();
-        firstKey = unquote(firstKey);
-        // extract package name from "name@constraint" — handle scoped names starting with '@'
-        int atIdx = firstKey.startsWith("@") ? firstKey.indexOf('@', 1) : firstKey.indexOf('@');
-        String name = atIdx > 0 ? firstKey.substring(0, atIdx) : firstKey;
-        return new Block(name);
+  private static void emit(Block block, ObjectNode packages, Set<String> seen, int[] dupCounter) {
+    if (block.name == null || block.version == null) {
+      return; // malformed block, skip
     }
-
-    private static KeyValue parseFieldLine(String line) {
-        // Possible shapes:
-        //   key "value"       (most common)
-        //   "key" "value"     (scoped names in dependencies sub-block)
-        //   key value         (rare, unquoted)
-        int firstSpace = line.indexOf(' ');
-        if (firstSpace < 0) {
-            return new KeyValue(unquote(line), "");
-        }
-        String key = unquote(line.substring(0, firstSpace).trim());
-        String value = unquote(line.substring(firstSpace + 1).trim());
-        return new KeyValue(key, value);
+    String path = seen.add(block.name)
+      ? "node_modules/" + block.name
+      : "node_modules/__dup_" + (dupCounter[0]++) + "__/node_modules/" + block.name;
+    ObjectNode entry = packages.putObject(path);
+    entry.put("version", block.version);
+    if (!block.deps.isEmpty()) {
+      ObjectNode depsNode = entry.putObject("dependencies");
+      block.deps.forEach(depsNode::put);
     }
+  }
 
-    private static String unquote(String s) {
-        if (s.length() >= 2 && s.charAt(0) == '"' && s.charAt(s.length() - 1) == '"') {
-            return s.substring(1, s.length() - 1);
-        }
-        return s;
+  private static Block parseBlockHeader(String headerLine) {
+    // strip trailing ':'
+    String keys = headerLine.substring(0, headerLine.length() - 1);
+    // first key only (multi-key blocks share the same name); split on first comma
+    int comma = keys.indexOf(',');
+    String firstKey = (comma >= 0 ? keys.substring(0, comma) : keys).trim();
+    firstKey = unquote(firstKey);
+    // extract package name from "name@constraint" — handle scoped names starting with '@'
+    int atIdx = firstKey.startsWith("@") ? firstKey.indexOf('@', 1) : firstKey.indexOf('@');
+    String name = atIdx > 0 ? firstKey.substring(0, atIdx) : firstKey;
+    return new Block(name);
+  }
+
+  private static KeyValue parseFieldLine(String line) {
+    // Possible shapes:
+    //   key "value"       (most common)
+    //   "key" "value"     (scoped names in dependencies sub-block)
+    //   key value         (rare, unquoted)
+    int firstSpace = line.indexOf(' ');
+    if (firstSpace < 0) {
+      return new KeyValue(unquote(line), "");
     }
+    String key = unquote(line.substring(0, firstSpace).trim());
+    String value = unquote(line.substring(firstSpace + 1).trim());
+    return new KeyValue(key, value);
+  }
 
-    private static int countLeadingSpaces(String line) {
-        int i = 0;
-        while (i < line.length() && line.charAt(i) == ' ') {
-            i++;
-        }
-        return i;
+  private static String unquote(String s) {
+    if (s.length() >= 2 && s.charAt(0) == '"' && s.charAt(s.length() - 1) == '"') {
+      return s.substring(1, s.length() - 1);
     }
+    return s;
+  }
 
-    private static String stripCarriageReturn(String line) {
-        return line.endsWith("\r") ? line.substring(0, line.length() - 1) : line;
+  private static int countLeadingSpaces(String line) {
+    int i = 0;
+    while (i < line.length() && line.charAt(i) == ' ') {
+      i++;
     }
+    return i;
+  }
 
-    private static final class Block {
-        final String name;
-        String version;
-        final Map<String, String> deps = new LinkedHashMap<>();
+  private static String stripCarriageReturn(String line) {
+    return line.endsWith("\r") ? line.substring(0, line.length() - 1) : line;
+  }
 
-        Block(String name) {
-            this.name = name;
-        }
+  private static final class Block {
+    final String name;
+    String version;
+    final Map<String, String> deps = new LinkedHashMap<>();
+
+    Block(String name) {
+      this.name = name;
     }
+  }
 
-    private static final class KeyValue {
-        final String key;
-        final String value;
+  private static final class KeyValue {
+    final String key;
+    final String value;
 
-        KeyValue(String key, String value) {
-            this.key = key;
-            this.value = value;
-        }
+    KeyValue(String key, String value) {
+      this.key = key;
+      this.value = value;
     }
+  }
 }

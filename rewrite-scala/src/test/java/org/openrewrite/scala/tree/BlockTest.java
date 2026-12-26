@@ -22,162 +22,162 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class BlockTest implements RewriteTest {
 
-    @Test
-    void simpleBlock() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  {
-                    println("line 1")
-                    println("line 2")
-                  }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void simpleBlock() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            {
+              println("line 1")
+              println("line 2")
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void blockAsExpression() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val x = {
-                    val temp = 10
-                    temp * 2
-                  }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void blockAsExpression() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = {
+              val temp = 10
+              temp * 2
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nestedBlocks() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  {
-                    println("outer")
-                    {
-                      println("inner")
-                    }
-                  }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void nestedBlocks() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            {
+              println("outer")
+              {
+                println("inner")
+              }
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyBlock() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  {}
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void emptyBlock() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            {}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleStatementsSeparatedBySemicolon() {
-        rewriteRun(
-            scala(
-                """
-                class C {
-                  var a = 0
-                  var b = 0
-                  def f(): Unit = {
-                    a = 1; b = 2
-                  }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void multipleStatementsSeparatedBySemicolon() {
+    rewriteRun(
+      scala(
+        """
+          class C {
+            var a = 0
+            var b = 0
+            def f(): Unit = {
+              a = 1; b = 2
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingSemicolonAfterMultiLineInitializer() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  def extract(a: String, b: String): Unit = {
-                    val converter =
-                      new Converter(
-                        a,
-                        b);
+  @Test
+  void trailingSemicolonAfterMultiLineInitializer() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def extract(a: String, b: String): Unit = {
+              val converter =
+                new Converter(
+                  a,
+                  b);
 
-                    run(converter);
-                  }
-                }
-                """
-            )
-        );
-    }
+              run(converter);
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void semicolonOnNextLineInBlock() {
-        rewriteRun(
-            scala(
-                """
-                object O {
-                  def f = {
-                    val a = 1
-                    ; a
-                  }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void semicolonOnNextLineInBlock() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            def f = {
+              val a = 1
+              ; a
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void leadingEmptyStatementInBlock() {
-        rewriteRun(
-            scala(
-                """
-                object O {
-                  def f = { ; val a = 1; a }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void leadingEmptyStatementInBlock() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            def f = { ; val a = 1; a }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyStatementInBlock() {
-        rewriteRun(
-            scala(
-                """
-                object O {
-                  def f = { val a = 1;; a }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void emptyStatementInBlock() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            def f = { val a = 1;; a }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void semicolonAfterCommentOnNextLine() {
-        rewriteRun(
-            scala(
-                """
-                object O {
-                  def f = {
-                    val a = 1
-                    // c
-                    ; a
-                  }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void semicolonAfterCommentOnNextLine() {
+    rewriteRun(
+      scala(
+        """
+          object O {
+            def f = {
+              val a = 1
+              // c
+              ; a
+            }
+          }
+          """
+      )
+    );
+  }
 }

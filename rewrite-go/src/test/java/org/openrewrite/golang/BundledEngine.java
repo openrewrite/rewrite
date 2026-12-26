@@ -34,41 +34,41 @@ import static org.assertj.core.api.Assertions.assertThat;
  * once for all the test classes of a JVM.
  */
 public final class BundledEngine {
-    private static Path sources;
+  private static Path sources;
 
-    private BundledEngine() {
-    }
+  private BundledEngine() {
+  }
 
-    /**
-     * @return The directory the engine's sources were extracted to and built in.
-     */
-    public static synchronized Path sources() throws Exception {
-        if (sources == null) {
-            Path dir = Files.createTempDirectory("rewrite-go-engine");
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> delete(dir)));
-            GoRpcSourceExtractor.extractTo(dir);
-            String go = GoExecutor.GO.find();
-            assertThat(go).as("the go toolchain builds the RPC engine").isNotNull();
-            GoExecutor.RunResult build = GoExecutor.GO.run(dir, go, emptyMap(),
-                    "build", "-o", "rewrite-go-rpc", "./cmd/rpc");
-            assertThat(build.isSuccess()).as(build.getStderr()).isTrue();
-            sources = dir;
-        }
-        return sources;
+  /**
+   * @return The directory the engine's sources were extracted to and built in.
+   */
+  public static synchronized Path sources() throws Exception {
+    if (sources == null) {
+      Path dir = Files.createTempDirectory("rewrite-go-engine");
+      Runtime.getRuntime().addShutdownHook(new Thread(() -> delete(dir)));
+      GoRpcSourceExtractor.extractTo(dir);
+      String go = GoExecutor.GO.find();
+      assertThat(go).as("the go toolchain builds the RPC engine").isNotNull();
+      GoExecutor.RunResult build = GoExecutor.GO.run(dir, go, emptyMap(),
+        "build", "-o", "rewrite-go-rpc", "./cmd/rpc");
+      assertThat(build.isSuccess()).as(build.getStderr()).isTrue();
+      sources = dir;
     }
+    return sources;
+  }
 
-    /**
-     * Has {@link GoRewriteRpc#getOrStart()} start this engine on the calling thread.
-     */
-    public static void use() throws Exception {
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder().goBinaryPath(sources().resolve("rewrite-go-rpc")));
-    }
+  /**
+   * Has {@link GoRewriteRpc#getOrStart()} start this engine on the calling thread.
+   */
+  public static void use() throws Exception {
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder().goBinaryPath(sources().resolve("rewrite-go-rpc")));
+  }
 
-    private static void delete(Path dir) {
-        try (Stream<Path> files = Files.walk(dir)) {
-            files.sorted(reverseOrder()).forEach(file -> file.toFile().delete());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  private static void delete(Path dir) {
+    try (Stream<Path> files = Files.walk(dir)) {
+      files.sorted(reverseOrder()).forEach(file -> file.toFile().delete());
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 }

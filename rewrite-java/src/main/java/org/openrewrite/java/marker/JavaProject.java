@@ -24,19 +24,19 @@ import java.util.UUID;
 @Value
 @With
 public class JavaProject implements ProjectIdentity {
-    @EqualsAndHashCode.Exclude
-    UUID id;
+  @EqualsAndHashCode.Exclude
+  UUID id;
 
-    String projectName;
+  String projectName;
 
-    @Nullable
-    Publication publication;
+  @Nullable
+  Publication publication;
 
-    @Data
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    public static class Publication {
-        String groupId;
-        String artifactId;
-        String version;
-    }
+  @Data
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  public static class Publication {
+    String groupId;
+    String artifactId;
+    String version;
+  }
 }

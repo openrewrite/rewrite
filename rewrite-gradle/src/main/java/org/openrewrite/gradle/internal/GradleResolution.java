@@ -34,50 +34,50 @@ import java.util.Map;
  */
 public interface GradleResolution {
 
-    String IMPLEMENTATION = "org.openrewrite.gradle.internal.gradle99.DefaultGradleResolution";
+  String IMPLEMENTATION = "org.openrewrite.gradle.internal.gradle99.DefaultGradleResolution";
 
-    /**
-     * The bundled resolver, or null when rewrite-gradle was built without it, as in an IDE that compiles its sources.
+  /**
+   * The bundled resolver, or null when rewrite-gradle was built without it, as in an IDE that compiles its sources.
+   */
+  static @Nullable GradleResolution bundled() {
+    return Holder.INSTANCE;
+  }
+
+  /**
+   * @param project the project whose resolvable configurations to resolve.
+   * @param build   the markers of every project of the build by Gradle path, which project dependencies resolve against.
+   * @return the resolved configurations by name.
+   */
+  Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build, ExecutionContext ctx);
+
+  /**
+   * Resolves the configurations of a build script's classpath, which resolve against the script's repositories.
+   *
+   * @return the resolved configurations by name.
+   */
+  Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx);
+
+  /**
+   * Resolves what a project that depends on a library gets on its runtime classpath, and downloads it.
+   *
+   * @see LibraryClasspath#resolve(GroupArtifactVersion, List, Path, ExecutionContext)
      */
-    static @Nullable GradleResolution bundled() {
-        return Holder.INSTANCE;
+  LibraryClasspath resolveLibrary(GroupArtifactVersion library, List<MavenRepository> repositories, Path gradleUserHome, ExecutionContext ctx);
+
+  final class Holder {
+    private static final @Nullable GradleResolution INSTANCE = load();
+
+    private Holder() {
     }
 
-    /**
-     * @param project the project whose resolvable configurations to resolve.
-     * @param build   the markers of every project of the build by Gradle path, which project dependencies resolve against.
-     * @return the resolved configurations by name.
-     */
-    Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build, ExecutionContext ctx);
-
-    /**
-     * Resolves the configurations of a build script's classpath, which resolve against the script's repositories.
-     *
-     * @return the resolved configurations by name.
-     */
-    Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx);
-
-    /**
-     * Resolves what a project that depends on a library gets on its runtime classpath, and downloads it.
-     *
-     * @see LibraryClasspath#resolve(GroupArtifactVersion, List, Path, ExecutionContext)
-     */
-    LibraryClasspath resolveLibrary(GroupArtifactVersion library, List<MavenRepository> repositories, Path gradleUserHome, ExecutionContext ctx);
-
-    final class Holder {
-        private static final @Nullable GradleResolution INSTANCE = load();
-
-        private Holder() {
-        }
-
-        private static @Nullable GradleResolution load() {
-            try {
-                return (GradleResolution) Class.forName(IMPLEMENTATION).getDeclaredConstructor().newInstance();
-            } catch (ClassNotFoundException e) {
-                return null;
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("Could not start the bundled Gradle resolver", e);
-            }
-        }
+    private static @Nullable GradleResolution load() {
+      try {
+        return (GradleResolution) Class.forName(IMPLEMENTATION).getDeclaredConstructor().newInstance();
+      } catch (ClassNotFoundException e) {
+        return null;
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException("Could not start the bundled Gradle resolver", e);
+      }
     }
+  }
 }

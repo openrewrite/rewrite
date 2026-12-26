@@ -32,10 +32,10 @@ import java.util.UUID;
 @Value
 @With
 public class GivenWith implements Marker {
-    UUID id;
-    Space beforeBrace;
+  UUID id;
+  Space beforeBrace;
 
-    public static GivenWith create(Space beforeBrace) {
-        return new GivenWith(Tree.randomId(), beforeBrace);
-    }
+  public static GivenWith create(Space beforeBrace) {
+    return new GivenWith(Tree.randomId(), beforeBrace);
+  }
 }

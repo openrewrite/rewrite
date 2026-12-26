@@ -29,113 +29,113 @@ import static org.openrewrite.python.Assertions.python;
 @DisabledIfEnvironmentVariable(named = "CI", matches = "true", disabledReason = "No remote client/server available")
 class AutoFormatTest implements RewriteTest {
 
-    /**
-     * Verifies that auto-formatting a Python file with imports doesn't crash.
-     * Previously, the Java-side BlankLinesVisitor would throw
-     * IndexOutOfBoundsException because Python stores imports as statements,
-     * so cu.getImports() returns an empty list.
-     */
-    @Test
-    void autoFormatDoesNotCrashOnPythonWithImports() {
-        rewriteRun(
-          spec -> spec.recipe(new AutoFormatSubtreeRecipe()),
-          python(
-            """
-              import os
+  /**
+   * Verifies that auto-formatting a Python file with imports doesn't crash.
+   * Previously, the Java-side BlankLinesVisitor would throw
+   * IndexOutOfBoundsException because Python stores imports as statements,
+   * so cu.getImports() returns an empty list.
+   */
+  @Test
+  void autoFormatDoesNotCrashOnPythonWithImports() {
+    rewriteRun(
+      spec -> spec.recipe(new AutoFormatSubtreeRecipe()),
+      python(
+        """
+          import os
 
 
-              def foo():
-                  if True:
-                      return 1
-                  else:
-                      return 2
-              """
-          )
-        );
+          def foo():
+              if True:
+                  return 1
+              else:
+                  return 2
+          """
+      )
+    );
+  }
+
+  /**
+   * Verifies that subtree auto-formatting dispatches to the Python-side
+   * formatter via RPC and produces observable formatting changes.
+   * <p>
+   * Both methods have bad spacing (space before comma in parameters).
+   * Only {@code bar} is auto-formatted, so its spacing is fixed while
+   * {@code foo}'s bad spacing is left untouched.
+   */
+  @Test
+  void autoFormatFixesSpacingOnlyInSubtree() {
+    rewriteRun(
+      spec -> spec.recipe(new AutoFormatBarRecipe()),
+      python(
+        """
+          def foo(a , b):
+              pass
+
+          def bar(a , b):
+              pass
+          """,
+        """
+          def foo(a , b):
+              pass
+
+
+          def bar(a, b):
+              pass
+          """
+      )
+    );
+  }
+
+  private static class AutoFormatSubtreeRecipe extends Recipe {
+    @Override
+    public String getDisplayName() {
+      return "Auto-format subtree test";
     }
 
-    /**
-     * Verifies that subtree auto-formatting dispatches to the Python-side
-     * formatter via RPC and produces observable formatting changes.
-     * <p>
-     * Both methods have bad spacing (space before comma in parameters).
-     * Only {@code bar} is auto-formatted, so its spacing is fixed while
-     * {@code foo}'s bad spacing is left untouched.
-     */
-    @Test
-    void autoFormatFixesSpacingOnlyInSubtree() {
-        rewriteRun(
-          spec -> spec.recipe(new AutoFormatBarRecipe()),
-          python(
-            """
-              def foo(a , b):
-                  pass
-
-              def bar(a , b):
-                  pass
-              """,
-            """
-              def foo(a , b):
-                  pass
-
-
-              def bar(a, b):
-                  pass
-              """
-          )
-        );
+    @Override
+    public String getDescription() {
+      return "Calls autoFormat on if-else statements to exercise the auto-format service.";
     }
 
-    private static class AutoFormatSubtreeRecipe extends Recipe {
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor() {
+      return new JavaIsoVisitor<>() {
         @Override
-        public String getDisplayName() {
-            return "Auto-format subtree test";
+        public J.If visitIf(J.If iff, ExecutionContext ctx) {
+          J.If i = super.visitIf(iff, ctx);
+          return autoFormat(i, ctx);
         }
+      };
+    }
+  }
 
-        @Override
-        public String getDescription() {
-            return "Calls autoFormat on if-else statements to exercise the auto-format service.";
-        }
-
-        @Override
-        public TreeVisitor<?, ExecutionContext> getVisitor() {
-            return new JavaIsoVisitor<>() {
-                @Override
-                public J.If visitIf(J.If iff, ExecutionContext ctx) {
-                    J.If i = super.visitIf(iff, ctx);
-                    return autoFormat(i, ctx);
-                }
-            };
-        }
+  /**
+   * A recipe that calls autoFormat only on the method named "bar",
+   * leaving "foo" untouched.
+   */
+  private static class AutoFormatBarRecipe extends Recipe {
+    @Override
+    public String getDisplayName() {
+      return "Auto-format bar method";
     }
 
-    /**
-     * A recipe that calls autoFormat only on the method named "bar",
-     * leaving "foo" untouched.
-     */
-    private static class AutoFormatBarRecipe extends Recipe {
-        @Override
-        public String getDisplayName() {
-            return "Auto-format bar method";
-        }
-
-        @Override
-        public String getDescription() {
-            return "Calls autoFormat on the method named 'bar' to verify subtree-scoped formatting.";
-        }
-
-        @Override
-        public TreeVisitor<?, ExecutionContext> getVisitor() {
-            return new JavaIsoVisitor<>() {
-                @Override
-                public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                    J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
-                    if (m.getSimpleName().equals("bar")) {
-                        return autoFormat(m, ctx);
-                    }
-                    return m;
-                }
-            };
-        }
+    @Override
+    public String getDescription() {
+      return "Calls autoFormat on the method named 'bar' to verify subtree-scoped formatting.";
     }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor() {
+      return new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
+          if (m.getSimpleName().equals("bar")) {
+            return autoFormat(m, ctx);
+          }
+          return m;
+        }
+      };
+    }
+  }
 }

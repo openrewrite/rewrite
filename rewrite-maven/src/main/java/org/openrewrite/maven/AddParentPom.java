@@ -38,113 +38,113 @@ import java.util.Optional;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AddParentPom extends Recipe {
-    transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
+  transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
-    @Option(displayName = "Group ID",
-            description = "The group ID of the maven parent pom to be adopted.",
-            example = "org.springframework.boot")
-    String groupId;
+  @Option(displayName = "Group ID",
+    description = "The group ID of the maven parent pom to be adopted.",
+    example = "org.springframework.boot")
+  String groupId;
 
-    @Option(displayName = "Artifact ID",
-            description = "The artifact ID of the maven parent pom to be adopted.",
-            example = "spring-boot-starter-parent")
-    String artifactId;
+  @Option(displayName = "Artifact ID",
+    description = "The artifact ID of the maven parent pom to be adopted.",
+    example = "spring-boot-starter-parent")
+  String artifactId;
 
-    @Option(displayName = "Version",
-            description = "An exact version number or node-style semver selector used to select the version number.",
-            example = "29.X")
-    String version;
+  @Option(displayName = "Version",
+    description = "An exact version number or node-style semver selector used to select the version number.",
+    example = "29.X")
+  String version;
 
-    @Option(displayName = "Relative path",
-            description = "New relative path attribute for parent lookup.",
-            example = "../pom.xml")
-    @Nullable
-    String relativePath;
+  @Option(displayName = "Relative path",
+    description = "New relative path attribute for parent lookup.",
+    example = "../pom.xml")
+  @Nullable
+  String relativePath;
 
-    @Option(displayName = "Version pattern",
-            description = "Allows version selection to be extended beyond the original Node Semver semantics. So for example," +
-                          "Setting 'version' to \"25-29\" can be paired with a metadata pattern of \"-jre\" to select Guava 29.0-jre",
-            example = "-jre",
-            required = false)
-    @Nullable
-    String versionPattern;
+  @Option(displayName = "Version pattern",
+    description = "Allows version selection to be extended beyond the original Node Semver semantics. So for example," +
+      "Setting 'version' to \"25-29\" can be paired with a metadata pattern of \"-jre\" to select Guava 29.0-jre",
+    example = "-jre",
+    required = false)
+  @Nullable
+  String versionPattern;
 
-    String displayName = "Add Maven parent";
+  String displayName = "Add Maven parent";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s:%s`", groupId, artifactId, version);
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s:%s:%s`", groupId, artifactId, version);
+  }
+
+  String description = "Add a parent pom to a Maven pom.xml. Does nothing if a parent pom is already present.";
+
+  @Override
+  public Validated<Object> validate() {
+    Validated<Object> validated = super.validate();
+    //noinspection ConstantConditions
+    if (version != null) {
+      validated = validated.and(Semver.validate(version, versionPattern));
     }
+    return validated;
+  }
 
-    String description = "Add a parent pom to a Maven pom.xml. Does nothing if a parent pom is already present.";
-
-    @Override
-    public Validated<Object> validate() {
-        Validated<Object> validated = super.validate();
-        //noinspection ConstantConditions
-        if (version != null) {
-            validated = validated.and(Semver.validate(version, versionPattern));
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new MavenVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
+        Xml.Tag root = document.getRoot();
+        if (!root.getChild("parent").isPresent()) {
+          return SearchResult.found(document);
         }
-        return validated;
-    }
+        return document;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new MavenVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
-                Xml.Tag root = document.getRoot();
-                if (!root.getChild("parent").isPresent()) {
-                    return SearchResult.found(document);
-                }
-                return document;
+      }
+    }, new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        Xml.Tag root = document.getRoot();
+        assert !root.getChild("parent").isPresent();
 
-            }
-        }, new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                Xml.Tag root = document.getRoot();
-                assert !root.getChild("parent").isPresent();
+        try {
+          Optional<String> targetVersion = findAcceptableVersion(groupId, artifactId, ctx);
+          if (targetVersion.isPresent()) {
+            Xml.Tag parentTag = Xml.Tag.build(
+              "<parent>\n" +
+                "<groupId>" + groupId + "</groupId>\n" +
+                "<artifactId>" + artifactId + "</artifactId>\n" +
+                "<version>" + targetVersion.get() + "</version>\n" +
+                (relativePath == null ? "" : StringUtils.isBlank(relativePath) ?
+                  "<relativePath/>" : "<relativePath>" + relativePath + "</relativePath>") +
+                "</parent>");
 
-                try {
-                    Optional<String> targetVersion = findAcceptableVersion(groupId, artifactId, ctx);
-                    if (targetVersion.isPresent()) {
-                        Xml.Tag parentTag = Xml.Tag.build(
-                                "<parent>\n" +
-                                "<groupId>" + groupId + "</groupId>\n" +
-                                "<artifactId>" + artifactId + "</artifactId>\n" +
-                                "<version>" + targetVersion.get() + "</version>\n" +
-                                (relativePath == null ? "" : StringUtils.isBlank(relativePath) ?
-                                        "<relativePath/>" : "<relativePath>" + relativePath + "</relativePath>") +
-                                "</parent>");
+            document = (Xml.Document) new AddToTagVisitor<>(root, parentTag, new MavenTagInsertionComparator(root.getChildren()))
+              .visitNonNull(document, ctx, getCursor().getParentOrThrow());
 
-                        document = (Xml.Document) new AddToTagVisitor<>(root, parentTag, new MavenTagInsertionComparator(root.getChildren()))
-                                .visitNonNull(document, ctx, getCursor().getParentOrThrow());
+            maybeUpdateModel();
+            doAfterVisit(new RemoveRedundantDependencyVersions(null, null,
+              RemoveRedundantDependencyVersions.Comparator.GTE, null).getVisitor());
+          }
+        } catch (MavenDownloadingException e) {
+          for (Map.Entry<MavenRepository, String> repositoryResponse : e.getRepositoryResponses().entrySet()) {
+            MavenRepository repository = repositoryResponse.getKey();
+            metadataFailures.insertRow(ctx, new MavenMetadataFailures.Row(groupId, artifactId, version,
+              repository.getUri(), repository.getSnapshots(), repository.getReleases(), repositoryResponse.getValue()));
+          }
+          return e.warn(document);
+        }
 
-                        maybeUpdateModel();
-                        doAfterVisit(new RemoveRedundantDependencyVersions(null, null,
-                                RemoveRedundantDependencyVersions.Comparator.GTE, null).getVisitor());
-                    }
-                } catch (MavenDownloadingException e) {
-                    for (Map.Entry<MavenRepository, String> repositoryResponse : e.getRepositoryResponses().entrySet()) {
-                        MavenRepository repository = repositoryResponse.getKey();
-                        metadataFailures.insertRow(ctx, new MavenMetadataFailures.Row(groupId, artifactId, version,
-                                repository.getUri(), repository.getSnapshots(), repository.getReleases(), repositoryResponse.getValue()));
-                    }
-                    return e.warn(document);
-                }
+        return super.visitDocument(document, ctx);
+      }
 
-                return super.visitDocument(document, ctx);
-            }
-
-            private Optional<String> findAcceptableVersion(String groupId, String artifactId, ExecutionContext ctx)
-                    throws MavenDownloadingException {
-                MavenPomDownloader downloader = pomDownloader(ctx);
-                List<MavenRepository> repositories = getResolutionResult().getPom().getRepositories();
-                return Optional.ofNullable(VersionSelector.of(version, versionPattern, metadataFailures)
-                                .select(new GroupArtifact(groupId, artifactId), null, downloader, repositories, ctx))
-                        .filter(v -> VersionSelector.isPublished(new GroupArtifactVersion(groupId, artifactId, v), downloader, repositories));
-            }
-        });
-    }
+      private Optional<String> findAcceptableVersion(String groupId, String artifactId, ExecutionContext ctx)
+        throws MavenDownloadingException {
+        MavenPomDownloader downloader = pomDownloader(ctx);
+        List<MavenRepository> repositories = getResolutionResult().getPom().getRepositories();
+        return Optional.ofNullable(VersionSelector.of(version, versionPattern, metadataFailures)
+          .select(new GroupArtifact(groupId, artifactId), null, downloader, repositories, ctx))
+          .filter(v -> VersionSelector.isPublished(new GroupArtifactVersion(groupId, artifactId, v), downloader, repositories));
+      }
+    });
+  }
 }

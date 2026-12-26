@@ -26,131 +26,131 @@ import static org.openrewrite.python.Assertions.python;
 
 class ImportTest implements RewriteTest {
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "import math",
-      "import  math",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "import math",
+    "import  math",
     })
-    void simpleImport(@Language("py") String arg) {
-        rewriteRun(
-          python(arg)
-        );
-    }
+  void simpleImport(@Language("py") String arg) {
+    rewriteRun(
+      python(arg)
+    );
+  }
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "import math as math2",
-      "import  math as math2",
-      "import math  as math2",
-      "import math as  math2",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "import math as math2",
+    "import  math as math2",
+    "import math  as math2",
+    "import math as  math2",
     })
-    void simpleImportAlias(@Language("py") String arg) {
-        rewriteRun(
-          python(arg)
-        );
-    }
+  void simpleImportAlias(@Language("py") String arg) {
+    rewriteRun(
+      python(arg)
+    );
+  }
 
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "from . import foo",
-      "from  . import foo",
-      "from .  import foo",
-      "from . import  foo",
-      "from .mod import foo",
-      "from  .mod import foo",
-      "from .mod  import foo",
-      "from .mod import  foo",
-      "from ...mod import  foo",
-      "from ....mod import  foo",
-      "from ......mod import foo",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "from . import foo",
+    "from  . import foo",
+    "from .  import foo",
+    "from . import  foo",
+    "from .mod import foo",
+    "from  .mod import foo",
+    "from .mod  import foo",
+    "from .mod import  foo",
+    "from ...mod import  foo",
+    "from ....mod import  foo",
+    "from ......mod import foo",
     })
-    void localImport(@Language("py") String arg) {
-        rewriteRun(
-          python(arg)
-        );
-    }
+  void localImport(@Language("py") String arg) {
+    rewriteRun(
+      python(arg)
+    );
+  }
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "from math import ceil",
-      "from  math import ceil",
-      "from math  import ceil",
-      "from math import  ceil",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "from math import ceil",
+    "from  math import ceil",
+    "from math  import ceil",
+    "from math import  ceil",
     })
-    void qualifiedImport(@Language("py") String arg) {
-        rewriteRun(
-          python(arg)
-        );
-    }
+  void qualifiedImport(@Language("py") String arg) {
+    rewriteRun(
+      python(arg)
+    );
+  }
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "from . import foo as foo2",
-      "from  . import foo as foo2",
-      "from .  import foo as foo2",
-      "from . import  foo as foo2",
-      "from . import foo  as foo2",
-      "from . import foo as  foo2",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "from . import foo as foo2",
+    "from  . import foo as foo2",
+    "from .  import foo as foo2",
+    "from . import  foo as foo2",
+    "from . import foo  as foo2",
+    "from . import foo as  foo2",
     })
-    void localImportAlias(@Language("py") String arg) {
-        rewriteRun(
-          python(arg)
-        );
-    }
+  void localImportAlias(@Language("py") String arg) {
+    rewriteRun(
+      python(arg)
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-python/issues/35")
-    @Test
-    void multipleImports() {
-        rewriteRun(
-          python(
-            """
-              import sys
+  @Issue("https://github.com/openrewrite/rewrite-python/issues/35")
+  @Test
+  void multipleImports() {
+    rewriteRun(
+      python(
+        """
+          import sys
 
-              import math
-              """
+          import math
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-python/issues/35")
+  @Test
+  void enclosedInParens() {
+    rewriteRun(
+      python(
+        """
+          from math import (
+              sin,
+              cos
           )
-        );
-    }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-python/issues/35")
-    @Test
-    void enclosedInParens() {
-        rewriteRun(
-          python(
-            """
-              from math import (
-                  sin,
-                  cos
-              )
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @SuppressWarnings("TrailingWhitespacesInTextBlock")
-    //language=py
-    @ValueSource(strings = {
-      "from math import sin, cos # stuff\n\n",
-      "from math import sin as sin2, cos\n",
-      "from math import sin as sin2, cos as cos2\n",
-      """
-        from math import (
-            sin,
-            cos
-        )
-        """,
+  @ParameterizedTest
+  @SuppressWarnings("TrailingWhitespacesInTextBlock")
+  //language=py
+  @ValueSource(strings = {
+    "from math import sin, cos # stuff\n\n",
+    "from math import sin as sin2, cos\n",
+    "from math import sin as sin2, cos as cos2\n",
+    """
+      from math import (
+          sin,
+          cos
+      )
+      """,
     })
-    void multipleImport(@Language("py") String arg) {
-        rewriteRun(
-          python(arg)
-        );
-    }
+  void multipleImport(@Language("py") String arg) {
+    rewriteRun(
+      python(arg)
+    );
+  }
 
 }

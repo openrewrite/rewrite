@@ -32,32 +32,32 @@ import static java.util.Collections.emptyList;
 @With
 @AllArgsConstructor
 public class PythonPackageIndex {
-    String name;
-    String url;
-    boolean verifySsl;
+  String name;
+  String url;
+  boolean verifySsl;
 
-    @Nullable
-    String username;
+  @Nullable
+  String username;
 
-    @Nullable
-    String password;
+  @Nullable
+  String password;
 
-    /**
-     * True when the URL, outside its credentials, still contains {@code ${VAR}} placeholders
-     * whose variables were unset at discovery time; there is no usable URL to fall back to, so
-     * using such an index is a configuration failure.
-     */
-    boolean unresolvedPlaceholders;
+  /**
+   * True when the URL, outside its credentials, still contains {@code ${VAR}} placeholders
+   * whose variables were unset at discovery time; there is no usable URL to fall back to, so
+   * using such an index is a configuration failure.
+   */
+  boolean unresolvedPlaceholders;
 
-    /**
-     * Placeholders, verbatim (e.g. {@code ${INDEX_TOKEN}}), in the credentials embedded in the
-     * source URL whose variables were unset at discovery time. Like pipenv, those credentials are
-     * still sent as written, and the placeholders are reported if the index rejects them.
-     */
-    List<String> unresolvedCredentialPlaceholders;
+  /**
+   * Placeholders, verbatim (e.g. {@code ${INDEX_TOKEN}}), in the credentials embedded in the
+   * source URL whose variables were unset at discovery time. Like pipenv, those credentials are
+   * still sent as written, and the placeholders are reported if the index rejects them.
+   */
+  List<String> unresolvedCredentialPlaceholders;
 
-    public PythonPackageIndex(String name, String url, boolean verifySsl, @Nullable String username,
-                              @Nullable String password, boolean unresolvedPlaceholders) {
-        this(name, url, verifySsl, username, password, unresolvedPlaceholders, emptyList());
-    }
+  public PythonPackageIndex(String name, String url, boolean verifySsl, @Nullable String username,
+    @Nullable String password, boolean unresolvedPlaceholders) {
+    this(name, url, verifySsl, username, password, unresolvedPlaceholders, emptyList());
+  }
 }

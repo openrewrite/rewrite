@@ -26,13 +26,13 @@ import org.openrewrite.marker.SearchResult;
  * it was asked to remove, so tests can assert the dispatch arrived with the right options.
  */
 public class RemoveImport extends JavaVisitor<Object> {
-    public String module;
+  public String module;
 
-    public @Nullable String name;
+  public @Nullable String name;
 
-    @Override
-    public @Nullable J preVisit(J tree, Object o) {
-        stopAfterPreVisit();
-        return SearchResult.found(tree, name == null ? module : module + "." + name);
-    }
+  @Override
+  public @Nullable J preVisit(J tree, Object o) {
+    stopAfterPreVisit();
+    return SearchResult.found(tree, name == null ? module : module + "." + name);
+  }
 }

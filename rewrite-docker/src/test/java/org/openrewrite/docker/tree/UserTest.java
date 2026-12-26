@@ -23,37 +23,37 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class UserTest implements RewriteTest {
 
-    @Test
-    void userInstruction() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              USER nobody
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                var user = (Docker.User) doc.getStages().getFirst().getInstructions().getLast();
-                assertThat(((Docker.Literal) user.getUser().getContents().getFirst()).getText()).isEqualTo("nobody");
-                assertThat(user.getGroup()).isNull();
-            })
-          )
-        );
-    }
+  @Test
+  void userInstruction() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          USER nobody
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          var user = (Docker.User) doc.getStages().getFirst().getInstructions().getLast();
+          assertThat(((Docker.Literal) user.getUser().getContents().getFirst()).getText()).isEqualTo("nobody");
+          assertThat(user.getGroup()).isNull();
+        })
+      )
+    );
+  }
 
-    @Test
-    void userWithGroup() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              USER app:group
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                var user = (Docker.User) doc.getStages().getFirst().getInstructions().getLast();
-                assertThat(((Docker.Literal) user.getUser().getContents().getFirst()).getText()).isEqualTo("app");
-                assertThat(((Docker.Literal) user.getGroup().getContents().getFirst()).getText()).isEqualTo("group");
-            })
-          )
-        );
-    }
+  @Test
+  void userWithGroup() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          USER app:group
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          var user = (Docker.User) doc.getStages().getFirst().getInstructions().getLast();
+          assertThat(((Docker.Literal) user.getUser().getContents().getFirst()).getText()).isEqualTo("app");
+          assertThat(((Docker.Literal) user.getGroup().getContents().getFirst()).getText()).isEqualTo("group");
+        })
+      )
+    );
+  }
 }

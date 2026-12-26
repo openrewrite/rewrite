@@ -33,37 +33,37 @@ import static org.openrewrite.java.Assertions.java;
 
 class ClasspathTypeCountsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ClasspathTypeCounts());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ClasspathTypeCounts());
+  }
 
-    @DocumentExample
-    @Test
-    void countTypesPerSourceSet() {
-        JavaProject project = new JavaProject(randomId(), "app", null);
-        JavaSourceSet main = new JavaSourceSet(randomId(), "main", List.of(
-          JavaType.ShallowClass.build("org.example.A"),
-          JavaType.ShallowClass.build("org.example.B")), emptyMap());
-        JavaSourceSet test = new JavaSourceSet(randomId(), "test", List.of(
-          JavaType.ShallowClass.build("org.example.C")), emptyMap());
-        rewriteRun(
-          spec -> spec.dataTable(ClasspathTypeCount.Row.class, rows ->
-            assertThat(rows).containsExactlyInAnyOrder(
-              new ClasspathTypeCount.Row("app", "main", 2),
-              new ClasspathTypeCount.Row("app", "test", 1))),
-          java(
-            "class Main {}",
-            spec -> spec.mapBeforeRecipe(cu -> cu.withMarkers(cu.getMarkers().setByType(project).setByType(main)))
-          ),
-          java(
-            "class OtherMain {}",
-            spec -> spec.mapBeforeRecipe(cu -> cu.withMarkers(cu.getMarkers().setByType(project).setByType(main)))
-          ),
-          java(
-            "class MainTest {}",
-            spec -> spec.mapBeforeRecipe(cu -> cu.withMarkers(cu.getMarkers().setByType(project).setByType(test)))
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void countTypesPerSourceSet() {
+    JavaProject project = new JavaProject(randomId(), "app", null);
+    JavaSourceSet main = new JavaSourceSet(randomId(), "main", List.of(
+      JavaType.ShallowClass.build("org.example.A"),
+      JavaType.ShallowClass.build("org.example.B")), emptyMap());
+    JavaSourceSet test = new JavaSourceSet(randomId(), "test", List.of(
+      JavaType.ShallowClass.build("org.example.C")), emptyMap());
+    rewriteRun(
+      spec -> spec.dataTable(ClasspathTypeCount.Row.class, rows ->
+        assertThat(rows).containsExactlyInAnyOrder(
+          new ClasspathTypeCount.Row("app", "main", 2),
+          new ClasspathTypeCount.Row("app", "test", 1))),
+      java(
+        "class Main {}",
+        spec -> spec.mapBeforeRecipe(cu -> cu.withMarkers(cu.getMarkers().setByType(project).setByType(main)))
+      ),
+      java(
+        "class OtherMain {}",
+        spec -> spec.mapBeforeRecipe(cu -> cu.withMarkers(cu.getMarkers().setByType(project).setByType(main)))
+      ),
+      java(
+        "class MainTest {}",
+        spec -> spec.mapBeforeRecipe(cu -> cu.withMarkers(cu.getMarkers().setByType(project).setByType(test)))
+      )
+    );
+  }
 }

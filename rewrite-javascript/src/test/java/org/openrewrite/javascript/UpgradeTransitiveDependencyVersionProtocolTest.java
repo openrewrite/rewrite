@@ -40,249 +40,249 @@ import static org.openrewrite.yaml.Assertions.yaml;
  */
 class UpgradeTransitiveDependencyVersionProtocolTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
-        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+    spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+  }
 
-    private static final String REFERENCE_IN_A_LATER_SCOPE = """
+  private static final String REFERENCE_IN_A_LATER_SCOPE = """
+    {
+      "name": "consumer",
+      "peerDependencies": {
+        "acme-transitive": "^1.0.0"
+      },
+      "devDependencies": {
+        "acme-transitive": "catalog:"
+      }
+    }
+    """;
+
+  private static final String WORKSPACE = """
+    packages:
+      - packages/*
+    """;
+
+  private static final String ROOT = """
+    {
+      "name": "root",
+      "private": true
+    }
+    """;
+
+  private static String member(String constraint) {
+    return """
       {
-        "name": "consumer",
-        "peerDependencies": {
-          "acme-transitive": "^1.0.0"
-        },
-        "devDependencies": {
-          "acme-transitive": "catalog:"
+        "name": "member-a",
+        "dependencies": {
+          "acme-logger": "%s"
         }
       }
-      """;
+      """.formatted(constraint);
+  }
 
-    private static final String WORKSPACE = """
-      packages:
-        - packages/*
-      """;
+  @Test
+  void aReferenceInALaterScopeStillBlocksTheOverride() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-transitive", "~2.0.0", null))
+        .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
+          assertThat(rows).extracting("sourcePath", "declaredIn", "dependencyScope", "protocol", "currentValue")
+            .containsExactly(tuple("package.json", "package.json", "devDependencies", "catalog:", "catalog:"))),
+      packageJson(REFERENCE_IN_A_LATER_SCOPE, null, nodeResolutionResult(PackageManager.Pnpm),
+        s -> s.afterRecipe(UpgradeTransitiveDependencyVersionProtocolTest::noWarning)),
+      yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
+    );
+  }
 
-    private static final String ROOT = """
-      {
-        "name": "root",
-        "private": true
-      }
-      """;
+  @Test
+  void aScopedOverrideIsWrittenBesideAReference() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-transitive", "~2.0.0", "foo"))
+        .afterRecipe(run -> assertThat(run.getDataTableRows(NodeDependencyProtocolsSkipped.class)).isEmpty()),
+      packageJson(REFERENCE_IN_A_LATER_SCOPE, null, nodeResolutionResult(PackageManager.Pnpm),
+        s -> s.afterRecipe(UpgradeTransitiveDependencyVersionProtocolTest::noWarning)),
+      yaml(WORKSPACE, """
+        packages:
+          - packages/*
+        overrides:
+          foo>acme-transitive: ~2.0.0
+        """, s -> s.path("pnpm-workspace.yaml").noTrim())
+    );
+  }
 
-    private static String member(String constraint) {
-        return """
-          {
-            "name": "member-a",
-            "dependencies": {
-              "acme-logger": "%s"
-            }
+  @Test
+  void theDocumentDecidesNotTheMarker() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-transitive", "~2.0.0", null))
+        .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
+          assertThat(rows).extracting("declaredIn", "protocol").containsExactly(tuple("package.json", "catalog:"))),
+      packageJson("""
+        {
+          "name": "consumer",
+          "dependencies": {
+            "acme-transitive": "catalog:"
           }
-          """.formatted(constraint);
-    }
+        }
+        """, null, nodeResolutionResult(PackageManager.Pnpm, dependency("acme-transitive", "~1.4.1"))),
+      yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
+    );
+  }
 
-    @Test
-    void aReferenceInALaterScopeStillBlocksTheOverride() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-transitive", "~2.0.0", null))
-            .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
-              assertThat(rows).extracting("sourcePath", "declaredIn", "dependencyScope", "protocol", "currentValue")
-                .containsExactly(tuple("package.json", "package.json", "devDependencies", "catalog:", "catalog:"))),
-          packageJson(REFERENCE_IN_A_LATER_SCOPE, null, nodeResolutionResult(PackageManager.Pnpm),
-            s -> s.afterRecipe(UpgradeTransitiveDependencyVersionProtocolTest::noWarning)),
-          yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
-        );
-    }
+  @Test
+  void anOverrideAlreadyAtTheRequestedVersionIsNotADecline() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-transitive", "~2.0.0", null))
+        .afterRecipe(run -> assertThat(run.getDataTableRows(NodeDependencyProtocolsSkipped.class)).isEmpty()),
+      packageJson("""
+        {
+          "name": "consumer",
+          "dependencies": {
+            "acme-transitive": "catalog:"
+          }
+        }
+        """, null, nodeResolutionResult(PackageManager.Pnpm, dependency("acme-transitive", "catalog:"))),
+      yaml("""
+        packages:
+          - packages/*
+        overrides:
+          acme-transitive: ~2.0.0
+        """, s -> s.path("pnpm-workspace.yaml"))
+    );
+  }
 
-    @Test
-    void aScopedOverrideIsWrittenBesideAReference() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-transitive", "~2.0.0", "foo"))
-            .afterRecipe(run -> assertThat(run.getDataTableRows(NodeDependencyProtocolsSkipped.class)).isEmpty()),
-          packageJson(REFERENCE_IN_A_LATER_SCOPE, null, nodeResolutionResult(PackageManager.Pnpm),
-            s -> s.afterRecipe(UpgradeTransitiveDependencyVersionProtocolTest::noWarning)),
-          yaml(WORKSPACE, """
-            packages:
-              - packages/*
-            overrides:
-              foo>acme-transitive: ~2.0.0
-            """, s -> s.path("pnpm-workspace.yaml").noTrim())
-        );
-    }
+  @Test
+  void aPathThatParsesToNoSegmentsIsAGlobalOverride() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-transitive", "~2.0.0", ">"))
+        .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
+          assertThat(rows).extracting("packageName", "protocol").containsExactly(
+            tuple("acme-transitive", "catalog:"))),
+      packageJson(REFERENCE_IN_A_LATER_SCOPE, null, nodeResolutionResult(PackageManager.Pnpm)),
+      yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
+    );
+  }
 
-    @Test
-    void theDocumentDecidesNotTheMarker() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-transitive", "~2.0.0", null))
-            .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
-              assertThat(rows).extracting("declaredIn", "protocol").containsExactly(tuple("package.json", "catalog:"))),
-          packageJson("""
-            {
-              "name": "consumer",
-              "dependencies": {
-                "acme-transitive": "catalog:"
-              }
-            }
-            """, null, nodeResolutionResult(PackageManager.Pnpm, dependency("acme-transitive", "~1.4.1"))),
-          yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
-        );
-    }
+  @Test
+  void aWorkspaceRootDoesNotOverrideAMemberReference() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", null))
+        .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
+          assertThat(rows).extracting("sourcePath", "declaredIn", "protocol")
+            .containsExactly(tuple("package.json", "packages/a/package.json", "catalog:"))),
+      packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
+      packageJson(member("catalog:"), null,
+        nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "catalog:")),
+        s -> s.path("packages/a/package.json")),
+      yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
+    );
+  }
 
-    @Test
-    void anOverrideAlreadyAtTheRequestedVersionIsNotADecline() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-transitive", "~2.0.0", null))
-            .afterRecipe(run -> assertThat(run.getDataTableRows(NodeDependencyProtocolsSkipped.class)).isEmpty()),
-          packageJson("""
-            {
-              "name": "consumer",
-              "dependencies": {
-                "acme-transitive": "catalog:"
-              }
-            }
-            """, null, nodeResolutionResult(PackageManager.Pnpm, dependency("acme-transitive", "catalog:"))),
-          yaml("""
-            packages:
-              - packages/*
-            overrides:
-              acme-transitive: ~2.0.0
-            """, s -> s.path("pnpm-workspace.yaml"))
-        );
-    }
+  @Test
+  void anOverrideScopedToAMemberDoesNotOverrideItsReference() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", "member-a"))
+        .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
+          assertThat(rows).extracting("sourcePath", "declaredIn", "protocol")
+            .containsExactly(tuple("package.json", "packages/a/package.json", "catalog:"))),
+      packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
+      packageJson(member("catalog:"), null,
+        nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "catalog:")),
+        s -> s.path("packages/a/package.json")),
+      yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
+    );
+  }
 
-    @Test
-    void aPathThatParsesToNoSegmentsIsAGlobalOverride() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-transitive", "~2.0.0", ">"))
-            .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
-              assertThat(rows).extracting("packageName", "protocol").containsExactly(
-                tuple("acme-transitive", "catalog:"))),
-          packageJson(REFERENCE_IN_A_LATER_SCOPE, null, nodeResolutionResult(PackageManager.Pnpm)),
-          yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
-        );
-    }
+  @Test
+  void anOverrideScopedToAnotherParentIsWrittenBesideAMemberReference() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", "other"))
+        .afterRecipe(run -> assertThat(run.getDataTableRows(NodeDependencyProtocolsSkipped.class)).isEmpty()),
+      packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
+      packageJson(member("catalog:"), null,
+        nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "catalog:")),
+        s -> s.path("packages/a/package.json")),
+      yaml(WORKSPACE, """
+        packages:
+          - packages/*
+        overrides:
+          other>acme-logger: ~2.0.0
+        """, s -> s.path("pnpm-workspace.yaml").noTrim())
+    );
+  }
 
-    @Test
-    void aWorkspaceRootDoesNotOverrideAMemberReference() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", null))
-            .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
-              assertThat(rows).extracting("sourcePath", "declaredIn", "protocol")
-                .containsExactly(tuple("package.json", "packages/a/package.json", "catalog:"))),
-          packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
-          packageJson(member("catalog:"), null,
-            nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "catalog:")),
-            s -> s.path("packages/a/package.json")),
-          yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
-        );
-    }
+  @Test
+  void aWorkspaceRootStillOverridesWhenNoMemberHoldsAReference() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", null))
+        .afterRecipe(run -> assertThat(run.getDataTableRows(NodeDependencyProtocolsSkipped.class)).isEmpty()),
+      packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
+      packageJson(member("~1.4.1"), null,
+        nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "~1.4.1")),
+        s -> s.path("packages/a/package.json")),
+      yaml(WORKSPACE, """
+        packages:
+          - packages/*
+        overrides:
+          acme-logger: ~2.0.0
+        """, s -> s.path("pnpm-workspace.yaml").noTrim())
+    );
+  }
 
-    @Test
-    void anOverrideScopedToAMemberDoesNotOverrideItsReference() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", "member-a"))
-            .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
-              assertThat(rows).extracting("sourcePath", "declaredIn", "protocol")
-                .containsExactly(tuple("package.json", "packages/a/package.json", "catalog:"))),
-          packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
-          packageJson(member("catalog:"), null,
-            nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "catalog:")),
-            s -> s.path("packages/a/package.json")),
-          yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
-        );
-    }
+  @Test
+  void aDeclinedWorkspaceRootDoesNotReachTheLockEither() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", null))
+        .afterRecipe(run -> assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).isEmpty()),
+      packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
+      packageJson(member("catalog:"), null,
+        nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "catalog:")),
+        s -> s.path("packages/a/package.json")),
+      yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml")),
+      pnpmLock("""
+        lockfileVersion: '9.0'
 
-    @Test
-    void anOverrideScopedToAnotherParentIsWrittenBesideAMemberReference() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", "other"))
-            .afterRecipe(run -> assertThat(run.getDataTableRows(NodeDependencyProtocolsSkipped.class)).isEmpty()),
-          packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
-          packageJson(member("catalog:"), null,
-            nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "catalog:")),
-            s -> s.path("packages/a/package.json")),
-          yaml(WORKSPACE, """
-            packages:
-              - packages/*
-            overrides:
-              other>acme-logger: ~2.0.0
-            """, s -> s.path("pnpm-workspace.yaml").noTrim())
-        );
-    }
+        importers:
 
-    @Test
-    void aWorkspaceRootStillOverridesWhenNoMemberHoldsAReference() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", null))
-            .afterRecipe(run -> assertThat(run.getDataTableRows(NodeDependencyProtocolsSkipped.class)).isEmpty()),
-          packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
-          packageJson(member("~1.4.1"), null,
-            nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "~1.4.1")),
-            s -> s.path("packages/a/package.json")),
-          yaml(WORKSPACE, """
-            packages:
-              - packages/*
-            overrides:
-              acme-logger: ~2.0.0
-            """, s -> s.path("pnpm-workspace.yaml").noTrim())
-        );
-    }
+          .: {}
 
-    @Test
-    void aDeclinedWorkspaceRootDoesNotReachTheLockEither() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", null))
-            .afterRecipe(run -> assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).isEmpty()),
-          packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
-          packageJson(member("catalog:"), null,
-            nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "catalog:")),
-            s -> s.path("packages/a/package.json")),
-          yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml")),
-          pnpmLock("""
-            lockfileVersion: '9.0'
+          packages/a:
+            dependencies:
+              acme-logger:
+                specifier: 'catalog:'
+                version: 1.4.1
+        """, null)
+    );
+  }
 
-            importers:
+  @Test
+  void aMemberWhoseMarkerHidesItsReferenceStillBlocksTheRoot() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", null))
+        .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
+          assertThat(rows).extracting("declaredIn").containsExactly("packages/a/package.json")),
+      packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
+      packageJson(member("catalog:"), null,
+        nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "~1.4.1")),
+        s -> s.path("packages/a/package.json")),
+      yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
+    );
+  }
 
-              .: {}
+  @Test
+  void aWorkspaceReferenceBlocksTheOverrideToo() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", null))
+        .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
+          assertThat(rows).extracting("protocol", "currentValue")
+            .containsExactly(tuple("workspace:", "workspace:*"))),
+      packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
+      packageJson(member("workspace:*"), null, nodeResolutionResult(PackageManager.Pnpm),
+        s -> s.path("packages/a/package.json")),
+      yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
+    );
+  }
 
-              packages/a:
-                dependencies:
-                  acme-logger:
-                    specifier: 'catalog:'
-                    version: 1.4.1
-            """, null)
-        );
-    }
-
-    @Test
-    void aMemberWhoseMarkerHidesItsReferenceStillBlocksTheRoot() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", null))
-            .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
-              assertThat(rows).extracting("declaredIn").containsExactly("packages/a/package.json")),
-          packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
-          packageJson(member("catalog:"), null,
-            nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "~1.4.1")),
-            s -> s.path("packages/a/package.json")),
-          yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
-        );
-    }
-
-    @Test
-    void aWorkspaceReferenceBlocksTheOverrideToo() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("acme-logger", "~2.0.0", null))
-            .dataTable(NodeDependencyProtocolsSkipped.Row.class, rows ->
-              assertThat(rows).extracting("protocol", "currentValue")
-                .containsExactly(tuple("workspace:", "workspace:*"))),
-          packageJson(ROOT, null, nodeResolutionResult(PackageManager.Pnpm, singletonList("packages/a/package.json"))),
-          packageJson(member("workspace:*"), null, nodeResolutionResult(PackageManager.Pnpm),
-            s -> s.path("packages/a/package.json")),
-          yaml(WORKSPACE, s -> s.path("pnpm-workspace.yaml"))
-        );
-    }
-
-    private static void noWarning(SourceFile sf) {
-        assertThat(sf.getMarkers().findFirst(Markup.Warn.class)).isEmpty();
-    }
+  private static void noWarning(SourceFile sf) {
+    assertThat(sf.getMarkers().findFirst(Markup.Warn.class)).isEmpty();
+  }
 }

@@ -29,66 +29,66 @@ import java.util.Map;
  * OkHttp-based {@link HttpSender}.
  */
 public class OkHttpSender implements HttpSender {
-    private static final MediaType MEDIA_TYPE_APPLICATION_JSON = MediaType.get("application/json; charset=utf-8");
-    private static final MediaType MEDIA_TYPE_TEXT_PLAIN = MediaType.get("text/plain; charset=utf-8");
+  private static final MediaType MEDIA_TYPE_APPLICATION_JSON = MediaType.get("application/json; charset=utf-8");
+  private static final MediaType MEDIA_TYPE_TEXT_PLAIN = MediaType.get("text/plain; charset=utf-8");
 
-    private final OkHttpClient client;
+  private final OkHttpClient client;
 
-    public OkHttpSender(OkHttpClient client) {
-        this.client = client;
+  public OkHttpSender(OkHttpClient client) {
+    this.client = client;
+  }
+
+  public OkHttpSender() {
+    this(new OkHttpClient());
+  }
+
+  @Override
+  public Response send(Request request) {
+    okhttp3.Request.Builder requestBuilder = new okhttp3.Request.Builder().url(request.getUrl());
+
+    for (Map.Entry<String, String> requestHeader : request.getRequestHeaders().entrySet()) {
+      requestBuilder.addHeader(requestHeader.getKey(), requestHeader.getValue());
     }
 
-    public OkHttpSender() {
-        this(new OkHttpClient());
+    byte[] entity = request.getEntity();
+    Method method = request.getMethod();
+    String methodValue = method.toString();
+    if (entity.length > 0) {
+      String contentType = request.getRequestHeaders().get("Content-Type");
+      MediaType mediaType = contentType != null ?
+        MediaType.get(contentType + "; charset=utf-8") :
+        MEDIA_TYPE_APPLICATION_JSON;
+      RequestBody body = RequestBody.create(entity, mediaType);
+      requestBuilder.method(methodValue, body);
+    } else {
+      if (requiresRequestBody(method)) {
+        RequestBody body = RequestBody.create(entity, MEDIA_TYPE_TEXT_PLAIN);
+        requestBuilder.method(methodValue, body);
+      } else {
+        requestBuilder.method(methodValue, null);
+      }
     }
 
-    @Override
-    public Response send(Request request) {
-        okhttp3.Request.Builder requestBuilder = new okhttp3.Request.Builder().url(request.getUrl());
+    try {
+      //noinspection resource
+      okhttp3.Response response = client.newCall(requestBuilder.build()).execute();
+      ResponseBody body = response.body();
 
-        for (Map.Entry<String, String> requestHeader : request.getRequestHeaders().entrySet()) {
-            requestBuilder.addHeader(requestHeader.getKey(), requestHeader.getValue());
-        }
-
-        byte[] entity = request.getEntity();
-        Method method = request.getMethod();
-        String methodValue = method.toString();
-        if (entity.length > 0) {
-            String contentType = request.getRequestHeaders().get("Content-Type");
-            MediaType mediaType = contentType != null ?
-              MediaType.get(contentType + "; charset=utf-8") :
-              MEDIA_TYPE_APPLICATION_JSON;
-            RequestBody body = RequestBody.create(entity, mediaType);
-            requestBuilder.method(methodValue, body);
-        } else {
-            if (requiresRequestBody(method)) {
-                RequestBody body = RequestBody.create(entity, MEDIA_TYPE_TEXT_PLAIN);
-                requestBuilder.method(methodValue, body);
-            } else {
-                requestBuilder.method(methodValue, null);
-            }
-        }
-
-        try {
-            //noinspection resource
-            okhttp3.Response response = client.newCall(requestBuilder.build()).execute();
-            ResponseBody body = response.body();
-
-            return new Response(response.code(), body == null ? null : body.byteStream(),
-              response.headers().toMultimap(), response::close);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+      return new Response(response.code(), body == null ? null : body.byteStream(),
+        response.headers().toMultimap(), response::close);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    private static boolean requiresRequestBody(Method method) {
-        switch (method) {
-            case POST:
-            case PUT:
-                return true;
+  private static boolean requiresRequestBody(Method method) {
+    switch(method) {
+      case POST:
+      case PUT:
+        return true;
 
-            default:
-                return false;
-        }
+      default:
+        return false;
     }
+  }
 }

@@ -28,5 +28,5 @@ import java.util.UUID;
 @Value
 @With
 public class BracketCall implements Marker {
-    UUID id;
+  UUID id;
 }

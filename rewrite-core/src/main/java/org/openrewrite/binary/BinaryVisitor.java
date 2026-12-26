@@ -18,14 +18,14 @@ package org.openrewrite.binary;
 import org.openrewrite.SourceFile;
 import org.openrewrite.TreeVisitor;
 
-public class BinaryVisitor <P> extends TreeVisitor<Binary, P> {
+public class BinaryVisitor<P> extends TreeVisitor<Binary, P> {
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof Binary;
-    }
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof Binary;
+  }
 
-    public Binary visitBinary(Binary binary, P p) {
-        return binary;
-    }
+  public Binary visitBinary(Binary binary, P p) {
+    return binary;
+  }
 }

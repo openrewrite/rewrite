@@ -36,82 +36,82 @@ import static java.util.stream.Collectors.toList;
 @EqualsAndHashCode(callSuper = false)
 public class CreateXmlFile extends ScanningRecipe<AtomicBoolean> {
 
-    @Option(displayName = "Relative file path",
-            description = "File path of new file.",
-            example = "foo/bar/baz.xml")
-    String relativeFileName;
+  @Option(displayName = "Relative file path",
+    description = "File path of new file.",
+    example = "foo/bar/baz.xml")
+  String relativeFileName;
 
-    @Language("xml")
-    @Option(displayName = "File contents",
-            description = "Multiline text content for the file.",
-            example = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
-                      "<root>\n" +
-                      "    <child>1</child>" +
-                      "</root>",
-            required = false)
-    @Nullable
-    String fileContents;
+  @Language("xml")
+  @Option(displayName = "File contents",
+    description = "Multiline text content for the file.",
+    example = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+      "<root>\n" +
+      "    <child>1</child>" +
+      "</root>",
+    required = false)
+  @Nullable
+  String fileContents;
 
-    @Option(displayName = "Overwrite existing file",
-            description = "If there is an existing file, should it be overwritten.",
-            required = false)
-    @Nullable
-    Boolean overwriteExisting;
+  @Option(displayName = "Overwrite existing file",
+    description = "If there is an existing file, should it be overwritten.",
+    required = false)
+  @Nullable
+  Boolean overwriteExisting;
 
-    String displayName = "Create XML file";
+  String displayName = "Create XML file";
 
-    String description = "Create a new XML file.";
+  String description = "Create a new XML file.";
 
-    @Override
-    public AtomicBoolean getInitialValue(ExecutionContext ctx) {
-        return new AtomicBoolean(true);
+  @Override
+  public AtomicBoolean getInitialValue(ExecutionContext ctx) {
+    return new AtomicBoolean(true);
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(AtomicBoolean shouldCreate) {
+    return new CreateFileVisitor(Paths.get(relativeFileName), shouldCreate);
+  }
+
+  @Override
+  public Collection<SourceFile> generate(AtomicBoolean shouldCreate, ExecutionContext ctx) {
+    if (shouldCreate.get()) {
+      return XmlParser.builder().build().parse(fileContents == null ? "" : fileContents)
+        .map(brandNewFile -> (SourceFile) brandNewFile.withSourcePath(Paths.get(relativeFileName)))
+        .collect(toList());
     }
+    return emptyList();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(AtomicBoolean shouldCreate) {
-        return new CreateFileVisitor(Paths.get(relativeFileName), shouldCreate);
-    }
-
-    @Override
-    public Collection<SourceFile> generate(AtomicBoolean shouldCreate, ExecutionContext ctx) {
-        if (shouldCreate.get()) {
-            return XmlParser.builder().build().parse(fileContents == null ? "" : fileContents)
-                    .map(brandNewFile -> (SourceFile) brandNewFile.withSourcePath(Paths.get(relativeFileName)))
-                    .collect(toList());
-        }
-        return emptyList();
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(AtomicBoolean created) {
-        Path path = Paths.get(relativeFileName);
-        return new XmlVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
-                if (Boolean.TRUE.equals(overwriteExisting) && path.equals(document.getSourcePath())) {
-                    if (StringUtils.isBlank(fileContents)) {
-                        return document.withProlog(null).withRoot(null);
-                    }
-                    if (document.printAll().equals(fileContents)) {
-                        return document;
-                    }
-                    Optional<SourceFile> sourceFiles = XmlParser.builder().build()
-                            .parse(fileContents)
-                            .findFirst();
-                    if (sourceFiles.isPresent()) {
-                        SourceFile sourceFile = sourceFiles.get();
-                        if (sourceFile instanceof Xml.Document) {
-                            Xml.Document newXmlDocument = (Xml.Document) sourceFile;
-                            return document
-                                    .withPrefix(newXmlDocument.getPrefix())
-                                    .withProlog(newXmlDocument.getProlog())
-                                    .withRoot(newXmlDocument.getRoot())
-                                    .withEof(newXmlDocument.getEof());
-                        }
-                    }
-                }
-                return document;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(AtomicBoolean created) {
+    Path path = Paths.get(relativeFileName);
+    return new XmlVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
+        if (Boolean.TRUE.equals(overwriteExisting) && path.equals(document.getSourcePath())) {
+          if (StringUtils.isBlank(fileContents)) {
+            return document.withProlog(null).withRoot(null);
+          }
+          if (document.printAll().equals(fileContents)) {
+            return document;
+          }
+          Optional<SourceFile> sourceFiles = XmlParser.builder().build()
+            .parse(fileContents)
+            .findFirst();
+          if (sourceFiles.isPresent()) {
+            SourceFile sourceFile = sourceFiles.get();
+            if (sourceFile instanceof Xml.Document) {
+              Xml.Document newXmlDocument = (Xml.Document) sourceFile;
+              return document
+                .withPrefix(newXmlDocument.getPrefix())
+                .withProlog(newXmlDocument.getProlog())
+                .withRoot(newXmlDocument.getRoot())
+                .withEof(newXmlDocument.getEof());
             }
-        };
-    }
+          }
+        }
+        return document;
+      }
+    };
+  }
 }

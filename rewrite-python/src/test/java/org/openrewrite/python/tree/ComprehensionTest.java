@@ -25,43 +25,43 @@ import static org.openrewrite.python.Assertions.python;
 
 class ComprehensionTest implements RewriteTest {
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "[x for x in xs if x]",
-      "[ x for x in xs if x]",
-      "[x  for x in xs if x]",
-      "[x for  x in xs if x]",
-      "[x for x  in xs if x]",
-      "[x for x in  xs if x]",
-      "[x for x in xs  if x]",
-      "[x for x in xs if  x]",
-      "[x for x in xs if x ]",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "[x for x in xs if x]",
+    "[ x for x in xs if x]",
+    "[x  for x in xs if x]",
+    "[x for  x in xs if x]",
+    "[x for x  in xs if x]",
+    "[x for x in  xs if x]",
+    "[x for x in xs  if x]",
+    "[x for x in xs if  x]",
+    "[x for x in xs if x ]",
     })
-    void listComprehension(@Language("py") String arg) {
-        rewriteRun(
-          python(arg)
-        );
-    }
+  void listComprehension(@Language("py") String arg) {
+    rewriteRun(
+      python(arg)
+    );
+  }
 
-    @Test
-    void setComprehension() {
-        rewriteRun(
-          python("{x for x in xs if x}")
-        );
-    }
+  @Test
+  void setComprehension() {
+    rewriteRun(
+      python("{x for x in xs if x}")
+    );
+  }
 
-    @Test
-    void dictComprehension() {
-        rewriteRun(
-          python("{x:x for x in xs if x}")
-        );
-    }
+  @Test
+  void dictComprehension() {
+    rewriteRun(
+      python("{x:x for x in xs if x}")
+    );
+  }
 
-    @Test
-    void generatorComprehension() {
-        rewriteRun(
-          python("(x for x in xs if x)")
-        );
-    }
+  @Test
+  void generatorComprehension() {
+    rewriteRun(
+      python("(x for x in xs if x)")
+    );
+  }
 }

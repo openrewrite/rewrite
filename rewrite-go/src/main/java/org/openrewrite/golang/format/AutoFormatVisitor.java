@@ -30,45 +30,45 @@ import org.openrewrite.java.tree.J;
  * line break normalization, and trailing whitespace removal.
  */
 public class AutoFormatVisitor<P> extends GolangVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public AutoFormatVisitor() {
-        this(null);
-    }
+  public AutoFormatVisitor() {
+    this(null);
+  }
 
-    public AutoFormatVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
-    }
+  public AutoFormatVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof Go.CompilationUnit;
-    }
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof Go.CompilationUnit;
+  }
 
-    @Override
-    public J visit(@Nullable Tree tree, P p, Cursor cursor) {
-        return doFormat(tree, p, cursor);
-    }
+  @Override
+  public J visit(@Nullable Tree tree, P p, Cursor cursor) {
+    return doFormat(tree, p, cursor);
+  }
 
-    @Override
-    public J visit(@Nullable Tree tree, P p) {
-        if (tree == null) {
-            return (J) defaultValue(null, p);
-        }
-        FormattingListener.beforeFormat(tree, stopAfter, getCursor());
-        return doFormat(tree, p, getCursor());
+  @Override
+  public J visit(@Nullable Tree tree, P p) {
+    if (tree == null) {
+      return (J) defaultValue(null, p);
     }
+    FormattingListener.beforeFormat(tree, stopAfter, getCursor());
+    return doFormat(tree, p, getCursor());
+  }
 
-    private J doFormat(Tree tree, P p, Cursor cursor) {
-        // gofmt formatting passes (order matters):
-        // 1. Normalize line endings first so subsequent visitors see consistent \n
-        J t = new NormalizeLineBreaksVisitor<P>(stopAfter).visitNonNull(tree, p, cursor.fork());
-        // 2. Collapse blank lines (now that \r\n is normalized)
-        t = new BlankLinesVisitor<P>(stopAfter).visitNonNull(t, p, cursor.fork());
-        // 3. Fix indentation (tabs at correct depth)
-        t = new TabsAndIndentsVisitor<P>(stopAfter).visitNonNull(t, p, cursor.fork());
-        // 4. Strip trailing whitespace
-        return new RemoveTrailingWhitespaceVisitor<P>(stopAfter).visitNonNull(t, p, cursor.fork());
-    }
+  private J doFormat(Tree tree, P p, Cursor cursor) {
+    // gofmt formatting passes (order matters):
+    // 1. Normalize line endings first so subsequent visitors see consistent \n
+    J t = new NormalizeLineBreaksVisitor<P>(stopAfter).visitNonNull(tree, p, cursor.fork());
+    // 2. Collapse blank lines (now that \r\n is normalized)
+    t = new BlankLinesVisitor<P>(stopAfter).visitNonNull(t, p, cursor.fork());
+    // 3. Fix indentation (tabs at correct depth)
+    t = new TabsAndIndentsVisitor<P>(stopAfter).visitNonNull(t, p, cursor.fork());
+    // 4. Strip trailing whitespace
+    return new RemoveTrailingWhitespaceVisitor<P>(stopAfter).visitNonNull(t, p, cursor.fork());
+  }
 }

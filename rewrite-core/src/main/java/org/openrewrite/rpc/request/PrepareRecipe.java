@@ -32,52 +32,52 @@ import static java.util.Collections.emptyList;
 
 @Value
 public class PrepareRecipe implements RpcRequest {
-    String id;
-    Map<String, Object> options;
+  String id;
+  Map<String, Object> options;
 
-    /**
-     * Set by hosts that understand {@link PrepareRecipeResponse#getCausesAnotherCycle()}. Older hosts reject
-     * unknown response fields, so remotes only send it when asked.
-     */
-    @Nullable
-    Boolean acceptsCausesAnotherCycle;
+  /**
+   * Set by hosts that understand {@link PrepareRecipeResponse#getCausesAnotherCycle()}. Older hosts reject
+   * unknown response fields, so remotes only send it when asked.
+   */
+  @Nullable
+  Boolean acceptsCausesAnotherCycle;
 
-    public interface Loader {
-        Recipe load(String id, Map<String, Object> options) throws Exception;
+  public interface Loader {
+    Recipe load(String id, Map<String, Object> options) throws Exception;
+  }
+
+  @RequiredArgsConstructor
+  public static class Handler extends JsonRpcMethod<PrepareRecipe> {
+    private final PreparedRecipeCache preparedRecipes;
+    private final Loader recipeLoader;
+
+    @Override
+    protected Object handle(PrepareRecipe request) throws Exception {
+      Recipe recipe = recipeLoader.load(request.id, request.getOptions());
+      return prepareTree(recipe, preparedRecipes, Boolean.TRUE.equals(request.acceptsCausesAnotherCycle));
     }
 
-    @RequiredArgsConstructor
-    public static class Handler extends JsonRpcMethod<PrepareRecipe> {
-        private final PreparedRecipeCache preparedRecipes;
-        private final Loader recipeLoader;
-
-        @Override
-        protected Object handle(PrepareRecipe request) throws Exception {
-            Recipe recipe = recipeLoader.load(request.id, request.getOptions());
-            return prepareTree(recipe, preparedRecipes, Boolean.TRUE.equals(request.acceptsCausesAnotherCycle));
-        }
-
-        static PrepareRecipeResponse prepareTree(Recipe recipe, PreparedRecipeCache preparedRecipes,
-                                                 boolean acceptsCausesAnotherCycle) {
-            String instanceId = SnowflakeId.generateId();
-            preparedRecipes.getInstantiated().put(instanceId, recipe);
-            List<PrepareRecipeResponse> children = new ArrayList<>();
-            for (Recipe child : recipe.getRecipeList()) {
-                children.add(prepareTree(child, preparedRecipes, acceptsCausesAnotherCycle));
-            }
-            return new PrepareRecipeResponse(
-                    instanceId,
-                    recipe.getDescriptor(),
-                    "edit:" + instanceId,
-                    // Making this non-empty would only be valuable if a non-Java process was controlling
-                    // recipe execution and there would then be some benefit to it preempting the execution
-                    // of the edit visitor in this Java RPC process. Same for the scan precondition visitor below.
-                    emptyList(),
-                    recipe instanceof ScanningRecipe ? "scan:" + instanceId : null,
-                    emptyList(),
-                    null,
-                    children,
-                    acceptsCausesAnotherCycle && recipe.causesAnotherCycle() ? true : null);
-        }
+    static PrepareRecipeResponse prepareTree(Recipe recipe, PreparedRecipeCache preparedRecipes,
+      boolean acceptsCausesAnotherCycle) {
+      String instanceId = SnowflakeId.generateId();
+      preparedRecipes.getInstantiated().put(instanceId, recipe);
+      List<PrepareRecipeResponse> children = new ArrayList<>();
+      for (Recipe child : recipe.getRecipeList()) {
+        children.add(prepareTree(child, preparedRecipes, acceptsCausesAnotherCycle));
+      }
+      return new PrepareRecipeResponse(
+        instanceId,
+        recipe.getDescriptor(),
+        "edit:" + instanceId,
+        // Making this non-empty would only be valuable if a non-Java process was controlling
+        // recipe execution and there would then be some benefit to it preempting the execution
+        // of the edit visitor in this Java RPC process. Same for the scan precondition visitor below.
+        emptyList(),
+        recipe instanceof ScanningRecipe ? "scan:" + instanceId : null,
+        emptyList(),
+        null,
+        children,
+        acceptsCausesAnotherCycle && recipe.causesAnotherCycle() ? true : null);
     }
+  }
 }

@@ -35,298 +35,298 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings("RedundantOperationOnEmptyContainer")
 class FindMethodsTest implements RewriteTest {
 
-    static Stream<JavaType.FullyQualified> missingTypes() {
-        return Stream.of(null, JavaType.Unknown.getInstance());
-    }
+  static Stream<JavaType.FullyQualified> missingTypes() {
+    return Stream.of(null, JavaType.Unknown.getInstance());
+  }
 
-    @DocumentExample
-    @Test
-    void findConstructors() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("A <constructor>(String)", false)),
-          java(
-            """
-              class Test {
-                  A a = new A("test");
-              }
-              """,
-            """
-              class Test {
-                  A a = /*~~>*/new A("test");
-              }
-              """
-          ),
-          java(
-            """
-              class A {
-                  public A(String s) {}
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void findConstructors() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("A <constructor>(String)", false)),
+      java(
+        """
+          class Test {
+              A a = new A("test");
+          }
+          """,
+        """
+          class Test {
+              A a = /*~~>*/new A("test");
+          }
+          """
+      ),
+      java(
+        """
+          class A {
+              public A(String s) {}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void incorrectMethodPattern() {
-        assertThat(new FindMethods("com.google.common.collect.*", false)
-          .validate().isValid()).isFalse();
-    }
+  @Test
+  void incorrectMethodPattern() {
+    assertThat(new FindMethods("com.google.common.collect.*", false)
+      .validate().isValid()).isFalse();
+  }
 
-    @MethodSource("missingTypes")
-    @ParameterizedTest
-    void anyTypeMatchesOnNullDeclaringType(JavaType.FullyQualified declaringType) {
-        rewriteRun(
-          spec -> spec
-            .recipe(new FindMethods("*..* substring(..)", false))
-            .typeValidationOptions(TypeValidation.all().methodDeclarations(false).methodInvocations(false)),
-          java(
-            """
-              class Test {
-                  String test(String s) {
-                      return s.substring(1);
-                  }
+  @MethodSource("missingTypes")
+  @ParameterizedTest
+  void anyTypeMatchesOnNullDeclaringType(JavaType.FullyQualified declaringType) {
+    rewriteRun(
+      spec -> spec
+        .recipe(new FindMethods("*..* substring(..)", false))
+        .typeValidationOptions(TypeValidation.all().methodDeclarations(false).methodInvocations(false)),
+      java(
+        """
+          class Test {
+              String test(String s) {
+                  return s.substring(1);
               }
-              """,
-            """
-              class Test {
-                  String test(String s) {
-                      return /*~~>*/s.substring(1);
-                  }
+          }
+          """,
+        """
+          class Test {
+              String test(String s) {
+                  return /*~~>*/s.substring(1);
               }
-              """,
-            spec -> spec.mapBeforeRecipe(cu -> (J.CompilationUnit) new JavaIsoVisitor<Integer>() {
-                @Override
-                public @Nullable JavaType visitType(@Nullable JavaType javaType, Integer integer) {
-                    // simulate declaring type being unavailable on type attribution
-                    return javaType instanceof JavaType.Method ?
-                      ((JavaType.Method) javaType).withDeclaringType(declaringType) :
-                      javaType;
-                }
-            }.visitNonNull(cu, 0))
-          )
-        );
-    }
+          }
+          """,
+        spec -> spec.mapBeforeRecipe(cu -> (J.CompilationUnit) new JavaIsoVisitor<Integer>() {
+          @Override
+          public @Nullable JavaType visitType(@Nullable JavaType javaType, Integer integer) {
+            // simulate declaring type being unavailable on type attribution
+            return javaType instanceof JavaType.Method ?
+              ((JavaType.Method) javaType).withDeclaringType(declaringType) :
+              javaType;
+          }
+        }.visitNonNull(cu, 0))
+      )
+    );
+  }
 
-    @Test
-    void findMethodReferences() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("A singleArg(String)", false)),
-          java(
-            """
-              class Test {
-                  void test() {
-                      new java.util.ArrayList<String>().forEach(new A()::singleArg);
-                  }
+  @Test
+  void findMethodReferences() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("A singleArg(String)", false)),
+      java(
+        """
+          class Test {
+              void test() {
+                  new java.util.ArrayList<String>().forEach(new A()::singleArg);
               }
-              """,
-            """
-              class Test {
-                  void test() {
-                      new java.util.ArrayList<String>().forEach(new A()::/*~~>*/singleArg);
-                  }
+          }
+          """,
+        """
+          class Test {
+              void test() {
+                  new java.util.ArrayList<String>().forEach(new A()::/*~~>*/singleArg);
               }
-              """
-          ),
-          java(
-            """
-              class A {
-                  public void singleArg(String s) {}
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      ),
+      java(
+        """
+          class A {
+              public void singleArg(String s) {}
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("ResultOfMethodCallIgnored")
-    @Test
-    void findOverriddenMethodReferences() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("java.util.Collection isEmpty()", true)),
-          java(
-            """
-              class Test {
-                  void test() {
-                      new java.util.ArrayList<String>().isEmpty();
-                  }
+  @SuppressWarnings("ResultOfMethodCallIgnored")
+  @Test
+  void findOverriddenMethodReferences() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("java.util.Collection isEmpty()", true)),
+      java(
+        """
+          class Test {
+              void test() {
+                  new java.util.ArrayList<String>().isEmpty();
               }
-              """,
-            """
-              class Test {
-                  void test() {
-                      /*~~>*/new java.util.ArrayList<String>().isEmpty();
-                  }
+          }
+          """,
+        """
+          class Test {
+              void test() {
+                  /*~~>*/new java.util.ArrayList<String>().isEmpty();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findStaticMethodCalls() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("java.util.Collections emptyList()", false)),
-          java(
-            """
-              import java.util.Collections;
-              public class A {
-                 Object o = Collections.emptyList();
-              }
-              """,
-            """
-              import java.util.Collections;
-              public class A {
-                 Object o = /*~~>*/Collections.emptyList();
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void findStaticMethodCalls() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("java.util.Collections emptyList()", false)),
+      java(
+        """
+          import java.util.Collections;
+          public class A {
+             Object o = Collections.emptyList();
+          }
+          """,
+        """
+          import java.util.Collections;
+          public class A {
+             Object o = /*~~>*/Collections.emptyList();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findStaticallyImportedMethodCalls() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("java.util.Collections emptyList()", false)),
-          java(
-            """
-              import static java.util.Collections.emptyList;
-              public class A {
-                 Object o = emptyList();
-              }
-              """,
-            """
-              import static java.util.Collections.emptyList;
-              public class A {
-                 Object o = /*~~>*/emptyList();
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void findStaticallyImportedMethodCalls() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("java.util.Collections emptyList()", false)),
+      java(
+        """
+          import static java.util.Collections.emptyList;
+          public class A {
+             Object o = emptyList();
+          }
+          """,
+        """
+          import static java.util.Collections.emptyList;
+          public class A {
+             Object o = /*~~>*/emptyList();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void matchVarargs() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("A foo(String, Object...)", false)),
-          java(
-            """
-              public class B {
-                 public void test() {
-                     new A().foo("s", "a", 1);
-                 }
-              }
-              """,
-            """
-              public class B {
-                 public void test() {
-                     /*~~>*/new A().foo("s", "a", 1);
-                 }
-              }
-              """
-          ),
-          java(
-            """
-              public class A {
-                  public void foo(String s, Object... o) {}
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void matchVarargs() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("A foo(String, Object...)", false)),
+      java(
+        """
+          public class B {
+             public void test() {
+                 new A().foo("s", "a", 1);
+             }
+          }
+          """,
+        """
+          public class B {
+             public void test() {
+                 /*~~>*/new A().foo("s", "a", 1);
+             }
+          }
+          """
+      ),
+      java(
+        """
+          public class A {
+              public void foo(String s, Object... o) {}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void matchOnInnerClass() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("B.C foo()", false)),
-          java(
-            """
-              public class A {
-                 void test() {
-                     new B.C().foo();
-                 }
-              }
-              """,
-            """
-              public class A {
-                 void test() {
-                     /*~~>*/new B.C().foo();
-                 }
-              }
-              """
-          ),
-          java(
-            """
-              public class B {
-                 public static class C {
-                     public void foo() {}
-                 }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void matchOnInnerClass() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("B.C foo()", false)),
+      java(
+        """
+          public class A {
+             void test() {
+                 new B.C().foo();
+             }
+          }
+          """,
+        """
+          public class A {
+             void test() {
+                 /*~~>*/new B.C().foo();
+             }
+          }
+          """
+      ),
+      java(
+        """
+          public class B {
+             public static class C {
+                 public void foo() {}
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void datatableFormat() {
-        rewriteRun(
-          spec -> spec.dataTableAsCsv(MethodCalls.class.getName(),
-            """
-              sourceFile,method,className,methodName,argumentTypes
-              A.java,"new B.C().foo(bar, 123)","B$C",foo,"java.lang.String, int"
-              """
-          ).recipe(new FindMethods("B.C foo(..)", false)),
-          java(
-            """
-              public class B {
-                 public static class C {
-                     public void foo(String bar, int baz) {}
-                 }
-              }
-              """
-          ),
-          java(
-            """
-              public class A {
-                   void test(String bar) {
-                       new B.C().foo(bar, 123);
-                   }
-              }
-              """,
-            """
-              public class A {
-                   void test(String bar) {
-                       /*~~>*/new B.C().foo(bar, 123);
-                   }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void datatableFormat() {
+    rewriteRun(
+      spec -> spec.dataTableAsCsv(MethodCalls.class.getName(),
+        """
+          sourceFile,method,className,methodName,argumentTypes
+          A.java,"new B.C().foo(bar, 123)","B$C",foo,"java.lang.String, int"
+          """
+      ).recipe(new FindMethods("B.C foo(..)", false)),
+      java(
+        """
+          public class B {
+             public static class C {
+                 public void foo(String bar, int baz) {}
+             }
+          }
+          """
+      ),
+      java(
+        """
+          public class A {
+               void test(String bar) {
+                   new B.C().foo(bar, 123);
+               }
+          }
+          """,
+        """
+          public class A {
+               void test(String bar) {
+                   /*~~>*/new B.C().foo(bar, 123);
+               }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findAnnotationMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("Example description(..)", false)),
-          java(
-            """
-              public @interface Example {
-                  String name() default "";
+  @Test
+  void findAnnotationMethod() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("Example description(..)", false)),
+      java(
+        """
+          public @interface Example {
+              String name() default "";
 
-                  String description() default "";
-              }
-              """
-          ),
-          java(
-            """
-              @Example(description = "test")
-              public class A {
-              }
-              """,
-            """
-              @Example(/*~~>*/description = "test")
-              public class A {
-              }
-              """
-          )
-        );
-    }
+              String description() default "";
+          }
+          """
+      ),
+      java(
+        """
+          @Example(description = "test")
+          public class A {
+          }
+          """,
+        """
+          @Example(/*~~>*/description = "test")
+          public class A {
+          }
+          """
+      )
+    );
+  }
 }

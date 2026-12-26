@@ -24,88 +24,88 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MavenRepositoryMirrorTest {
 
-    MavenRepositoryMirror one = new MavenRepositoryMirror("one", "https://one.org/m2", "*", true, true, null);
-    MavenRepositoryMirror two = new MavenRepositoryMirror("two", "https://two.org/m2", "*", true, true, null);
-    MavenRepository foo = new MavenRepository("foo", "https://foo.org/m2", "true", "true", null, null, null);
+  MavenRepositoryMirror one = new MavenRepositoryMirror("one", "https://one.org/m2", "*", true, true, null);
+  MavenRepositoryMirror two = new MavenRepositoryMirror("two", "https://two.org/m2", "*", true, true, null);
+  MavenRepository foo = new MavenRepository("foo", "https://foo.org/m2", "true", "true", null, null, null);
 
-    @Test
-    void useFirstMirror() {
-        assertThat(MavenRepositoryMirror.apply(List.of(one, two), foo)).satisfies(repo -> {
-            assertThat(repo.getId()).isEqualTo(one.getId());
-            assertThat(repo.getUri()).isEqualTo(one.getUrl());
-        });
-    }
+  @Test
+  void useFirstMirror() {
+    assertThat(MavenRepositoryMirror.apply(List.of(one, two), foo)).satisfies(repo -> {
+      assertThat(repo.getId()).isEqualTo(one.getId());
+      assertThat(repo.getUri()).isEqualTo(one.getUrl());
+    });
+  }
 
-    @Test
-    void matchById() {
-        MavenRepositoryMirror oneMirror = new MavenRepositoryMirror("mirror", "https://mirror", "one", true, true, null);
+  @Test
+  void matchById() {
+    MavenRepositoryMirror oneMirror = new MavenRepositoryMirror("mirror", "https://mirror", "one", true, true, null);
 
-        MavenRepository one = MavenRepository.builder()
-          .id("one")
-          .uri("https://one")
-          .build();
+    MavenRepository one = MavenRepository.builder()
+      .id("one")
+      .uri("https://one")
+      .build();
 
-        MavenRepository two = MavenRepository.builder()
-          .id("two")
-          .uri("https://two")
-          .build();
+    MavenRepository two = MavenRepository.builder()
+      .id("two")
+      .uri("https://two")
+      .build();
 
-        assertThat(oneMirror.apply(two))
-          .isEqualTo(two);
+    assertThat(oneMirror.apply(two))
+      .isEqualTo(two);
 
-        MavenRepository oneMirrored = oneMirror.apply(one);
-        assertThat(oneMirrored).extracting(MavenRepository::getId).isEqualTo("mirror");
-        assertThat(oneMirrored).extracting(MavenRepository::getUri).isEqualTo("https://mirror");
-    }
+    MavenRepository oneMirrored = oneMirror.apply(one);
+    assertThat(oneMirrored).extracting(MavenRepository::getId).isEqualTo("mirror");
+    assertThat(oneMirrored).extracting(MavenRepository::getUri).isEqualTo("https://mirror");
+  }
 
-    @Test
-    void excludeFromWildcard() {
-        MavenRepositoryMirror oneMirror = new MavenRepositoryMirror("mirror", "https://mirror", "*,!two", true, true, null);
-        MavenRepository one = MavenRepository.builder()
-          .id("one")
-          .uri("https://one")
-          .build();
+  @Test
+  void excludeFromWildcard() {
+    MavenRepositoryMirror oneMirror = new MavenRepositoryMirror("mirror", "https://mirror", "*,!two", true, true, null);
+    MavenRepository one = MavenRepository.builder()
+      .id("one")
+      .uri("https://one")
+      .build();
 
-        MavenRepository two = MavenRepository.builder()
-          .id("two")
-          .uri("https://two")
-          .build();
+    MavenRepository two = MavenRepository.builder()
+      .id("two")
+      .uri("https://two")
+      .build();
 
-        assertThat(oneMirror.apply(two))
-          .isEqualTo(two);
+    assertThat(oneMirror.apply(two))
+      .isEqualTo(two);
 
-        MavenRepository oneMirrored = oneMirror.apply(one);
-        assertThat(oneMirrored).extracting(MavenRepository::getId).isEqualTo("mirror");
-        assertThat(oneMirrored).extracting(MavenRepository::getUri).isEqualTo("https://mirror");
-    }
+    MavenRepository oneMirrored = oneMirror.apply(one);
+    assertThat(oneMirrored).extracting(MavenRepository::getId).isEqualTo("mirror");
+    assertThat(oneMirrored).extracting(MavenRepository::getUri).isEqualTo("https://mirror");
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8682")
-    @Test
-    void mirrorWithoutPolicyKeepsTheMirroredRepositoryPolicy() {
-        MavenRepositoryMirror mirror = new MavenRepositoryMirror("mirror", "https://mirror", "*", null, null, null);
+  @Issue("https://github.com/openrewrite/rewrite/issues/8682")
+  @Test
+  void mirrorWithoutPolicyKeepsTheMirroredRepositoryPolicy() {
+    MavenRepositoryMirror mirror = new MavenRepositoryMirror("mirror", "https://mirror", "*", null, null, null);
 
-        MavenRepository mirrored = mirror.apply(MavenRepository.MAVEN_CENTRAL);
+    MavenRepository mirrored = mirror.apply(MavenRepository.MAVEN_CENTRAL);
 
-        assertThat(mirrored.getReleases()).isEqualTo("true");
-        assertThat(mirrored.getSnapshots()).isEqualTo("false");
-    }
+    assertThat(mirrored.getReleases()).isEqualTo("true");
+    assertThat(mirrored.getSnapshots()).isEqualTo("false");
+  }
 
-    @Test
-    void mirrorPolicyOverridesTheMirroredRepositoryPolicy() {
-        MavenRepositoryMirror mirror = new MavenRepositoryMirror("mirror", "https://mirror", "*", false, true, null);
+  @Test
+  void mirrorPolicyOverridesTheMirroredRepositoryPolicy() {
+    MavenRepositoryMirror mirror = new MavenRepositoryMirror("mirror", "https://mirror", "*", false, true, null);
 
-        MavenRepository mirrored = mirror.apply(MavenRepository.MAVEN_CENTRAL);
+    MavenRepository mirrored = mirror.apply(MavenRepository.MAVEN_CENTRAL);
 
-        assertThat(mirrored.getReleases()).isEqualTo("false");
-        assertThat(mirrored.getSnapshots()).isEqualTo("true");
-    }
+    assertThat(mirrored.getReleases()).isEqualTo("false");
+    assertThat(mirrored.getSnapshots()).isEqualTo("true");
+  }
 
-    @Test
-    void localM2RepositoryIsNeverMirrored() {
-        MavenRepositoryMirror mirror = new MavenRepositoryMirror("mirror", "https://mirror", "*", true, true, null);
+  @Test
+  void localM2RepositoryIsNeverMirrored() {
+    MavenRepositoryMirror mirror = new MavenRepositoryMirror("mirror", "https://mirror", "*", true, true, null);
 
-        MavenRepository mirrored = mirror.apply(MavenRepository.MAVEN_LOCAL_DEFAULT);
+    MavenRepository mirrored = mirror.apply(MavenRepository.MAVEN_LOCAL_DEFAULT);
 
-        assertThat(mirrored.getUri()).isEqualTo(MavenRepository.MAVEN_LOCAL_DEFAULT.getUri());
-    }
+    assertThat(mirrored.getUri()).isEqualTo(MavenRepository.MAVEN_LOCAL_DEFAULT.getUri());
+  }
 }

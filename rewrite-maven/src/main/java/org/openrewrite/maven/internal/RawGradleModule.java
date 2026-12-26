@@ -48,90 +48,90 @@ import static org.openrewrite.internal.ObjectMappers.propertyBasedMapper;
 @SuppressWarnings("unused")
 public class RawGradleModule {
 
-    private static final ObjectMapper mapper = propertyBasedMapper(RawGradleModule.class.getClassLoader());
+  private static final ObjectMapper mapper = propertyBasedMapper(RawGradleModule.class.getClassLoader());
+
+  @Nullable
+  String formatVersion;
+
+  @Nullable
+  Component component;
+
+  @Nullable
+  List<Variant> variants;
+
+  public static RawGradleModule parse(InputStream inputStream) {
+    try {
+      return mapper.readValue(inputStream, RawGradleModule.class);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Failed to parse module", e);
+    }
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  public static class Component {
+    String groupId;
+    String module;
 
     @Nullable
-    String formatVersion;
+    String version;
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  public static class Variant {
+    String name;
 
     @Nullable
-    Component component;
+    List<Dependency> dependencies;
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  public static class Dependency {
+    String group;
+    String module;
 
     @Nullable
-    List<Variant> variants;
+    Version version;
 
-    public static RawGradleModule parse(InputStream inputStream) {
-        try {
-            return mapper.readValue(inputStream, RawGradleModule.class);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to parse module", e);
+    @Nullable
+    DependencyAttributes attributes;
+
+    GroupArtifactVersion asGav() {
+      return new GroupArtifactVersion(group, module, version == null ? null : version.getRequires());
+    }
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  public static class Version {
+    String requires;
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  public static class DependencyAttributes {
+    @JsonProperty("org.gradle.category")
+    @Nullable
+    String category;
+  }
+
+  public List<org.openrewrite.maven.tree.Dependency> getDependencies(String variant, String... categories) {
+    return variants == null ? emptyList() : variants.stream()
+      .filter(v -> v.getName().equals(variant))
+      .map(Variant::getDependencies)
+      .filter(Objects::nonNull)
+      .flatMap(Collection::stream)
+      .filter(d -> categories.length == 0 || (d.getAttributes() != null && d.getAttributes().getCategory() != null && Arrays.stream(categories).anyMatch(cat -> d.getAttributes().getCategory().equalsIgnoreCase(cat))))
+      .map(dep -> {
+        org.openrewrite.maven.tree.Dependency.DependencyBuilder builder = org.openrewrite.maven.tree.Dependency.builder().gav(dep.asGav());
+        if (dep.getAttributes() != null && dep.getAttributes().getCategory() != null) {
+          //noinspection NullableProblems,ResultOfMethodCallIgnored
+          builder.attributes(singletonMap("org.gradle.category", dep.getAttributes().getCategory()));
         }
-    }
-
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    public static class Component {
-        String groupId;
-        String module;
-
-        @Nullable
-        String version;
-    }
-
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    public static class Variant {
-        String name;
-
-        @Nullable
-        List<Dependency> dependencies;
-    }
-
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    public static class Dependency {
-        String group;
-        String module;
-
-        @Nullable
-        Version version;
-
-        @Nullable
-        DependencyAttributes attributes;
-
-        GroupArtifactVersion asGav() {
-            return new GroupArtifactVersion(group, module, version == null ? null : version.getRequires());
-        }
-    }
-
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    public static class Version {
-        String requires;
-    }
-
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    public static class DependencyAttributes {
-        @JsonProperty("org.gradle.category")
-        @Nullable
-        String category;
-    }
-
-    public List<org.openrewrite.maven.tree.Dependency> getDependencies(String variant, String... categories) {
-        return variants == null ? emptyList() : variants.stream()
-                .filter(v -> v.getName().equals(variant))
-                .map(Variant::getDependencies)
-                .filter(Objects::nonNull)
-                .flatMap(Collection::stream)
-                .filter(d -> categories.length == 0 || (d.getAttributes() != null && d.getAttributes().getCategory() != null && Arrays.stream(categories).anyMatch(cat -> d.getAttributes().getCategory().equalsIgnoreCase(cat))))
-                .map(dep -> {
-                    org.openrewrite.maven.tree.Dependency.DependencyBuilder builder = org.openrewrite.maven.tree.Dependency.builder().gav(dep.asGav());
-                    if (dep.getAttributes() != null && dep.getAttributes().getCategory() != null) {
-                        //noinspection NullableProblems,ResultOfMethodCallIgnored
-                        builder.attributes(singletonMap("org.gradle.category", dep.getAttributes().getCategory()));
-                    }
-                    return builder.build();
-                })
-                .collect(toList());
-    }
+        return builder.build();
+      })
+      .collect(toList());
+  }
 }

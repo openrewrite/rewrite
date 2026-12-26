@@ -33,23 +33,23 @@ import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class PinnedVersionResolver implements VersionResolver {
 
-    private final VersionResolver delegate;
+  private final VersionResolver delegate;
 
-    @Override
-    public VersionResult resolveVersion(RepositorySystemSession session, VersionRequest request)
-            throws VersionResolutionException {
-        Artifact artifact = request.getArtifact();
-        String version = artifact.getVersion();
-        if (version != null && version.endsWith("-SNAPSHOT")) {
-            for (ResolvedGroupArtifactVersion pinned : CollectContext.from(session).getPinnedSnapshotVersions()) {
-                if (pinned.getDatedSnapshotVersion() != null &&
-                    pinned.getGroupId().equals(artifact.getGroupId()) &&
-                    pinned.getArtifactId().equals(artifact.getArtifactId()) &&
-                    pinned.getVersion().equals(version)) {
-                    return new VersionResult(request).setVersion(pinned.getDatedSnapshotVersion());
-                }
-            }
+  @Override
+  public VersionResult resolveVersion(RepositorySystemSession session, VersionRequest request)
+    throws VersionResolutionException {
+    Artifact artifact = request.getArtifact();
+    String version = artifact.getVersion();
+    if (version != null && version.endsWith("-SNAPSHOT")) {
+      for (ResolvedGroupArtifactVersion pinned : CollectContext.from(session).getPinnedSnapshotVersions()) {
+        if (pinned.getDatedSnapshotVersion() != null &&
+          pinned.getGroupId().equals(artifact.getGroupId()) &&
+          pinned.getArtifactId().equals(artifact.getArtifactId()) &&
+          pinned.getVersion().equals(version)) {
+          return new VersionResult(request).setVersion(pinned.getDatedSnapshotVersion());
         }
-        return delegate.resolveVersion(session, request);
+      }
     }
+    return delegate.resolveVersion(session, request);
+  }
 }

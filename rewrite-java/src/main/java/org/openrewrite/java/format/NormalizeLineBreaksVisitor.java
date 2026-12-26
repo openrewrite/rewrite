@@ -33,63 +33,63 @@ import static org.openrewrite.format.LineBreaks.normalizeNewLines;
 import static org.openrewrite.java.format.AutodetectGeneralFormatStyle.autodetectGeneralFormatStyle;
 
 public class NormalizeLineBreaksVisitor<P> extends JavaIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    private final GeneralFormatStyle style;
+  private final GeneralFormatStyle style;
 
-    private final JavadocVisitor<Integer> lineBreakJavadocVisitor = new JavadocVisitor<Integer>(new JavaVisitor<>()) {
-        @Override
-        public Javadoc visitLineBreak(Javadoc.LineBreak lineBreak, Integer integer) {
-            return lineBreak.withMargin(normalizeNewLines(lineBreak.getMargin(), style.isUseCRLFNewLines()));
-        }
-    };
-
-    public NormalizeLineBreaksVisitor(JavaSourceFile cu, @Nullable Tree stopAfter) {
-        this(cu.getMarkers().findAll(NamedStyles.class), cu, stopAfter);
-    }
-
-    public NormalizeLineBreaksVisitor(List<NamedStyles> styles, JavaSourceFile cu, @Nullable Tree stopAfter) {
-        this(StyleHelper.getStyle(GeneralFormatStyle.class, styles, (Supplier<GeneralFormatStyle>) () -> autodetectGeneralFormatStyle(cu)), stopAfter);
-    }
-
-    public NormalizeLineBreaksVisitor(GeneralFormatStyle style, @Nullable Tree stopAfter) {
-        this.style = style;
-        this.stopAfter = stopAfter;
-    }
-
+  private final JavadocVisitor<Integer> lineBreakJavadocVisitor = new JavadocVisitor<Integer>(new JavaVisitor<>()) {
     @Override
-    public Space visitSpace(Space space, Space.Location loc, P p) {
-        Space s = space.withWhitespace(normalizeNewLines(space.getWhitespace(), style.isUseCRLFNewLines()));
-
-        return s.withComments(ListUtils.map(s.getComments(), comment -> {
-            Comment c = comment;
-            if (c.isMultiline()) {
-                if (c instanceof Javadoc) {
-                    c = c.withSuffix(normalizeNewLines(c.getSuffix(), style.isUseCRLFNewLines()));
-                    return (Comment) lineBreakJavadocVisitor.visitNonNull((Javadoc) c, 0);
-                }
-                TextComment textComment = (TextComment) c;
-                c = textComment.withText(normalizeNewLines(textComment.getText(), style.isUseCRLFNewLines()));
-            }
-
-            return c.withSuffix(normalizeNewLines(c.getSuffix(), style.isUseCRLFNewLines()));
-        }));
+    public Javadoc visitLineBreak(Javadoc.LineBreak lineBreak, Integer integer) {
+      return lineBreak.withMargin(normalizeNewLines(lineBreak.getMargin(), style.isUseCRLFNewLines()));
     }
+  };
 
-    @Override
-    public J postVisit(J tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, "stop", true);
+  public NormalizeLineBreaksVisitor(JavaSourceFile cu, @Nullable Tree stopAfter) {
+    this(cu.getMarkers().findAll(NamedStyles.class), cu, stopAfter);
+  }
+
+  public NormalizeLineBreaksVisitor(List<NamedStyles> styles, JavaSourceFile cu, @Nullable Tree stopAfter) {
+    this(StyleHelper.getStyle(GeneralFormatStyle.class, styles, (Supplier<GeneralFormatStyle>) () -> autodetectGeneralFormatStyle(cu)), stopAfter);
+  }
+
+  public NormalizeLineBreaksVisitor(GeneralFormatStyle style, @Nullable Tree stopAfter) {
+    this.style = style;
+    this.stopAfter = stopAfter;
+  }
+
+  @Override
+  public Space visitSpace(Space space, Space.Location loc, P p) {
+    Space s = space.withWhitespace(normalizeNewLines(space.getWhitespace(), style.isUseCRLFNewLines()));
+
+    return s.withComments(ListUtils.map(s.getComments(), comment -> {
+      Comment c = comment;
+      if (c.isMultiline()) {
+        if (c instanceof Javadoc) {
+          c = c.withSuffix(normalizeNewLines(c.getSuffix(), style.isUseCRLFNewLines()));
+          return (Comment) lineBreakJavadocVisitor.visitNonNull((Javadoc) c, 0);
         }
-        return tree;
-    }
+        TextComment textComment = (TextComment) c;
+        c = textComment.withText(normalizeNewLines(textComment.getText(), style.isUseCRLFNewLines()));
+      }
 
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (J) tree;
-        }
-        return super.visit(tree, p);
+      return c.withSuffix(normalizeNewLines(c.getSuffix(), style.isUseCRLFNewLines()));
+    }));
+  }
+
+  @Override
+  public J postVisit(J tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, "stop", true);
     }
+    return tree;
+  }
+
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (J) tree;
+    }
+    return super.visit(tree, p);
+  }
 }

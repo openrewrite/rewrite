@@ -27,10 +27,10 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class OtherStyle implements KotlinStyle {
-    Boolean useTrailingComma;
+  Boolean useTrailingComma;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.other(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.other(), this);
+  }
 }

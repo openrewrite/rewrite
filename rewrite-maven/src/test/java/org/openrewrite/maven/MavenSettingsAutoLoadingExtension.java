@@ -33,16 +33,16 @@ import static org.openrewrite.maven.MavenCentralMirrorExtension.withMavenCentral
  */
 public class MavenSettingsAutoLoadingExtension implements BeforeAllCallback {
 
-    @Override
-    public void beforeAll(ExtensionContext context) {
-        // In place of MavenCentralMirrorExtension's customizer, whichever registers first
-        RewriteTest.defaultExecutionContextCustomizers.put(
-                MavenCentralMirrorExtension.class,
-                MavenSettingsAutoLoadingExtension::loadMavenSettings);
-    }
+  @Override
+  public void beforeAll(ExtensionContext context) {
+    // In place of MavenCentralMirrorExtension's customizer, whichever registers first
+    RewriteTest.defaultExecutionContextCustomizers.put(
+      MavenCentralMirrorExtension.class,
+      MavenSettingsAutoLoadingExtension::loadMavenSettings);
+  }
 
-    private static void loadMavenSettings(ExecutionContext ctx) {
-        Assertions.customizeExecutionContext(ctx);
-        withMavenCentralMirror(ctx);
-    }
+  private static void loadMavenSettings(ExecutionContext ctx) {
+    Assertions.customizeExecutionContext(ctx);
+    withMavenCentralMirror(ctx);
+  }
 }

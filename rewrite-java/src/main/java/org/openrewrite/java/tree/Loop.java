@@ -16,7 +16,7 @@
 package org.openrewrite.java.tree;
 
 public interface Loop extends Statement {
-    Statement getBody();
+  Statement getBody();
 
-    <L extends Loop> L withBody(Statement body);
+  <L extends Loop> L withBody(Statement body);
 }

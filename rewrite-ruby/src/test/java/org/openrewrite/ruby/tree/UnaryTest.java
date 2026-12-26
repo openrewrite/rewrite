@@ -33,120 +33,120 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 public class UnaryTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"!", "not", "~"})
-    void logical(String op) {
-        rewriteRun(
-          ruby(
-            """
-              %s 42
-              """.formatted(op)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"!", "not", "~"})
+  void logical(String op) {
+    rewriteRun(
+      ruby(
+        """
+          %s 42
+          """.formatted(op)
+      )
+    );
+  }
 
-    @Test
-    void defined() {
-        rewriteRun(
-          ruby(
-            """
-              defined? d
-              """
-          )
-        );
-    }
+  @Test
+  void defined() {
+    rewriteRun(
+      ruby(
+        """
+          defined? d
+          """
+      )
+    );
+  }
 
-    @Test
-    void definedHasStringOrNilResult() {
-        rewriteRun(
-          ruby(
-            """
-              defined?(Object)
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                List<JavaType> types = new ArrayList<>();
-                new RubyIsoVisitor<Integer>() {
-                    @Override
-                    public Rb.Unary visitUnary(Rb.Unary unary, Integer p) {
-                        if (unary.getOperator() == Rb.Unary.Type.Defined) {
-                            types.add(unary.getType());
-                        }
-                        return super.visitUnary(unary, p);
-                    }
-                }.visit(cu, 0);
-                assertThat(types).singleElement().isInstanceOfSatisfying(JavaType.MultiCatch.class,
-                  union -> assertThat(union.getThrowableTypes())
-                    .containsExactly(JavaType.Primitive.String, JavaType.Primitive.Null));
-            })
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"not(true)", "not (true)", "not((true))", "not()"})
-    void parenthesizedNot(String source) {
-        rewriteRun(
-          ruby(source + "\n")
-        );
-    }
-
-    @Test
-    void editParenthesizedNotOperand() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
-                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
-                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+  @Test
+  void definedHasStringOrNilResult() {
+    rewriteRun(
+      ruby(
+        """
+          defined?(Object)
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          List<JavaType> types = new ArrayList<>();
+          new RubyIsoVisitor<Integer>() {
+            @Override
+            public Rb.Unary visitUnary(Rb.Unary unary, Integer p) {
+              if (unary.getOperator() == Rb.Unary.Type.Defined) {
+                types.add(unary.getType());
               }
-          })),
-          ruby(
-            """
-              not(old_api())
-              """,
-            """
-              not(new_api())
-              """
-          )
-        );
-    }
+              return super.visitUnary(unary, p);
+            }
+          }.visit(cu, 0);
+          assertThat(types).singleElement().isInstanceOfSatisfying(JavaType.MultiCatch.class,
+            union -> assertThat(union.getThrowableTypes())
+              .containsExactly(JavaType.Primitive.String, JavaType.Primitive.Null));
+        })
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "defined? x",
-      "defined?(x)",
-      "defined? (x)",
-      "defined? (;x)",
-      "defined? (x; y)",
-      "defined? (;x; y;)",
-      "defined? ( )",
-      "defined? ((;x))",
-      "defined? ( # expression\n ; old_api()\n)"
-    })
-    void definedParentheses(String source) {
-        rewriteRun(
-          ruby(source + "\n")
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"not(true)", "not (true)", "not((true))", "not()"})
+  void parenthesizedNot(String source) {
+    rewriteRun(
+      ruby(source + "\n")
+    );
+  }
 
-    @Test
-    void editDefinedStatementSequence() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
-                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
-                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
-              }
-          })),
-          ruby(
-            """
-              defined? (;old_api())
-              """,
-            """
-              defined? (;new_api())
-              """
-          )
-        );
-    }
+  @Test
+  void editParenthesizedNotOperand() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+          J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+          return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+        }
+      })),
+      ruby(
+        """
+          not(old_api())
+          """,
+        """
+          not(new_api())
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "defined? x",
+    "defined?(x)",
+    "defined? (x)",
+    "defined? (;x)",
+    "defined? (x; y)",
+    "defined? (;x; y;)",
+    "defined? ( )",
+    "defined? ((;x))",
+    "defined? ( # expression\n ; old_api()\n)"
+  })
+  void definedParentheses(String source) {
+    rewriteRun(
+      ruby(source + "\n")
+    );
+  }
+
+  @Test
+  void editDefinedStatementSequence() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+          J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+          return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+        }
+      })),
+      ruby(
+        """
+          defined? (;old_api())
+          """,
+        """
+          defined? (;new_api())
+          """
+      )
+    );
+  }
 }

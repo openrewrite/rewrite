@@ -35,46 +35,46 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class IsExtglobTest {
 
-    static Stream<Arguments> calls() {
-        List<Arguments> out = new ArrayList<>();
-        for (IsExtglob.Release release : IsExtglob.Release.values()) {
-            for (Call call : UpstreamCalls.read(resource(release))) {
-                if (notPorted(call) == null) {
-                    out.add(Arguments.of(release, call));
-                }
-            }
+  static Stream<Arguments> calls() {
+    List<Arguments> out = new ArrayList<>();
+    for (IsExtglob.Release release : IsExtglob.Release.values()) {
+      for (Call call : UpstreamCalls.read(resource(release))) {
+        if (notPorted(call) == null) {
+          out.add(Arguments.of(release, call));
         }
-        return out.stream();
+      }
     }
+    return out.stream();
+  }
 
-    private static String resource(IsExtglob.Release release) {
-        return "is-extglob-" + release.name().substring(1).replace('_', '.') + ".jsonl";
-    }
+  private static String resource(IsExtglob.Release release) {
+    return "is-extglob-" + release.name().substring(1).replace('_', '.') + ".jsonl";
+  }
 
-    static @Nullable String notPorted(Call call) {
-        return call.arg(0) instanceof String ? null : "a value that is not a string: every caller passes one";
-    }
+  static @Nullable String notPorted(Call call) {
+    return call.arg(0) instanceof String ? null : "a value that is not a string: every caller passes one";
+  }
 
-    @ParameterizedTest(name = "{0} {1}")
-    @MethodSource("calls")
-    void answersAsTheReleaseDoes(IsExtglob.Release release, Call call) {
-        assertThat(IsExtglob.isExtglob((String) call.arg(0), release)).isEqualTo(call.getOut());
-    }
+  @ParameterizedTest(name = "{0} {1}")
+  @MethodSource("calls")
+  void answersAsTheReleaseDoes(IsExtglob.Release release, Call call) {
+    assertThat(IsExtglob.isExtglob((String) call.arg(0), release)).isEqualTo(call.getOut());
+  }
 
-    @Test
-    void namesEveryUpstreamCallItDoesNotReplay() {
-        Map<String, Integer> notPorted = new LinkedHashMap<>();
-        for (IsExtglob.Release release : IsExtglob.Release.values()) {
-            for (Call call : UpstreamCalls.read(resource(release))) {
-                String reason = notPorted(call);
-                if (reason != null) {
-                    notPorted.merge(release + " " + reason, 1, Integer::sum);
-                }
-            }
+  @Test
+  void namesEveryUpstreamCallItDoesNotReplay() {
+    Map<String, Integer> notPorted = new LinkedHashMap<>();
+    for (IsExtglob.Release release : IsExtglob.Release.values()) {
+      for (Call call : UpstreamCalls.read(resource(release))) {
+        String reason = notPorted(call);
+        if (reason != null) {
+          notPorted.merge(release + " " + reason, 1, Integer::sum);
         }
-        Map<String, Integer> expected = new LinkedHashMap<>();
-        expected.put("V1_0_0 a value that is not a string: every caller passes one", 4);
-        expected.put("V2_1_1 a value that is not a string: every caller passes one", 4);
-        assertThat(notPorted).isEqualTo(expected);
+      }
     }
+    Map<String, Integer> expected = new LinkedHashMap<>();
+    expected.put("V1_0_0 a value that is not a string: every caller passes one", 4);
+    expected.put("V2_1_1 a value that is not a string: every caller passes one", 4);
+    assertThat(notPorted).isEqualTo(expected);
+  }
 }

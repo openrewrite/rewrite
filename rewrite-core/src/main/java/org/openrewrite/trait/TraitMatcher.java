@@ -32,71 +32,71 @@ import java.util.stream.Stream;
 @Incubating(since = "8.30.0")
 public interface TraitMatcher<U extends Trait<?>> {
 
-    default U require(Tree tree, Cursor parent) {
-        return require(new Cursor(parent, tree));
-    }
+  default U require(Tree tree, Cursor parent) {
+    return require(new Cursor(parent, tree));
+  }
 
-    default U require(Cursor cursor) {
-        return get(cursor).orElseThrow(() ->
-                new IllegalStateException("Expected this cursor to match the trait"));
-    }
+  default U require(Cursor cursor) {
+    return get(cursor).orElseThrow(() ->
+      new IllegalStateException("Expected this cursor to match the trait"));
+  }
 
-    default Optional<U> get(Tree tree, Cursor parent) {
-        return get(new Cursor(parent, tree));
-    }
+  default Optional<U> get(Tree tree, Cursor parent) {
+    return get(new Cursor(parent, tree));
+  }
 
-    /**
-     * Tests whether a tree at the cursor matches the trait, and if so, returns
-     * a trait instance containing the semantic information represented by the tree.
-     *
-     * @param cursor The starting point of the search.
-     * @return Optionally a trait instance if the tree pointed at by the cursor
+  /**
+   * Tests whether a tree at the cursor matches the trait, and if so, returns
+   * a trait instance containing the semantic information represented by the tree.
+   *
+   * @param cursor The starting point of the search.
+   * @return Optionally a trait instance if the tree pointed at by the cursor
      * matches the trait criteria.
-     */
-    Optional<U> get(Cursor cursor);
+   */
+  Optional<U> get(Cursor cursor);
 
-    /**
-     * Looks up the cursor stack (ancestors) for trees that match the trait.
-     *
-     * @param cursor The starting point of the search.
-     * @return A stream of trees that are ancestors of the cursor that match the trait.
-     */
-    Stream<U> higher(Cursor cursor);
+  /**
+   * Looks up the cursor stack (ancestors) for trees that match the trait.
+   *
+   * @param cursor The starting point of the search.
+   * @return A stream of trees that are ancestors of the cursor that match the trait.
+   */
+  Stream<U> higher(Cursor cursor);
 
-    /**
-     * Looks down the syntax tree starting at the cursor stack (descendents)
-     * for trees that match the trait.
-     *
-     * @param cursor The starting point of the search.
-     * @return A stream of trees that are descendents of the cursor that match the trait.
-     */
-    Stream<U> lower(Cursor cursor);
+  /**
+   * Looks down the syntax tree starting at the cursor stack (descendents)
+   * for trees that match the trait.
+   *
+   * @param cursor The starting point of the search.
+   * @return A stream of trees that are descendents of the cursor that match the trait.
+   */
+  Stream<U> lower(Cursor cursor);
 
-    /**
-     * Looks down the syntax tree starting at the source file (root LST)
-     * for trees that match the trait.
-     *
-     * @param sourceFile A whole source file.
-     * @return A stream of all trees in a source file that match the trait.
-     */
-    default Stream<U> lower(SourceFile sourceFile) {
-        return lower(new Cursor(new Cursor(null, Cursor.ROOT_VALUE), sourceFile));
-    }
+  /**
+   * Looks down the syntax tree starting at the source file (root LST)
+   * for trees that match the trait.
+   *
+   * @param sourceFile A whole source file.
+   * @return A stream of all trees in a source file that match the trait.
+   */
+  default Stream<U> lower(SourceFile sourceFile) {
+    return lower(new Cursor(new Cursor(null, Cursor.ROOT_VALUE), sourceFile));
+  }
 
-    /**
-     * @param visitor Called for each match of the trait. The function is passed the trait.
-     * @param <P>     The type of context object passed to the visitor.
-     * @return A visitor that can be used to inspect or modify trees matching the trait.
-     */
-    default <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction<U> visitor) {
-        return asVisitor((u, p) -> visitor.visit(u));
-    }
+  /**
+   * @param visitor Called for each match of the trait. The function is passed the trait.
+   * @param <P>     The type of context object passed to the visitor.
+   * @return A visitor that can be used to inspect or modify trees matching the trait.
+   */
+  default <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction<U> visitor) {
+    return asVisitor((u, p) -> visitor.visit(u));
+  }
 
-    /**
-     * @param visitor Called for each match of the trait. The function is passed the trait
+  /**
+   * @param visitor Called for each match of the trait. The function is passed the trait
      *                and a context object.
-     * @param <P>     The type of context object passed to the visitor.
-     * @return A visitor that can be used to inspect or modify trees matching the trait.
-     */
-    <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<U, P> visitor);
+   * @param <P>     The type of context object passed to the visitor.
+   * @return A visitor that can be used to inspect or modify trees matching the trait.
+   */
+  <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<U, P> visitor);
 }

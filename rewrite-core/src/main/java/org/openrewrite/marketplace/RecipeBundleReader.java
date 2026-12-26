@@ -21,16 +21,16 @@ import org.openrewrite.config.RecipeDescriptor;
 import java.util.Map;
 
 public interface RecipeBundleReader extends AutoCloseable {
-    RecipeBundle getBundle();
+  RecipeBundle getBundle();
 
-    RecipeMarketplace read();
+  RecipeMarketplace read();
 
-    RecipeDescriptor describe(RecipeListing listing);
+  RecipeDescriptor describe(RecipeListing listing);
 
-    Recipe prepare(RecipeListing listing, Map<String, Object> options);
+  Recipe prepare(RecipeListing listing, Map<String, Object> options);
 
-    @Override
-    default void close() throws Exception {
-        // no-op
-    }
+  @Override
+  default void close() throws Exception {
+    // no-op
+  }
 }

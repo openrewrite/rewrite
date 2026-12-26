@@ -29,6 +29,6 @@ import java.util.UUID;
 @Value
 @With
 public class CommaPrefix implements Marker {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 }

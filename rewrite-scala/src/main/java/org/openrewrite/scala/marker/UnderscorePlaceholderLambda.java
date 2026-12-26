@@ -28,13 +28,13 @@ import java.util.UUID;
 @Value
 @With
 public class UnderscorePlaceholderLambda implements Marker {
-    UUID id;
+  UUID id;
 
-    public UnderscorePlaceholderLambda() {
-        this.id = UUID.randomUUID();
-    }
+  public UnderscorePlaceholderLambda() {
+    this.id = UUID.randomUUID();
+  }
 
-    public UnderscorePlaceholderLambda(UUID id) {
-        this.id = id;
-    }
+  public UnderscorePlaceholderLambda(UUID id) {
+    this.id = id;
+  }
 }

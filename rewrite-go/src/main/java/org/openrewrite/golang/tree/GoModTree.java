@@ -31,18 +31,18 @@ import org.openrewrite.golang.GoModVisitor;
  */
 public interface GoModTree extends Tree {
 
-    @SuppressWarnings("unchecked")
-    @Override
-    default <R extends Tree, P> @Nullable R accept(TreeVisitor<R, P> v, P p) {
-        return (R) acceptGoMod(v.adapt(GoModVisitor.class), p);
-    }
+  @SuppressWarnings("unchecked")
+  @Override
+  default <R extends Tree, P> @Nullable R accept(TreeVisitor<R, P> v, P p) {
+    return (R) acceptGoMod(v.adapt(GoModVisitor.class), p);
+  }
 
-    default <P> @Nullable GoModTree acceptGoMod(GoModVisitor<P> v, P p) {
-        return v.defaultValue(this, p);
-    }
+  default <P> @Nullable GoModTree acceptGoMod(GoModVisitor<P> v, P p) {
+    return v.defaultValue(this, p);
+  }
 
-    @Override
-    default <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
-        return v.isAdaptableTo(GoModVisitor.class);
-    }
+  @Override
+  default <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
+    return v.isAdaptableTo(GoModVisitor.class);
+  }
 }

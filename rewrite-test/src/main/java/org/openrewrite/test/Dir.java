@@ -24,32 +24,32 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public class Dir implements Iterable<SourceSpec<?>>, SourceSpecs {
-    private final String dir;
-    private final Consumer<SourceSpec<SourceFile>> spec;
-    private final SourceSpecs[] sourceSpecs;
+  private final String dir;
+  private final Consumer<SourceSpec<SourceFile>> spec;
+  private final SourceSpecs[] sourceSpecs;
 
-    public Dir(String dir, Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... sourceSpecs) {
-        // Prevent invalid paths such as `<project>` passed into `mavenProject(...)` where `pomXml` should be used
-        if (!dir.matches("[- \\w/\\\\]*")) {
-            throw new IllegalArgumentException("Invalid directory: " + dir);
-        }
-        this.dir = dir;
-        this.spec = spec;
-        this.sourceSpecs = sourceSpecs;
+  public Dir(String dir, Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... sourceSpecs) {
+    // Prevent invalid paths such as `<project>` passed into `mavenProject(...)` where `pomXml` should be used
+    if (!dir.matches("[- \\w/\\\\]*")) {
+      throw new IllegalArgumentException("Invalid directory: " + dir);
     }
+    this.dir = dir;
+    this.spec = spec;
+    this.sourceSpecs = sourceSpecs;
+  }
 
-    @Override
-    public Iterator<SourceSpec<?>> iterator() {
-        List<SourceSpec<?>> asList = new ArrayList<>();
-        for (SourceSpecs many : sourceSpecs) {
-            for (SourceSpec<?> sourceSpec : many) {
-                //noinspection unchecked
-                SourceSpec<SourceFile> boxed = (SourceSpec<SourceFile>) sourceSpec;
-                spec.accept(boxed);
-                boxed.dir = Paths.get(dir).resolve(boxed.dir);
-                asList.add(boxed);
-            }
-        }
-        return asList.iterator();
+  @Override
+  public Iterator<SourceSpec<?>> iterator() {
+    List<SourceSpec<?>> asList = new ArrayList<>();
+    for (SourceSpecs many : sourceSpecs) {
+      for (SourceSpec<?> sourceSpec : many) {
+        //noinspection unchecked
+        SourceSpec<SourceFile> boxed = (SourceSpec<SourceFile>) sourceSpec;
+        spec.accept(boxed);
+        boxed.dir = Paths.get(dir).resolve(boxed.dir);
+        asList.add(boxed);
+      }
     }
+    return asList.iterator();
+  }
 }

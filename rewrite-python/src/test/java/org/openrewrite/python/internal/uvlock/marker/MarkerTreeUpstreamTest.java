@@ -38,68 +38,68 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class MarkerTreeUpstreamTest {
 
-    static Stream<Map<String, String>> rows() throws IOException {
-        try (InputStream in = MarkerTreeUpstreamTest.class.getResourceAsStream("/marker/uv-0.13.4-tree-rows.json")) {
-            List<Map<String, String>> rows = new ObjectMapper().readValue(in, new TypeReference<List<Map<String,
-                    String>>>() {
-            });
-            return rows.stream();
-        }
+  static Stream<Map<String, String>> rows() throws IOException {
+    try (InputStream in = MarkerTreeUpstreamTest.class.getResourceAsStream("/marker/uv-0.13.4-tree-rows.json")) {
+      List<Map<String, String>> rows = new ObjectMapper().readValue(in, new TypeReference<List<Map<String,
+        String>>>() {
+      });
+      return rows.stream();
     }
+  }
 
-    @Test
-    void rendersCorpusMarkersAsUv() throws Exception {
-        List<String> mismatches = new ArrayList<>();
-        int rows = 0;
-        try (InputStream in = MarkerTreeUpstreamTest.class.getResourceAsStream("/lock/uv/marker/uv-0.13.4-rendered-markers.tsv")) {
-            for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
-                String[] cols = line.split("\t");
-                rows++;
-                String rendered = m(new MarkerInterner(), cols[0]).toString();
-                if (!rendered.equals(cols[1])) {
-                    mismatches.add(cols[0] + "\n  uv:   " + cols[1] + "\n  port: " + rendered);
-                }
-            }
+  @Test
+  void rendersCorpusMarkersAsUv() throws Exception {
+    List<String> mismatches = new ArrayList<>();
+    int rows = 0;
+    try (InputStream in = MarkerTreeUpstreamTest.class.getResourceAsStream("/lock/uv/marker/uv-0.13.4-rendered-markers.tsv")) {
+      for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+        String[] cols = line.split("\t");
+        rows++;
+        String rendered = m(new MarkerInterner(), cols[0]).toString();
+        if (!rendered.equals(cols[1])) {
+          mismatches.add(cols[0] + "\n  uv:   " + cols[1] + "\n  port: " + rendered);
         }
-        assertThat(rows).isEqualTo(321);
-        assertThat(mismatches).isEmpty();
+      }
     }
+    assertThat(rows).isEqualTo(321);
+    assertThat(mismatches).isEmpty();
+  }
 
-    private static MarkerTree m(MarkerInterner interner, String marker) throws MarkerParser.MarkerSyntaxException {
-        return MarkerTree.parse(interner, marker);
-    }
+  private static MarkerTree m(MarkerInterner interner, String marker) throws MarkerParser.MarkerSyntaxException {
+    return MarkerTree.parse(interner, marker);
+  }
 
-    @ParameterizedTest(name = "{index} {0}")
-    @MethodSource("rows")
-    void behavesAsInUv(Map<String, String> row) throws Exception {
-        MarkerInterner interner = new MarkerInterner();
-        MarkerTree a = m(interner, row.get("a"));
-        switch (row.get("kind")) {
-            case "simplifies":
-                assertThat(a).isEqualTo(m(interner, row.get("b")));
-                assertThat(a.tryToString()).isEqualTo(row.get("b"));
-                break;
-            case "true":
-                assertThat(a.isTrue()).isTrue();
-                break;
-            case "false":
-                assertThat(a.isFalse()).isTrue();
-                break;
-            case "disjoint":
-                assertThat(a.isDisjoint(m(interner, row.get("b"))) && m(interner, row.get("b")).isDisjoint(a)).isTrue();
-                break;
-            case "not_disjoint":
-                assertThat(a.isDisjoint(m(interner, row.get("b"))) && m(interner,
-                        row.get("b")).isDisjoint(a)).isFalse();
-                break;
-            case "implies":
-                assertThat(a.implies(m(interner, row.get("b"))).isTrue()).isTrue();
-                break;
-            case "not_implies":
-                assertThat(a.implies(m(interner, row.get("b"))).isTrue()).isFalse();
-                break;
-            default:
-                throw new IllegalArgumentException(row.get("kind"));
-        }
+  @ParameterizedTest(name = "{index} {0}")
+  @MethodSource("rows")
+  void behavesAsInUv(Map<String, String> row) throws Exception {
+    MarkerInterner interner = new MarkerInterner();
+    MarkerTree a = m(interner, row.get("a"));
+    switch(row.get("kind")) {
+      case "simplifies":
+        assertThat(a).isEqualTo(m(interner, row.get("b")));
+        assertThat(a.tryToString()).isEqualTo(row.get("b"));
+        break;
+      case "true":
+        assertThat(a.isTrue()).isTrue();
+        break;
+      case "false":
+        assertThat(a.isFalse()).isTrue();
+        break;
+      case "disjoint":
+        assertThat(a.isDisjoint(m(interner, row.get("b"))) && m(interner, row.get("b")).isDisjoint(a)).isTrue();
+        break;
+      case "not_disjoint":
+        assertThat(a.isDisjoint(m(interner, row.get("b"))) && m(interner,
+          row.get("b")).isDisjoint(a)).isFalse();
+        break;
+      case "implies":
+        assertThat(a.implies(m(interner, row.get("b"))).isTrue()).isTrue();
+        break;
+      case "not_implies":
+        assertThat(a.implies(m(interner, row.get("b"))).isTrue()).isFalse();
+        break;
+      default:
+        throw new IllegalArgumentException(row.get("kind"));
     }
+  }
 }

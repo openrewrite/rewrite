@@ -22,37 +22,37 @@ import static org.openrewrite.java.Assertions.java;
 
 class ForEachLoopTest implements RewriteTest {
 
-    @SuppressWarnings("StatementWithEmptyBody")
-    @Test
-    void format() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      for(Integer n: new Integer[] { 0, 1 }) {
-                      }
+  @SuppressWarnings("StatementWithEmptyBody")
+  @Test
+  void format() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  for(Integer n: new Integer[] { 0, 1 }) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void statementTerminatorForSingleLineForLoops() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test(int[] n) {
-                      for(Integer i : n) test();
-                  }
-                  void test() {
-                  }
+  @Test
+  void statementTerminatorForSingleLineForLoops() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test(int[] n) {
+                  for(Integer i : n) test();
               }
-              """
-          )
-        );
-    }
+              void test() {
+              }
+          }
+          """
+      )
+    );
+  }
 }

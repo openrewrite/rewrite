@@ -36,10 +36,10 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.SOURCE)
 @Target({ElementType.TYPE, ElementType.METHOD, ElementType.CONSTRUCTOR, ElementType.FIELD, ElementType.PARAMETER, ElementType.LOCAL_VARIABLE})
 public @interface ToBeRemoved {
-    /**
-     * A date string in ISO format like "2025-12-31".
-     */
-    String after();
+  /**
+   * A date string in ISO format like "2025-12-31".
+   */
+  String after();
 
-    String reason() default "";
+  String reason() default "";
 }

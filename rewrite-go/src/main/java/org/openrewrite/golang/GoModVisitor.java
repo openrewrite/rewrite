@@ -35,67 +35,67 @@ import org.openrewrite.marker.Markers;
 @SuppressWarnings("unused")
 public class GoModVisitor<P> extends TreeVisitor<GoModTree, P> {
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof GoMod;
-    }
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof GoMod;
+  }
 
-    @Override
-    public String getLanguage() {
-        return "gomod";
-    }
+  @Override
+  public String getLanguage() {
+    return "gomod";
+  }
 
-    public GoModTree visitGoMod(GoMod goMod, P p) {
-        GoMod g = goMod;
-        g = g.withPrefix(visitSpace(g.getPrefix(), p));
-        g = g.withMarkers(visitMarkers(g.getMarkers(), p));
-        g = g.withStatements(ListUtils.map(g.getStatements(), s -> visitRightPadded(s, p)));
-        return g.withEof(visitSpace(g.getEof(), p));
-    }
+  public GoModTree visitGoMod(GoMod goMod, P p) {
+    GoMod g = goMod;
+    g = g.withPrefix(visitSpace(g.getPrefix(), p));
+    g = g.withMarkers(visitMarkers(g.getMarkers(), p));
+    g = g.withStatements(ListUtils.map(g.getStatements(), s -> visitRightPadded(s, p)));
+    return g.withEof(visitSpace(g.getEof(), p));
+  }
 
-    public GoModTree visitDirective(GoMod.Directive directive, P p) {
-        GoMod.Directive d = directive;
-        d = d.withPrefix(visitSpace(d.getPrefix(), p));
-        d = d.withMarkers(visitMarkers(d.getMarkers(), p));
-        return d.withValues(ListUtils.map(d.getValues(), v -> (GoMod.Value) visit(v, p)));
-    }
+  public GoModTree visitDirective(GoMod.Directive directive, P p) {
+    GoMod.Directive d = directive;
+    d = d.withPrefix(visitSpace(d.getPrefix(), p));
+    d = d.withMarkers(visitMarkers(d.getMarkers(), p));
+    return d.withValues(ListUtils.map(d.getValues(), v -> (GoMod.Value) visit(v, p)));
+  }
 
-    public GoModTree visitBlock(GoMod.Block block, P p) {
-        GoMod.Block b = block;
-        b = b.withPrefix(visitSpace(b.getPrefix(), p));
-        b = b.withMarkers(visitMarkers(b.getMarkers(), p));
-        b = b.withBeforeLParen(visitSpace(b.getBeforeLParen(), p));
-        b = b.withEntries(ListUtils.map(b.getEntries(), e -> visitRightPadded(e, p)));
-        return b.withBeforeRParen(visitSpace(b.getBeforeRParen(), p));
-    }
+  public GoModTree visitBlock(GoMod.Block block, P p) {
+    GoMod.Block b = block;
+    b = b.withPrefix(visitSpace(b.getPrefix(), p));
+    b = b.withMarkers(visitMarkers(b.getMarkers(), p));
+    b = b.withBeforeLParen(visitSpace(b.getBeforeLParen(), p));
+    b = b.withEntries(ListUtils.map(b.getEntries(), e -> visitRightPadded(e, p)));
+    return b.withBeforeRParen(visitSpace(b.getBeforeRParen(), p));
+  }
 
-    public GoModTree visitValue(GoMod.Value value, P p) {
-        GoMod.Value v = value;
-        v = v.withPrefix(visitSpace(v.getPrefix(), p));
-        return v.withMarkers(visitMarkers(v.getMarkers(), p));
-    }
+  public GoModTree visitValue(GoMod.Value value, P p) {
+    GoMod.Value v = value;
+    v = v.withPrefix(visitSpace(v.getPrefix(), p));
+    return v.withMarkers(visitMarkers(v.getMarkers(), p));
+  }
 
-    /**
-     * go.mod {@link Space} carries no location taxonomy (unlike {@code J}/HCL), so
-     * this is a plain identity hook for subclasses to override.
-     */
-    public Space visitSpace(Space space, P p) {
-        return space;
-    }
+  /**
+   * go.mod {@link Space} carries no location taxonomy (unlike {@code J}/HCL), so
+   * this is a plain identity hook for subclasses to override.
+   */
+  public Space visitSpace(Space space, P p) {
+    return space;
+  }
 
-    public <T extends GoModTree> @Nullable JRightPadded<T> visitRightPadded(@Nullable JRightPadded<T> right, P p) {
-        if (right == null) {
-            return null;
-        }
-        setCursor(new Cursor(getCursor(), right));
-        T t = visitAndCast(right.getElement(), p);
-        setCursor(getCursor().getParent());
-        if (t == null) {
-            return null;
-        }
-        Space after = visitSpace(right.getAfter(), p);
-        Markers markers = visitMarkers(right.getMarkers(), p);
-        return after == right.getAfter() && t == right.getElement() && markers == right.getMarkers() ?
-                right : new JRightPadded<>(t, after, markers);
+  public <T extends GoModTree> @Nullable JRightPadded<T> visitRightPadded(@Nullable JRightPadded<T> right, P p) {
+    if (right == null) {
+      return null;
     }
+    setCursor(new Cursor(getCursor(), right));
+    T t = visitAndCast(right.getElement(), p);
+    setCursor(getCursor().getParent());
+    if (t == null) {
+      return null;
+    }
+    Space after = visitSpace(right.getAfter(), p);
+    Markers markers = visitMarkers(right.getMarkers(), p);
+    return after == right.getAfter() && t == right.getElement() && markers == right.getMarkers() ?
+      right : new JRightPadded<>(t, after, markers);
+  }
 }

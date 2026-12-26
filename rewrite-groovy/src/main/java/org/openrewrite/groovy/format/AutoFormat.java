@@ -21,14 +21,14 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 
 public class AutoFormat extends Recipe {
-    @Getter
-    final String displayName = "Format Groovy code";
+  @Getter
+  final String displayName = "Format Groovy code";
 
-    @Getter
-    final String description = "Format Groovy code using a standard comprehensive set of Groovy formatting recipes.";
+  @Getter
+  final String description = "Format Groovy code using a standard comprehensive set of Groovy formatting recipes.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new AutoFormatVisitor<>(null);
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new AutoFormatVisitor<>(null);
+  }
 }

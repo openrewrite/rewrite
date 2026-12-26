@@ -24,14 +24,14 @@ import org.openrewrite.TreeVisitor;
  * Ensures that whitespace is on the outermost AST element possible.
  */
 public class NormalizeFormat extends Recipe {
-    @Getter
-    final String displayName = "Normalize format";
+  @Getter
+  final String displayName = "Normalize format";
 
-    @Getter
-    final String description = "Move whitespace to the outermost LST element possible.";
+  @Getter
+  final String description = "Move whitespace to the outermost LST element possible.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new NormalizeFormatVisitor<>();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new NormalizeFormatVisitor<>();
+  }
 }

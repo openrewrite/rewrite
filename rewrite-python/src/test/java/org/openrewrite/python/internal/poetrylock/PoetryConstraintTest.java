@@ -21,8 +21,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PoetryConstraintTest {
 
-    @Test
-    void wildcardIsNoConstraintForTheLockEngine() {
-        assertThat(PoetryConstraint.toSpecifierSet("2.*")).isNull();
-    }
+  @Test
+  void wildcardIsNoConstraintForTheLockEngine() {
+    assertThat(PoetryConstraint.toSpecifierSet("2.*")).isNull();
+  }
 }

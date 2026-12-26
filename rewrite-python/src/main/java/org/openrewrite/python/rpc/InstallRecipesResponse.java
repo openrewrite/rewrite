@@ -26,6 +26,7 @@ import org.jspecify.annotations.Nullable;
  */
 @Value
 public class InstallRecipesResponse {
-    int recipesInstalled;
-    @Nullable String version;
+  int recipesInstalled;
+  @Nullable
+  String version;
 }

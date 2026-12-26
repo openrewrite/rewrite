@@ -34,17 +34,17 @@ import java.util.concurrent.TimeUnit;
 @Threads(4)
 public class OrderImportsBenchmark {
 
-    @Benchmark
-    public void orderImports(JavaCompilationUnitState state) {
-        new OrderImports(false, null)
-                .run(state.getSourceSet(), new InMemoryExecutionContext());
-    }
+  @Benchmark
+  public void orderImports(JavaCompilationUnitState state) {
+    new OrderImports(false, null)
+      .run(state.getSourceSet(), new InMemoryExecutionContext());
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(OrderImportsBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(OrderImportsBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 }

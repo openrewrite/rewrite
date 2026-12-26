@@ -31,89 +31,89 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class FindRepositoryOrderTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void findRepositoryOrder() {
-        var ctx = MavenExecutionContextView.view(new InMemoryExecutionContext());
-        MavenSettings testSettings = MavenSettings.parse(Parser.Input.fromString(Path.of("settings.xml"),
-          //language=xml
-          """
-            <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
-                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 http://maven.apache.org/xsd/settings-1.0.0.xsd">
-                <activeProfiles>
-                    <activeProfile>
-                        repo
-                    </activeProfile>
-                </activeProfiles>
-                <profiles>
-                    <profile>
-                        <id>repo</id>
-                        <repositories>
-                            <repository>
-                                <id>spring-milestones</id>
-                                <name>Spring Milestones</name>
-                                <url>https://repo.spring.io/milestone</url>
-                            </repository>
-                        </repositories>
-                    </profile>
-                </profiles>
-            </settings>
-            """
-        ), ctx);
-        // Merge in user/install settings so any configured mirror (e.g. CI's moderne-cache) still applies.
-        ctx.setMavenSettings(testSettings.merge(MavenSettings.readMavenSettingsFromDisk(ctx)));
+  @DocumentExample
+  @Test
+  void findRepositoryOrder() {
+    var ctx = MavenExecutionContextView.view(new InMemoryExecutionContext());
+    MavenSettings testSettings = MavenSettings.parse(Parser.Input.fromString(Path.of("settings.xml"),
+      //language=xml
+      """
+        <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 http://maven.apache.org/xsd/settings-1.0.0.xsd">
+            <activeProfiles>
+                <activeProfile>
+                    repo
+                </activeProfile>
+            </activeProfiles>
+            <profiles>
+                <profile>
+                    <id>repo</id>
+                    <repositories>
+                        <repository>
+                            <id>spring-milestones</id>
+                            <name>Spring Milestones</name>
+                            <url>https://repo.spring.io/milestone</url>
+                        </repository>
+                    </repositories>
+                </profile>
+            </profiles>
+        </settings>
+        """
+    ), ctx);
+    // Merge in user/install settings so any configured mirror (e.g. CI's moderne-cache) still applies.
+    ctx.setMavenSettings(testSettings.merge(MavenSettings.readMavenSettingsFromDisk(ctx)));
 
-        rewriteRun(
-          spec -> spec
-            .recipe(new FindRepositoryOrder())
-            .executionContext(ctx)
-            .dataTable(MavenRepositoryOrder.Row.class, failures ->
-              assertThat(failures.stream().map(MavenRepositoryOrder.Row::getUri).distinct())
-                .containsExactlyInAnyOrder(
-                  "https://myrepo.maven.com/repo",
-                  "https://repo.spring.io/milestone")),
-          pomXml(
-            """
-              <project>
-                <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>1.5.12.RELEASE</version>
-                  <relativePath/> <!-- lookup parent from repository -->
-                </parent>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <repositories>
-                  <repository>
-                    <id>myRepo</id>
-                    <url>https://myrepo.maven.com/repo</url>
-                  </repository>
-                </repositories>
-              </project>
-              """,
-            """
-              <!--~~(https://myrepo.maven.com/repo
-              https://repo.spring.io/milestone)~~>--><project>
-                <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>1.5.12.RELEASE</version>
-                  <relativePath/> <!-- lookup parent from repository -->
-                </parent>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <repositories>
-                  <repository>
-                    <id>myRepo</id>
-                    <url>https://myrepo.maven.com/repo</url>
-                  </repository>
-                </repositories>
-              </project>
-              """
-          )
-        );
-    }
+    rewriteRun(
+      spec -> spec
+        .recipe(new FindRepositoryOrder())
+        .executionContext(ctx)
+        .dataTable(MavenRepositoryOrder.Row.class, failures ->
+          assertThat(failures.stream().map(MavenRepositoryOrder.Row::getUri).distinct())
+            .containsExactlyInAnyOrder(
+              "https://myrepo.maven.com/repo",
+              "https://repo.spring.io/milestone")),
+      pomXml(
+        """
+          <project>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>1.5.12.RELEASE</version>
+              <relativePath/> <!-- lookup parent from repository -->
+            </parent>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <repositories>
+              <repository>
+                <id>myRepo</id>
+                <url>https://myrepo.maven.com/repo</url>
+              </repository>
+            </repositories>
+          </project>
+          """,
+        """
+          <!--~~(https://myrepo.maven.com/repo
+          https://repo.spring.io/milestone)~~>--><project>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>1.5.12.RELEASE</version>
+              <relativePath/> <!-- lookup parent from repository -->
+            </parent>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <repositories>
+              <repository>
+                <id>myRepo</id>
+                <url>https://myrepo.maven.com/repo</url>
+              </repository>
+            </repositories>
+          </project>
+          """
+      )
+    );
+  }
 }

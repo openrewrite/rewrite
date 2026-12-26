@@ -29,26 +29,26 @@ import java.util.Map;
 
 @RequiredArgsConstructor
 public class NuGetRecipeBundleReader implements RecipeBundleReader {
-    private final @Getter RecipeBundle bundle;
-    private final CSharpRewriteRpc rpc;
+  private final @Getter RecipeBundle bundle;
+  private final CSharpRewriteRpc rpc;
 
-    /**
-     * Whether resolving this bundle kept the publish output of an earlier install.
-     */
-    private final @Getter boolean unchanged;
+  /**
+   * Whether resolving this bundle kept the publish output of an earlier install.
+   */
+  private final @Getter boolean unchanged;
 
-    @Override
-    public RecipeMarketplace read() {
-        return rpc.getMarketplace(bundle);
-    }
+  @Override
+  public RecipeMarketplace read() {
+    return rpc.getMarketplace(bundle);
+  }
 
-    @Override
-    public RecipeDescriptor describe(RecipeListing listing) {
-        return rpc.prepareRecipe(listing.getName()).getDescriptor();
-    }
+  @Override
+  public RecipeDescriptor describe(RecipeListing listing) {
+    return rpc.prepareRecipe(listing.getName()).getDescriptor();
+  }
 
-    @Override
-    public Recipe prepare(RecipeListing listing, Map<String, Object> options) {
-        return rpc.prepareRecipe(listing.getName(), options);
-    }
+  @Override
+  public Recipe prepare(RecipeListing listing, Map<String, Object> options) {
+    return rpc.prepareRecipe(listing.getName(), options);
+  }
 }

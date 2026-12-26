@@ -26,144 +26,144 @@ import static org.openrewrite.gradle.Assertions.settingsGradle;
 
 class IsBuildGradleTest implements RewriteTest {
 
-    private static final GradleProject RENAMED = GradleProject.builder()
-            .buildFilePath("api.gradle")
-            .build();
+  private static final GradleProject RENAMED = GradleProject.builder()
+    .buildFilePath("api.gradle")
+    .build();
 
-    private static final GradleProject CONVENTIONAL = GradleProject.builder()
-            .buildFilePath("build.gradle")
-            .build();
+  private static final GradleProject CONVENTIONAL = GradleProject.builder()
+    .buildFilePath("build.gradle")
+    .build();
 
-    private static Recipe isBuildGradle(boolean exactMatch) {
-        return RewriteTest.toRecipe(() -> new IsBuildGradle<ExecutionContext>(exactMatch));
-    }
+  private static Recipe isBuildGradle(boolean exactMatch) {
+    return RewriteTest.toRecipe(() -> new IsBuildGradle<ExecutionContext>(exactMatch));
+  }
 
-    @Test
-    void exactMatchFindsRenamedBuildFileRecordedOnMarker() {
-        rewriteRun(
-          spec -> spec.recipe(isBuildGradle(true)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              """,
-            """
-              /*~~>*/plugins {
-                  id 'java'
-              }
-              """,
-            spec -> spec.path("api.gradle").markers(RENAMED)
-          )
-        );
-    }
+  @Test
+  void exactMatchFindsRenamedBuildFileRecordedOnMarker() {
+    rewriteRun(
+      spec -> spec.recipe(isBuildGradle(true)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          """,
+        """
+          /*~~>*/plugins {
+              id 'java'
+          }
+          """,
+        spec -> spec.path("api.gradle").markers(RENAMED)
+      )
+    );
+  }
 
-    @Test
-    void exactMatchResolvesProjectRelativeBuildFileAgainstSubprojectPath() {
-        rewriteRun(
-          spec -> spec.recipe(isBuildGradle(true)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              """,
-            """
-              /*~~>*/plugins {
-                  id 'java'
-              }
-              """,
-            spec -> spec.path("api/api.gradle").markers(RENAMED)
-          )
-        );
-    }
+  @Test
+  void exactMatchResolvesProjectRelativeBuildFileAgainstSubprojectPath() {
+    rewriteRun(
+      spec -> spec.recipe(isBuildGradle(true)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          """,
+        """
+          /*~~>*/plugins {
+              id 'java'
+          }
+          """,
+        spec -> spec.path("api/api.gradle").markers(RENAMED)
+      )
+    );
+  }
 
-    @Test
-    void exactMatchPrefersMarkerOverConventionalName() {
-        rewriteRun(
-          spec -> spec.recipe(isBuildGradle(true)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              """,
-            spec -> spec.path("build.gradle").markers(RENAMED)
-          )
-        );
-    }
+  @Test
+  void exactMatchPrefersMarkerOverConventionalName() {
+    rewriteRun(
+      spec -> spec.recipe(isBuildGradle(true)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          """,
+        spec -> spec.path("build.gradle").markers(RENAMED)
+      )
+    );
+  }
 
-    @Test
-    void exactMatchFallsBackToConventionalNameWithoutMarker() {
-        rewriteRun(
-          spec -> spec.recipe(isBuildGradle(true)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              """,
-            """
-              /*~~>*/plugins {
-                  id 'java'
-              }
-              """
-          ),
-          buildGradle(
-            """
-              dependencies {
-              }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          )
-        );
-    }
+  @Test
+  void exactMatchFallsBackToConventionalNameWithoutMarker() {
+    rewriteRun(
+      spec -> spec.recipe(isBuildGradle(true)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          """,
+        """
+          /*~~>*/plugins {
+              id 'java'
+          }
+          """
+      ),
+      buildGradle(
+        """
+          dependencies {
+          }
+          """,
+        spec -> spec.path("dependencies.gradle")
+      )
+    );
+  }
 
-    @Test
-    void exactMatchSkipsScriptPluginSharingTheProjectMarker() {
-        rewriteRun(
-          spec -> spec.recipe(isBuildGradle(true)),
-          buildGradle(
-            """
-              dependencies {
-              }
-              """,
-            spec -> spec.path("gradle/publishing.gradle").markers(CONVENTIONAL)
-          )
-        );
-    }
+  @Test
+  void exactMatchSkipsScriptPluginSharingTheProjectMarker() {
+    rewriteRun(
+      spec -> spec.recipe(isBuildGradle(true)),
+      buildGradle(
+        """
+          dependencies {
+          }
+          """,
+        spec -> spec.path("gradle/publishing.gradle").markers(CONVENTIONAL)
+      )
+    );
+  }
 
-    /**
-     * The broad mode deliberately covers scripts applied with {@code apply from:} so that dependency recipes
-     * reach declarations living outside the build file. The marker must not narrow it.
-     */
-    @Test
-    void nonExactMatchStillFindsScriptPluginSharingTheProjectMarker() {
-        rewriteRun(
-          spec -> spec.recipe(isBuildGradle(false)),
-          buildGradle(
-            """
-              dependencies {
-              }
-              """,
-            """
-              /*~~>*/dependencies {
-              }
-              """,
-            spec -> spec.path("gradle/publishing.gradle").markers(CONVENTIONAL)
-          )
-        );
-    }
+  /**
+   * The broad mode deliberately covers scripts applied with {@code apply from:} so that dependency recipes
+   * reach declarations living outside the build file. The marker must not narrow it.
+   */
+  @Test
+  void nonExactMatchStillFindsScriptPluginSharingTheProjectMarker() {
+    rewriteRun(
+      spec -> spec.recipe(isBuildGradle(false)),
+      buildGradle(
+        """
+          dependencies {
+          }
+          """,
+        """
+          /*~~>*/dependencies {
+          }
+          """,
+        spec -> spec.path("gradle/publishing.gradle").markers(CONVENTIONAL)
+      )
+    );
+  }
 
-    @Test
-    void nonExactMatchSkipsSettingsFile() {
-        rewriteRun(
-          spec -> spec.recipe(isBuildGradle(false)),
-          settingsGradle(
-            """
-              rootProject.name = 'sample'
-              """
-          )
-        );
-    }
+  @Test
+  void nonExactMatchSkipsSettingsFile() {
+    rewriteRun(
+      spec -> spec.recipe(isBuildGradle(false)),
+      settingsGradle(
+        """
+          rootProject.name = 'sample'
+          """
+      )
+    );
+  }
 }

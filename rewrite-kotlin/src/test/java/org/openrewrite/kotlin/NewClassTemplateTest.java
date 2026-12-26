@@ -29,147 +29,147 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class NewClassTemplateTest implements RewriteTest {
 
-    @DocumentExample
-    @Issue("https://github.com/openrewrite/rewrite/issues/8214")
-    @Test
-    void alreadyImportedTypeRendersWithoutStrayLeadingSpace() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
-                @Override
-                public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                    if ("placeholder".equals(method.getSimpleName())) {
-                        return JavaTemplate.builder("new Random()")
-                          .imports("java.util.Random")
-                          .build()
-                          .apply(getCursor(), method.getCoordinates().replace());
-                    }
-                    return super.visitMethodInvocation(method, ctx);
-                }
-            })),
-          kotlin(
-            """
-              import java.util.Random
+  @DocumentExample
+  @Issue("https://github.com/openrewrite/rewrite/issues/8214")
+  @Test
+  void alreadyImportedTypeRendersWithoutStrayLeadingSpace() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+        @Override
+        public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          if ("placeholder".equals(method.getSimpleName())) {
+            return JavaTemplate.builder("new Random()")
+              .imports("java.util.Random")
+              .build()
+              .apply(getCursor(), method.getCoordinates().replace());
+          }
+          return super.visitMethodInvocation(method, ctx);
+        }
+      })),
+      kotlin(
+        """
+          import java.util.Random
 
-              fun placeholder(): Any = ""
-              fun test() {
-                  val x = placeholder()
-              }
-              """,
-            """
-              import java.util.Random
+          fun placeholder(): Any = ""
+          fun test() {
+              val x = placeholder()
+          }
+          """,
+        """
+          import java.util.Random
 
-              fun placeholder(): Any = ""
-              fun test() {
-                  val x = Random()
-              }
-              """
-          ));
-    }
+          fun placeholder(): Any = ""
+          fun test() {
+              val x = Random()
+          }
+          """
+      ));
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8214")
-    @Test
-    void freshlyImportedTypeIsShortenedAndRendersWithoutStrayLeadingSpace() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
-                @Override
-                public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                    if ("placeholder".equals(method.getSimpleName())) {
-                        maybeAddImport("java.util.Random", false);
-                        return JavaTemplate.builder("new java.util.Random()")
-                          .build()
-                          .apply(getCursor(), method.getCoordinates().replace());
-                    }
-                    return super.visitMethodInvocation(method, ctx);
-                }
-            })),
-          kotlin(
-            """
-              fun placeholder(): Any = ""
-              fun test() {
-                  val x = placeholder()
-              }
-              """,
-            """
-              import java.util.Random
+  @Issue("https://github.com/openrewrite/rewrite/issues/8214")
+  @Test
+  void freshlyImportedTypeIsShortenedAndRendersWithoutStrayLeadingSpace() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+        @Override
+        public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          if ("placeholder".equals(method.getSimpleName())) {
+            maybeAddImport("java.util.Random", false);
+            return JavaTemplate.builder("new java.util.Random()")
+              .build()
+              .apply(getCursor(), method.getCoordinates().replace());
+          }
+          return super.visitMethodInvocation(method, ctx);
+        }
+      })),
+      kotlin(
+        """
+          fun placeholder(): Any = ""
+          fun test() {
+              val x = placeholder()
+          }
+          """,
+        """
+          import java.util.Random
 
-              fun placeholder(): Any = ""
-              fun test() {
-                  val x = Random()
-              }
-              """
-          ));
-    }
+          fun placeholder(): Any = ""
+          fun test() {
+              val x = Random()
+          }
+          """
+      ));
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8214")
-    @Test
-    void constructorWithTypeArgumentsRendersWithoutStrayLeadingSpace() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
-                @Override
-                public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                    if ("placeholder".equals(method.getSimpleName())) {
-                        return JavaTemplate.builder("new ArrayList<String>()")
-                          .imports("java.util.ArrayList")
-                          .build()
-                          .apply(getCursor(), method.getCoordinates().replace());
-                    }
-                    return super.visitMethodInvocation(method, ctx);
-                }
-            })),
-          kotlin(
-            """
-              import java.util.ArrayList
+  @Issue("https://github.com/openrewrite/rewrite/issues/8214")
+  @Test
+  void constructorWithTypeArgumentsRendersWithoutStrayLeadingSpace() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+        @Override
+        public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          if ("placeholder".equals(method.getSimpleName())) {
+            return JavaTemplate.builder("new ArrayList<String>()")
+              .imports("java.util.ArrayList")
+              .build()
+              .apply(getCursor(), method.getCoordinates().replace());
+          }
+          return super.visitMethodInvocation(method, ctx);
+        }
+      })),
+      kotlin(
+        """
+          import java.util.ArrayList
 
-              fun placeholder(): Any = ""
-              fun test() {
-                  val x = placeholder()
-              }
-              """,
-            """
-              import java.util.ArrayList
+          fun placeholder(): Any = ""
+          fun test() {
+              val x = placeholder()
+          }
+          """,
+        """
+          import java.util.ArrayList
 
-              fun placeholder(): Any = ""
-              fun test() {
-                  val x = ArrayList<String>()
-              }
-              """
-          ));
-    }
+          fun placeholder(): Any = ""
+          fun test() {
+              val x = ArrayList<String>()
+          }
+          """
+      ));
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8214")
-    @Test
-    void constructorInArgumentPositionRendersWithoutStrayLeadingSpace() {
-        rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.all().methodInvocations(false))
-            .recipe(toRecipe(() -> new KotlinVisitor<>() {
-                @Override
-                public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                    if ("placeholder".equals(method.getSimpleName())) {
-                        return JavaTemplate.builder("println(new Random())")
-                          .imports("java.util.Random")
-                          .build()
-                          .apply(getCursor(), method.getCoordinates().replace());
-                    }
-                    return super.visitMethodInvocation(method, ctx);
-                }
-            })),
-          kotlin(
-            """
-              import java.util.Random
+  @Issue("https://github.com/openrewrite/rewrite/issues/8214")
+  @Test
+  void constructorInArgumentPositionRendersWithoutStrayLeadingSpace() {
+    rewriteRun(
+      spec -> spec.typeValidationOptions(TypeValidation.all().methodInvocations(false))
+        .recipe(toRecipe(() -> new KotlinVisitor<>() {
+          @Override
+          public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+            if ("placeholder".equals(method.getSimpleName())) {
+              return JavaTemplate.builder("println(new Random())")
+                .imports("java.util.Random")
+                .build()
+                .apply(getCursor(), method.getCoordinates().replace());
+            }
+            return super.visitMethodInvocation(method, ctx);
+          }
+        })),
+      kotlin(
+        """
+          import java.util.Random
 
-              fun placeholder() {}
-              fun test() {
-                  placeholder()
-              }
-              """,
-            """
-              import java.util.Random
+          fun placeholder() {}
+          fun test() {
+              placeholder()
+          }
+          """,
+        """
+          import java.util.Random
 
-              fun placeholder() {}
-              fun test() {
-                  println(Random())
-              }
-              """
-          ));
-    }
+          fun placeholder() {}
+          fun test() {
+              println(Random())
+          }
+          """
+      ));
+  }
 }

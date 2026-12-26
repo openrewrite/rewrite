@@ -28,102 +28,102 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class KotlinVisitorReturnTest implements RewriteTest {
 
-    /**
-     * A {@link org.openrewrite.kotlin.tree.K.Return} wraps a {@link J.Return}. A Java recipe (such as
-     * {@code TestMethodsShouldBeVoid}) may rewrite that inner {@code J.Return} into a different statement,
-     * e.g. unwrapping {@code return foo()} to {@code foo()}. {@code KotlinVisitor.visitReturn} must handle
-     * the visited expression no longer being a {@code J.Return} without throwing a {@link ClassCastException}.
-     */
-    @Test
-    void unwrapReturnIntoItsExpression() {
-        rewriteRun(
-          spec -> spec.recipe(new UnwrapReturn()),
-          kotlin(
-            """
-              fun test() {
-                  return bar()
-              }
+  /**
+   * A {@link org.openrewrite.kotlin.tree.K.Return} wraps a {@link J.Return}. A Java recipe (such as
+   * {@code TestMethodsShouldBeVoid}) may rewrite that inner {@code J.Return} into a different statement,
+   * e.g. unwrapping {@code return foo()} to {@code foo()}. {@code KotlinVisitor.visitReturn} must handle
+   * the visited expression no longer being a {@code J.Return} without throwing a {@link ClassCastException}.
+   */
+  @Test
+  void unwrapReturnIntoItsExpression() {
+    rewriteRun(
+      spec -> spec.recipe(new UnwrapReturn()),
+      kotlin(
+        """
+          fun test() {
+              return bar()
+          }
 
-              fun bar() {
-              }
-              """,
-            """
-              fun test() {
-                  bar()
-              }
+          fun bar() {
+          }
+          """,
+        """
+          fun test() {
+              bar()
+          }
 
-              fun bar() {
-              }
-              """
-          )
-        );
+          fun bar() {
+          }
+          """
+      )
+    );
+  }
+
+  /**
+   * A bare valueless {@code return} wraps a {@link J.Return} whose expression is {@code null}. Because
+   * {@code K.Return} is an {@code Expression}, a {@code JavaVisitor.visitExpression} fires on it and may call
+   * {@link Expression#getType()}. That must return {@code null} rather than throwing a {@link NullPointerException}.
+   */
+  @Test
+  void getTypeOnBareReturnDoesNotThrow() {
+    rewriteRun(
+      spec -> spec.recipe(new TouchExpressionType()),
+      kotlin(
+        """
+          fun test() {
+              return
+          }
+          """
+      )
+    );
+  }
+
+  static class TouchExpressionType extends Recipe {
+    @Override
+    public String getDisplayName() {
+      return "Touch the type of every expression";
     }
 
-    /**
-     * A bare valueless {@code return} wraps a {@link J.Return} whose expression is {@code null}. Because
-     * {@code K.Return} is an {@code Expression}, a {@code JavaVisitor.visitExpression} fires on it and may call
-     * {@link Expression#getType()}. That must return {@code null} rather than throwing a {@link NullPointerException}.
-     */
-    @Test
-    void getTypeOnBareReturnDoesNotThrow() {
-        rewriteRun(
-          spec -> spec.recipe(new TouchExpressionType()),
-          kotlin(
-            """
-              fun test() {
-                  return
-              }
-              """
-          )
-        );
+    @Override
+    public String getDescription() {
+      return "Calls `getType()` on every expression to exercise `K.Return.getType()` on a bare return.";
     }
 
-    static class TouchExpressionType extends Recipe {
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor() {
+      return new JavaVisitor<ExecutionContext>() {
         @Override
-        public String getDisplayName() {
-            return "Touch the type of every expression";
+        public J visitExpression(Expression expression, ExecutionContext ctx) {
+          expression.getType();
+          return super.visitExpression(expression, ctx);
         }
+      };
+    }
+  }
 
-        @Override
-        public String getDescription() {
-            return "Calls `getType()` on every expression to exercise `K.Return.getType()` on a bare return.";
-        }
-
-        @Override
-        public TreeVisitor<?, ExecutionContext> getVisitor() {
-            return new JavaVisitor<ExecutionContext>() {
-                @Override
-                public J visitExpression(Expression expression, ExecutionContext ctx) {
-                    expression.getType();
-                    return super.visitExpression(expression, ctx);
-                }
-            };
-        }
+  static class UnwrapReturn extends Recipe {
+    @Override
+    public String getDisplayName() {
+      return "Unwrap a return into its expression";
     }
 
-    static class UnwrapReturn extends Recipe {
-        @Override
-        public String getDisplayName() {
-            return "Unwrap a return into its expression";
-        }
-
-        @Override
-        public String getDescription() {
-            return "Replaces `return foo()` with `foo()`, mimicking how Java cleanup recipes rewrite the inner return.";
-        }
-
-        @Override
-        public TreeVisitor<?, ExecutionContext> getVisitor() {
-            return new JavaVisitor<ExecutionContext>() {
-                @Override
-                public J visitReturn(J.Return retrn, ExecutionContext ctx) {
-                    Expression expression = retrn.getExpression();
-                    if (expression != null) {
-                        return expression.withPrefix(retrn.getPrefix());
-                    }
-                    return super.visitReturn(retrn, ctx);
-                }
-            };
-        }
+    @Override
+    public String getDescription() {
+      return "Replaces `return foo()` with `foo()`, mimicking how Java cleanup recipes rewrite the inner return.";
     }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor() {
+      return new JavaVisitor<ExecutionContext>() {
+        @Override
+        public J visitReturn(J.Return retrn, ExecutionContext ctx) {
+          Expression expression = retrn.getExpression();
+          if (expression != null) {
+            return expression.withPrefix(retrn.getPrefix());
+          }
+          return super.visitReturn(retrn, ctx);
+        }
+      };
+    }
+  }
 }
