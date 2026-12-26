@@ -347,8 +347,7 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
                     for (J.Import anImport : sf.getImports()) {
                         if (anImport.getPackageName().equals(changingTo) && !anImport.isStatic()) {
                             // Skip removal for nested class imports - they still need the import even in the same package
-                            JavaType.FullyQualified fq = TypeUtils.asFullyQualified(anImport.getQualid().getType());
-                            if (fq != null && fq.getOwningClass() != null) {
+                            if (importsNestedClass(anImport)) {
                                 continue;
                             }
                             sf = (JavaSourceFile) new RemoveImport<ExecutionContext>(anImport.getTypeName(), true)
@@ -379,6 +378,15 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
             }
             //noinspection DataFlowIssue
             return j;
+        }
+
+        /**
+         * Star imports and imports of types missing from the classpath have no type attribution. For those,
+         * {@link J.Import#getTypeName()} separates a nested class from its outer class with a {@code $}.
+         */
+        private boolean importsNestedClass(J.Import anImport) {
+            JavaType.FullyQualified fq = TypeUtils.asFullyQualified(anImport.getQualid().getType());
+            return fq == null ? anImport.getTypeName().indexOf('$') >= 0 : fq.getOwningClass() != null;
         }
 
         /**
