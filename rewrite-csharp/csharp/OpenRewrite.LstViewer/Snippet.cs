@@ -114,8 +114,10 @@ internal static class Snippet
             "net48" or "net4.8" => (ReferenceAssemblies.NetFramework.Net48.Default, false),
             "aspnet9" or "aspnet9.0" => (ReferenceAssemblies.Net.Net90, true),
             "aspnet10" or "aspnet10.0" => (ReferenceAssemblies.Net.Net100, true),
+            "net11" or "net11.0" => (OpenRewrite.Test.Assemblies.Net110, false),
+            "aspnet11" or "aspnet11.0" => (OpenRewrite.Test.Assemblies.Net110, true),
             _ => throw new ArgumentException(
-                $"Unknown framework '{framework}'. Use net9, net10, net48, aspnet9 or aspnet10.")
+                $"Unknown framework '{framework}'. Use net9, net10, net11, net48, aspnet9, aspnet10 or aspnet11.")
         };
 
         if (!aspNet)

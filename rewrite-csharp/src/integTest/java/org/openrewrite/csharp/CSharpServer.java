@@ -28,7 +28,7 @@ public final class CSharpServer {
     }
 
     public static Path entry() {
-        Path assembly = CSharpPrinterParityTest.csharpDir().resolve("OpenRewrite.Tool/bin/Debug/net10.0/OpenRewrite.Tool.dll");
+        Path assembly = CSharpPrinterParityTest.csharpDir().resolve("OpenRewrite.Tool/bin/Debug/net11.0/OpenRewrite.Tool.dll");
         if (!Files.exists(assembly)) {
             throw new IllegalStateException("No C# RPC server at " + assembly +
                                             "; build it with ./gradlew :rewrite-csharp:csharpBuild");

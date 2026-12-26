@@ -43,7 +43,7 @@ class CSharpGracefulShutdownIntegTest {
         // forward the buffer-release callback; without the flag nothing is under test.
         Process server = new ProcessBuilder("dotnet", "run",
           "--project", locateToolProject().toString(),
-          "--framework", "net10.0",
+          "--framework", "net11.0",
           // An implicit build would stream MSBuild output into the JSON-RPC pipe.
           "--no-build",
           "--metrics-csv=" + tempDir.resolve("metrics.csv"))

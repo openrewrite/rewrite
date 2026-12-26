@@ -61,7 +61,7 @@ public class InstallRecipesFromPublishDirTest : IDisposable
         File.WriteAllText(Path.Combine(depDir, "Dep.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
                 <Version>1.0.0</Version>
               </PropertyGroup>
               <ItemGroup>
@@ -100,7 +100,7 @@ public class InstallRecipesFromPublishDirTest : IDisposable
         File.WriteAllText(Path.Combine(primaryDir, "Primary.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
                 <Version>1.0.0</Version>
               </PropertyGroup>
               <ItemGroup>
@@ -203,7 +203,7 @@ public class InstallRecipesFromPublishDirTest : IDisposable
         var primaryCs = Path.Combine(primaryDir, "Primary.cs");
         File.WriteAllText(primaryCs, File.ReadAllText(primaryCs).Replace("Primary composite recipe", "Rebuilt composite recipe"));
         DotnetCli.Run($"build \"{Path.Combine(primaryDir, "Primary.csproj")}\" -c Release");
-        File.SetLastWriteTimeUtc(Path.Combine(primaryDir, "bin", "Release", "net10.0", "Primary.dll"),
+        File.SetLastWriteTimeUtc(Path.Combine(primaryDir, "bin", "Release", "net11.0", "Primary.dll"),
             File.GetLastWriteTimeUtc(Path.Combine(first.PublishDir!, "Primary.dll")));
         DotnetCli.Run($"pack \"{Path.Combine(primaryDir, "Primary.csproj")}\" -c Release --no-build -o \"{Path.Combine(_root, "feed")}\"");
         Directory.Delete(Path.Combine(_root, "packages", "primary", "1.0.0"), true);
@@ -212,7 +212,7 @@ public class InstallRecipesFromPublishDirTest : IDisposable
         Assert.False(rebuilt.Unchanged);
         Assert.Equal(first.PublishDir, rebuilt.PublishDir);
         // This process already loaded the first build from that path, so only the bytes can show the rebuild.
-        Assert.Equal(File.ReadAllBytes(Path.Combine(_root, "packages", "primary", "1.0.0", "lib", "net10.0", "Primary.dll")),
+        Assert.Equal(File.ReadAllBytes(Path.Combine(_root, "packages", "primary", "1.0.0", "lib", "net11.0", "Primary.dll")),
             File.ReadAllBytes(Path.Combine(rebuilt.PublishDir!, "Primary.dll")));
 
         Assert.True((await InstallPrimary()).Unchanged);

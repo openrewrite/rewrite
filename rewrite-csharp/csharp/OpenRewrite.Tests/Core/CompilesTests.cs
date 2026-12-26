@@ -82,7 +82,7 @@ public class CompilesTests : RewriteTest
         ));
 
         Assert.Equal(
-            "The recipe's output doesn't compile against net9.0:\n" +
+            "The recipe's output doesn't compile against net11.0:\n" +
             "  source.cs(7,9): error CS0103: The name 'Missing' does not exist in the current context\n" +
             "source.cs:\n" + Calls("Missing"),
             failure.Message);
@@ -158,7 +158,7 @@ public class CompilesTests : RewriteTest
         ));
 
         Assert.Equal(
-            "The sources of the test don't compile against net9.0, so types the recipe looks at are missing or " +
+            "The sources of the test don't compile against net11.0, so types the recipe looks at are missing or " +
             "wrong:\n" +
             "  source.cs(7,9): error CS0103: The name 'Baz' does not exist in the current context\n" +
             "source.cs:\n" + Calls("Baz"),
@@ -365,7 +365,7 @@ public class CompilesTests : RewriteTest
         ));
 
         Assert.StartsWith(
-            "The sources of the test don't compile against net9.0, so types the recipe looks at are missing or " +
+            "The sources of the test don't compile against net11.0, so types the recipe looks at are missing or " +
             "wrong:\n" +
             "  source.cs(7,9): error CS0103: The name 'Baz' does not exist in the current context\n",
             failure.Message);

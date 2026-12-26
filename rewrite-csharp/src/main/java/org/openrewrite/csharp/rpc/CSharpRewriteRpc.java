@@ -658,7 +658,7 @@ public class CSharpRewriteRpc extends RewriteRpc {
                     dotnetPath.toString(),
                     "run",
                     "--project", csproj.toAbsolutePath().normalize().toString(),
-                    "--framework", "net10.0",
+                    "--framework", "net11.0",
                     // Never let `dotnet run` build/restore here: the caller is expected to have
                     // already built the tool (the Gradle integTest depends on csharpBuild). An
                     // implicit restore/build streams MSBuild + NuGet audit output (e.g. NU1903

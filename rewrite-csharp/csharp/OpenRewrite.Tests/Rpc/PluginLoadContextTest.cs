@@ -48,7 +48,7 @@ public class PluginLoadContextTest : IDisposable
         File.WriteAllText(Path.Combine(_pluginDir, "TestPlugin.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
                 <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
               </PropertyGroup>
               <ItemGroup>

@@ -10,7 +10,7 @@ Self-contained .NET project, separate from the Java monorepo build system but or
 
 ## Project Setup
 
-Requires .NET 10.0+ SDK (`net10.0` target framework).
+Requires .NET 11.0+ SDK (`net11.0` target framework).
 
 From `rewrite-csharp/csharp/`:
 ```bash
