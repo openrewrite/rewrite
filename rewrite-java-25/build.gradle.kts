@@ -39,8 +39,8 @@ java {
 
 tasks.named("licenseFormat") { enabled = false }
 
-// Lombok calls sun.misc.Unsafe, which JDK 25 warns about in every compiler and test JVM that loads it. This also
-// hides rewrite's own Unsafe use, so drop it once Lombok stops, and before any JDK that denies Unsafe by default.
+// Lombok, which compiles rewrite's own sources, calls sun.misc.Unsafe, which JDK 25 warns about in every compiler JVM
+// that loads it. Drop this before any JDK that denies Unsafe by default.
 val allowSunMiscUnsafe = "--sun-misc-unsafe-memory-access=allow"
 
 tasks.withType<JavaCompile>().configureEach {
@@ -60,10 +60,6 @@ tasks.withType<JavaCompile>().configureEach {
         )
     )
     options.forkOptions.jvmArgs!!.add(allowSunMiscUnsafe)
-}
-
-tasks.withType<Test>().configureEach {
-    jvmArgs(allowSunMiscUnsafe)
 }
 
 //Javadoc compiler will complain about the use of the internal types.
@@ -95,7 +91,7 @@ testing {
                     testTask.configure {
                         useJUnitPlatform()
                         testClassesDirs += javaTckClasses
-                        jvmArgs = listOf("-XX:+UnlockDiagnosticVMOptions", "-XX:+ShowHiddenFrames", allowSunMiscUnsafe)
+                        jvmArgs = listOf("-XX:+UnlockDiagnosticVMOptions", "-XX:+ShowHiddenFrames")
                         shouldRunAfter(test)
                     }
                 }
