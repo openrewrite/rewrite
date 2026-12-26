@@ -268,6 +268,49 @@ describe("change-import", () => {
         });
     });
 
+    test("does not join a moved member into an import below // @ts-ignore", async () => {
+        const spec = new RecipeSpec();
+        spec.recipe = new ChangeImport({oldModule: "./old.ts", oldMember: "a", newModule: "./m.ts"});
+
+        await spec.rewriteRun(
+            //language=typescript
+            typescript(
+                `
+                import {a, c} from "./old.ts";
+                // @ts-ignore
+                import {b} from "./m.ts";
+
+                a(b, c);
+                `,
+                `
+                import {c} from "./old.ts";
+                import {a} from "./m.ts";
+                // @ts-ignore
+                import {b} from "./m.ts";
+
+                a(b, c);
+                `
+            ),
+            //language=typescript
+            typescript(
+                `
+                import {a} from "./old.ts";
+                // @ts-ignore
+                import {b} from "./m.ts";
+
+                a(b);
+                `,
+                `
+                import {a} from "./m.ts";
+                // @ts-ignore
+                import {b} from "./m.ts";
+
+                a(b);
+                `
+            )
+        );
+    });
+
     describe("default imports", () => {
         test("changes default import to different module", async () => {
             const spec = new RecipeSpec();
