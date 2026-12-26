@@ -661,8 +661,9 @@ public enum DependencyManifest {
      * semicolons when it is all on one line.
      */
     private static void addSetuptoolsList(String value, List<String> roots) {
-        String trimmed = value.trim();
-        for (String item : trimmed.contains("\n") ? trimmed.split("\\r?\\n") : trimmed.split(";")) {
+        // a value that spans lines is split into lines, even when only its second line holds anything
+        for (String item : value.trim().isEmpty() ? new String[0] :
+                value.contains("\n") ? value.split("\\r?\\n") : value.split(";")) {
             String requirement = item.trim();
             if (!requirement.isEmpty() && !requirement.startsWith("#")) {
                 roots.add(requirement);
@@ -672,28 +673,10 @@ public enum DependencyManifest {
 
     private static Map<String, Map<String, String>> readIni(String content) {
         Map<String, Map<String, String>> sections = new LinkedHashMap<>();
-        Map<String, String> section = null;
-        String key = null;
-        for (String line : content.split("\\r?\\n")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith(";")) {
-                continue;
-            }
-            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-                section = sections.computeIfAbsent(trimmed.substring(1, trimmed.length() - 1).trim(),
-                        s -> new LinkedHashMap<>());
-                key = null;
-            } else if (section != null && Character.isWhitespace(line.charAt(0)) && key != null) {
-                section.merge(key, trimmed, (a, b) -> a.isEmpty() ? b : a + "\n" + b);
-            } else if (section != null) {
-                int equals = trimmed.indexOf('=');
-                int colon = trimmed.indexOf(':');
-                int separator = equals < 0 ? colon : colon < 0 ? equals : Math.min(equals, colon);
-                if (separator > 0) {
-                    key = trimmed.substring(0, separator).trim();
-                    section.put(key, trimmed.substring(separator + 1).trim());
-                }
-            }
+        String[] lines = SetupCfgOptions.lines(content);
+        for (SetupCfgOptions.Option option : SetupCfgOptions.read(content)) {
+            sections.computeIfAbsent(option.getSection(), s -> new LinkedHashMap<>())
+                    .put(option.getKey(), SetupCfgOptions.value(lines, option));
         }
         return sections;
     }
